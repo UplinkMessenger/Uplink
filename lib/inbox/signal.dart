@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 import '../app_state.dart';
 import '../desktop/profile.dart';
 import '../sms.dart';
+import 'connection_check.dart';
 import 'helper_start.dart';
 import 'helper_store.dart';
 import 'helper_watch.dart';
@@ -109,6 +110,7 @@ class Signal extends InboxNetwork with HelperWatch {
     // be, or what it says first is heard by no one.
     final ahead = KeptAhead.begin(_file), given = this.link;
     if (ahead != null && given != null) await ahead.done;
+    if (gone case final before?) await before;
     final link = await (given ?? () => _process(ahead))();
     if (link == null) {
       _state = InboxState.unavailable;
@@ -149,13 +151,27 @@ class Signal extends InboxNetwork with HelperWatch {
   }
 
   @override
+  Future<LinkAnswer?> ping({bool now = false}) => askLink(_ask, now: now);
+
+  /// Its helper is ended, and started again as one that ended by itself is (lib/inbox/helper_watch.dart).
+  /// Not while anything is on its way ([busy]).
+  @override
+  Future<bool> reconnect() async {
+    final link = _link;
+    if (link == null || busy) return false;
+    _ended(link);
+    await letEnd(link.close());
+    return true;
+  }
+
+  @override
   Future<void> releaseRuntime() async {
     final link = _link;
     if (link != null) _ended(link);
     helperDone();
     _state = InboxState.unavailable;
     notifyListeners();
-    await link?.close();
+    if (link != null) await letEnd(link.close());
   }
 
   /// The helper ended (a crash, or the system let it go): whatever waited on it fails, and it is started again
@@ -259,6 +275,7 @@ class Signal extends InboxNetwork with HelperWatch {
     _qr = null;
     _state = InboxState.ready;
     _error = null;
+    linkFound(s);
     notifyListeners();
     unawaited(_who());
   }
@@ -541,7 +558,10 @@ class Signal extends InboxNetwork with HelperWatch {
         // A group first heard from: its name, as the groups op gives it (native/bridges/signal announceGroup).
         _takeGroup(m);
         notifyListeners();
+      case 'disconnected':
+        ConnectionCheck.instance.said(this, false);
       case 'connected':
+        ConnectionCheck.instance.said(this, true);
         // Back on Signal: names and groups asked for again, at most once a minute.
         final now = DateTime.now();
         if (_whoAt == null || now.difference(_whoAt!) > const Duration(minutes: 1)) unawaited(_who());
@@ -1160,10 +1180,10 @@ class Signal extends InboxNetwork with HelperWatch {
     link.say({'id': id, 'op': op, ...args});
     // Longer than the helper gives each (native/bridges/signal's do: a minute, three for files), so its own reason arrives.
     final wait = switch (op) { 'download' || 'send_media' || 'group_update' => 190, 'send' || 'react' || 'delete' || 'read' || 'groups' || 'group_info' => 75, _ => 30 };
-    return done.future.timeout(Duration(seconds: wait), onTimeout: () {
+    return counted(op, done.future.timeout(Duration(seconds: wait), onTimeout: () {
       _waiting.remove(id);
       throw StateError('Signal took too long to answer');
-    });
+    }));
   }
 
   bool _disposed = false;
@@ -1258,12 +1278,7 @@ class _ProcessLink implements SignalLink {
   }
 
   @override
-  Future<void> close() async {
-    try {
-      await p.stdin.close();
-    } catch (_) {}
-    p.kill();
-  }
+  Future<void> close() => endHelper(p);
 }
 
 /// [other] in place of an empty string.

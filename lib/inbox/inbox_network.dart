@@ -22,6 +22,49 @@ final ValueNotifier<bool> onlineInUplink = ValueNotifier<bool>(true);
 /// A network is one of [InboxNetwork]; the list shows each signed-in one as a tab of its own (lib/ui/chat/conversations.dart)
 /// and its chats open in lib/ui/inbox/inbox_ui.dart.
 
+// --- whether a network still answers
+
+/// What a network says when asked whether its service still answers ([InboxNetwork.ping]).
+@immutable
+class LinkAnswer {
+  const LinkAnswer({required this.connected, required this.answered, this.heard, this.took, this.held, this.phoneIdle = false, this.out = const []});
+
+  /// As a helper answers `ping` (native/bridges/ACCOUNT_HELPERS.md); [status] is what one from before `ping` says.
+  factory LinkAnswer.of(Map<Object?, Object?> m, {bool status = false}) {
+    final up = (m['connected'] ?? m['logged_in']) == true;
+    final heard = m['heard'], took = m['ms'], held = m['held'], parts = m['workspaces'];
+    return LinkAnswer(
+      connected: up,
+      answered: status ? up : m['answered'] == true,
+      heard: heard is num ? DateTime.fromMillisecondsSinceEpoch(heard.toInt()) : null,
+      took: took is num ? Duration(milliseconds: took.toInt()) : null,
+      held: held is String && held.trim().isNotEmpty ? held.trim() : null,
+      phoneIdle: m['phone_idle'] == true,
+      out: [
+        if (!status && parts is List)
+          for (final p in parts)
+            if (p is Map && p['connected'] != true) '${p['id']}',
+      ],
+    );
+  }
+
+  /// The live connection is up; the service answered lately, by any road.
+  final bool connected, answered;
+
+  /// When the service last answered, and how long it took to, where either is known.
+  final DateTime? heard;
+  final Duration? took;
+
+  /// Why the service will not have this device for now, in its words; null where it will.
+  final String? held;
+
+  /// The network says that its app on the phone has not been opened in a long while, after which it lets this go.
+  final bool phoneIdle;
+
+  /// The workspaces that are not connected, by id, for a network that has several.
+  final List<String> out;
+}
+
 // --- a group's details, and changing them
 
 /// What a network lets a group's details be changed in, at all. Whether this person may, in this group, is
@@ -660,6 +703,21 @@ abstract class InboxNetwork extends ChangeNotifier {
 
   /// Starts what was signed in before, if anything.
   Future<void> start(AppState app);
+
+  // --- whether its service still answers (lib/inbox/connection_check.dart) -------------------------------------------
+
+  /// Whether it can say how its connection stands ([ping]).
+  bool get canPing => false;
+
+  /// Asks whether the service still answers; [now] where the person asked. Throws where nothing could be asked.
+  Future<LinkAnswer?> ping({bool now = false}) async => null;
+
+  /// Begins the connection afresh, the sign-in kept: asked for where it has been down a good while. False where it was
+  /// not, for now or at all: something under way would have ended with it.
+  Future<bool> reconnect() async => false;
+
+  /// The device slept: the connection from before it is likely dead, though nothing has said so.
+  Future<void> afterSleep() async {}
 
   /// Signs out and forgets everything kept for it on this device.
   Future<void> signOut();

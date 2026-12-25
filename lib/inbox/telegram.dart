@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 
 import '../app_state.dart';
 import '../desktop/profile.dart';
+import 'connection_check.dart';
 import 'inbox_network.dart';
 import 'kept_writer.dart';
 import 'helper_store.dart';
@@ -273,6 +274,7 @@ class Telegram extends InboxNetwork {
 
   @override
   Future<void> signOut() async {
+    ConnectionCheck.instance.forget(this);
     final td = _td;
     _app?.setFlag('tg_used', false);
     if (td != null && _state == InboxState.ready) {
@@ -284,8 +286,42 @@ class Telegram extends InboxNetwork {
     notifyListeners();
   }
 
+  // --- whether Telegram still answers (lib/inbox/connection_check.dart) ----------------------------------------------
+
+  /// Whether TDLib is connected, as it last said; null before it has.
+  bool? _connected;
+
+  @override
+  bool get canPing => true;
+
+  /// TDLib times one question to a Telegram server (a ping without a proxy), over a connection of its own.
+  @override
+  Future<LinkAnswer?> ping({bool now = false}) async {
+    final r = await _ask({'@type': 'pingProxy', 'proxy': null}, wait: const Duration(seconds: 20));
+    final took = r['seconds'];
+    final answered = r['@type'] == 'seconds' && took is num;
+    return LinkAnswer(
+      connected: _connected ?? answered,
+      answered: answered,
+      heard: answered ? DateTime.now() : ConnectionCheck.instance.answerOf(this)?.heard,
+      took: answered ? Duration(milliseconds: (took * 1000).round()) : null,
+    );
+  }
+
+  /// Has TDLib open every connection anew, as it asks to be told where the network under it has changed.
+  @override
+  Future<bool> reconnect() async {
+    final td = _td;
+    td?.send({'@type': 'setNetworkType', 'type': {'@type': 'networkTypeOther'}});
+    return td != null;
+  }
+
+  @override
+  Future<void> afterSleep() => reconnect();
+
   @override
   Future<void> releaseRuntime() async {
+    _connected = null;
     _cancelListTick();
     final td = _td;
     _td = null;
@@ -358,6 +394,8 @@ class Telegram extends InboxNetwork {
         if (wanted != null && !wanted.isCompleted && _loginLink != null) wanted.complete(_loginLink);
       case 'authorizationStateReady':
         _state = InboxState.ready;
+        // It may have said so before it was known to be signed in.
+        if (_connected case final up?) ConnectionCheck.instance.said(this, up);
         _error = null;
         _ready();
       case 'authorizationStateLoggingOut' || 'authorizationStateClosing':
@@ -367,6 +405,7 @@ class Telegram extends InboxNetwork {
         _sub?.cancel();
         _td?.close();
         _td = null;
+        _connected = null;
         _forget();
         _state = configured ? InboxState.signedOut : InboxState.unavailable;
         if (_again != null) unawaited(_open());
@@ -634,6 +673,12 @@ class Telegram extends InboxNetwork {
       return;
     }
     switch (m['@type']) {
+      case 'updateConnectionState':
+        // Updating is connected, and catching up.
+        final up = switch ((m['state'] as Map?)?['@type']) { 'connectionStateReady' || 'connectionStateUpdating' => true, _ => false };
+        if (up == _connected) break;
+        _connected = up;
+        ConnectionCheck.instance.said(this, up);
       case 'updateAuthorizationState':
         _authState((m['authorization_state'] as Map).cast<String, Object?>());
       case 'updateUser':

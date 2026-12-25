@@ -4752,5 +4752,22 @@
   "wfdf60b5f": "ID de l'agent",
   "wfe6c9cff": "Mentions enfouies",
   "wff57da8a": "Solde à récupérer",
-  "wff9139f2": "Réécouter"
+  "wff9139f2": "Réécouter",
+  "w042b6d4f": "Cet appareil n'est sur aucun réseau. Uplink se reconnectera dès qu'il en aura un.",
+  "w190e6f84": "{name} ne répond pas pour l'instant. Uplink continuera d'essayer.",
+  "w2842b548": "A répondu à l'instant",
+  "w3ae4b07b": "{name} n'a pas été ouvert sur votre téléphone depuis longtemps. Ouvrez-le bientôt, sinon il pourrait déconnecter cet appareil.",
+  "w3e35b1af": "{n} sur {total} avec connexion",
+  "w692e3cff": "A répondu il y a {n} h",
+  "w74367a61": "Session fermée",
+  "w89a04857": "Vérifié il y a {n} h",
+  "w9390311f": "Vérifié il y a {n} min",
+  "waa302b27": "A répondu il y a {n} min",
+  "waf6d3c10": "Vérifié à l'instant",
+  "wb0d6e059": "Tant qu'Uplink est ouvert, il vérifie toutes les quelques minutes que chaque réseau répond encore, et se reconnecte tout seul si une connexion est coupée.",
+  "wbbfa2677": "La connexion vient d'être coupée. Uplink se reconnecte.",
+  "wcab9d533": "Non connecté : {names}",
+  "wcbdbf3ca": "Reconnexion…",
+  "we0f5fd4a": "Uplink se connecte à {name}.",
+  "wf2ff35f8": "Uplink n'arrive pas à joindre {name} pour l'instant. Il continuera d'essayer, et votre session reste ouverte."
 }

@@ -57,6 +57,7 @@ import '../chat/link_cards.dart';
 import '../assistant/claude_ui.dart' show ClaudeFace;
 import '../assistant/assistant_tasks.dart';
 import '../assistant/local_picker.dart';
+import 'connection_status.dart';
 import 'inbox_cards.dart';
 import '../../plugins/plugin.dart' show MessageFacts;
 import '../../friends/presence.dart' show Presence;
@@ -2100,8 +2101,8 @@ List<SettingsSection> inboxSettingsSections() => [
         ),
     ];
 
-/// The Connections page: Telegram and Signal (the official networks) first, then plugins — the other networks, off
-/// until switched on. Each row shows where it stands and opens its own page.
+/// The Connections page: the networks signed in to first, each with how its connection stands
+/// (lib/inbox/connection_check.dart), then the others, off until switched on. Each row opens its network's own page.
 List<Widget> _connections(BuildContext context) => [
       ListenableBuilder(
         listenable: Listenable.merge([Inbox.instance.switches, HelperStore.instance, ...Inbox.instance.networks]),
@@ -2109,26 +2110,36 @@ List<Widget> _connections(BuildContext context) => [
       ),
     ];
 
-/// The page's sections, as things stand now: the official networks signed in to (or signing in), the official ones that
-/// are not, the plugins, and those still to come.
+/// The page's sections, as things stand now: the networks signed in to (and the official ones signing in), the official
+/// ones that are not, the other plugins, and those still to come.
 List<Widget> _connectionsBody(BuildContext context) {
   final officials = Inbox.instance.official;
   final plugins = Inbox.instance.plugins;
-  final on = [for (final n in officials) if (n.state == InboxState.ready || n.state == InboxState.signingIn) n];
+  final on = [
+    for (final n in officials) if (n.state == InboxState.ready || n.state == InboxState.signingIn) n,
+    for (final n in plugins) if (!n.soon && n.state == InboxState.ready) n,
+  ];
   final off = [for (final n in officials) if (!on.contains(n)) n];
-  final pluginRows = [for (final n in plugins) if (!n.soon) n];
+  final pluginRows = [for (final n in plugins) if (!n.soon && !on.contains(n)) n];
   final soon = [for (final n in plugins) if (n.soon) n];
   Widget row(InboxNetwork n, {String? hint}) => SettingRow(
         key: ValueKey('connection-${n.id}'),
         icon: inboxMark(n),
         label: n.name,
-        hint: Text(hint ?? _summary(n)),
+        hint: Text(linkSignedOut(n) ? n.error! : hint ?? _summary(n)),
+        value: n.canPing && n.state == InboxState.ready || linkSignedOut(n) ? LinkMark(n) : null,
         onPress: () => push<void>(context, (_) => SettingsSectionScreen('inbox-${n.id}')),
       );
   const intro = Tr('Your chats on other networks among your texts in Messages, each marked with its logo. Uplink signs in to each as an app of its own, on this device; its own server never sees your chats.');
   const pluginIntro = Tr('Uplink can bring in other networks as plugins. These aren\'t official Uplink connections — each signs in the way that network\'s own website or app does, and some don\'t allow other apps at all. Switch one on to connect it.');
   return [
-    if (on.isNotEmpty) PaneSection(title: 'Connected', description: intro, children: [for (final n in on) row(n)]),
+    if (on.isNotEmpty)
+      PaneSection(
+        title: 'Signed in',
+        description: intro,
+        footer: on.any((n) => n.canPing) ? const Tr('While Uplink is open, it checks every few minutes that each one still answers, and connects again by itself if one drops.') : null,
+        children: [if (on.any((n) => n.canPing && n.state == InboxState.ready)) const LinksRow(key: ValueKey('connections-check')), for (final n in on) row(n)],
+      ),
     if (off.isNotEmpty) PaneSection(title: on.isEmpty ? 'Official networks' : 'Add a connection', description: on.isEmpty ? intro : null, children: [for (final n in off) row(n)]),
     if (DiscordProfileCheck.available) const DiscordProfileCheck(),
     if (pluginRows.isNotEmpty)
@@ -2234,6 +2245,7 @@ Widget _accountCard(BuildContext context, InboxNetwork n, {required String title
         if (n.soon)
           SettingRow(icon: _icon(Lucide.info), label: 'Coming soon', hint: Text('${n.name} chats aren\'t offered yet.'), disabled: true)
         else if (n.state == InboxState.ready) ...[
+          if (n.canPing) LinkRow(n, key: ValueKey('connection-status-${n.id}')),
           SettingRow(icon: _icon(Lucide.userRound), label: n.account ?? 'Signed in', hint: Text('${n.chats.length} chat${n.chats.length == 1 ? '' : 's'}')),
           SettingRow(
             icon: _icon(Lucide.logOut),

@@ -10,6 +10,7 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
+import '../../inbox/connection_check.dart';
 import '../../inbox/helper_store.dart';
 import '../../inbox/inbox.dart';
 import '../../kit/settings_kit.dart';
@@ -118,6 +119,16 @@ class _Apps extends StatefulWidget {
 
 class _AppsState extends State<_Apps> {
   final _busy = <String>{};
+
+  @override
+  void initState() {
+    super.initState();
+    // Each tile says how its network's connection stands: asked for afresh as they come on the screen, where that is
+    // not known from a moment ago. After this frame, as it is told to them.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(ConnectionCheck.instance.checkAll());
+    });
+  }
 
   Future<void> _press(String id) async {
     if (id == androidTexts) {

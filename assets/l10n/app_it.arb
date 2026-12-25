@@ -4752,5 +4752,22 @@
   "wfdf60b5f": "ID agente",
   "wfe6c9cff": "Menzioni sepolte",
   "wff57da8a": "Pronto da riprendere",
-  "wff9139f2": "Riascolta"
+  "wff9139f2": "Riascolta",
+  "w042b6d4f": "Questo dispositivo non è su nessuna rete. Uplink si connetterà di nuovo appena lo sarà.",
+  "w190e6f84": "{name} non risponde in questo momento. Uplink continuerà a provare.",
+  "w2842b548": "Ha risposto proprio ora",
+  "w3ae4b07b": "{name} non viene aperto sul tuo telefono da molto tempo. Aprilo presto lì, altrimenti potrebbe disconnettere questo dispositivo.",
+  "w3e35b1af": "{n} di {total} con connessione",
+  "w692e3cff": "Ha risposto {n} h fa",
+  "w74367a61": "Sessione chiusa",
+  "w89a04857": "Controllato {n} h fa",
+  "w9390311f": "Controllato {n} min fa",
+  "waa302b27": "Ha risposto {n} min fa",
+  "waf6d3c10": "Controllato proprio ora",
+  "wb0d6e059": "Finché Uplink è aperto, controlla ogni pochi minuti che ogni rete risponda ancora e si riconnette da solo se una cade.",
+  "wbbfa2677": "La connessione è caduta un momento fa. Uplink si sta riconnettendo.",
+  "wcab9d533": "Non connesso: {names}",
+  "wcbdbf3ca": "Riconnessione in corso…",
+  "we0f5fd4a": "Uplink si sta connettendo a {name}.",
+  "wf2ff35f8": "Uplink non riesce a raggiungere {name} al momento. Continuerà a provare e il tuo accesso resta attivo."
 }

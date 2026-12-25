@@ -4752,5 +4752,22 @@
   "wfdf60b5f": "ID tác nhân",
   "wfe6c9cff": "Lượt nhắc bị trôi",
   "wff57da8a": "Có thể lấy lại",
-  "wff9139f2": "Phát lại"
+  "wff9139f2": "Phát lại",
+  "w042b6d4f": "Thiết bị này không có mạng. Uplink sẽ kết nối lại ngay khi có mạng.",
+  "w190e6f84": "{name} hiện không trả lời. Uplink sẽ tiếp tục thử.",
+  "w2842b548": "Vừa trả lời",
+  "w3ae4b07b": "Đã lâu {name} không được mở trên điện thoại của bạn. Hãy sớm mở ở đó, nếu không thiết bị này có thể bị đăng xuất.",
+  "w3e35b1af": "Đã kết nối {n} trên {total}",
+  "w692e3cff": "Trả lời {n} giờ trước",
+  "w74367a61": "Đã đăng xuất",
+  "w89a04857": "Đã kiểm tra {n} giờ trước",
+  "w9390311f": "Đã kiểm tra {n} phút trước",
+  "waa302b27": "Trả lời {n} phút trước",
+  "waf6d3c10": "Vừa kiểm tra",
+  "wb0d6e059": "Khi Uplink đang mở, cứ vài phút ứng dụng lại kiểm tra xem từng mạng có còn trả lời không, và tự kết nối lại nếu mạng nào bị ngắt.",
+  "wbbfa2677": "Kết nối vừa bị ngắt. Uplink đang kết nối lại.",
+  "wcab9d533": "Chưa kết nối: {names}",
+  "wcbdbf3ca": "Đang kết nối lại…",
+  "we0f5fd4a": "Uplink đang kết nối với {name}.",
+  "wf2ff35f8": "Hiện Uplink không thể kết nối tới {name}. Ứng dụng sẽ tiếp tục thử, và bạn vẫn đăng nhập."
 }

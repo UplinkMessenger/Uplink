@@ -4752,5 +4752,22 @@
   "wfdf60b5f": "ID del agente",
   "wfe6c9cff": "Menciones enterradas",
   "wff57da8a": "Listo para recuperar",
-  "wff9139f2": "Volver a oír"
+  "wff9139f2": "Volver a oír",
+  "w042b6d4f": "Este dispositivo no está en ninguna red. Uplink volverá a conectarse en cuanto lo esté.",
+  "w190e6f84": "{name} no responde en este momento. Uplink seguirá intentándolo.",
+  "w2842b548": "Respondió ahora mismo",
+  "w3ae4b07b": "Hace mucho que no se abre {name} en tu teléfono. Ábrelo allí pronto o podría cerrar la sesión de este dispositivo.",
+  "w3e35b1af": "{n} de {total} con conexión",
+  "w692e3cff": "Respondió hace {n} h",
+  "w74367a61": "Sesión cerrada",
+  "w89a04857": "Comprobado hace {n} h",
+  "w9390311f": "Comprobado hace {n} min",
+  "waa302b27": "Respondió hace {n} min",
+  "waf6d3c10": "Comprobado ahora mismo",
+  "wb0d6e059": "Mientras Uplink está abierto, comprueba cada pocos minutos que cada red sigue respondiendo y vuelve a conectarse solo si alguna se corta.",
+  "wbbfa2677": "La conexión se cortó hace un momento. Uplink se está conectando de nuevo.",
+  "wcab9d533": "Sin conexión: {names}",
+  "wcbdbf3ca": "Reconectando…",
+  "we0f5fd4a": "Uplink se está conectando a {name}.",
+  "wf2ff35f8": "Uplink no puede conectar con {name} en este momento. Seguirá intentándolo y tu sesión sigue iniciada."
 }

@@ -4752,5 +4752,22 @@
   "wfdf60b5f": "Agenten-ID",
   "wfe6c9cff": "Untergegangene Erwähnungen",
   "wff57da8a": "Kann zurückgeholt werden",
-  "wff9139f2": "Erneut abspielen"
+  "wff9139f2": "Erneut abspielen",
+  "w042b6d4f": "Dieses Gerät ist mit keinem Netzwerk verbunden. Uplink verbindet sich wieder, sobald es das ist.",
+  "w190e6f84": "{name} antwortet gerade nicht. Uplink versucht es weiter.",
+  "w2842b548": "Hat gerade geantwortet",
+  "w3ae4b07b": "{name} wurde auf deinem Telefon lange nicht geöffnet. Öffne es dort bald, sonst meldet es dieses Gerät vielleicht ab.",
+  "w3e35b1af": "{n} von {total} verbunden",
+  "w692e3cff": "Hat vor {n} Std. geantwortet",
+  "w74367a61": "Abgemeldet",
+  "w89a04857": "Vor {n} Std. geprüft",
+  "w9390311f": "Vor {n} Min. geprüft",
+  "waa302b27": "Hat vor {n} Min. geantwortet",
+  "waf6d3c10": "Gerade geprüft",
+  "wb0d6e059": "Solange Uplink geöffnet ist, prüft es alle paar Minuten, ob jedes Netzwerk noch antwortet, und verbindet sich von selbst neu, wenn eine Verbindung abbricht.",
+  "wbbfa2677": "Die Verbindung ist gerade abgebrochen. Uplink verbindet sich neu.",
+  "wcab9d533": "Nicht verbunden: {names}",
+  "wcbdbf3ca": "Verbindung wird wiederhergestellt…",
+  "we0f5fd4a": "Uplink verbindet sich mit {name}.",
+  "wf2ff35f8": "Uplink kann {name} im Moment nicht erreichen. Es versucht es weiter, und du bleibst angemeldet."
 }

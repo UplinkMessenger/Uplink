@@ -4752,5 +4752,22 @@
   "wfdf60b5f": "ID agenta",
   "wfe6c9cff": "Zagubione wzmianki",
   "wff57da8a": "Gotowe do odebrania",
-  "wff9139f2": "Posłuchaj ponownie"
+  "wff9139f2": "Posłuchaj ponownie",
+  "w042b6d4f": "To urządzenie nie jest w żadnej sieci. Uplink połączy się ponownie, gdy tylko będzie.",
+  "w190e6f84": "{name} teraz nie odpowiada. Uplink będzie nadal próbować.",
+  "w2842b548": "Odpowiedź przed chwilą",
+  "w3ae4b07b": "{name} nie był otwierany na Twoim telefonie od dawna. Otwórz go tam wkrótce, bo inaczej to urządzenie może zostać wylogowane.",
+  "w3e35b1af": "Połączono: {n} z {total}",
+  "w692e3cff": "Odpowiedź {n} godz. temu",
+  "w74367a61": "Wylogowano",
+  "w89a04857": "Sprawdzono {n} godz. temu",
+  "w9390311f": "Sprawdzono {n} min temu",
+  "waa302b27": "Odpowiedź {n} min temu",
+  "waf6d3c10": "Sprawdzono przed chwilą",
+  "wb0d6e059": "Gdy Uplink jest otwarty, co kilka minut sprawdza, czy każda sieć nadal odpowiada, i sam łączy się ponownie, jeśli któreś połączenie zostanie przerwane.",
+  "wbbfa2677": "Połączenie zostało przed chwilą przerwane. Uplink łączy się ponownie.",
+  "wcab9d533": "Nie połączono: {names}",
+  "wcbdbf3ca": "Ponowne łączenie…",
+  "we0f5fd4a": "Uplink łączy się z {name}.",
+  "wf2ff35f8": "Uplink nie może teraz połączyć się z {name}. Będzie nadal próbować, a Twoje konto pozostaje zalogowane."
 }

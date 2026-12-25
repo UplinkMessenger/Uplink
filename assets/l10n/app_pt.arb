@@ -4752,5 +4752,22 @@
   "wfdf60b5f": "ID do agente",
   "wfe6c9cff": "Menções soterradas",
   "wff57da8a": "Pronto para recuperar",
-  "wff9139f2": "Ouvir de novo"
+  "wff9139f2": "Ouvir de novo",
+  "w042b6d4f": "Este dispositivo não está em nenhuma rede. O Uplink vai se conectar de novo assim que estiver.",
+  "w190e6f84": "{name} não está respondendo agora. O Uplink continuará tentando.",
+  "w2842b548": "Respondeu agora mesmo",
+  "w3ae4b07b": "{name} não é aberto no seu telefone há muito tempo. Abra-o lá em breve, ou ele pode encerrar a sessão deste dispositivo.",
+  "w3e35b1af": "{n} de {total} com conexão",
+  "w692e3cff": "Respondeu há {n} h",
+  "w74367a61": "Sessão encerrada",
+  "w89a04857": "Verificado há {n} h",
+  "w9390311f": "Verificado há {n} min",
+  "waa302b27": "Respondeu há {n} min",
+  "waf6d3c10": "Verificado agora mesmo",
+  "wb0d6e059": "Enquanto o Uplink está aberto, ele verifica a cada poucos minutos se cada rede ainda responde e se reconecta sozinho se alguma cair.",
+  "wbbfa2677": "A conexão caiu há pouco. O Uplink está se conectando de novo.",
+  "wcab9d533": "Sem conexão: {names}",
+  "wcbdbf3ca": "Reconectando…",
+  "we0f5fd4a": "O Uplink está se conectando a {name}.",
+  "wf2ff35f8": "O Uplink não consegue acessar {name} no momento. Ele continuará tentando, e sua sessão continua aberta."
 }

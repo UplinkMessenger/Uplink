@@ -4752,5 +4752,22 @@
   "wfdf60b5f": "Ajan kimliği",
   "wfe6c9cff": "Gözden kaçan bahsetmeler",
   "wff57da8a": "Geri alınmaya hazır",
-  "wff9139f2": "Yeniden çal"
+  "wff9139f2": "Yeniden çal",
+  "w042b6d4f": "Bu cihaz bir ağa bağlı değil. Bağlandığında Uplink yeniden bağlanacak.",
+  "w190e6f84": "{name} şu anda yanıt vermiyor. Uplink denemeye devam edecek.",
+  "w2842b548": "Az önce yanıt verdi",
+  "w3ae4b07b": "{name} telefonunuzda uzun süredir açılmadı. Yakında orada açın, yoksa bu cihazın oturumunu kapatabilir.",
+  "w3e35b1af": "{total} ağdan {n} tanesi bağlı",
+  "w692e3cff": "{n} sa önce yanıt verdi",
+  "w74367a61": "Oturum kapatıldı",
+  "w89a04857": "{n} sa önce denetlendi",
+  "w9390311f": "{n} dk önce denetlendi",
+  "waa302b27": "{n} dk önce yanıt verdi",
+  "waf6d3c10": "Az önce denetlendi",
+  "wb0d6e059": "Uplink açıkken her ağın hâlâ yanıt verip vermediğini birkaç dakikada bir denetler ve biri koparsa kendiliğinden yeniden bağlanır.",
+  "wbbfa2677": "Bağlantı az önce koptu. Uplink yeniden bağlanıyor.",
+  "wcab9d533": "Bağlı değil: {names}",
+  "wcbdbf3ca": "Yeniden bağlanıyor…",
+  "we0f5fd4a": "Uplink {name} ağına bağlanıyor.",
+  "wf2ff35f8": "Uplink şu anda {name} ağına ulaşamıyor. Denemeye devam edecek ve oturumunuz açık kalacak."
 }

@@ -4752,5 +4752,22 @@
   "wfdf60b5f": "Agent-ID",
   "wfe6c9cff": "Ondergesneeuwde vermeldingen",
   "wff57da8a": "Kan worden teruggenomen",
-  "wff9139f2": "Opnieuw afspelen"
+  "wff9139f2": "Opnieuw afspelen",
+  "w042b6d4f": "Dit apparaat zit niet op een netwerk. Uplink maakt weer verbinding zodra dat wel zo is.",
+  "w190e6f84": "{name} antwoordt nu niet. Uplink blijft het proberen.",
+  "w2842b548": "Antwoordde zojuist",
+  "w3ae4b07b": "{name} is al lang niet geopend op je telefoon. Open het daar binnenkort, anders wordt dit apparaat misschien uitgelogd.",
+  "w3e35b1af": "{n} van {total} verbonden",
+  "w692e3cff": "Antwoordde {n} u geleden",
+  "w74367a61": "Uitgelogd",
+  "w89a04857": "{n} u geleden gecontroleerd",
+  "w9390311f": "{n} min geleden gecontroleerd",
+  "waa302b27": "Antwoordde {n} min geleden",
+  "waf6d3c10": "Zojuist gecontroleerd",
+  "wb0d6e059": "Zolang Uplink open is, controleert het om de paar minuten of elk netwerk nog antwoordt, en maakt het vanzelf opnieuw verbinding als er een wegvalt.",
+  "wbbfa2677": "De verbinding viel zojuist weg. Uplink maakt opnieuw verbinding.",
+  "wcab9d533": "Niet verbonden: {names}",
+  "wcbdbf3ca": "Opnieuw verbinden…",
+  "we0f5fd4a": "Uplink maakt verbinding met {name}.",
+  "wf2ff35f8": "Uplink kan {name} op dit moment niet bereiken. Het blijft het proberen en je blijft aangemeld."
 }

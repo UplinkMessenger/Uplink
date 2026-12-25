@@ -11,6 +11,7 @@ import '../app/app_seen.dart';
 import '../files/received_file.dart';
 import '../platform_info.dart';
 import 'helper_store.dart';
+import 'helper_watch.dart';
 import 'office_flutter.dart';
 import 'office_wire.dart';
 
@@ -35,6 +36,9 @@ abstract class OfficeBridge extends InboxNetwork {
   InboxStep get step => _step;
   InboxStep _step = InboxStep.none;
   String? _error;
+
+  /// What the adapter itself said was wrong with the service, last; [_error] may also be of one question asked of it.
+  String? _fault;
   @override
   String? get error => clientId.isEmpty ? 'This build has no $name app ID.' : _error ?? HelperStore.instance.error(id);
   @override
@@ -56,12 +60,35 @@ abstract class OfficeBridge extends InboxNetwork {
   final _waiting = <int, Completer<Object?>>{};
   bool _disposed = false;
   String? _folder;
+
+  /// The next start of one that stopped by itself, how many times in a row it has, and when it was last started.
+  Timer? _again;
+  int _ends = 0;
+  DateTime? _up;
+
+  /// The start under way, whoever asked for it: the person, the app, or its own after an end. [disconnect] is after none.
+  Future<void>? _starting;
   @override
-  Future<void> start(AppState app) async {
+  Future<void> start(AppState app) {
+    if (_starting case final going?) return going;
+    late final Future<void> mine;
+    return mine = _starting = _start(app).whenComplete(() {
+      if (identical(_starting, mine)) _starting = null;
+    });
+  }
+
+  int _run = 0;
+
+  Future<void> _start(AppState app) async {
     if (_child != null || _disposed) return;
+    _again?.cancel();
     _store = app;
     if (clientId.isEmpty) return;
     _error = null;
+    final run = _run;
+    // Let go of, or switched off, while the adapter was fetched and begun.
+    bool dropped() => _disposed || run != _run;
+    Process? begun;
     try {
       final path = await HelperStore.instance.locate(
         id,
@@ -69,18 +96,19 @@ abstract class OfficeBridge extends InboxNetwork {
           if (!kReleaseMode && !HelperStore.instance.offers(id)) '${Directory.current.path}/build/adapters/$id-sidecar${PlatformInfo.isWindows ? ".exe" : ""}',
         ],
       );
-      if (_disposed) return;
+      if (dropped()) return;
       if (path == null) {
         _error = HelperStore.instance.error(id) ?? '$name is unavailable in this build.';
         notifyListeners();
         return;
       }
       final child = await Process.start(path, const []);
-      if (_disposed) {
+      if (dropped()) {
         child.kill();
         return;
       }
-      _child = child;
+      _child = begun = child;
+      _up = DateTime.now();
       child.stderr.drain<void>();
       child.stdout
           .transform(utf8.decoder)
@@ -113,9 +141,10 @@ abstract class OfficeBridge extends InboxNetwork {
         if (_folder != null) 'folder': _folder,
         'visible': AppSeen.now.value,
       }).timeout(const Duration(seconds: 10));
-      if (version != OfficeWire.version) _close(failed: true);
+      // One that ended meanwhile has been seen to by then.
+      if (version != OfficeWire.version && _child == child) _close(failed: true);
     } catch (_) {
-      _close(failed: true);
+      if (!dropped() && _child == begun) _close(failed: true);
     }
   }
 
@@ -130,13 +159,18 @@ abstract class OfficeBridge extends InboxNetwork {
         completer?.completeError(StateError('The $name request failed.'));
       } else {
         completer?.complete(event['result']);
+        // One question went wrong, and one since has not.
+        if (_error == _askFailed) {
+          _error = _fault;
+          notifyListeners();
+        }
       }
     } else {
       _state = InboxState.values.byName(event['state']);
       _step = InboxStep.values.byName(event['step']);
       _account = event['account'];
       portableAccountId = event['identity'];
-      _error = event['error'];
+      _error = _fault = event['error'];
       final c = event['code'];
       code = c == null ? null : TeamsCode(user: c['user'], page: c['page'], until: DateTime.fromMillisecondsSinceEpoch(c['until']));
       if (event['chats'] != null) {
@@ -156,6 +190,31 @@ abstract class OfficeBridge extends InboxNetwork {
     }
   }
 
+  String get _askFailed => 'Could not complete the request to $name.';
+
+  /// Whether the adapter still hears what it is told: one that hangs says nothing, and looks as well as ever.
+  Future<bool> _hears() async {
+    final child = _child;
+    if (child == null) return false;
+    final key = ++_serial;
+    final pending = _waiting[key] = Completer<Object?>();
+    try {
+      child.stdin.writeln(jsonEncode({'id': key, 'op': 'visible', 'visible': AppSeen.now.value}));
+      await pending.future.timeout(hangs);
+    } on TimeoutException {
+      return false;
+    } catch (_) {
+      // An answer all the same, unless it ended.
+    } finally {
+      _waiting.remove(key);
+    }
+    return _child == child;
+  }
+
+  /// How long the adapter has to say that it heard; a test's own.
+  @visibleForTesting
+  static Duration hangs = const Duration(seconds: 20);
+
   Future<Object?> _ask(String op, [Map<String, Object?> args = const {}]) async {
     final child = _child;
     if (child == null) {
@@ -172,7 +231,7 @@ abstract class OfficeBridge extends InboxNetwork {
     } catch (_) {
       if (op == 'send' || op == 'reply') sendFailed();
       if (_child == child) {
-        _error = 'Could not complete the request to $name.';
+        _error = _askFailed;
         notifyListeners();
       }
       return null;
@@ -245,8 +304,40 @@ abstract class OfficeBridge extends InboxNetwork {
     (_store ?? listStore)?.set(_key, '');
   }
 
-  void disconnect() => _close();
+  // --- whether the service still answers (lib/inbox/connection_check.dart) -------------------------------------------
+
+  @override
+  bool get canPing => true;
+
+  /// The adapter asks the service for the chats every half minute (every three with the app put away) and says when that
+  /// fails, so having said nothing it was answered. One that no longer hears is ended, and started again. Where the
+  /// person asks, the newest chat is asked for.
+  @override
+  Future<LinkAnswer?> ping({bool now = false}) async {
+    final child = _child;
+    if (child == null) throw StateError('$name isn\'t running');
+    if (!await _hears()) {
+      if (_child == child) _close(failed: true);
+      throw StateError('$name isn\'t running');
+    }
+    final asked = DateTime.now();
+    final one = _chats.firstOrNull;
+    if (now && one != null) await load(one.id);
+    final well = _state == InboxState.ready && _fault == null;
+    // It has no connection of its own to lose: each question is one, so what may be missing is the answer.
+    return LinkAnswer(connected: true, answered: well, heard: well ? DateTime.now() : null, took: well && now && one != null ? DateTime.now().difference(asked) : null);
+  }
+
+  void disconnect() {
+    _run++;
+    _starting = null;
+    _close();
+  }
+
   void _close({bool failed = false}) {
+    _again?.cancel();
+    _again = null;
+    if (failed) _startLater();
     AppSeen.now.removeListener(_visible);
     final child = _child;
     _child = null;
@@ -262,8 +353,22 @@ abstract class OfficeBridge extends InboxNetwork {
     _chats = const [];
     _messages.clear();
     _faces.clear();
+    _fault = null;
     _error = failed ? 'The $name adapter stopped. Reconnect to try again.' : null;
     if (!_disposed) notifyListeners();
+  }
+
+  /// One that stopped by itself is started again, later each time, where it is switched on and was signed in to: its
+  /// chats were gone until the person switched it off and on.
+  void _startLater() {
+    final up = _up, store = _store;
+    _up = null;
+    if (up != null && DateTime.now().difference(up) >= HelperWatch.stands) _ends = 0;
+    bool wanted() => !_disposed && store != null && store.choice('inbox_on_$id', '') == 'on' && store.choice(_key, '').isNotEmpty;
+    if (!wanted()) return;
+    _again = Timer(HelperWatch.waitAfter(++_ends), () {
+      if (wanted()) unawaited(start(store!));
+    });
   }
 
   @override
