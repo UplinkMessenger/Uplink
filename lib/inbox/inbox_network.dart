@@ -469,6 +469,26 @@ abstract class InboxNetwork extends ChangeNotifier {
     setLocal('blocked', chatId, on);
   }
 
+  /// Makes Uplink's list the network's own as it is now, [there]: each blocked person with their name. [whole]: whether
+  /// it says all of them.
+  ///
+  /// One who isn't in it is unblocked only where the network had them in it before, as this device saw: then they were
+  /// unblocked in the network's own app. A device that has only now signed in may be told of nobody yet, and took
+  /// everyone out of Uplink's list; that list is the account's, and they were unblocked on its other devices too.
+  @protected
+  void takeBlocked(Map<String, String> there, {bool whole = true}) {
+    final key = 'inbox_${id}_blocked_seen';
+    final seen = {for (final s in (listStore?.choice(key, '') ?? '').split('\u001f')) if (s.isNotEmpty) s};
+    if (whole) {
+      for (final id in localList('blocked')) {
+        if (!there.containsKey(id) && seen.contains(id)) keepBlocked(id, on: false);
+      }
+    }
+    there.forEach((id, name) => keepBlocked(id, name: name));
+    listStore?.keep(key, (whole ? there.keys : {...seen, ...there.keys}).join('\u001f'));
+    notifyListeners();
+  }
+
   /// Brings the network's own blocked list into Uplink's (someone blocked in the network's app shows here too). Nothing
   /// where the network keeps none.
   Future<void> refreshBlocked() async {}

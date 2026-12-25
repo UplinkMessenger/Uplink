@@ -1016,11 +1016,7 @@ class WhatsApp extends InboxNetwork with HelperWatch {
       return;
     }
     final there = {for (final p in list) '${(p as Map)['jid']}': '${p['name'] ?? ''}'.trim().isEmpty ? '${p['number'] ?? ''}' : '${p['name']}'};
-    for (final id in localList('blocked')) {
-      if (!there.containsKey(id)) keepBlocked(id, on: false);
-    }
-    there.forEach((id, name) => keepBlocked(id, name: name));
-    notifyListeners();
+    takeBlocked(there);
   }
 
   /// Gone from here only: the chat stays in WhatsApp on the phone.

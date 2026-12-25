@@ -149,17 +149,28 @@ void main() {
 
   group('blocks and groups', () {
     test('the block list is made the same as WhatsApp\'s: those it has are added by name, those it hasn\'t are taken off', () async {
-      w.keepBlocked(sam, name: 'Sam');
-      helper.answer = (r) => r['op'] == 'blocked'
-          ? [
-              {'jid': jo, 'name': 'Jo Park'},
-              {'jid': '15550222@s.whatsapp.net', 'name': '', 'number': '+15550222'},
-            ]
-          : null;
+      var there = [
+        {'jid': jo, 'name': 'Jo Park'},
+        {'jid': sam, 'name': 'Sam'},
+      ];
+      helper.answer = (r) => r['op'] == 'blocked' ? there : null;
+      await w.refreshBlocked();
+      expect(w.isBlocked(sam), isTrue);
+      there = [
+        {'jid': jo, 'name': 'Jo Park'},
+        {'jid': '15550222@s.whatsapp.net', 'name': '', 'number': '+15550222'},
+      ];
       await w.refreshBlocked();
       expect({for (final p in w.blockedPeople) p.id: p.name}, {jo: 'Jo Park', '15550222@s.whatsapp.net': '+15550222'});
       expect(w.isBlocked(sam), isFalse);
       expect(w.isBlocked(jo), isTrue);
+    });
+
+    test('one blocked on another device stays blocked where WhatsApp has yet to say so: a list that never had them unblocks nobody', () async {
+      w.keepBlocked(sam, name: 'Sam');
+      helper.answer = (r) => r['op'] == 'blocked' ? [] : null;
+      await w.refreshBlocked();
+      expect(w.isBlocked(sam), isTrue);
     });
 
     test('a group\'s drawer is read from the helper, and a person\'s chat has none', () async {

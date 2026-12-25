@@ -1111,11 +1111,7 @@ class Signal extends InboxNetwork with HelperWatch {
       return;
     }
     final there = {for (final p in list) '${(p as Map)['aci']}': '${p['name'] ?? ''}'.trim().isEmpty ? '${p['number'] ?? ''}' : '${p['name']}'};
-    for (final id in localList('blocked')) {
-      if (!there.containsKey(id)) keepBlocked(id, on: false);
-    }
-    there.forEach((id, name) => keepBlocked(id, name: name));
-    notifyListeners();
+    takeBlocked(there);
   }
 
   /// Gone from here: Signal keeps no conversations on its servers to delete.

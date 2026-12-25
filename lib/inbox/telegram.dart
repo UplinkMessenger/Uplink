@@ -924,12 +924,7 @@ class Telegram extends InboxNetwork {
       if (user is num) there['${user.toInt()}'] = _users[user.toInt()] ?? '${_chatsById[user.toInt()]?['title'] ?? ''}';
     }
     // Only a full list says who is no longer blocked: past a hundred, the ones beyond are left as Uplink has them.
-    final whole = ((r['total_count'] as num?) ?? 0) <= there.length;
-    for (final id in localList('blocked')) {
-      if (whole && !there.containsKey(id)) keepBlocked(id, on: false);
-    }
-    there.forEach((id, name) => keepBlocked(id, name: name));
-    notifyListeners();
+    takeBlocked(there, whole: ((r['total_count'] as num?) ?? 0) <= there.length);
   }
 
   /// Deleted for this account, as Telegram's Delete chat does: a group is left first, then its history goes.
