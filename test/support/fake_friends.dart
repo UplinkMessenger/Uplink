@@ -10,7 +10,7 @@ import 'package:ghost_messaging/net/switchboard.dart';
 import 'package:ghost_messaging/sms.dart';
 
 // A stand-in for what Friends stands on (lib/friends/friends.dart, FriendsPort): the routes and the phone of one
-// install, with what it sends handed to another's. For test/friends_test.dart and the screens' pictures.
+// install, with what it sends handed to another's. For test/friends/friends_test.dart and the screens' pictures.
 
 /// What was sent: to the address the peer was held under ([to]) and to whom by name ([id]).
 typedef Sent = ({String to, String id, Envelope envelope, bool metered, bool sealed, Set<String>? only});

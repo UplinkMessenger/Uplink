@@ -18,15 +18,17 @@ Android's "Remove animations". The other person sees an effect only if their own
 A sheet is a square picture named for its effect (`balloons.png`) with about twelve sprites on a clear background:
 ghost characters in the top row, props under them.
 
-    python3 tool/generators/effect_sprites.py ~/Desktop/ghost_messages_assets
+The sheets and the scripts that cut them are in [UplinkMessenger/design](https://github.com/UplinkMessenger/design), which writes into a checkout of the app. There,
 
-keeps each sheet in `tool/art/effects/` (a WebP that loses nothing drawn, with the background remover's faint halo
-cleared, a quarter of the PNG's weight) and cuts it into `assets/effects/<effect>-h1.webp…` (characters, 300 px) and
+    python3 generators/effect_sprites.py ~/Desktop/ghost_messages_assets
+
+keeps each sheet in `art/effects/` (a WebP that loses nothing drawn, with the background remover's faint halo
+cleared, a quarter of the PNG's weight) and cuts it into the app's `assets/effects/<effect>-h1.webp…` (characters, 300 px) and
 `<effect>-p1.webp…` (props, 200 px). The cutting goes by shape: what is solid is gathered into pieces that touch,
 small pieces near a large one join it (a ghost and the dashes drawn round it), parts of a like size in one place of
 the sheet's four-by-three are one sprite (three sound waves), and a speck on its own is dropped. A neighbour's corner
 inside a sprite's box is masked out. `build/effect-sprites/<effect>.png` shows every cut, to look over after a run.
-With no folder named, the sheets already in `tool/art/effects/` are cut again. A character that moves (below) gets no
+With no folder named, the sheets already in `art/effects/` are cut again. A character that moves (below) gets no
 still: the app would never show it.
 
 ### The characters, moving
@@ -36,7 +38,7 @@ Each character uses a six-frame animation strip.
 down, on a clear background. `r1c<n>` is the character's place on the effect's still sheet, which is cut as
 `<effect>-h<n>.webp`.
 
-    python3 tool/generators/effect_anims.py ~/Desktop/Animated
+    python3 generators/effect_anims.py ~/Desktop/Animated
 
 finds each drawing by its shape (`effect_sprites.cut_grid`) and lays the six side by side as they stood in their
 places: `assets/effects/<effect>-a<n>.webp`, with a picture of each strip in `build/effect-anims/` to look over. As
@@ -119,5 +121,5 @@ generate.
 
 In `lib/effects.dart`: a name in `ScreenEffect`, its words in `_phrases` and its emoji in `_emoji`, a length in
 `_durations`, and something to draw until its overlay exists (a row in `_flights` is enough for one made of emoji).
-`test/effects_test.dart` holds the triggers, and `test/screens_test.dart` draws a frame of each into
+`test/chat/effects_test.dart` holds the triggers, and `test/screens_test.dart` draws a frame of each into
 `test/shots/6-effect-*.png`.

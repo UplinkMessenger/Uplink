@@ -15,7 +15,7 @@ import 'package:flutter/services.dart' show FilteringTextInputFormatter, TextInp
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import '../boned.dart';
+import '../common/boned.dart';
 import '../../art/app_icon.dart';
 import '../../kit/settings_kit.dart';
 import '../../l10n/words.dart';
@@ -25,8 +25,8 @@ import '../../stardust/stardust_chain.dart';
 import '../../stardust/stardust_voucher.dart';
 import '../../wallet/chains.dart';
 import '../../wallet/wallet.dart';
-import '../common.dart';
-import '../network.dart' show dayWords;
+import '../common/common.dart';
+import '../network/network.dart' show dayWords;
 import 'own_approve.dart';
 import 'stardust_links.dart';
 

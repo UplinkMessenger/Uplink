@@ -14,8 +14,8 @@
 /// ([MessageFormat.parse]'s `keep`) are whole: no marker is read inside one, and they keep working inside formatting.
 /// A backslash before a marker writes the marker itself.
 ///
-/// Nothing here draws anything: LinkedText (lib/ui/thread.dart) draws the words with it, and MarkdownController
-/// (lib/ui/markdown_field.dart) dims the markers in the composer.
+/// Nothing here draws anything: LinkedText (lib/ui/chat/thread.dart) draws the words with it, and MarkdownController
+/// (lib/ui/chat/markdown_field.dart) dims the markers in the composer.
 library;
 
 import '../links.dart';

@@ -24,7 +24,7 @@ design below, and §6 what a deploy needs.
   tab (lib/plugins/spam.dart) is for texts and other networks' chats, judged on the phone.
 - **Reactions.** In a chat by username they are texts ("Loved “…”", lib/chat/reactions.dart) folded onto their message; in
   a circle space they are `{"t":"react"}` packets, sealed and signed (lib/voice/hangout.dart). The menu is
-  lib/ui/message_popover.dart (long press) and lib/ui/message_hover_bar.dart (a computer's mouse).
+  lib/ui/chat/message_popover.dart (long press) and lib/ui/chat/message_hover_bar.dart (a computer's mouse).
 
 ## 1. Tips
 
@@ -111,7 +111,7 @@ Recommended: no fee from Uplink on either while on testnet (Matt chose 5%: see h
 
 - (As planned; §5 has where it went.) App: lib/stardust/stardust_tips.dart (tip spend, receipts asked of the relay, the badge's sums),
   lib/stardust/pay_to_dm.dart (price, paid requests, answer and keep), lib/ui/tip_sheet.dart, the badge beside
-  reactions in lib/ui/thread.dart and lib/ui/hangout_screen.dart, the paid request's line in the chat, the setting.
+  reactions in lib/ui/chat/thread.dart and lib/ui/calls/hangout_screen.dart, the paid request's line in the chat, the setting.
 - Relay: kinds `tip` and `dm` in services/relay/lib/stardust_v2.dart's StardustKindsOf; tip receipts and the dm holds in a
   new services/relay/lib/stardust_tips.dart; the routes under `/stardust`.
 - No contract for now (B). D would be a new `StardustV3`/`DmEscrow` with its own review, after the contracts move.
@@ -149,15 +149,15 @@ whole to the wallet it came from.
   snapshot, crash-truncated EOF tails repaired on load while interior corruption fails closed, and compacted on
   expiry), and DM prices in `stardust_hold_prices.json`. Legacy single-file `stardust_hold.json` archives are loaded
   and migrated automatically. Tests: services/relay/test/stardust_hold_test.dart.
-- **Tips in a chat by username** (lib/stardust/tips.dart, lib/ui/tips_ui.dart, lib/ui/thread.dart): "Tip stardust" in
+- **Tips in a chat by username** (lib/stardust/tips.dart, lib/ui/wallet/tips_ui.dart, lib/ui/chat/thread.dart): "Tip stardust" in
   the message's menu opens the Tip page (5, 25, 100, 500 or another amount, and what reaches them after the 5%). Once
   paid, a line `Tipped ✦25 to “…” · tip <id>` is sent and folded onto the message as reactions are. A DM's messages have
   no shared id, so its badge is confirmed **by tip id** (`?id=`): the relay must say the tip was paid from the one who
   sent the line to the message's writer, or it adds nothing.
-- **Tips in circle spaces** (lib/voice/hangout.dart, lib/ui/hangout_screen.dart): a `{"t":"tip"}` packet kept by the
+- **Tips in circle spaces** (lib/voice/hangout.dart, lib/ui/calls/hangout_screen.dart): a `{"t":"tip"}` packet kept by the
   relay like a reaction, confirmed the same way.
-- **Pay to DM me** (lib/stardust/pay_to_dm.dart, lib/friends/buddies.dart, lib/ui/username_friends.dart,
-  lib/ui/add_friend_drawer.dart, Settings › Privacy › Pay to DM me in lib/ui/tips_ui.dart): the add-friend drawer shows
+- **Pay to DM me** (lib/stardust/pay_to_dm.dart, lib/friends/buddies.dart, lib/ui/people/username_friends.dart,
+  lib/ui/people/add_friend_drawer.dart, Settings › Privacy › Pay to DM me in lib/ui/wallet/tips_ui.dart): the add-friend drawer shows
   someone's price under them with "Pay {n}"; the request then carries the payment's id (`pay`). The receiver's app asks
   the relay of it, and a request whose payment the relay holds, from its sender to this account, is drawn at the top
   of Messages under "Paid to reach you" with Block and Accept, and left out of Contacts › Requests. Accept or Decline

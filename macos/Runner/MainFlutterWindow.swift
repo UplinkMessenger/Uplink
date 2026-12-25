@@ -15,7 +15,7 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
   private var dropTarget = false
 
   /// Pasting a picture into a message field: the Edit menu's Paste holds ⌘V, and macOS gives a menu's key to the menu
-  /// before the app sees it, so the field's own picture paste (lib/ui/paste_images.dart) never ran and only words
+  /// before the app sees it, so the field's own picture paste (lib/ui/chat/paste_images.dart) never ran and only words
   /// came in. This looks at ⌘V first:
   /// while a message field says it has the cursor ([pasteTarget]) and the clipboard holds a picture, the picture goes to
   /// that field and the key goes no further; otherwise the key goes on to the menu as ever.
@@ -40,9 +40,9 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
     self.title = "Uplink"
     // The window draws edge to edge: no title strip of the Mac's own above the app. Each page's header is the top
     // bar, in the theme's colours, with the three buttons folded down into it and the window dragged by it.
-    // The app says how tall its header is and whether its look is dark (lib/ui/window_chrome.dart).
+    // The app says how tall its header is and whether its look is dark (lib/ui/shell/window_chrome.dart).
     // With ownTopBar off, the Mac's own title bar is back, above the app, with the three buttons where the Mac puts
-    // them: black, as before the app's own top bar (lib/ui/window_chrome.dart
+    // them: black, as before the app's own top bar (lib/ui/shell/window_chrome.dart
     // MacChrome.own says the same to the app).
     if MainFlutterWindow.ownTopBar {
       self.styleMask.insert(.fullSizeContentView)
@@ -108,7 +108,7 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
           result(true)
         }
       case "title":
-        // What the app's title strip names (lib/ui/window_title.dart: the circle or conversation that is open): the
+        // What the app's title strip names (lib/ui/shell/window_title.dart: the circle or conversation that is open): the
         // window's own title too, which is not drawn but is what the Window menu and Mission Control call it.
         self.title = (call.arguments as? String) ?? "Uplink"
         result(nil)

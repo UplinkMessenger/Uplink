@@ -1,6 +1,6 @@
 # Assets
 
-Files the app carries. Each folder is listed in [pubspec.yaml](../pubspec.yaml), and a file in one that isn't listed doesn't ship. Most pictures and sounds are made by a script in [tool/generators](../tool/generators/), so change the script rather than the file.
+Files the app carries. Each folder is listed in [pubspec.yaml](../pubspec.yaml), and a file in one that isn't listed doesn't ship. Most pictures and sounds are made by a script in [UplinkMessenger/design](https://github.com/UplinkMessenger/design) from artwork kept there, so change them there rather than here.
 
 | Folder | What it holds |
 | --- | --- |

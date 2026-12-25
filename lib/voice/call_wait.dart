@@ -4,7 +4,7 @@
 /// slowly: docs/performance-audit.md), the call's own room, and then a way through to each person. Until now the call
 /// stood on the screen through all of them looking as it does once connected, with nobody in it.
 ///
-/// [CallWait.of] reads it from the call as it stands; lib/ui/connecting_banner.dart draws it.
+/// [CallWait.of] reads it from the call as it stands; lib/ui/network/connecting_banner.dart draws it.
 library;
 
 import 'package:flutter/foundation.dart';

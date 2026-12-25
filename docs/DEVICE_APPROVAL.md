@@ -155,8 +155,8 @@ their password is known.
 - Relay: branch `device-approval` of uplink-relay (on b8b5bb6; relay main has moved since and it needs rebasing):
   `services/relay/lib/accounts.dart`, `services/relay/lib/hub.dart`, `services/relay/test/approval_test.dart`, `services/relay/test/one_network_test.dart`.
 - App: branch `device-approval`: `lib/account/account.dart` (signInWithPassword, asks, answerAsk, answered),
-  `lib/ui/account_screens.dart` (the wait on the sign-in screen), `lib/ui/sign_in_asks.dart` (the sheet),
-  `test/account_approval_test.dart`, `test/sign_in_asks_test.dart`. Its tests run against the relay's branch: the
+  `lib/ui/account/account_screens.dart` (the wait on the sign-in screen), `lib/ui/inbox/sign_in_asks.dart` (the sheet),
+  `test/account/account_approval_test.dart`, `test/ui/inbox/sign_in_asks_test.dart`. Its tests run against the relay's branch: the
   `relay` submodule's pointer is not moved by this branch, since the relay's commit is not pushed.
 - Extension: branch `device-approval` of uplink-keys-extension: it waits and shows the code; every password
   sign-in is under one identity for the browser session, since the approval is for the identity that asked.

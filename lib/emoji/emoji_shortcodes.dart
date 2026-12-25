@@ -7,7 +7,7 @@
 ///
 /// The names are the shortcodes in assets/emoji/emoji.tsv (emojibase-data, MIT; lib/emoji/emoji_data.dart reads it), the
 /// Slack and GitHub names among them: joy, heart, thumbsup and +1, fire, sob, tada, 100, ok_hand and the rest. Nothing
-/// here draws anything: lib/ui/emoji_suggestions.dart puts it on the composer.
+/// here draws anything: lib/ui/chat/emoji_suggestions.dart puts it on the composer.
 library;
 
 import 'package:flutter/services.dart' show TextEditingValue, TextSelection, TextRange;

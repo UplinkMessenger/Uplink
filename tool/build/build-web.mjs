@@ -23,7 +23,7 @@
  *   node tool/web/e2e.mjs                               two people using it, in Chromium and WebKit
  *
  * WHAT IT DOES
- *   1. Holds the page in web/ to what it must say (`flutter test test/web_build_test.dart`: its policy, its files,
+ *   1. Holds the page in web/ to what it must say (`flutter test test/web/web_build_test.dart`: its policy, its files,
  *      app.satellite.im's headers, the pin of the Argon2id it carries). Not one of the release guards: a
  *      phone's or a computer's release doesn't wait on the web page (tool/lib/guards.mjs).
  *   2. Holds web/argon2id.js, as committed, to test/vectors/argon2id.json, every time (tool/web/check-argon2.mjs); and
@@ -94,8 +94,8 @@ if (hub && !goodHub(hub)) fail(`--hub is a wss:// address with a path (or ws:// 
 if (forApp && args.includes('--skip-tests')) {
   console.log('Skipping the Flutter web page test by request.');
 } else {
-  const pageTest = spawnSync('flutter', ['test', 'test/web_build_test.dart'], { cwd: ROOT, stdio: 'inherit' });
-  if (pageTest.status !== 0) fail('test/web_build_test.dart failed: the page in web/, or the app\'s block, is not what it must be. Nothing was built.');
+  const pageTest = spawnSync('flutter', ['test', 'test/web/web_build_test.dart'], { cwd: ROOT, stdio: 'inherit' });
+  if (pageTest.status !== 0) fail('test/web/web_build_test.dart failed: the page in web/, or the app\'s block, is not what it must be. Nothing was built.');
 }
 
 // 2. The one file of JavaScript the app carries beside itself.

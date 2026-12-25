@@ -17,10 +17,10 @@ that section without repainting other subjects in different colors.
 ## Where the work happens
 
 1. [ChatMapData](../../lib/topics/chat_map_data.dart) separates message text from events and file previews. Blocked speech stays out of the model input and fallback excerpts.
-2. [ChatTopics](../../lib/topics/chat_topics.dart) builds sections before any model calls. Recent sections with the same dominant repeated word share a group. A tie requires the same set of leading words. A one-message section can match by its full set of significant words. The [rail](../../lib/ui/chat_rail.dart) remembers colors for the current chat while openings stay loaded. The eight colors repeat in longer histories.
+2. [ChatTopics](../../lib/topics/chat_topics.dart) builds sections before any model calls. Recent sections with the same dominant repeated word share a group. A tie requires the same set of leading words. A one-message section can match by its full set of significant words. The [rail](../../lib/ui/chat/chat_rail.dart) remembers colors for the current chat while openings stay loaded. The eight colors repeat in longer histories.
 3. The open chat considers whole sections in the latest 400 messages. Background preparation uses the newest 20. Each request needs four spoken messages or at least two with 300 characters of transcript. Each body gets up to 900 graphemes from a shared 3,200-grapheme budget, plus separators and speaker labels. A long message can still lose details in the middle.
 4. [LocalAi](../../lib/local_ai.dart) routes the transcript to the selected on-device model. Qwen and Apple receive the [map instructions](../../lib/ai/summary_prompt.dart). Android's system summarizer receives the transcript alone. All three use the same answer checks. Dashboard summaries retain their own prompt.
-5. The [map cache](../../lib/topics/chat_map_store.dart) keys a summary by version, model, chat and exact input. Version 3 regenerates earlier summaries on demand. Fold membership and bookmarks use separate keys. The [outline and folded row](../../lib/ui/chat_rail_topics.dart) use the same excerpts when there is no accepted answer.
+5. The [map cache](../../lib/topics/chat_map_store.dart) keys a summary by version, model, chat and exact input. Version 3 regenerates earlier summaries on demand. Fold membership and bookmarks use separate keys. The [outline and folded row](../../lib/ui/chat/chat_rail_topics.dart) use the same excerpts when there is no accepted answer.
 
 ## Local model check
 
@@ -38,10 +38,10 @@ Six generated summaries passed the checks and five sections used excerpts. Passi
 
 ## Regression coverage
 
-- [Section and recap tests](../../test/chat_topics_test.dart) cover boundaries, filtered speech, long corrections, invented details, attribution and final conditions.
-- [Rail tests](../../test/chat_rail_test.dart) hold four answers, release them one at a time with identical wording and a missing result, then load older history. The original section colors must survive each step.
-- [Prompt tests](../../test/qwen_test.dart) exercise reactions and separate map and dashboard instructions.
-- [Linked chat tests](../../test/merged_chats_test.dart) check spacing, circle opacity, switching the active send service and both text directions. The name badge follows the send destination. Each historical message run retains its source service.
+- [Section and recap tests](../../test/topics/chat_topics_test.dart) cover boundaries, filtered speech, long corrections, invented details, attribution and final conditions.
+- [Rail tests](../../test/ui/chat/chat_rail_test.dart) hold four answers, release them one at a time with identical wording and a missing result, then load older history. The original section colors must survive each step.
+- [Prompt tests](../../test/ai/qwen_test.dart) exercise reactions and separate map and dashboard instructions.
+- [Linked chat tests](../../test/inbox/merged_chats_test.dart) check spacing, circle opacity, switching the active send service and both text directions. The name badge follows the send destination. Each historical message run retains its source service.
 
 ## Optional summary quality and phone delivery
 
@@ -51,4 +51,4 @@ In **Settings → Messages → Summary quality**, **Standard** follows the curre
 
 **Use desktop summaries** starts on for phones. Existing summary switches still apply. A phone can use a result with no local model if its speaker labels and message text match the desktop input. Missing history, edits, different contact names and different section boundaries can prevent a match. Unmatched chats retain local generation or excerpts. A phone with a larger selected Qwen model keeps its own work. Turning off sending stops future batches and clears pending work. Turning off receiving clears the imported cache on that phone.
 
-The [sync tests](../../test/summary_sync_test.dart) cover retries, duplicate packets, account checks, stale results and a phone without a model. The [room integration test](../../test/own_room_test.dart) uses a local WebSocket relay to verify that a later device receives a sealed batch without a chat notification. The [model tests](../../test/qwen_download_test.dart) cover saved choices, switching back, deletion and failed downloads.
+The [sync tests](../../test/ai/summary_sync_test.dart) cover retries, duplicate packets, account checks, stale results and a phone without a model. The [room integration test](../../test/net/own_room_test.dart) uses a local WebSocket relay to verify that a later device receives a sealed batch without a chat notification. The [model tests](../../test/ai/qwen_download_test.dart) cover saved choices, switching back, deletion and failed downloads.

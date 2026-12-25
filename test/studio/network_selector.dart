@@ -5,9 +5,9 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/plugins/ui.dart';
-import 'package:ghost_messaging/ui/inbox_selector.dart';
-import 'package:ghost_messaging/ui/nav_bar.dart' show HoverTip;
-import 'package:ghost_messaging/ui/shell.dart';
+import 'package:ghost_messaging/ui/inbox/inbox_selector.dart';
+import 'package:ghost_messaging/ui/shell/nav_bar.dart' show HoverTip;
+import 'package:ghost_messaging/ui/shell/shell.dart';
 
 const selectorScene = 'Network selector';
 const _paper = Color(0xff101010), _track = Color(0xff1b1b1d), _edge = Color(0xff303033);

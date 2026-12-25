@@ -2,7 +2,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/desktop/ui/launch_splash.dart';
-import 'package:ghost_messaging/ui/shell.dart';
+import 'package:ghost_messaging/ui/shell/shell.dart';
 
 import '../studio/fixtures.dart';
 import 'film.dart';

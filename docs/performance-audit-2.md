@@ -32,7 +32,7 @@ had joined by tapping Lounge.
 
 ### 1. The relay status check leaves connections open for good when a relay is slow to answer (proven)
 
-**Fixed 2026-12-11** (Matt: "Fix 1 to 3"; `test/official_relays_io_test.dart`, on branch `perf-audit`): the check
+**Fixed 2026-12-11** (Matt: "Fix 1 to 3"; `test/net/official_relays_io_test.dart`, on branch `perf-audit`): the check
 speaks to each relay over a socket it holds itself (`askMeshDirect`, no `HttpClient`), so the TCP socket is closed
 whatever became of the TLS over it; one isolate a round where there were twenty; and the relays are asked every two
 minutes, every 20 seconds only while the web of relays is open (`OfficialRelays.closely`), and not while the window
@@ -42,7 +42,7 @@ in the heap: none more of `_HttpClient`, `_RawSecureSocket` or `_NativeSocket` a
 each round left twenty of each. The same fault was
 in every HTTPS request the app makes that times out mid-handshake (`Tunnel.connect`, `SecureSocket.startConnect`),
 and in those through Tor, a hop or the VPN, whose cancelling did nothing at all: **fixed too** on branch `e2e-suite`
-(`lib/net/tunnel/give_up.dart`, `test/tunnel_test.dart`), where giving up closes the connection however far it has
+(`lib/net/tunnel/give_up.dart`, `test/net/tunnel_test.dart`), where giving up closes the connection however far it has
 come. The app's own updates go by dart:io's plain client (`directClient`), a request now and then, and are as before.
 
 
@@ -73,12 +73,12 @@ check far less often than every 20 seconds once the pill has its answer, and non
 
 ### 2. Every message that arrives rebuilds every screen that listens to voice (proven)
 
-**Fixed 2026-12-12** (`test/perf_rooms_test.dart`). A room tells its words (messages, edits, deletions,
+**Fixed 2026-12-12** (`test/voice/perf_rooms_test.dart`). A room tells its words (messages, edits, deletions,
 reactions, votes, files on their way) apart from the rest of it: `HangoutRoom.shape` is told of everything else, and
 `Voice.people` of every room's. Anything not known to be only words still tells both, so a screen that follows the
 shape can miss nothing but words. Each part of the window now listens to what it shows: the members' list, the
 composer, the space's page and the shell to the shapes; a ring on the rail, the conversation list and the circle's
-list to Voice, drawing again only where a count or a last line of theirs is another (`lib/ui/watched.dart`). In the
+list to Voice, drawing again only where a count or a last line of theirs is another (`lib/ui/calls/watched.dart`). In the
 chat and in the circle's list a row is kept while what it draws is the same (`DrawnFor`). What arrives in the chat
 on the screen is marked read at once, not a frame later, which had drawn all of it twice.
 
@@ -95,7 +95,7 @@ circle's list 76 (its space's row, for the last line); the rail, the members, th
 are none. On Home it is the circle's ring. Not measured again: the installed app's frame times with these in it. The
 figures below and the first fix's are as they were measured then.
 
-**Partly fixed 2026-12-11** (`test/space_history_test.dart`): `Voice.shape` says everything Voice says but a
+**Partly fixed 2026-12-11** (`test/voice/space_history_test.dart`): `Voice.shape` says everything Voice says but a
 room's own news and what is read, and what follows a call and reads nothing of a room listens there (the call's
 cards, its floating picture and picture-in-picture, the island, the shell, the remote control and its timer, the
 invite banner, the headset line): four of the thirteen places that began a rebuild at each message no longer do.
@@ -140,7 +140,7 @@ that changed; the history is saved a moment after the last message, not at each.
 
 ### 3. In a call the window rebuilds 60 times a second, alone and silent (proven)
 
-**Fixed 2026-12-11** (`test/perf_rebuilds_test.dart`): the beat (the island's bars, the banner's dot) runs only
+**Fixed 2026-12-11** (`test/voice/perf_rebuilds_test.dart`): the beat (the island's bars, the banner's dot) runs only
 while a voice in the call is above talking and settles 0.9 s after the last; the bars are painted from it
 (`_CallBarsPainter`), not built. In Lounge alone, 20 seconds: no ticker running once connected, 239 frames where
 there were 1,200, and 176 of those the connecting spinner's first three seconds. What a silent call still does:
@@ -163,13 +163,13 @@ call left open), finding 2 (the live suite's accounts talking in Break Uplink) o
 footprint was about 700 MB. The test app shows none of it at rest (below), so the next step is to look at that
 window when it happens.
 
-**Very probably explained, and fixed on branch `island-plate-rest` 2026-12-12** (`test/ion_name_test.dart`,
-`test/profile_island_test.dart`; Matt: "Still until you point at it"). 0.13.62 (pid 94550) used 81% of a core from
+**Very probably explained, and fixed on branch `island-plate-rest` 2026-12-12** (`test/ui/look/ion_name_test.dart`,
+`test/ui/people/profile_island_test.dart`; Matt: "Still until you point at it"). 0.13.62 (pid 94550) used 81% of a core from
 its start, 97% when looked at: the raster thread about 45%, the Dart thread 17%, the Metal queues 25%. A third of
 the raster thread's samples are a picture of blurred paths made into an image on every frame
 (`DlDeferredImageGPUImpeller::SnapshotDisplayList`), the rest the whole window drawn again; the sample of 0.13.61
 above has the same third. Only the worn pieces do that: a nameplate, frame or name effect that moves redraws its
-picture at every tick of `IonClock` (`lib/ui/fx_cache.dart`, `lib/ui/ion_name.dart`, 30 a second), and the clock
+picture at every tick of `IonClock` (`lib/ui/look/fx_cache.dart`, `lib/ui/look/ion_name.dart`, 30 a second), and the clock
 ran for as long as one was mounted, in front or not. The foot of the sidebar has shown the nameplate you wear on
 every screen since 2026-12-09, so for an account whose plate moves it never stopped. Not proven to the widget: the
 build's Dart frames have no names (no dSYM of it was kept) and the screen was not seen.
@@ -204,17 +204,17 @@ rise-in (96 waves from `SettingsRise`).
 
 | Count | What | Where |
 |---|---|---|
-| 1,680 | `TextPainter` | `RelayWeb._named.widthOf`, `lib/ui/relay_web.dart:220` |
-| 846 | `TextPainter` | `ScalePainter.paint`, `lib/ui/recording_mixer.dart:265` |
-| 284 | `TextPainter` | `TimelinePainter.paint`, `lib/ui/recording_float.dart:726` and `:753` |
+| 1,680 | `TextPainter` | `RelayWeb._named.widthOf`, `lib/ui/network/relay_web.dart:220` |
+| 846 | `TextPainter` | `ScalePainter.paint`, `lib/ui/calls/recording_mixer.dart:265` |
+| 284 | `TextPainter` | `TimelinePainter.paint`, `lib/ui/calls/recording_float.dart:726` and `:753` |
 | 489 | `CurvedAnimation` | `SettingsRiseState.didChangeDependencies`, `lib/kit/settings_kit.dart:221` |
-| 445 | `CurvedAnimation` | `AppShellState._arrive`, `lib/ui/shell.dart:1071` (45 more in `_slid`, `:1059`) |
-| 229 | `CurvedAnimation` | `showChoices`, `lib/ui/common.dart:1037` |
-| 162 | `CurvedAnimation` | `pushOn`, `lib/ui/common.dart:994` |
+| 445 | `CurvedAnimation` | `AppShellState._arrive`, `lib/ui/shell/shell.dart:1071` (45 more in `_slid`, `:1059`) |
+| 229 | `CurvedAnimation` | `showChoices`, `lib/ui/common/common.dart:1037` |
+| 162 | `CurvedAnimation` | `pushOn`, `lib/ui/common/common.dart:994` |
 | 145 | `CurvedAnimation` | `showInvitePeople` (`invite_people.dart:172`), `showRecordingPlayback` and `showRecordingMixer` (`recording_float.dart:85`, `:62`), `videoRoute` (`video_screen.dart:99`) |
-| 60 | `ui.Image` | `FxCache.paint`, `lib/ui/fx_cache.dart:41` |
+| 60 | `ui.Image` | `FxCache.paint`, `lib/ui/look/fx_cache.dart:41` |
 | 24 | `Picture` | `square`, `lib/me/picture_make.dart:72` (and `pictureStandIn` `:237`, `cutPictureOf` `:287`) |
-| 13 | `RTCVideoRenderer` | `StreamViewState._take`, `lib/ui/voice_screen.dart:770` (at the first thousand tests) |
+| 13 | `RTCVideoRenderer` | `StreamViewState._take`, `lib/ui/calls/voice_screen.dart:770` (at the first thousand tests) |
 
 A `CurvedAnimation` made in a route's `transitionsBuilder` or a `build` puts a listener on its parent each time it
 is made and is never taken off: a page that stays open gathers one for each rebuild of its transition. The painters

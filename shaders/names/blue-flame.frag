@@ -1,5 +1,5 @@
 #version 460 core
-// A gift name effect (lib/ui/shader_name.dart; Matt, 2026-11-30, chosen from the "Gift Name Effects" preview page).
+// A gift name effect (lib/ui/look/shader_name.dart; Matt, 2026-11-30, chosen from the "Gift Name Effects" preview page).
 // Blue Flame: Clean blue gas flames burning steadily off the tops of pale blue letters.
 // Every length is in the preview's pixels (a name 80 of them tall), turned into the app's by uUnit, so it looks the
 // same at any size.

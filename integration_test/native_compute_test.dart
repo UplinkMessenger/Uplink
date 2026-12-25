@@ -5,10 +5,10 @@ import 'package:ghost_messaging/compute/native_compute.dart';
 import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/standalone/chats.dart';
 import 'package:ghost_messaging/topics/chat_topics.dart';
-import 'package:ghost_messaging/ui/chat_rail.dart' show RailMark;
+import 'package:ghost_messaging/ui/chat/chat_rail.dart' show RailMark;
 import 'package:integration_test/integration_test.dart';
 
-import '../test/compute_asset_test.dart' as contract;
+import '../test/compute/compute_asset_test.dart' as contract;
 
 /// Run with `flutter test integration_test/native_compute_test.dart -d <device>`.
 void main() {

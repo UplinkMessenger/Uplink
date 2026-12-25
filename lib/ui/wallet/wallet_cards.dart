@@ -29,8 +29,8 @@ import '../../wallet/chains.dart' show EthAddress, shortAddress;
 import '../../wallet/pay_card.dart';
 import '../../wallet/payments.dart';
 import '../../wallet/wallet.dart';
-import '../common.dart';
-import '../engraved.dart';
+import '../common/common.dart';
+import 'engraved.dart';
 import '../motion/motion.dart';
 import 'coin_icon.dart';
 import 'wallet_screen.dart';
@@ -170,7 +170,7 @@ Widget? walletCardFor(BuildContext context, Message m, WalletFriend friend, List
   return null;
 }
 
-/// A card's frame: an icon, a headline, a line under it, drawn as the souls card is (lib/ui/souls_send.dart).
+/// A card's frame: an icon, a headline, a line under it, drawn as the souls card is (lib/ui/people/souls_send.dart).
 class _CardBox extends StatelessWidget {
   const _CardBox({required this.icon, required this.title, this.line, this.after, this.real = true, this.maxWidth = 320, this.onPress, this.onLongPress, this.mono = false, this.art, this.id, this.waiting = false});
   final LucideIcon icon;

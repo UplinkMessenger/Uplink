@@ -1,5 +1,5 @@
 // App updates fetched in changed pieces (UpdateChunks.kt), falling back on the whole file where a piece is wrong.
-// Its golden numbers are also in test/desk_update_chunks_test.dart, tool/ci/update_chunks.test.mjs and the Rust tests.
+// Its golden numbers are also in test/desktop/desk_update_chunks_test.dart, tool/ci/update_chunks.test.mjs and the Rust tests.
 package com.infamousvague.ghostmessaging
 
 import com.sun.net.httpserver.HttpServer

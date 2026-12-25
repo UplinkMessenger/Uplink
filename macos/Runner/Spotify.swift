@@ -10,7 +10,7 @@ import WebRTC
 ///   The only thing ever put into a script is a track's id, and only one of 22 letters and digits.
 /// - Its sound (SpotifySound.swift), and the connections that send it (MusicLink.swift).
 ///
-/// Nothing here runs until this Mac's person pressed Start (lib/ui/spotify_panel.dart).
+/// Nothing here runs until this Mac's person pressed Start (lib/ui/inbox/spotify_panel.dart).
 final class Spotify: NSObject {
   static let shared = Spotify()
   private var channel: FlutterMethodChannel?

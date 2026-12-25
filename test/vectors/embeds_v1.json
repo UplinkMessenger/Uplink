@@ -1,5 +1,5 @@
 {
-  "about": "Copied from uplink-sdk vectors/core.json, its embeds (commit fb1ed63), so the app reads an app's cards exactly as every SDK library does (lib/voice/message_card.dart, test/message_card_test.dart). em as it may come, and the cards every library reads from it (as each writes them back); messages with cards as said, with the words (w) and the line for a reader without cards (x). Copy it again when the SDK's changes.",
+  "about": "Copied from uplink-sdk vectors/core.json, its embeds (commit fb1ed63), so the app reads an app's cards exactly as every SDK library does (lib/voice/message_card.dart, test/ui/chat/message_card_test.dart). em as it may come, and the cards every library reads from it (as each writes them back); messages with cards as said, with the words (w) and the line for a reader without cards (x). Copy it again when the SDK's changes.",
   "cases": [
     {
       "em": [

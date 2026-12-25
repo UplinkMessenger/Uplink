@@ -15,7 +15,7 @@ import '../../kit/settings_kit.dart';
 import '../../l10n/words.dart';
 import '../../sms.dart';
 import '../dialup/dialup.dart';
-import '../interaction_motion.dart';
+import '../look/interaction_motion.dart';
 import 'buttons.dart';
 import 'dates.dart';
 
@@ -681,7 +681,7 @@ class Choice {
   /// The current option receives keyboard focus. Commands have no selection.
   final bool? selected;
 
-  /// Drawn in the icon's place: a network's own mark (lib/ui/contacts.dart's "Message … with").
+  /// Drawn in the icon's place: a network's own mark (lib/ui/people/contacts.dart's "Message … with").
   final Widget? mark;
 
   /// A second line under the label.

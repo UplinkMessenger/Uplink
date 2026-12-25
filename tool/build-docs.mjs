@@ -20,7 +20,7 @@
  *   packages/uplink_icons/lib/lucide.g.dart, packages/uplink_icons/lib/lucide_more.dart  the app's icons (Phosphor duotone): only those a page uses go in the sprite
  *   docs/plugins/examples/*.uplinkplugin  the example plugins, copied byte for byte into
  *                                    website/public/docs/examples/ (below)
- *   website/docs/api/app-methods.json    the app's API as its own registry describes it (test/api_reference_test.dart writes it)
+ *   website/docs/api/app-methods.json    the app's API as its own registry describes it (test/api/api_reference_test.dart writes it)
  *   website/docs/api/relay-routes.mjs    the relay server's HTTP routes, by hand from services/relay/lib (a route added there is added here)
  *
  * WHAT ELSE IT WRITES
@@ -120,7 +120,7 @@ const books = [
 for (const b of books) b.pages = b.sections.flatMap((s) => s.pages.map((p) => ({ ...p, section: s.title, book: b })));
 const pages = books.flatMap((b) => b.pages);
 
-// --- icons: the app's own, Phosphor's duotone under their Lucide names (tool/phosphor.mjs) ----------------------------
+// --- icons: the app's own, Phosphor's duotone under their Lucide names (tool/icons/phosphor.mjs) ----------------------------
 
 const icons = new Map();
 for (const f of ['packages/uplink_icons/lib/lucide.g.dart', 'packages/uplink_icons/lib/lucide_more.dart']) {
@@ -158,7 +158,7 @@ const tap = (a) => (a.tap ? ' tap' : '');
 const HUES = ['blue', 'teal', 'green', 'amber', 'orange', 'coral', 'rose', 'purple', 'indigo', 'slate', 'cyan', 'mint'];
 const hueOf = (s) => HUES[[...String(s)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % HUES.length];
 
-// The rail (lib/ui/nav_rail.dart): Home at its head, each circle as its face (a halo in its colour round the one open,
+// The rail (lib/ui/shell/nav_rail.dart): Home at its head, each circle as its face (a halo in its colour round the one open,
 // as the app draws it since 0.10.0), a circled plus to start or join one, and New, Contacts and Settings at its foot.
 // No Archive ring, nor the Marketplace's (Matt, 2026-12-04: "remove archived from the navigation rail", and "remove shop
 // and rename it to plugins and place it under settings"): the archived are a row at the end of Messages, and the plugins
@@ -190,7 +190,7 @@ const tile = (a) => `<span class="m-tile" data-hue="${a.hue ?? hueOf(a.name ?? a
 // A submission's status, in My submissions' words (lib/ui/market/my_submissions.dart).
 const STATUSES = ['submitted', 'in_review', 'changes_requested', 'approved', 'rejected', 'withdrawn', 'superseded'];
 
-// An open space's floor and what stands on it, as lib/ui/open_space_view.dart draws them (Matt, 2026-11-23: "please add
+// An open space's floor and what stands on it, as lib/ui/spaces/open_space_view.dart draws them (Matt, 2026-11-23: "please add
 // docs with components from open spaces that explains how they work"). Everything on a floor is placed by percentages
 // of the floor's box (x across from its left, y down from its top), so a mock reads the same at a phone's width and a
 // computer's. Sizes (a circle's radius, the hearing ring's) are percentages of the floor's width, as CSS draws them.
@@ -203,7 +203,7 @@ function openSpaceTags() {
   const place = (a, tag) => `left:${num(a.x, 50, `${tag} x`)}%;top:${num(a.y, 50, `${tag} y`)}%`;
   const letters = (name) => esc(String(name).split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase());
   const WALLS = ['far', 'left', 'right', 'near'];
-  // The call's controls (lib/ui/voice_screen.dart's CallDock): Mute and Deafen as pills with their device chevrons,
+  // The call's controls (lib/ui/calls/voice_screen.dart's CallDock): Mute and Deafen as pills with their device chevrons,
   // the camera, Share screen, and Leave in red.
   const callDock = () =>
     `<div class="m-calldock" role="img" aria-label="The call's controls: Mute, Deafen, camera, Share screen, Leave"><span class="m-cpill">${icon('mic')}${icon('chevron-up', 'i m-cchev')}</span><span class="m-cpill">${icon('headphones')}${icon('chevron-up', 'i m-cchev')}</span><span class="m-cbtn">${icon('video-off')}</span><span class="m-cbtn">${icon('screen-share')}</span><span class="m-cbtn leave">${icon('phone-off')}</span></div>`;

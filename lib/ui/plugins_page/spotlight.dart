@@ -7,7 +7,7 @@ import '../../l10n/words.dart';
 import '../../market/listing_plugin.dart';
 import '../../plugins/catalog.dart';
 import '../../plugins/plugin.dart';
-import '../interaction_motion.dart';
+import '../look/interaction_motion.dart';
 import 'catalog_art.dart';
 import 'market_parts.dart';
 import 'plugin_art.dart';

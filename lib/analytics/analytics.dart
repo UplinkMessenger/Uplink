@@ -474,7 +474,7 @@ class Analytics {
 
   /// Records [event], with [props] beside it: kept to send with the next batch.
   /// Told of every event captured, whether or not usage is shared: what the app counts for itself (the feedback strip
-  /// over the compose box counts messages sent, lib/ui/feedback_tab.dart). Nothing told here leaves the device.
+  /// over the compose box counts messages sent, lib/ui/settings/feedback_tab.dart). Nothing told here leaves the device.
   static void Function(String event)? heard;
 
   void capture(String event, [Map<String, Object?> props = const {}]) {
@@ -1022,7 +1022,7 @@ class Analytics {
     'DefaultTextStyle', 'IconTheme', 'Image', 'HapticTarget', 'HapticsProvider', 'GlassBackdrop', 'FieldSlot',
     'PageStorage', 'Title', 'Semantics', 'ExcludeSemantics', 'MergeSemantics', 'Offstage', 'TickerMode',
     'AnimatedList', 'SliverList', 'Overlay', 'OverlayPortal', 'Directionality',
-    // The app's tooltip round a control (lib/ui/common.dart): the control is named by what holds it.
+    // The app's tooltip round a control (lib/ui/common/common.dart): the control is named by what holds it.
     'HoverTip',
     // What PostHog showed presses filed under on 2026-12-02, none of which says where in the app they were:
     // Flutter's scrollbars and overscroll, the window's drag strip, what Settings wraps each row in, and the app's
@@ -1030,7 +1030,7 @@ class Analytics {
     'RawScrollbar', 'Scrollbar', 'GlowingOverscrollIndicator', 'StretchingOverscrollIndicator', 'ExcludeFocus',
     '_SelectionKeepAlive', 'AutomaticKeepAlive', 'KeepAlive', 'WindowDragArea', 'SettingsFindableMark', 'SettingsRise',
     'IconTap', 'SettingRow', 'SettingRowBox', 'Pick', 'GoWord',
-    // What the frame wraps every page of its pane in, and what is under them (lib/ui/shell.dart): every page opened
+    // What the frame wraps every page of its pane in, and what is under them (lib/ui/shell/shell.dart): every page opened
     // in the pane was named `_PanePage` for it, a conversation, a circle's space and each section of Settings alike
     // (found 2026-12-02).
     '_PanePage', 'PaneRoot', '_Base', 'UsageScreen', 'UsageName',
@@ -1140,7 +1140,7 @@ class Analytics {
     return n.startsWith('minified:') ? 'Error' : n;
   }
 
-  /// The first line of the app's own code in [stack], as `lib/ui/thread.dart:120`; empty where there is none.
+  /// The first line of the app's own code in [stack], as `lib/ui/chat/thread.dart:120`; empty where there is none.
   @visibleForTesting
   static String placeOf(StackTrace? stack) {
     final m = RegExp(r'package:ghost_messaging/([^\s:)]+\.dart):(\d+)').firstMatch(stack?.toString() ?? '');
@@ -1242,7 +1242,7 @@ class UsageName extends StatelessWidget implements UsageLabeled {
 }
 
 /// The app's three Navigators, front to back: the app's own (a page over everything), the frame's pane, and what
-/// stands in the list's place (lib/ui/shell.dart).
+/// stands in the list's place (lib/ui/shell/shell.dart).
 enum UsageLayer { app, pane, list }
 
 /// The app's own actions, as PostHog names them.
@@ -1345,7 +1345,7 @@ abstract final class UsageEvent {
 }
 
 /// Tells [Analytics] what is on top of one Navigator, once it has been built. One on each: the app's own
-/// ([AnalyticsWatch.new]), and the frame's pane and list (lib/ui/shell.dart).
+/// ([AnalyticsWatch.new]), and the frame's pane and list (lib/ui/shell/shell.dart).
 ///
 /// On the app's own Navigator a route that does not cover the page (a menu, a sheet, a dialog) is a sheet over the
 /// page, not a page: every press after one closed used to be counted on the frame.

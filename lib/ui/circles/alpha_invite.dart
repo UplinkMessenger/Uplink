@@ -24,9 +24,9 @@ import '../../me/me.dart';
 import '../../store_build.dart';
 import '../../kit/settings_type.dart';
 import '../../voice/channels.dart';
-import '../common.dart';
-import '../shell.dart';
-import '../whats_new.dart' show changelogSeenKey;
+import '../common/common.dart';
+import '../shell/shell.dart';
+import '../shell/whats_new.dart' show changelogSeenKey;
 import 'circle_invite_card.dart' show CircleInviteButton, circleLinkElsewhere;
 import 'circle_screen.dart' show CircleRowFace, CircleScreen;
 

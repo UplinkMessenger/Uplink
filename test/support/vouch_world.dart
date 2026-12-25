@@ -7,7 +7,7 @@ import 'package:ghost_messaging/friends/vouches.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:uplink_crypto/packet.dart';
 
-// For the vouches' tests (test/vouches_test.dart, test/vouches_screens_test.dart).
+// For the vouches' tests (test/friends/vouches_test.dart, test/friends/vouches_screens_test.dart).
 
 /// Installs that each hold their own key, reach each other sealed only where both hold the other as a friend, and
 /// write down everything sent.

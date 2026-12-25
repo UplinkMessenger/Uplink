@@ -18,13 +18,13 @@ import '../../chat/snooze.dart';
 import '../../voice/channels.dart';
 import '../../voice/hangout.dart';
 import '../../voice/voice.dart';
-import '../common.dart';
-import '../ripple_avatar.dart';
+import '../common/common.dart';
+import '../look/ripple_avatar.dart';
 import '../motion/motion.dart';
-import '../shell.dart';
+import '../shell/shell.dart';
 import '../space_designs/space_design.dart' show callLevels;
-import '../standing.dart';
-import '../watched.dart';
+import '../people/standing.dart';
+import '../calls/watched.dart';
 import 'circle_screen.dart' show openCircleSpace;
 
 /// A single space at a time above Messages or the Circle list. In the

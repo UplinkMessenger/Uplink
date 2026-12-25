@@ -17,7 +17,7 @@ import '../art/app_icon.dart';
 import '../kit/settings_type.dart';
 import '../sms.dart';
 import '../kit/semantic_colors.dart';
-import '../ui/common.dart' show panelAlignment;
+import '../ui/common/common.dart' show panelAlignment;
 
 class CleanerPlugin extends UplinkPlugin {
   const CleanerPlugin()

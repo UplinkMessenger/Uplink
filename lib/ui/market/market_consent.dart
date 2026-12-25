@@ -12,7 +12,7 @@ import '../../kit/semantic_colors.dart';
 import '../../kit/settings_type.dart';
 import '../../plugins/pack/pack.dart';
 import '../../plugins/plugin.dart';
-import '../common.dart';
+import '../common/common.dart';
 import '../plugins_page/plugin_art.dart';
 import '../plugins_page/plugins_page.dart' show pluginsHere;
 

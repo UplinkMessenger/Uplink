@@ -2,7 +2,7 @@
 // layout, and stops for a real press or for reduced motion.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/ui/interaction_motion.dart';
+import 'package:ghost_messaging/ui/look/interaction_motion.dart';
 import 'motion_bench.dart';
 import 'motion_studies.dart';
 

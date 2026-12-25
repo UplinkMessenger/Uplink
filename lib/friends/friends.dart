@@ -1460,7 +1460,7 @@ class Friends extends ChangeNotifier {
   }
 
   /// The last answer this device gave another of the account: "History sent to Maya's iPhone on 2026-11-23", for
-  /// Settings › Devices (lib/ui/account_screens.dart), so a handover the person didn't make is seen.
+  /// Settings › Devices (lib/ui/account/account_screens.dart), so a handover the person didn't make is seen.
   String? historyNote;
 
   /// What another device held, answering this device's asking: kept in the conversations, once each, within the bounds

@@ -1,5 +1,5 @@
 // The map of a file's pieces, and a new file put together from an old one. The 200,000 bytes and their hash are also in
-// test/desk_update_chunks_test.dart, UpdateChunksTest.kt and tool/ci/update_chunks.test.mjs: all must agree.
+// test/desktop/desk_update_chunks_test.dart, UpdateChunksTest.kt and tool/ci/update_chunks.test.mjs: all must agree.
 use super::*;
 use std::fs;
 use std::path::PathBuf;

@@ -1,4 +1,4 @@
-// Made by tool/name_tags/generate.py from tool/name_tags/emblems.py: do not edit by hand.
+// Made by cosmetics/name_tags/generate.py in UplinkMessenger/design from emblems.py beside it: do not edit by hand.
 // ignore_for_file: prefer_single_quotes
 
 part of 'name_tags.dart';

@@ -405,7 +405,7 @@ void main() {
     // Uplink's relays there is one directory (sharedHubFor), so a name given up while on one relay is given up on all
     // of them. Found 2026-12-11: greeted by another relay it had used, the app found none held, saw no "given up" for
     // that relay's address, and claimed the name it had there again by itself. Now a move between two of them takes
-    // what the one directory says (Me.oneDirectory; test/username_relays_test.dart, in memory).
+    // what the one directory says (Me.oneDirectory; test/me/username_relays_test.dart, in memory).
     test('given up while on Frankfurt, a username is not claimed again by itself when the app goes back to Sydney', () async {
       final name = _testName();
       final m = _Mover(NetKeys.generate(), 'e2e-mover');
@@ -513,8 +513,8 @@ void main() {
     // was asked of a relay called satellite.im over the relay's links (Buddies.add -> Homes.whois -> federation's
     // _whoisFromApp), which refused, and the person was told "satellite.im doesn't take messages from your relay." The
     // add-me page asks exactly that where a link's plain name finds nobody from a relay other than the box
-    // (lib/ui/add_me.dart addPlan: onDefault is false there, so `then` is name@satellite.im). Now every one of the box's
-    // names is "here" from any official relay (Homes.isHere; test/homes_box_names_test.dart, in memory).
+    // (lib/ui/people/add_me.dart addPlan: onDefault is false there, so `then` is name@satellite.im). Now every one of the box's
+    // names is "here" from any official relay (Homes.isHere; test/net/homes_box_names_test.dart, in memory).
     test('a username written with any of Uplink\'s own names after it is the same person, from the box and from Frankfurt alike', () async {
       final name = _testName();
       final a = await _up(relay('syd'), me: true, homes: true);
@@ -718,7 +718,7 @@ void main() {
       );
       expect(sent, 0);
 
-      // The box, where the app sends feedback from every official relay (lib/ui/feedback_screen.dart, sharedHubFor).
+      // The box, where the app sends feedback from every official relay (lib/ui/settings/feedback_screen.dart, sharedHubFor).
       final keys = NetKeys.generate();
       expect((await relayGet(box, '/feedback')).status, 405);
       final unsigned = await _signedPost(box, '/feedback', utf8.encode('{}'), keys, sign: false);

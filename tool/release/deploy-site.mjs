@@ -24,7 +24,7 @@
  * tool/lib/web_site.mjs), once that name has a DNS record: never under satellite.im's pages, which have scripts written
  * into them and whose /join takes an address to dial, nor beside the relay's
  * /link, /files and /market, so nothing slipped into any of those can read what the app keeps in the browser. Its block
- * sends every header in tool/web/headers.json (test/web_build_test.dart holds it to that list, and the page's own
+ * sends every header in tool/web/headers.json (test/web/web_build_test.dart holds it to that list, and the page's own
  * policy), and answers /clear-site-data with `Clear-Site-Data: "storage"`, which the page asks for as it signs out or
  * is removed, to the page itself alone (`Sec-Fetch-Site: same-origin`; from anywhere else a link to it would sign the
  * person out). Its DNS record is the owner's to add, and --caddy is to be run after it exists: the box writes the block
@@ -63,7 +63,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { sdkRoute } from '../lib/sdk_route.mjs';
 import { APP_DIR, APP_HOST, APP_HUB, appPolicy, policyOf } from '../lib/web_site.mjs';
 
-/** The headers both of the app's addresses send (test/web_build_test.dart and services/relay/test/web_app_test.dart hold to it). */
+/** The headers both of the app's addresses send (test/web/web_build_test.dart and services/relay/test/web_app_test.dart hold to it). */
 const HEADERS = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../web', 'headers.json'), 'utf8'));
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -153,13 +153,13 @@ if (appOnly && (!APP_BUILD || ADMIN_BUILD || withCaddy)) fail('--app-only requir
 if (APP_BUILD && existsSync(join(APP_BUILD, 'admin'))) fail('The app folder must not include admin. Use --admin for a separate build.');
 
 // The app's policy: the page's own (web/index.html) with satellite.im's hub, and frame-ancestors, which only a header
-// can say. Written out in APP_BLOCK, where a test reads it (test/web_build_test.dart), and held here to the page.
+// can say. Written out in APP_BLOCK, where a test reads it (test/web/web_build_test.dart), and held here to the page.
 const APP_CSP = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; media-src 'self' data: blob:; connect-src 'self' wss://satellite.im/hub https://satellite.im/market/abuse https://satellite.im/feedback https://satellite.im/files/ https://satellite.im/share https://satellite.im/share/ https://satellite.im/usage https://satellite.im/souls/ https://satellite.im/rewards https://satellite.im/rewards/ https://us.i.posthog.com/batch/; manifest-src 'self'; base-uri 'self'; form-action 'none'; frame-src 'none'; object-src 'none'; frame-ancestors 'none'";
 // Checked on every run: a page whose policy changed and a block that still sends the old one would leave the app on
 // satellite.im/app held to a policy it no longer has.
 const wantCsp = `${appPolicy(ROOT)}; frame-ancestors 'none'`;
 if (wantCsp !== APP_CSP) {
-  fail(`web/index.html's policy has changed, and the app's block in tool/release/deploy-site.mjs still sends the old one, so nothing was shipped (not the site either). Put this in APP_CSP, near the top of tool/release/deploy-site.mjs:\n  ${wantCsp}\nthen run flutter test test/web_build_test.dart, which holds the block to the page, and this again.`);
+  fail(`web/index.html's policy has changed, and the app's block in tool/release/deploy-site.mjs still sends the old one, so nothing was shipped (not the site either). Put this in APP_CSP, near the top of tool/release/deploy-site.mjs:\n  ${wantCsp}\nthen run flutter test test/web/web_build_test.dart, which holds the block to the page, and this again.`);
 }
 
 // The built app, checked before anything is sent: the page at its top, made for satellite.im (served from /app/ or /,
@@ -512,7 +512,7 @@ www.${name} {
 `;
 
 // The app in a browser at an address of its own (tool/lib/web_site.mjs): its files and nothing else, every answer
-// with the headers in tool/web/headers.json (test/web_build_test.dart reads this block and holds it to that list and
+// with the headers in tool/web/headers.json (test/web/web_build_test.dart reads this block and holds it to that list and
 // to the page's policy). It speaks to satellite.im's hub, which its build names and its policy allows, and to nothing
 // else. A file named by its hash (main.dart.<hash>.js) is kept a year; everything else is asked for again each time.
 // Each file is sent packed where the build packed it beforehand (.br, .gz beside it), and a name starting with a dot

@@ -28,7 +28,7 @@ class LinkedCaptionFailed implements Exception {
 /// One person's chats on several networks as one chat.
 ///
 /// It is a network of its own to the screens ([id] 'linked', a chat for each person, by the person's id from
-/// [ChatLinks]), so the list draws its row and lib/ui/inbox_ui.dart its page with the composer every network's chat has.
+/// [ChatLinks]), so the list draws its row and lib/ui/inbox/inbox_ui.dart its page with the composer every network's chat has.
 /// Under that it is its members': a chat on another network, or a conversation with one person kept with the phone's
 /// messages (an Uplink friend's, or a number's texts). It is never in [Inbox.networks], so Settings never lists it;
 /// [Inbox.named] finds it by its id, so whatever finds a chat's network by its id (marking read, a message kept to send
@@ -84,7 +84,7 @@ class MergedChats extends InboxNetwork {
   // --- the conversations with one person kept with the phone's messages, as the list has them ------------------------
 
   /// Each one-person conversation the list holds, by its person's address: told by the list as it reads them
-  /// (lib/ui/conversations.dart), since the phone's store is read there.
+  /// (lib/ui/chat/conversations.dart), since the phone's store is read there.
   final Map<String, Conversation> _texts = {};
 
   /// The list read its conversations: those with one person are kept, by address. Says whether any linked one changed.
@@ -497,7 +497,7 @@ class MergedChats extends InboxNetwork {
   }
 
   /// The file of a conversation of texts numbered [id] here, brought to this device: a part read from the phone and
-  /// kept where a conversation's own files are (lib/ui/text_attachment.dart), or a card's file brought down.
+  /// kept where a conversation's own files are (lib/ui/chat/text_attachment.dart), or a card's file brought down.
   Future<String?> _textFile(int id) async {
     final had = _textPaths[id];
     if (had != null) return had;

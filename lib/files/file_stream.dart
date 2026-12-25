@@ -19,7 +19,7 @@ import 'received_file.dart' show markFromInternet;
 /// The sealed bytes [start] to [end] (inclusive) of a file's blob on the relay, as they come: FilesApi.read in the app.
 typedef SealedRead = Future<Stream<List<int>>> Function(int start, int end);
 
-/// Something a player can be pointed at before the whole of it is here (lib/ui/video_screen.dart): an address to play
+/// Something a player can be pointed at before the whole of it is here (lib/ui/calls/video_screen.dart): an address to play
 /// from, how much of it is already on this device, and the whole file when another app needs it.
 abstract class StreamedMedia {
   /// The address the player opens. Throws a [FilesError] where it can't be served.

@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-/// For test/relay_host_door_test.dart (from the review's probe, 2026-11-23): another device on the local network that
+/// For test/relay_host/relay_host_door_test.dart (from the review's probe, 2026-11-23): another device on the local network that
 /// opens [count] TCP connections to a hosted relay's door at 127.0.0.1:[port], says half a request line on each and
 /// nothing more, and holds them. Says `OPEN <open> <refused>` once it has tried them all, then `STILL <n>` every 200 ms
 /// with how many the far end hasn't closed. Closing its stdin ends it.

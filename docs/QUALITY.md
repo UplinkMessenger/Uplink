@@ -6,7 +6,7 @@ with the run before. It shows as better or worse on the run's page, and as a bad
 - [`tool/ci/messaging-quality.yml`](../tool/ci/messaging-quality.yml) runs the tools. It is the source of glyph's
   `.github/workflows/messaging-quality.yml`: copy it there whole.
 - [`tool/ci/quality_report.dart`](../tool/ci/quality_report.dart) reads what they said and makes the report. It needs only
-  the Dart SDK. Its tests are [`test/quality_report_test.dart`](../test/quality_report_test.dart).
+  the Dart SDK. Its tests are [`test/tool/quality_report_test.dart`](../test/tool/quality_report_test.dart).
 - [`tool/ci/quality/`](../tool/ci/quality) pins the tools and holds the small scripts the workflow runs.
 
 It runs when a release is pushed to glyph's `main`, or by hand. Nothing leaves GitHub: there is no account, no upload and no
@@ -60,7 +60,7 @@ Don't write what it finds in a commit's message, an issue or a comment in the co
 - **Dart formatting.** 1,870 of 2,157 files differ from `dart format`, at any line width: the Dart here is laid out by hand.
   Counting it would say the same thing every time.
 - **Files meant to be the same** (each helper's `guard.go` and `seal.go`, the app's and the relay's automod) are not counted as
-  copied: `native/bridges/tool/same.sh` and `test/automod_test.dart` hold them so.
+  copied: `native/bridges/tool/same.sh` and `test/automod/automod_test.dart` hold them so.
 - **Names of the Glacier kit and the icons** nothing here uses: they are for other apps too.
 - **Two rules that found no mistakes here**: oxlint's `no-unused-expressions` (it found only `el.offsetWidth;`, which asks the
   browser to lay out) and staticcheck's ST1005 (it wants an error to begin with a small letter; the helpers' are read by people).

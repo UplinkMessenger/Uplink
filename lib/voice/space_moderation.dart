@@ -329,7 +329,7 @@ class SpaceModeration {
   /// The most names whose reading is kept.
   static const namesKept = 500;
 
-  /// How many names were checked against the word list, for a test to count (test/perf_audit6_circles2_test.dart).
+  /// How many names were checked against the word list, for a test to count (test/circles/perf_audit6_circles2_test.dart).
   @visibleForTesting
   static int nameChecks = 0;
 

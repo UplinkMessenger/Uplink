@@ -12,7 +12,7 @@ import 'buttons.dart';
 Future<T?> push<T>(BuildContext context, WidgetBuilder builder) => pushOn<T>(Navigator.of(context), context, builder);
 
 /// [push], on [navigator]: for what is drawn over the app's pages and so has no navigator above it (the recording's
-/// pill, lib/ui/recording_float.dart). [context] is only asked for the look.
+/// pill, lib/ui/calls/recording_float.dart). [context] is only asked for the look.
 Future<T?> pushOn<T>(NavigatorState navigator, BuildContext context, WidgetBuilder builder) {
   final still = isBevelChrome(context.tokens);
   return navigator.push<T>(

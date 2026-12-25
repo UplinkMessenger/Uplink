@@ -32,7 +32,7 @@ class TeamRoster extends ChangeNotifier {
 
   /// Asks before anything needs the answer, when the network may not be up yet. Who needs it before it has come waits
   /// for this and, where it comes to nothing, asks anew ([refresh]): joined as any other is, its end was their answer
-  /// too, and a plugin withdrawn by a wallet ran, or one approved by a wallet didn't (test/perf_audit6_start2_test.dart).
+  /// too, and a plugin withdrawn by a wallet ran, or one approved by a wallet didn't (test/voice/perf_audit6_start2_test.dart).
   void ask() => _early ??= refresh().whenComplete(() => _early = null);
 
   Future<void> refresh({bool force = false}) {

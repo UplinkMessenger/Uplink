@@ -1,7 +1,7 @@
 /// Performance: what the app itself is spending, in a small row under the title bar.
 ///
 /// Off until added. On, the app measures itself (lib/perf/app_usage.dart): the processor, memory and frames in the
-/// row (lib/ui/performance_row.dart), a count of spikes, and a log of each spike and of every minute, with the
+/// row (lib/ui/settings/performance_row.dart), a count of spikes, and a log of each spike and of every minute, with the
 /// busiest threads by name on Android and Linux. Log opens it; Copy takes it. It goes on reading with the app put
 /// away, slower, which is the point of it on a phone: a log copied after an afternoon in a pocket says what the app
 /// did there. The profiler can send a separate, content-free report after review.
@@ -10,7 +10,7 @@ library;
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
 import '../art/app_icon.dart';
-import '../ui/performance_row.dart';
+import '../ui/settings/performance_row.dart';
 
 class PerformancePlugin extends UplinkPlugin {
   const PerformancePlugin()

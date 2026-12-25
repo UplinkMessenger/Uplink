@@ -19,18 +19,17 @@ The folders `lib`, `test`, `tool`, `native`, `packages` and `assets` each have a
 | [tool/build](../tool/build/) | Native bridge, client and relay build scripts |
 | [tool/release](../tool/release/) | Packaging, release and deployment entry points |
 | [tool/ci](../tool/ci/) | Workspace checks, status reporting and release tests |
-| [tool/generators](../tool/generators/) | Icon, animation and sound generators |
-| [tool/art](../tool/art/) | Source images and animation inputs for asset generators |
+| [tool/icons](../tool/icons/) | Scripts that turn icon packs into Dart |
 | [test](../test/) and [integration_test](../integration_test/) | Automated checks, fixtures and golden images. See [Testing](TESTING.md) |
 
 Build native helpers from the repository root using the scripts under **tool/build**. Use **tool/release/release-helpers.mjs** for packaging. The source tree for each individual bridge is versioned by its Git tree ID, including its upstream README.
 
 ## Updating Notes
 
-The [app screen](../lib/ui/notes_screen.dart), [document storage](../lib/notes/notes_doc.dart) and chat integrations stay here. Update the editor and its test fixtures in [UplinkMessenger/notes](https://github.com/UplinkMessenger/notes). Keep its math fork in the same revision. Each application overrides Glacier and Icons with the local UI packages.
+The [app screen](../lib/ui/chat/notes_screen.dart), [document storage](../lib/notes/notes_doc.dart) and chat integrations stay here. Update the editor and its test fixtures in [UplinkMessenger/notes](https://github.com/UplinkMessenger/notes). Keep its math fork in the same revision. Each application overrides Glacier and Icons with the local UI packages.
 
 1. After Notes passes its own tests, set the Git `ref` in `pubspec.yaml` to the full reviewed commit. Refresh dependencies with `flutter pub get` and commit the lockfile with it.
-2. Run `node --test tool/ci/badges.test.mjs` to verify the manifest and lockfile agree. CI runs the editor suite on macOS against the local UI packages. Run `flutter test --no-pub test/notes_doc_test.dart test/notes_row_test.dart test/notes_screen_test.dart test/chat_text_file_test.dart`.
+2. Run `node --test tool/ci/badges.test.mjs` to verify the manifest and lockfile agree. CI runs the editor suite on macOS against the local UI packages. Run `flutter test --no-pub test/notes/notes_doc_test.dart test/notes/notes_row_test.dart test/ui/chat/notes_screen_test.dart test/ui/chat/chat_text_file_test.dart`.
 3. A fresh cache needs Git access once. After bootstrap, verify `flutter pub get --offline --enforce-lockfile`. To roll back a pin update, revert that manifest and lockfile change together and bootstrap again.
 
 ## Flutter imports
@@ -41,7 +40,7 @@ package by importing its public entry point. App libraries that combine several 
 still re-export those APIs.
 
 Shared controls live in [lib/ui/common/](../lib/ui/common/). Screens that combine controls can import
-[common.dart](../lib/ui/common.dart). Inside a component, import the individual files it uses to avoid
+[common.dart](../lib/ui/common/common.dart). Inside a component, import the individual files it uses to avoid
 a dependency on unrelated screens. The [icon exports](../lib/art/app_icon.dart) and
 [settings kit](../lib/kit/settings_kit.dart) follow the same pattern.
 
@@ -94,6 +93,7 @@ These use Uplink's code or are used by it, and are released on their own.
 | [admin](https://github.com/UplinkMessenger/admin) | Uplink Admin for the browser and computers. It holds this repository as a submodule and imports the app's package from it |
 | [relay-app](https://github.com/UplinkMessenger/relay-app) | Uplink Relay, in the menu bar or with no window on a server. It holds this repository as a submodule too |
 | [keys-extension](https://github.com/UplinkMessenger/keys-extension) | The browser extension |
+| [design](https://github.com/UplinkMessenger/design) | The artwork, and the scripts that make the app's icons, stickers, effects, sounds and cosmetics from it. It holds this repository as a submodule and writes into it |
 | [contracts](https://github.com/UplinkMessenger/contracts) | The Monad contracts, their tests and deployment scripts |
 
 Admin and Relay pin one commit of Uplink. A change here reaches them when their pin moves. Each also runs nightly against the newest main here, so a change that breaks them shows the next day.

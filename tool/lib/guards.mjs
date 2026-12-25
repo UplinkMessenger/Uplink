@@ -6,7 +6,7 @@
  * that chooses it, the right way round, dart:ffi named only by the halves a browser's build leaves out, and no shift by
  * 32 bits or more (the review of the web build's first step, 2026-11-22). They take seconds. Only what protects every
  * build is here: the web page's policy, its files and the extension's pins are the web build's to check
- * (test/web_build_test.dart, run by tool/build/build-web.mjs), so a phone's or a computer's release never waits on them.
+ * (test/web/web_build_test.dart, run by tool/build/build-web.mjs), so a phone's or a computer's release never waits on them.
  */
 import { spawnSync } from 'node:child_process';
 

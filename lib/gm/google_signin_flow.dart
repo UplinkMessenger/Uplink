@@ -4,18 +4,18 @@ import 'package:glacier/glacier.dart';
 
 import '../art/app_icon.dart';
 import '../kit/settings_type.dart';
-import '../ui/common.dart';
+import '../ui/common/common.dart';
 import '../inbox/curl_sync.dart';
 import '../inbox/sign_in_page.dart';
 import '../inbox/synced_sign_in.dart';
-import '../ui/sign_in_page.dart';
-import '../ui/sign_in_window.dart';
+import '../ui/inbox/sign_in_page.dart';
+import '../ui/inbox/sign_in_window.dart';
 import 'google_signin.dart';
 import '../kit/semantic_colors.dart';
 
 /// Setting up Google Messages, start to end, in one place:
 /// sign in to Google in a private window, copy that request, paste it here, tap the emoji Google Messages shows on the
-/// phone. The same on a computer (lib/desktop/ui/desk_settings.dart) and on the phone (lib/ui/gm_web_screen.dart),
+/// phone. The same on a computer (lib/desktop/ui/desk_settings.dart) and on the phone (lib/ui/inbox/gm_web_screen.dart),
 /// whose helpers pair the same way (native/bridges/gmessages `pair_google`).
 class GoogleSignInFlow extends StatefulWidget {
   const GoogleSignInFlow({super.key, required this.onPair, this.onOpenPrivate, this.emoji, this.problem, this.onPhone = false, this.synced});

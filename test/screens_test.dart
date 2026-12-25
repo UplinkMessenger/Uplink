@@ -11,14 +11,14 @@ import 'package:ghost_messaging/ui/motion/motion.dart' show Leaving, Places;
 import 'package:ghost_messaging/ui/plugins_page/plugins_page.dart' show PluginsPage;
 import 'package:ghost_messaging/ui/market/marketplace_screen.dart' show MarketplaceScreen;
 import 'package:ghost_messaging/plugins/settings.dart' show marketPluginsScreen;
-import 'package:ghost_messaging/ui/split_handle.dart';
+import 'package:ghost_messaging/ui/shell/split_handle.dart';
 import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/me/me.dart';
-import 'package:ghost_messaging/ui/me.dart';
+import 'package:ghost_messaging/ui/people/me.dart';
 import 'package:ghost_messaging/appearance/accent.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/ui/nav_style.dart';
+import 'package:ghost_messaging/ui/shell/nav_style.dart';
 import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/effects.dart';
 import 'package:ghost_messaging/friends/friends.dart';
@@ -35,11 +35,11 @@ import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent, KeysSigner
 import 'package:uplink_crypto/crypto.dart' show NetKeys, NetCrypto;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
-import 'package:ghost_messaging/ui/composer_box.dart';
-import 'package:ghost_messaging/ui/hangout_screen.dart';
-import 'package:ghost_messaging/ui/ripple_avatar.dart';
-import 'package:ghost_messaging/ui/voice_screen.dart';
-import 'package:ghost_messaging/ui/call_layouts.dart';
+import 'package:ghost_messaging/ui/chat/composer_box.dart';
+import 'package:ghost_messaging/ui/calls/hangout_screen.dart';
+import 'package:ghost_messaging/ui/look/ripple_avatar.dart';
+import 'package:ghost_messaging/ui/calls/voice_screen.dart';
+import 'package:ghost_messaging/ui/calls/call_layouts.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' show MediaDeviceInfo;
 import 'package:uplink_voice/rtc.dart';
@@ -51,35 +51,35 @@ import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/ai/qwen.dart';
 import 'package:ghost_messaging/summaries.dart';
 import 'package:ghost_messaging/stickers.dart';
-import 'package:ghost_messaging/ui/background_picker.dart';
-import 'package:ghost_messaging/ui/chat_settings.dart';
-import 'package:ghost_messaging/ui/common.dart' show GhostLogo, IconTap;
-import 'package:ghost_messaging/ui/inbox_selector.dart' show SplitInboxSelector;
-import 'package:ghost_messaging/ui/compose.dart';
-import 'package:ghost_messaging/ui/computers.dart';
-import 'package:ghost_messaging/ui/contacts.dart';
-import 'package:ghost_messaging/ui/conversations.dart';
-import 'package:ghost_messaging/ui/gm_guide_screen.dart';
-import 'package:ghost_messaging/ui/gm_web_screen.dart';
-import 'package:ghost_messaging/ui/rcs_setup.dart';
-import 'package:ghost_messaging/ui/video_engine.dart';
-import 'package:ghost_messaging/ui/video_screen.dart';
+import 'package:ghost_messaging/ui/look/background_picker.dart';
+import 'package:ghost_messaging/ui/chat/chat_settings.dart';
+import 'package:ghost_messaging/ui/common/common.dart' show GhostLogo, IconTap;
+import 'package:ghost_messaging/ui/inbox/inbox_selector.dart' show SplitInboxSelector;
+import 'package:ghost_messaging/ui/chat/compose.dart';
+import 'package:ghost_messaging/ui/account/computers.dart';
+import 'package:ghost_messaging/ui/people/contacts.dart';
+import 'package:ghost_messaging/ui/chat/conversations.dart';
+import 'package:ghost_messaging/ui/inbox/gm_guide_screen.dart';
+import 'package:ghost_messaging/ui/inbox/gm_web_screen.dart';
+import 'package:ghost_messaging/ui/inbox/rcs_setup.dart';
+import 'package:ghost_messaging/ui/calls/video_engine.dart';
+import 'package:ghost_messaging/ui/calls/video_screen.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
 import 'support/fake_video.dart';
-import 'package:ghost_messaging/ui/settings.dart';
-import 'package:ghost_messaging/ui/nav_bar.dart';
-import 'package:ghost_messaging/ui/new_group.dart';
-import 'package:ghost_messaging/ui/network.dart' show inviteText;
+import 'package:ghost_messaging/ui/settings/settings.dart';
+import 'package:ghost_messaging/ui/shell/nav_bar.dart';
+import 'package:ghost_messaging/ui/people/new_group.dart';
+import 'package:ghost_messaging/ui/network/network.dart' show inviteText;
 import 'package:ghost_messaging/standalone/welcome.dart';
-import 'package:ghost_messaging/ui/account_screens.dart';
-import 'package:ghost_messaging/ui/launch_gate.dart';
-import 'package:ghost_messaging/ui/shell.dart';
+import 'package:ghost_messaging/ui/account/account_screens.dart';
+import 'package:ghost_messaging/ui/shell/launch_gate.dart';
+import 'package:ghost_messaging/ui/shell/shell.dart';
 import 'package:ghost_messaging/ui/tldr/tldr_dashboard.dart' show tldrChoice;
 import 'package:ghost_messaging/ui/space_designs/space_design.dart' show SpaceCallPage;
-import 'package:ghost_messaging/ui/sticker_picker.dart';
-import 'package:ghost_messaging/ui/thread.dart';
-import 'package:ghost_messaging/ui/video.dart' show shrunkNote;
+import 'package:ghost_messaging/ui/chat/sticker_picker.dart';
+import 'package:ghost_messaging/ui/chat/thread.dart';
+import 'package:ghost_messaging/ui/calls/video.dart' show shrunkNote;
 import 'package:ghost_messaging/appearance/looks.dart';
 import 'package:glacier/glacier.dart';
 
@@ -418,7 +418,7 @@ void _answerChannel() {
       // A text sent: the phone's thread for it.
       case 'send':
         return 1;
-      // The phone's own player (lib/ui/video_screen.dart) opens the video as a file.
+      // The phone's own player (lib/ui/calls/video_screen.dart) opens the video as a file.
       case 'videoFile':
         final part = (args['part'] as num).toInt();
         _videosPlayed.add(part);
@@ -497,7 +497,7 @@ Future<void> _shoot(WidgetTester tester, TokenSheet sheet, Widget screen, String
 /// The first-run flow's pictures, `flow-NN-…`: the splash, the username page (empty, typed, and after this device was
 /// removed), then the other ways in from that page: signing in each way, and the page a device is left on when its
 /// account ends. No texts page (lib/first_start.dart passTextsBy) and, since 2026-12-12, no recovery words (Matt: "hid
-/// the seed phrase step too it's confusing users"; lib/ui/secure_reminder.dart).
+/// the seed phrase step too it's confusing users"; lib/ui/account/secure_reminder.dart).
 Future<void> _onboardingFlow(WidgetTester tester, TokenSheet sheet, {required bool dark}) async {
   final was = _statusSaid;
   await _shoot(tester, sheet, const PhoneSplash(), 'flow-01-splash', dark: dark);
@@ -614,7 +614,7 @@ void main() {
     final sheet = (await tester.runAsync(() => loadTokenSheet(more: const ['assets/css/ink.css', 'assets/css/app.css'])))!;
     installSettingsStyles(sheet);
     for (final dark in [false, true]) {
-      // The list as the app shows it: in its frame (lib/ui/shell.dart), the pill at its foot.
+      // The list as the app shows it: in its frame (lib/ui/shell/shell.dart), the pill at its foot.
       await _shoot(tester, sheet, const AppShell(), '1-conversations', dark: dark);
       expect(find.byType(NavPill), findsOneWidget);
       // A newer version is waiting: the card at the top of the list, above its title and search.
@@ -624,7 +624,7 @@ void main() {
       expect(find.text('Update now'), findsOneWidget);
       expect(tester.getRect(find.textContaining('is out')).bottom, lessThan(tester.getRect(find.byType(GlacierSearchField).first).top));
       _updateWaiting = false;
-      // A row dragged sideways (lib/ui/swipe_actions.dart): to the left past Archive, on past Delete, back to
+      // A row dragged sideways (lib/ui/chat/swipe_actions.dart): to the left past Archive, on past Delete, back to
       // Archive and let go; then to the right past Pin. The phone ticks at each detent it passes into.
       _asked.clear();
       _ticks.clear();
@@ -957,7 +957,7 @@ void main() {
       // A conversation's own, synced with someone who has the app: the shared one worn, and the switch on.
       await _shoot(tester, sheet, const BackgroundPicker(thread: 8, who: 'Riley Fox', people: [Person(address: '+15551230011', name: 'Riley Fox')]), '9-background-sync', dark: dark, prefs: const {'chat_bg_8': 'preset:rose', 'chat_bg_synced_8': 'preset:rose'});
       await _shoot(tester, sheet, const ThreadScreen(thread: 1, people: [Person(address: '+15551230001', name: 'Maya Chen')]), '9-background-dusk', dark: dark, prefs: const {'chat_bg': 'preset:dusk'});
-      // Settings › Texts, texts passed by: the step that turns them on (lib/ui/setup.dart), the walkthrough's texts page
+      // Settings › Texts, texts passed by: the step that turns them on (lib/ui/account/setup.dart), the walkthrough's texts page
       // until there was no walkthrough.
       final textsWere = Sms.textsOff;
       Sms.textsOff = true;
@@ -970,7 +970,7 @@ void main() {
       expect(find.text('Or keep Google Messages, and RCS'), findsOneWidget);
       expect(find.text('Use beside Google Messages'), findsOneWidget);
       Sms.textsOff = textsWere;
-      // Setting up RCS from Settings › Messages (lib/ui/rcs_setup.dart): from
+      // Setting up RCS from Settings › Messages (lib/ui/inbox/rcs_setup.dart): from
       // Uplink the default, Google Messages the next thing to make so; and part way, Google Messages the default.
       _statusSaid = const {'isDefault': true, 'contacts': true, 'notifications': true, 'phone': true, 'gmInstalled': true, 'sms': true, 'bridge': false, 'gmDefault': false};
       await _shoot(tester, sheet, const RcsSetupScreen(), '19-rcs-setup', dark: dark);
@@ -992,7 +992,7 @@ void main() {
       expect(find.text('Silence Incoming messages'), findsOneWidget);
       expect(find.text('Silence Other notifications'), findsNothing, reason: 'quiet already');
       _gmChannels = const [];
-      // The on-phone Google Messages connection (lib/ui/gm_web_screen.dart): not paired, then paired and connected.
+      // The on-phone Google Messages connection (lib/ui/inbox/gm_web_screen.dart): not paired, then paired and connected.
       _gmWeb = const {'available': true, 'running': true, 'paired': false, 'connected': false};
       await _shoot(tester, sheet, const GmWebScreen(), '19-gm-web', dark: dark);
       // Google-account pairing, all in one place: the steps, the paste box, and the QR way kept below.
@@ -1008,9 +1008,9 @@ void main() {
       // The guide to running it on a Mac or PC.
       await _shoot(tester, sheet, const GmGuideScreen(), '19-gm-guide', dark: dark);
       expect(find.text('1. Get the app'), findsOneWidget);
-      // The app's own video player (lib/ui/video_screen.dart), the stand-in engine at 0:42 of 2:40.
+      // The app's own video player (lib/ui/calls/video_screen.dart), the stand-in engine at 0:42 of 2:40.
       // The stand-in plays through video_player, so the engine is pinned to it: on a computer (this test's host) the app
-      // would pick media_kit (lib/ui/video_engine.dart), which the stand-in doesn't reach.
+      // would pick media_kit (lib/ui/calls/video_engine.dart), which the stand-in doesn't reach.
       await _withFakeVideoPlayer((fake) async {
         await _shoot(tester, sheet, const VideoScreen(path: 'test/fixtures/media/true.mp4', title: 'Maya Chen'), '21-video', dark: dark);
         expect(find.text('2:40'), findsOneWidget);
@@ -1030,19 +1030,19 @@ void main() {
       await _shoot(tester, sheet, StandaloneWelcome(onDone: () {}), '0-welcome', dark: dark);
       expect(find.text('Choose a username'), findsOneWidget);
       expect(find.byKey(const ValueKey('welcome-sign-in')), findsOneWidget);
-      // The whole first-run flow, a picture a step in the order someone meets it (tool/figma's "Onboarding flow" page).
+      // The whole first-run flow, a picture a step in the order someone meets it (the "Onboarding flow" page in Figma).
       await _onboardingFlow(tester, sheet, dark: dark);
       // Each effect at a moment of its run, over the conversation.
       const night = {ScreenEffect.fireworks, ScreenEffect.celebration, ScreenEffect.lasers, ScreenEffect.snow, ScreenEffect.goodNight, ScreenEffect.party, ScreenEffect.spotlight};
       for (final effect in ScreenEffect.values) {
         final at = switch (effect) { ScreenEffect.fireworks || ScreenEffect.celebration => 0.3, ScreenEffect.lasers => 0.4, ScreenEffect.wow => 0.35, _ => 0.5 };
         if (dark != night.contains(effect)) continue;
-        // The effect's own pictures (assets/effects/, cut by tool/generators/effect_sprites.py), decoded off the fake clock.
+        // The effect's own pictures (assets/effects/, cut by generators/effect_sprites.py in UplinkMessenger/design), decoded off the fake clock.
         final sprites = await tester.runAsync(() => EffectSprites.of(effect));
         expect(sprites, isNotNull, reason: '${effect.name} has no pictures in assets/effects/');
         expect(sprites!.heroes, isNotEmpty, reason: '${effect.name} has no characters');
         expect(sprites.props, isNotEmpty, reason: '${effect.name} has no props');
-        // Its characters move (tool/generators/effect_anims.py): all four, but for the two Matt has not drawn yet.
+        // Its characters move (generators/effect_anims.py in UplinkMessenger/design): all four, but for the two Matt has not drawn yet.
         expect(sprites.animated, effect == ScreenEffect.balloons || effect == ScreenEffect.confetti ? 3 : 4, reason: '${effect.name} has ${sprites.animated} moving characters');
         await _shoot(
           tester,
@@ -1184,7 +1184,7 @@ void main() {
     }
   });
 
-  // The app's frame (lib/ui/shell.dart): the list beside what is opened from it where the window is wide, under it
+  // The app's frame (lib/ui/shell/shell.dart): the list beside what is opened from it where the window is wide, under it
   // where it is narrow, and the same pages kept as the window changes. Pictures 11-frame-*.
   testWidgets('companies: every face the Codes section can draw', (tester) async {
     // Each company lib/plugins/companies.dart knows, as its code's row shows it: its mark on its colour where the
@@ -1516,7 +1516,7 @@ void main() {
     }
   });
 
-  // Voice channels (lib/ui/voice_screen.dart).
+  // Voice channels (lib/ui/calls/voice_screen.dart).
   testWidgets('the Voice page: in a channel, and the channels with who is in them', (tester) async {
     tester.view.physicalSize = const Size(412 * 2.0, 1100 * 2.0);
     tester.view.devicePixelRatio = 2.0;
@@ -1560,9 +1560,9 @@ void main() {
       // Who is there, faces rippling while they talk, the buttons in a dock at the foot. It was a list, with no
       // squares while nobody had video on; the call "gets cramped very fast" as a list,
       // and of the layouts drawn for him that fit a lot of people the one a device that never chose has is the one
-      // that picks for itself (asked which is the default: "Automatic"; lib/ui/call_layouts.dart): the four here are
-      // each a tile, their face in it. The list is still there to choose, and is tried in test/call_float_test.dart
-      // and test/call_layouts_test.dart.
+      // that picks for itself (asked which is the default: "Automatic"; lib/ui/calls/call_layouts.dart): the four here are
+      // each a tile, their face in it. The list is still there to choose, and is tried in test/ui/calls/call_float_test.dart
+      // and test/ui/calls/call_layouts_test.dart.
       expect(find.byType(LiveCallPeople), findsOneWidget);
       expect(find.byType(CallPanel), findsNothing);
       for (final id in ['me', 'a', 'b', 'c']) {
@@ -2083,7 +2083,7 @@ void main() {
     installSettingsStyles(sheet);
     Finder seen(Finder f) => f.hitTestable();
     Finder icon(String label) => find.byWidgetPredicate((w) => w is IconTap && w.label == label);
-    // One ring of the pill at the list's foot (lib/ui/nav_bar.dart).
+    // One ring of the pill at the list's foot (lib/ui/shell/nav_bar.dart).
     Finder ring(String id) => find.byKey(ValueKey('nav-$id'));
     String shown() => tester.widget<NavPill>(find.byType(NavPill)).active;
     for (final dark in [false, true]) {
@@ -2095,7 +2095,7 @@ void main() {
       // had stood up in a strip of its own at the window's right.
       expect(find.text('Choose a conversation'), findsOneWidget);
       expect(find.text('Or start a new chat from the bar under the list.'), findsOneWidget);
-      // Over the words, the logo that turns and not the still mark on its tile (test/pane_logo_test.dart).
+      // Over the words, the logo that turns and not the still mark on its tile (test/ui/shell/pane_logo_test.dart).
       expect(find.descendant(of: find.byKey(const ValueKey('shell-pane')), matching: find.byKey(const ValueKey('pane-logo'))), findsOneWidget);
       expect(find.descendant(of: find.byKey(const ValueKey('shell-pane')), matching: find.byType(GhostLogo)), findsNothing);
       final pill = tester.getRect(find.byType(NavPill));

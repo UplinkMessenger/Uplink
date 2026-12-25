@@ -37,5 +37,5 @@ On the review page, point at or drag across the chart to inspect a sample. The b
 Run the optional local model check with an existing supported GGUF. It creates a temporary model directory, uses a link to the weights, prints both reports, and sends nothing.
 
 ```sh
-QWEN_GGUF=/path/to/model.gguf flutter test --no-pub test/performance_real_test.dart
+QWEN_GGUF=/path/to/model.gguf flutter test --no-pub test/plugins/performance_real_test.dart
 ```

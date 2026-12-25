@@ -9,7 +9,7 @@
  *   test/fixtures/contracts/domains.json         the EIP-712 name and version each contract's source gives, and the
  *                                                commit both files came from
  *
- * test/stardust_voucher_test.dart and test/live/ read them. Run it after a deployment or a change to a contract's domain.
+ * test/stardust/stardust_voucher_test.dart and test/live/ read them. Run it after a deployment or a change to a contract's domain.
  */
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';

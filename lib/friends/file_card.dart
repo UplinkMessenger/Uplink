@@ -62,7 +62,7 @@ class FileCard {
 
   static final _seed = RegExp(r'^[0-9a-f]{64}$');
 
-  /// How many cards were read from their words, for a test to count (test/perf_audit6_dm2_test.dart).
+  /// How many cards were read from their words, for a test to count (test/friends/perf_audit6_dm2_test.dart).
   @visibleForTesting
   static int reads = 0;
 

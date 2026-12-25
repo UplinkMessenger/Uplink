@@ -73,7 +73,7 @@ const _oldRoot = 'apps/uplink/';
 // Preserve paths and modes even for unrelated tests. Production files,
 // dependencies, assets and imported test fixture contents always count.
 String benchmarkInputs(String tree, {Set<String>? sources, List<int>? driverBytes}) {
-  final testSource = RegExp(r'^test/(?:\w+_test|support/\w+)\.dart$');
+  final testSource = RegExp(r'^test/(?:(?:\w+/)*\w+_test|support/\w+)\.dart$');
   final inputs = <String>[];
   for (final entry in const LineSplitter().convert(tree)) {
     final tab = entry.indexOf('\t');

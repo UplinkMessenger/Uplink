@@ -9,7 +9,7 @@ import 'package:glacier/glacier.dart';
 import '../../art/app_icon.dart';
 import '../../kit/settings_kit.dart';
 import '../../plugins/watch_together.dart';
-import '../../ui/common.dart';
+import '../../ui/common/common.dart';
 import '../../voice/channels.dart';
 import '../../voice/voice.dart';
 import '../../voice/watch_together.dart';

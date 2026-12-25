@@ -1,5 +1,5 @@
 {
-  "note": "What reads as a sign-in code. The notification's Copy button (android Notifier.otp, CodesTest.kt) and the list's Codes section (lib/plugins/codes.dart signInCode, test/plugin_codes_test.dart) are both held to these, so the two finders cannot drift apart. code is null where the text has none.",
+  "note": "What reads as a sign-in code. The notification's Copy button (android Notifier.otp, CodesTest.kt) and the list's Codes section (lib/plugins/codes.dart signInCode, test/plugins/plugin_codes_test.dart) are both held to these, so the two finders cannot drift apart. code is null where the text has none.",
   "cases": [
     {
       "text": "Your verification code is 482913. Don't share it with anyone.",

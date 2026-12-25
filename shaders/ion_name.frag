@@ -1,5 +1,5 @@
 #version 460 core
-// The Ion Thruster name effect (lib/ui/ion_name.dart; Matt, 2026-11-30: "ion bare looks best ... add the sparks like
+// The Ion Thruster name effect (lib/ui/look/ion_name.dart; Matt, 2026-11-30: "ion bare looks best ... add the sparks like
 // plasma has ... the color of the blue flame shines on the tail end of the name"): in one pass over a box the width of
 // the name and its plume, the name (a picture drawn once, already lit blue towards its end) seen through a heat haze,
 // and the plume off its last letter with its hot point, shock diamonds and sparks, all from the time.

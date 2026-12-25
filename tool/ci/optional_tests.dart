@@ -7,39 +7,39 @@ import 'dart:io';
 import 'live_e2e.dart' show readLog;
 
 const optionalSuites = [
-  'test/adapter_delivery_test.dart',
-  'test/files_stream_ffmpeg_test.dart',
-  'test/gm_web_test.dart',
-  'test/helper_release_test.dart',
-  'test/inbox_telegram_test.dart',
+  'test/inbox/adapter_delivery_test.dart',
+  'test/files/files_stream_ffmpeg_test.dart',
+  'test/gm/gm_web_test.dart',
+  'test/inbox/helper_release_test.dart',
+  'test/inbox/inbox_telegram_test.dart',
   'test/ml_kem_native_test.dart',
-  'test/p2p_node_ffi_test.dart',
-  'test/performance_real_test.dart',
-  'test/qwen_real_test.dart',
+  'test/net/p2p_node_ffi_test.dart',
+  'test/plugins/performance_real_test.dart',
+  'test/ai/qwen_real_test.dart',
 ];
 
 const macSuites = [
-  'test/chat_media_actions_test.dart',
-  'test/custom_theme_actions_test.dart',
-  'test/drop_interactions_test.dart',
-  'test/file_platform_test.dart',
-  'test/files_space_actions_test.dart',
-  'test/files_space_share_in_test.dart',
-  'test/desk_voice_test.dart',
-  'test/desktop_services_test.dart',
-  'test/host_relay_screens_test.dart',
-  'test/recording_actions_test.dart',
-  'test/recording_timeline_actions_test.dart',
+  'test/ui/chat/chat_media_actions_test.dart',
+  'test/ui/look/custom_theme_actions_test.dart',
+  'test/drop/drop_interactions_test.dart',
+  'test/files/file_platform_test.dart',
+  'test/files/files_space_actions_test.dart',
+  'test/files/files_space_share_in_test.dart',
+  'test/desktop/desk_voice_test.dart',
+  'test/desktop/desktop_services_test.dart',
+  'test/ui/network/host_relay_screens_test.dart',
+  'test/voice/recording_actions_test.dart',
+  'test/ui/calls/recording_timeline_actions_test.dart',
   // Rewind playback executes on Mac. Linux covers the unsupported layout.
-  'test/tldr_visuals_test.dart',
-  'test/perf_audit6_tldr2_test.dart',
-  'test/inbox_telegram_test.dart',
-  'test/td_shutdown_test.dart',
-  'test/web_no_ffi_test.dart',
-  'test/media_player_test.dart',
-  'test/messaging_tool_actions_test.dart',
-  'test/paste_images_test.dart',
-  'test/settings_summary_actions_test.dart',
+  'test/ui/tldr/tldr_visuals_test.dart',
+  'test/tldr/perf_audit6_tldr2_test.dart',
+  'test/inbox/inbox_telegram_test.dart',
+  'test/inbox/td_shutdown_test.dart',
+  'test/web/web_no_ffi_test.dart',
+  'test/files/media_player_test.dart',
+  'test/plugins/messaging_tool_actions_test.dart',
+  'test/ui/chat/paste_images_test.dart',
+  'test/ai/settings_summary_actions_test.dart',
 ];
 
 List<String> checkOptional(List<String> lines, {required String root, List<String> expected = optionalSuites}) {
@@ -67,9 +67,9 @@ List<String> checkOptional(List<String> lines, {required String root, List<Strin
 }
 
 const launchSuites = [
-  'test/phone_launch_test.dart',
-  'test/desktop_launch_test.dart',
-  'test/discord_profile_check_test.dart',
+  'test/ui/shell/phone_launch_test.dart',
+  'test/desktop/desktop_launch_test.dart',
+  'test/ui/inbox/discord_profile_check_test.dart',
 ];
 
 // Keep the ordinary Mac build as well as both opt-in launch paths in the

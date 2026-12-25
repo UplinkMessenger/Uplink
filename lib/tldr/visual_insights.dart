@@ -59,7 +59,7 @@ List<MessageGroup> linkedRuns(List<DashboardMessage> items, String? Function(Tld
 final _http = RegExp(r'''https?://[^\s<>"\x00-\x1f]+''', caseSensitive: false);
 final _end = RegExp(r'[.,;!]+$');
 
-/// How many times messages were gone through for their links, for a test to count (test/perf_audit6_tldr2_test.dart).
+/// How many times messages were gone through for their links, for a test to count (test/tldr/perf_audit6_tldr2_test.dart).
 @visibleForTesting
 int debugLinks = 0;
 

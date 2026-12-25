@@ -8,7 +8,7 @@ library;
 import '../../claude/assistant.dart';
 import '../../circles/claude.dart' show ClaudeCircle;
 import '../../kit/gradient_fill.dart';
-import '../claude_ui.dart' show ClaudeMark;
+import '../assistant/claude_ui.dart' show ClaudeMark;
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
@@ -18,9 +18,9 @@ import '../../art/app_icon.dart';
 import '../../me/me.dart' as me;
 import '../../plugins/networks.dart';
 import '../../plugins/plugin.dart';
-import '../me.dart' show NetworkMark;
+import '../people/me.dart' show NetworkMark;
 import '../dialup/bevel.dart';
-import '../skeleton.dart' show SkeletonPicture;
+import '../chat/skeleton.dart' show SkeletonPicture;
 
 /// A hue's colours as the page draws them, from tokens that carry it (`t.child(attrs: {'hue': …})`).
 @immutable

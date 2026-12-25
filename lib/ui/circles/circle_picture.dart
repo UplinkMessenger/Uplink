@@ -1,7 +1,7 @@
 /// A circle's own pictures: the one in its icon's place
 /// and the banner behind the top of its sidebar.
 ///
-/// Each is chosen from the phone's or computer's pictures, positioned under a window (lib/ui/picture_crop.dart: drag,
+/// Each is chosen from the phone's or computer's pictures, positioned under a window (lib/ui/people/picture_crop.dart: drag,
 /// and pinch or scroll to make it larger), and kept as two things:
 /// - a stand-in, small enough to ride in the circle's manifest, which goes round in one packet on the hub
 ///   ([circlePictureMax], [circleBannerMax]): a JPEG, [circleFaceSide] or [circleBannerSide] pixels across at its
@@ -37,8 +37,8 @@ import '../../me/pictures.dart';
 import '../../platform_info.dart';
 import '../../files/chat_uploads.dart' show OutgoingFile;
 import '../../sms.dart';
-import '../common.dart';
-import '../picture_crop.dart';
+import '../common/common.dart';
+import '../people/picture_crop.dart';
 
 /// A circle's picture is square and its banner three wide to one high.
 const circleBannerShape = 3.0;
@@ -289,7 +289,7 @@ Future<bool> chooseCircleBanner(BuildContext context, Circle c, {Future<List<Str
   return ok;
 }
 
-// --- a person's own picture and banner (lib/ui/profile.dart), which are chosen the same way ---------------------------
+// --- a person's own picture and banner (lib/ui/people/profile.dart), which are chosen the same way ---------------------------
 
 /// A picture chosen: its name and its bytes.
 typedef ChosenPicture = ({String name, Uint8List bytes});
@@ -331,7 +331,7 @@ Future<ProfilePicture?> pickProfilePicture(BuildContext context, {Future<ChosenP
       return null;
     }
     if (!context.mounted) return null;
-    // Which part of it (lib/ui/picture_crop.dart); nothing is changed where the person thinks better of it.
+    // Which part of it (lib/ui/people/picture_crop.dart); nothing is changed where the person thinks better of it.
     final crop = await showPictureCrop(context, bytes);
     if (crop == null) return null;
     final made = await profilePictureOf(bytes, crop: crop);

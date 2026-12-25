@@ -10,7 +10,7 @@
 /// - [MentionPerson], [matchMentions]: who is offered for it, and in what order.
 /// - [MentionEdit.of]: what becomes of the mentions already in the composer's words as the words are edited.
 ///
-/// Nothing here draws anything or knows of a space: lib/voice/hangout.dart carries them, lib/ui/mention_field.dart
+/// Nothing here draws anything or knows of a space: lib/voice/hangout.dart carries them, lib/ui/chat/mention_field.dart
 /// writes them and lib/ui/mention_text.dart draws them.
 library;
 

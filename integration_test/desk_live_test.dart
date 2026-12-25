@@ -13,8 +13,8 @@ import 'package:ghost_messaging/desktop/ui/shell.dart';
 import 'package:ghost_messaging/desktop/ui/wizard.dart';
 import 'package:ghost_messaging/kit/settings_kit.dart';
 import 'package:ghost_messaging/sms.dart';
-import 'package:ghost_messaging/ui/common.dart';
-import 'package:ghost_messaging/ui/computers.dart';
+import 'package:ghost_messaging/ui/common/common.dart';
+import 'package:ghost_messaging/ui/account/computers.dart';
 import 'package:glacier/glacier.dart' show GlacierPressable;
 import 'package:integration_test/integration_test.dart';
 

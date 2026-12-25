@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
 
-import '../ui/app_scale.dart';
+import '../ui/common/app_scale.dart';
 
 /// What an iPhone or a computer of its own shows in the app's place where what it keeps couldn't be read as it started
 /// (StandaloneCalls.loadAgain): said, and nothing started, so nothing is written over what is there. Drawn with no

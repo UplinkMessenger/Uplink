@@ -45,7 +45,7 @@ DmReply? dmReplyOf(String body) {
 /// [body] as a line that stands for it (the conversation's line in the list, a notification): a reply by its answer,
 /// anything else as it is.
 String dmReplyShown(String body) {
-  // Nor how loud it was said, which is for the chat (lib/ui/loud.dart).
+  // Nor how loud it was said, which is for the chat (lib/ui/calls/loud.dart).
   final said = sentWith(body).text;
   return dmReplyOf(said)?.text ?? said;
 }

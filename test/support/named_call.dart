@@ -1,5 +1,5 @@
 /// Finds what gives an object a getter named `call`: for the guard that keeps the app without one
-/// (test/source_guards_test.dart, which says what one costs) and for what they cost (test/perf_audit6_web2_test.dart).
+/// (test/source_guards_test.dart, which says what one costs) and for what they cost (test/web/perf_audit6_web2_test.dart).
 library;
 
 import 'dart:io';

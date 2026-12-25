@@ -21,7 +21,7 @@ there. Not released; **it has not yet been run against WalletConnect's real rela
 | The cards as words | `lib/wallet/pay_card.dart` | An ask, an address, a payment: each a message anyone can read |
 | Whether a card is true | `lib/wallet/payments.dart`, `lib/wallet/rpc.dart` | A payment looked up on its chain; friends' addresses and one's own |
 | The pages and the cards | `lib/ui/wallet/` | `wallet_screen.dart` connecting, `wallet_send.dart` sending, `wallet_cards.dart` the cards and the +'s choices |
-| In a conversation | `lib/ui/thread.dart` (`_walletFriend`, `_walletCard`) | The + of a chat with a friend, and the cards drawn in both lists |
+| In a conversation | `lib/ui/chat/thread.dart` (`_walletFriend`, `_walletCard`) | The + of a chat with a friend, and the cards drawn in both lists |
 | The project id | `tool/telegram-defines.mjs` | `WALLETCONNECT_PROJECT_ID` given to a release as it is built |
 
 ## What it does
@@ -269,13 +269,13 @@ app was closed, still writes its card when the answer is heard (within the five 
 
 Tried, in tests, against stand-ins that keep to the protocol as specified (`test/support/wallet_harness.dart`):
 
-- `test/wallet_curve25519_test.dart`: X25519 (RFC 7748), Ed25519 (RFC 8032), ChaCha20-Poly1305 (RFC 8439), HKDF, the
+- `test/wallet/wallet_curve25519_test.dart`: X25519 (RFC 7748), Ed25519 (RFC 8032), ChaCha20-Poly1305 (RFC 8439), HKDF, the
   `did:key`, the relay's token.
-- `test/wallet_connect_test.dart`: pairing and what it asks for, a refusal, a wallet with no account on Monad, the session
+- `test/wallet/wallet_connect_test.dart`: pairing and what it asks for, a refusal, a wallet with no account on Monad, the session
   kept and read back, a transfer approved, refused and answered late or while the app was closed, a line that drops
   while the person is in their wallet, the wallet ending the session.
-- `test/wallet_cards_test.dart`: amounts, checksums, the three cards as words, each payment state, the address book.
-- `test/wallet_ui_test.dart`: the pages, the cards, and a conversation with the plugin added and not added
+- `test/ui/wallet/wallet_cards_test.dart`: amounts, checksums, the three cards as words, each payment state, the address book.
+- `test/ui/wallet/wallet_ui_test.dart`: the pages, the cards, and a conversation with the plugin added and not added
   (`test/shots/wallet-*`).
 
 Not tried: **the real relay and a real wallet.** The stand-ins were written from the same reading of the
@@ -297,7 +297,7 @@ specification as the client, so a misreading would pass both. Before a release, 
 
 - Tokens beyond USDC on Monad. Other networks were offered and taken out (below): each is another way to be confused.
 - A page in the public docs (`website/docs/pages/`), the words in other languages, and an icon of its own (it wears the
-  coin: a new one needs the icon packs fetched, `tool/phosphor.mjs`).
+  coin: a new one needs the icon packs fetched, `tool/icons/phosphor.mjs`).
 - Android opening any installed wallet through the `wc:` scheme, in place of the three named.
 - The browser.
 

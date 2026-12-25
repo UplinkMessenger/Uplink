@@ -101,7 +101,7 @@ class ProfilePicture {
 /// [bytes] (any picture Flutter decodes) as a profile picture: the middle square, as JPEG, at the largest of a few
 /// sizes and qualities that fits. Null where it can't be read.
 ///
-/// [crop] is the square of it to keep, as shares of its width and height (0 to 1 each way; lib/ui/picture_crop.dart);
+/// [crop] is the square of it to keep, as shares of its width and height (0 to 1 each way; lib/ui/people/picture_crop.dart);
 /// the middle square where none is given.
 Future<ProfilePicture?> profilePictureOf(Uint8List bytes, {ui.Rect? crop}) async {
   if (useNativeCompute && !opensWhole) {
@@ -228,7 +228,7 @@ String? _packetInDart(Uint8List rgba, int width, int height, List<int> qualities
 /// ([ProfilePictures.bannerMost] where none is given; less where the profile's packet has less room). Null where it
 /// can't be read or none fits.
 ///
-/// [crop] is the band of it to keep, as shares of its width and height (lib/ui/picture_crop.dart, with its wide
+/// [crop] is the band of it to keep, as shares of its width and height (lib/ui/people/picture_crop.dart, with its wide
 /// window); the middle band where none is given.
 Future<String?> bannerPictureOf(Uint8List bytes, {ui.Rect? crop, int most = ProfilePictures.bannerMost}) async {
   const shape = ProfilePictures.bannerShape;

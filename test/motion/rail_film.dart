@@ -1,7 +1,7 @@
 // The rail, on film.
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/ui/rail_order.dart';
+import 'package:ghost_messaging/ui/shell/rail_order.dart';
 
 import '../studio/fixtures.dart';
 import 'film.dart';

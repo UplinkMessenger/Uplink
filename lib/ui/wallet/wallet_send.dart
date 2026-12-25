@@ -16,7 +16,7 @@ import 'package:flutter/services.dart' show FilteringTextInputFormatter, HapticF
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import '../boned.dart';
+import '../common/boned.dart';
 import '../../analytics/analytics.dart';
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
@@ -27,7 +27,7 @@ import '../../wallet/chains.dart';
 import '../../wallet/pay_card.dart';
 import '../../wallet/payments.dart';
 import '../../wallet/wallet.dart';
-import '../common.dart';
+import '../common/common.dart';
 import '../motion/motion.dart';
 import 'coin_icon.dart';
 import 'own_approve.dart';

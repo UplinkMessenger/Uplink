@@ -20,7 +20,7 @@ plugin output directories. A cold build compiles FFmpeg for each architecture.
 * CocoaPods runs the macOS build. Xcode combines the Intel and Apple Silicon
   libraries into a dynamic Mpv framework with a macOS 12 deployment target.
   Run `bash tool/ci/prepare_mpv.sh` to stage an ad-hoc signed test copy, then
-  `UPLINK_MPV_FRAMEWORKS="$PWD/build/qa/player/Frameworks" flutter test --no-pub test/media_player_test.dart`.
+  `UPLINK_MPV_FRAMEWORKS="$PWD/build/qa/player/Frameworks" flutter test --no-pub test/files/media_player_test.dart`.
 * Windows CMake downloads the x64 LGPL build and ANGLE. It verifies SHA-256
   before extraction and checks the paths used by media_kit_video.
 

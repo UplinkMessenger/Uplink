@@ -70,7 +70,6 @@ app.*.map.json
 # Local collateral and generated artwork
 /email/
 /dataroom/
-/tool/art/cosmetics/*/*.apng
 
 # Flutter golden comparison output
 **/test/**/failures/

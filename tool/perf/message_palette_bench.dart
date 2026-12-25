@@ -16,8 +16,8 @@ import 'package:ghost_messaging/main.dart' show InkOverrides;
 import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/ui/command_palette/command_palette.dart';
-import 'package:ghost_messaging/ui/nav_style.dart';
-import 'package:ghost_messaging/ui/shell.dart';
+import 'package:ghost_messaging/ui/shell/nav_style.dart';
+import 'package:ghost_messaging/ui/shell/shell.dart';
 import 'package:glacier/glacier.dart';
 
 class _Phone implements SmsCalls, PhoneSide {

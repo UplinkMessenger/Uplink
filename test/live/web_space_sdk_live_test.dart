@@ -1,7 +1,7 @@
 // A circle's space opened to websites (CircleSpace.web), on a relay: the app's people in it as the
 // circle's, and a page's visitor with the SDK, holding the space's link alone. Each shows what the other writes, the page
 // goes by the circle's bans, moderators and automod, and what is the circle's alone never reaches it. What else it keeps
-// to, test/circle_keys_test.dart has.
+// to, test/circles/circle_keys_test.dart has.
 //
 //     UPLINK_SDK=<a checkout of sdk, npm ci run in js/> UPLINK_LIVE=1 flutter test test/live/web_space_sdk_live_test.dart
 //

@@ -10,7 +10,7 @@
 ///   anyone else over Direct by `n`.
 /// - **On the same network**, `ws://<address>:<port>/hub`: a plain WebSocket, as any relay's hub.
 /// - **A link to open**, `ghostmsg://relay?a=<either of those>`: what the QR code holds and what is shared, which opens
-///   the app at "Use this relay?" (lib/ui/relay_host_section.dart, askToUseRelay).
+///   the app at "Use this relay?" (lib/ui/network/relay_host_section.dart, askToUseRelay).
 library;
 
 import '../net/home_record.dart' show canonicalHub;

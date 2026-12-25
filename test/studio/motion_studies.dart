@@ -1,8 +1,8 @@
 // The list of animations Uplink Studio can replay, each with its scene, name and what to look for. One entry per
-// ControlEffect in lib/ui/interaction_motion.dart; test/studio/motion_preview_test.dart checks none is missing.
+// ControlEffect in lib/ui/look/interaction_motion.dart; test/studio/motion_preview_test.dart checks none is missing.
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
-import 'package:ghost_messaging/ui/interaction_motion.dart';
+import 'package:ghost_messaging/ui/look/interaction_motion.dart';
 
 typedef Target = ControlEffect;
 

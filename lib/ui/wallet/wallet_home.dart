@@ -1,5 +1,5 @@
 /// The wallet's own page, the whole window's. The
-/// rail's wallet ring opens it in the pane (lib/ui/shell.dart), with the list put away beside it while it is open, so
+/// rail's wallet ring opens it in the pane (lib/ui/shell/shell.dart), with the list put away beside it while it is open, so
 /// the window is the wallet's: a sidebar of its places at the start, and the place chosen in the main area. Narrower
 /// than [WalletHome.sidebarAt] (a phone), the places are a row of chips over it.
 ///
@@ -27,8 +27,8 @@ import 'package:flutter/services.dart' show FilteringTextInputFormatter, HapticF
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import '../interaction_motion.dart';
-import '../boned.dart';
+import '../look/interaction_motion.dart';
+import '../common/boned.dart';
 import '../../analytics/analytics.dart';
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
@@ -48,18 +48,18 @@ import '../../wallet/chains.dart';
 import '../../wallet/payments.dart' show WalletBook;
 import '../../wallet/wallet.dart';
 import '../circles/circle_paid.dart' show PostBalancesSection, MyAccessLink;
-import '../common.dart';
+import '../common/common.dart';
 import '../dialup/bevel.dart' show isBevelChrome;
-import '../feedback_screen.dart' show FeedbackButton;
+import '../settings/feedback_screen.dart' show FeedbackButton;
 import '../market/market_forms.dart' show openSettingsMe;
-import '../nav_bar.dart' show HoverTip;
-import '../referral_page.dart';
-import '../settings.dart' show SettingsSectionRow;
-import '../shell.dart' show AppShell;
+import '../shell/nav_bar.dart' show HoverTip;
+import '../people/referral_page.dart';
+import '../settings/settings.dart' show SettingsSectionRow;
+import '../shell/shell.dart' show AppShell;
 import '../shop/shop_page.dart';
-import '../souls.dart' show LockedSoulsCard, SoulFlame, SoulsWay, soulsCount, stardustGold;
-import '../stardust_guide.dart' show showStardustGuide;
-import '../stardust_onchain.dart' show ChainStardustCard;
+import '../people/souls.dart' show LockedSoulsCard, SoulFlame, SoulsWay, soulsCount, stardustGold;
+import 'stardust_guide.dart' show showStardustGuide;
+import 'stardust_onchain.dart' show ChainStardustCard;
 import 'coin_icon.dart';
 import 'own_approve.dart' show approveOwnSend;
 import 'stardust_links.dart';

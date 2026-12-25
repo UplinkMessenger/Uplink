@@ -177,7 +177,7 @@ class _NetPort implements RemoteCallPort {
 }
 
 /// Tells this account's other devices how a call here stands and does what they ask of it; and keeps how a call on
-/// another of them stands, for the remote control (lib/ui/remote_call_ui.dart).
+/// another of them stands, for the remote control (lib/ui/calls/remote_call_ui.dart).
 class RemoteCall extends ChangeNotifier {
   RemoteCall({RemoteCallPort? port, RemoteCallHere? here, DateTime Function()? now})
       : _port = port ?? _NetPort(),

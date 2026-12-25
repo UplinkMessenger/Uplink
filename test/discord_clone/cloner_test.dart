@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/circles/circle.dart';
 import 'package:ghost_messaging/discord_clone/archive.dart';
 import 'package:ghost_messaging/discord_clone/cloner.dart';
-import 'package:ghost_messaging/ui/discord_cloner_screen.dart' show cloneReportLines;
+import 'package:ghost_messaging/ui/inbox/discord_cloner_screen.dart' show cloneReportLines;
 
 import '../support/archive_fake.dart';
 import '../support/clone_fakes.dart';

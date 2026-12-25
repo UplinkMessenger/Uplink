@@ -6,7 +6,7 @@
 /// - copied by the invite page (website/public/join) as its Get the app button is pressed: read from the clipboard once, the
 ///   first time the app is set up on this install, where that is a circle's link.
 ///
-/// Once the app is set up (the list on the screen, lib/ui/shell.dart), the held link is taken: the circle joined and
+/// Once the app is set up (the list on the screen, lib/ui/shell/shell.dart), the held link is taken: the circle joined and
 /// opened, as the person asked by opening it or by getting the app for it.
 library;
 

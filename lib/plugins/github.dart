@@ -1,7 +1,7 @@
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
 import '../art/app_icon.dart';
-import '../ui/github_settings.dart';
+import '../ui/inbox/github_settings.dart';
 
 /// Device-only, including inside a circle. The shared link card renderer
 /// gives supported links to this plugin before considering generic embeds.

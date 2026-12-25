@@ -1,5 +1,5 @@
 {
-  "about": "What each signature on a space's chat signs (lib/voice/space_seals.dart). Written by test/space_seals_test.dart (UPDATE_SPACE_SEAL_VECTORS=1); read by it.",
+  "about": "What each signature on a space's chat signs (lib/voice/space_seals.dart). Written by test/voice/space_seals_test.dart (UPDATE_SPACE_SEAL_VECTORS=1); read by it.",
   "key": "02515c3d6eb9e396b904d3feca7f54fdcd0cc1e997bf375dca515ad0a6c3b4035f",
   "canonical": [
     {

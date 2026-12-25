@@ -21,6 +21,6 @@ if [[ ${1:-} == --machine ]]; then reporter=(--machine); fi
 # and the machine log stream. Leave other Chrome sessions alone.
 trap 'kill -TERM "$runner" 2>/dev/null || true' TERM INT
 CHROME_EXECUTABLE="$wrapper/chrome" flutter test --no-pub --platform chrome "${reporter[@]}" \
-  --dart-define=UPLINK_LIVE=true --dart-define="UPLINK_LIVE_RELAYS=${UPLINK_LIVE_RELAYS:-}" test/relay_media_browser_test.dart &
+  --dart-define=UPLINK_LIVE=true --dart-define="UPLINK_LIVE_RELAYS=${UPLINK_LIVE_RELAYS:-}" test/net/relay_media_browser_test.dart &
 runner=$!
 wait "$runner"

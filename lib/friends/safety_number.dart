@@ -10,7 +10,7 @@ import 'package:uplink_crypto/crypto.dart';
 /// identity keys, as Signal's are: two people who see the same sixty digits, each on their own phone, hold each
 /// other's real keys, so nobody (the relay, someone who swapped a key on the way) is sitting in the middle. Compared in
 /// person, on a call they trust, or by scanning the other's code. Friends by number have their own thirty digits, over
-/// the phones' SMS keys (android/.../E2e.kt, lib/ui/encryption.dart).
+/// the phones' SMS keys (android/.../E2e.kt, lib/ui/account/encryption.dart).
 ///
 /// Each side's half is thirty digits from its own key and id, by [iterations] rounds of SHA-512 (so finding another key
 /// with the same half costs that many hashes a guess); the two halves are put in order, so both phones show the same

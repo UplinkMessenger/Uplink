@@ -21,7 +21,7 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
-import '../ui/interaction_motion.dart';
+import '../ui/look/interaction_motion.dart';
 import '../art/app_icon.dart';
 import '../kit/settings_type.dart';
 import '../local_ai.dart';
@@ -29,7 +29,7 @@ import '../ai/summary_language.dart';
 import '../sms.dart';
 import '../summaries.dart';
 import '../ui/dialup/dialup.dart';
-import '../ui/common.dart';
+import '../ui/common/common.dart';
 import 'actions.dart' show whenIn, whenLabel;
 import 'conversation.dart' show PluginThread;
 

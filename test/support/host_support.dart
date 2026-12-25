@@ -18,7 +18,7 @@ import 'package:ghost_relay/relay.dart';
 
 import 'hub_pair.dart';
 
-/// What the tests of a relay hosted from the app stand on (test/relay_host_test.dart and the rest): a host as the app
+/// What the tests of a relay hosted from the app stand on (test/relay_host/relay_host_test.dart and the rest): a host as the app
 /// makes one, but for what it keeps and where, and installs on it in memory.
 
 /// The sibling relay has no package config on a clean Flutter worker. Resolve

@@ -1,6 +1,6 @@
 # Feature catalog
 
-Generated from the shipping registry. Run `flutter test --dart-define=UPDATE_PLUGIN_CATALOG=true test/plugin_release_test.dart` after intentional catalog changes.
+Generated from the shipping registry. Run `flutter test --dart-define=UPDATE_PLUGIN_CATALOG=true test/plugins/plugin_release_test.dart` after intentional catalog changes.
 
 | ID | Name | Destination | Default | Scope | App Store filter allows |
 | --- | --- | --- | --- | --- | --- |

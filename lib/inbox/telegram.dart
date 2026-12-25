@@ -136,7 +136,7 @@ class Telegram extends InboxNetwork {
   Completer<String>? _linkWanted;
 
   /// Asks Telegram for a login link for this device, to be approved by another device signed in to the account: scanned
-  /// as a code (lib/ui/inbox_ui.dart), or sent to the paired phone. The link, or a [StateError] with Telegram's reason.
+  /// as a code (lib/ui/inbox/inbox_ui.dart), or sent to the paired phone. The link, or a [StateError] with Telegram's reason.
   /// Telegram renews it every half minute while it waits ([loginLink]), and refuses to be asked for another meanwhile.
   Future<String> askLoginLink() async {
     if (_td == null) await begin();
@@ -652,7 +652,7 @@ class Telegram extends InboxNetwork {
         _users[id] = called;
         final phone = '${u['phone_number'] ?? ''}'.replaceAll(RegExp(r'\D'), '');
         if (phone.length >= 7) _byNumber[phone.length > 10 ? phone.substring(phone.length - 10) : phone] = id;
-        // After their number: the face of their texts finds them by it, and asks as it is told (lib/ui/watched.dart, Told).
+        // After their number: the face of their texts finds them by it, and asks as it is told (lib/ui/calls/watched.dart, Told).
         _setStatus(id, u['status'] as Map?);
         // Added to or taken out of this account's contacts, in Telegram or here.
         final moved = contact ? _contactIds.add(id) && _state == InboxState.ready : _contactIds.remove(id);
@@ -819,7 +819,7 @@ class Telegram extends InboxNetwork {
 
   /// What [_people] keeps of [u], a user as TDLib gives them. The whole is some eight times as much, most of it their
   /// picture at its large size and as a tiny one, which are shown nowhere. A field read of a user from now on belongs
-  /// here too, or it is not there to read (test/perf_audit6_tele2_test.dart looks).
+  /// here too, or it is not there to read (test/inbox/perf_audit6_tele2_test.dart looks).
   static Map<String, Object?> _person(Map u) {
     final names = (u['usernames'] as Map?)?['active_usernames'];
     final small = (u['profile_photo'] as Map?)?['small'] as Map?;
@@ -840,7 +840,7 @@ class Telegram extends InboxNetwork {
     };
   }
 
-  /// [_people], counted in a test (test/perf_audit6_tele2_test.dart).
+  /// [_people], counted in a test (test/inbox/perf_audit6_tele2_test.dart).
   @visibleForTesting
   Map<int, Map> get debugPeople => _people;
 
@@ -1016,7 +1016,7 @@ class Telegram extends InboxNetwork {
 
   /// How many chats' rows have been made ([_chat]) and how many times the lists ([_settle]), and how many chats and
   /// people have been walked through for a file brought down ([_fileUpdated]): counted in a test
-  /// (test/perf_audit6_telegram_test.dart).
+  /// (test/inbox/perf_audit6_telegram_test.dart).
   @visibleForTesting
   static int debugRows = 0, debugLists = 0, debugFileLooks = 0;
 
@@ -1171,7 +1171,7 @@ class Telegram extends InboxNetwork {
 
   /// The fields of a message read again after it has come, for an edit ([_message]) and for [topicAccountFor]: with the
   /// message it answers ([_kept]), all that [_raw] keeps of the thirty or so TDLib sends of each. One read in either
-  /// from now on belongs here too, or an edit would lose it (test/perf_audit6_telegram_test.dart looks). Its content (a
+  /// from now on belongs here too, or an edit would lose it (test/inbox/perf_audit6_telegram_test.dart looks). Its content (a
   /// picture comes in three sizes) and its reactions are not here: an edit brings new content, and what it does not
   /// speak of stays as it is shown ([_edited]).
   static const _readAgain = [
@@ -1195,7 +1195,7 @@ class Telegram extends InboxNetwork {
     };
   }
 
-  /// [_raw], counted in a test (test/perf_audit6_telegram_test.dart).
+  /// [_raw], counted in a test (test/inbox/perf_audit6_telegram_test.dart).
   @visibleForTesting
   Map<String, Map<String, Object?>> get debugRaw => _raw;
 

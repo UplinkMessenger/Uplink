@@ -9,7 +9,7 @@ import 'package:flutter/widgets.dart' show Color;
 /// spaces with a greeting: a few short words, never a picture, so an old build passes over it and a new one draws what
 /// it has. The art is the app's own (`assets/cosmetics/<kind>/<id>.png`, made with Lovart from
 /// ~/Desktop/ghost-profile-cosmetics-prompts.md); where a piece's file is not in this build yet it is drawn by
-/// lib/ui/cosmetics_ui.dart from its [Cosmetic.accent] instead, so an id is never lost and never shown broken.
+/// lib/ui/look/cosmetics_ui.dart from its [Cosmetic.accent] instead, so an id is never lost and never shown broken.
 @immutable
 class Cosmetics {
   const Cosmetics({this.decoration = '', this.border = '', this.banner = '', this.name = '', this.effect = '', this.frame = '', this.nameplate = ''});
@@ -120,9 +120,9 @@ enum CosmeticKind {
 }
 
 /// How a name effect is drawn: a texture from the art ([texture]), or the app's own ([gradient], a slow
-/// [shimmer] across it, a [glow], a [rainbow] that turns, a [thruster] firing off its end (lib/ui/ion_name.dart), or a
-/// GPU [shader] of its own, `shaders/names/<id>.frag` (lib/ui/shader_name.dart). A decoration or a profile effect is its
-/// art ([texture]) or a [shader] of its own, `shaders/<kind's folder>/<id>.frag` (lib/ui/shader_cosmetics.dart); a
+/// [shimmer] across it, a [glow], a [rainbow] that turns, a [thruster] firing off its end (lib/ui/look/ion_name.dart), or a
+/// GPU [shader] of its own, `shaders/names/<id>.frag` (lib/ui/look/shader_name.dart). A decoration or a profile effect is its
+/// art ([texture]) or a [shader] of its own, `shaders/<kind's folder>/<id>.frag` (lib/ui/look/shader_cosmetics.dart); a
 /// decoration may also be a [frame] drawn from the Galaxy plate's parts round the picture, partly behind it
 /// (lib/ui/name_tags/name_tag_avatar_frames.dart).
 enum NameStyle { texture, gradient, shimmer, glow, rainbow, thruster, shader, frame }
@@ -219,7 +219,7 @@ class PieceChoice {
   final int from;
 }
 
-/// A pack of pieces given to some people only: by a special badge they hold (lib/ui/special_badges.dart), or by the
+/// A pack of pieces given to some people only: by a special badge they hold (lib/ui/people/special_badges.dart), or by the
 /// relay, to everyone or to one person, at any time (Me.packs). Matt, 2026-11-30: "it will be given
 /// to the users that have the alpha cosmetic pack", then "Distribute the alpha gift to every user we have so far and
 /// all new users until we turn it off" and "make it so gifts can be given async without updating too". Only offered to
@@ -236,7 +236,7 @@ enum CosmeticPack {
   /// Its name on a locked piece in the picker.
   final String short;
 
-  /// What is shown as it is given (lib/ui/pack_gift.dart).
+  /// What is shown as it is given (lib/ui/look/pack_gift.dart).
   final String picture;
 
   /// Whether someone with [packs] (Me.packs: their badges and the packs the relay gave them) has it.
@@ -265,10 +265,10 @@ class CosmeticCatalog {
     // All three are the Alpha cosmetic pack, given to the alpha testers (their α is the badge's).
     Cosmetic(CosmeticKind.decoration, 'space-station', 'Space Station', Color(0xFFC9CDD3), second: Color(0xFFF2C230), pack: CosmeticPack.alpha),
     Cosmetic(CosmeticKind.frame, 'space-station', 'Space Station', Color(0xFFC9CDD3), second: Color(0xFFF2C230), pack: CosmeticPack.alpha),
-    // The Ion Thruster, a blue ion plume off the end of the name (lib/ui/ion_name.dart).
+    // The Ion Thruster, a blue ion plume off the end of the name (lib/ui/look/ion_name.dart).
     Cosmetic(CosmeticKind.name, 'ion-thruster', 'Ion Thruster', Color(0xFF46AAFF), second: Color(0xFF8CCFFF), style: NameStyle.thruster, pack: CosmeticPack.alpha),
     // The gift name effects:
-    // each a GPU shader (lib/ui/shader_name.dart), sold in the shop for 500 Stardust or given by the relay.
+    // each a GPU shader (lib/ui/look/shader_name.dart), sold in the shop for 500 Stardust or given by the relay.
     Cosmetic(CosmeticKind.name, 'prism', 'Prism', Color(0xFFFFFFFF), second: Color(0xFF9AF0FF), style: NameStyle.shader, price: 500),
     Cosmetic(CosmeticKind.name, 'embers', 'Embers', Color(0xFFFF7A1A), second: Color(0xFFFFD23F), style: NameStyle.shader, price: 500),
     Cosmetic(CosmeticKind.name, 'nebula', 'Nebula', Color(0xFF8A4DFF), second: Color(0xFF4FD8FF), style: NameStyle.shader, price: 500),
@@ -293,7 +293,7 @@ class CosmeticCatalog {
     Cosmetic(CosmeticKind.name, 'scanner', 'Scanner', Color(0xFFFF2626), second: Color(0xFFEEF3F8), style: NameStyle.shader, price: 500),
     Cosmetic(CosmeticKind.name, 'demo-plasma', 'Demo Plasma', Color(0xFF33FF99), second: Color(0xFFFF33CC), style: NameStyle.shader, price: 500),
     // The shader decorations round the picture and profile effects over the card: each a GPU shader that plays, winds
-    // down in its own way and comes back (lib/ui/shader_cosmetics.dart), sold in the shop for 500 Stardust.
+    // down in its own way and comes back (lib/ui/look/shader_cosmetics.dart), sold in the shop for 500 Stardust.
     Cosmetic(CosmeticKind.decoration, 'aurora-ring', 'Aurora Ring', Color(0xFF1AFF99), second: Color(0xFFB34DFF), style: NameStyle.shader, price: 500),
     Cosmetic(CosmeticKind.decoration, 'fire-crown', 'Fire Crown', Color(0xFFFF4D0A), second: Color(0xFFFFD94D), style: NameStyle.shader, price: 500),
     Cosmetic(CosmeticKind.decoration, 'galaxy-swirl', 'Galaxy Swirl', Color(0xFF401A99), second: Color(0xFFF2B3FF), style: NameStyle.shader, price: 500),

@@ -8,7 +8,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../l10n/words.dart';
-import '../../ui/window_chrome.dart';
+import '../../ui/shell/window_chrome.dart';
 
 /// Minimise, maximise or restore, and close, side by side, each [WindowsCaptionButton.width] wide and [height] tall.
 class WindowsCaptionButtons extends StatelessWidget {

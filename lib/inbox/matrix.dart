@@ -264,7 +264,7 @@ class Matrix extends InboxNetwork with HelperWatch {
 
   /// The server a sign-in was about to go to without encryption (an `http://` address that is not this computer's or
   /// its own network's), and did not: the person is asked, and the sign-in asked for again with `plain: true` where
-  /// they go on (lib/ui/inbox_signin_matrix.dart; Matt, 2026-12-11: warn, and allow). Null otherwise.
+  /// they go on (lib/ui/inbox/inbox_signin_matrix.dart; Matt, 2026-12-11: warn, and allow). Null otherwise.
   String? get plainServer => _plainServer;
   String? _plainServer;
 

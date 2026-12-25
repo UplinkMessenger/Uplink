@@ -42,7 +42,7 @@ class LiveChat {
   static const recent = Duration(minutes: 5);
   static const inviteLimit = 5;
 
-  /// How many spaces were read (test/perf_audit6_circleside_test.dart).
+  /// How many spaces were read (test/ui/circles/perf_audit6_circleside_test.dart).
   @visibleForTesting
   static int reads = 0;
 

@@ -6,10 +6,10 @@ import 'package:ghost_messaging/desktop/links.dart';
 import 'package:ghost_messaging/friends/pending_add_link.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/standalone/welcome.dart';
-import 'package:ghost_messaging/ui/common.dart' show push;
-import 'package:ghost_messaging/ui/referral_page.dart';
-import 'package:ghost_messaging/ui/shell.dart';
-import 'package:ghost_messaging/ui/stardust_pass.dart';
+import 'package:ghost_messaging/ui/common/common.dart' show push;
+import 'package:ghost_messaging/ui/people/referral_page.dart';
+import 'package:ghost_messaging/ui/shell/shell.dart';
+import 'package:ghost_messaging/ui/wallet/stardust_pass.dart';
 
 import '../studio/fixtures.dart';
 import 'film.dart';

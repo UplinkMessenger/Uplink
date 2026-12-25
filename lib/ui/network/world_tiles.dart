@@ -1,0 +1,427 @@
+/// The world under the relay maps as real map tiles: OpenStreetMap cut to zoom 5 (Protomaps' build, made by
+/// tool/map-tiles.mjs), one file at satellite.im/map/world.pmtiles, read a piece at a time and drawn flat by flutter_map.
+/// Nobody else is asked for the map: the file is ours, and its pieces come through the app's own HTTP (so through Tor or
+/// the relay hop where those are on, as every request is).
+///
+/// [WorldMap] lays out a part of the world and says where each longitude and latitude falls in it, by the same camera
+/// the tiles are drawn with, so what is drawn over it lands on its place. The same source's zoom-2 tiles ship with
+/// the app for the web, offline use and the first frame before the native provider is available.
+library;
+
+import 'dart:io' show Directory;
+import 'dart:math' as math;
+
+import 'package:archive/archive.dart' show ZipDecoder;
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/services.dart' show rootBundle;
+
+import 'package:flutter/widgets.dart';
+import 'package:glacier/glacier.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart' show LatLng;
+import 'package:vector_map_tiles/vector_map_tiles.dart';
+import 'package:vector_map_tiles_pmtiles/vector_map_tiles_pmtiles.dart';
+import 'package:vector_tile_renderer/vector_tile_renderer.dart' as vtr;
+
+import '../../art/app_icon.dart';
+import '../../platform_info.dart';
+import '../../site.dart';
+import '../../l10n/words.dart';
+import '../common/common.dart' show IconTap;
+import 'world_land.dart';
+
+/// Where the world's tiles are.
+const worldTilesUrl = '$siteUrl/map/world.pmtiles';
+
+/// The deepest the file goes; nearer than this, its pieces are drawn larger.
+const _maxZoom = 5.0;
+
+Future<PmTilesVectorTileProvider>? _provider;
+
+/// Where a test reads the tiles from (a file on this computer, website/public/map/world.pmtiles) and keeps their pieces; under the
+/// tests there are none unless one says where.
+@visibleForTesting
+String? worldTilesForTests;
+@visibleForTesting
+Future<Directory> Function()? worldTilesCacheForTests;
+
+/// The tiles, opened once and kept; asked again next time where opening them failed (no network). None under the tests,
+/// and none in a browser, where vector_map_tiles needs a file cache. Both use the bundled vector tiles.
+Future<PmTilesVectorTileProvider>? worldTiles() {
+  if (kIsWeb) return null;
+  final source = PlatformInfo.environment.containsKey('FLUTTER_TEST') ? worldTilesForTests : worldTilesUrl;
+  if (source == null) return null;
+  return _provider ??= PmTilesVectorTileProvider.fromSource(source).catchError((Object e) {
+    _provider = null;
+    throw e;
+  });
+}
+
+/// A part of the world, west to east and south to north, in degrees.
+class WorldBox {
+  const WorldBox({required this.west, required this.east, required this.north, required this.south});
+  final double west, east, north, south;
+
+  static double _y(double lat) => math.log(math.tan(math.pi / 4 + lat * math.pi / 360));
+
+  /// How wide it is for how tall, flat as the tiles draw it (Mercator), so nothing is stretched.
+  double get aspect => (east - west) * math.pi / 180 / (_y(north) - _y(south));
+
+  LatLngBounds get bounds => LatLngBounds(LatLng(south, west), LatLng(north, east));
+}
+
+/// Where a longitude and latitude fall in the box the map was laid out in.
+typedef WorldAt = Offset Function(double lon, double lat);
+
+/// The world as tiles, [box] of it fitted in the space given (all of it seen; where the space is taller than its
+/// shape, more of the north and south), and whatever [over] draws laid over it by where [WorldAt] says.
+class WorldMap extends StatefulWidget {
+  const WorldMap({super.key, required this.box, required this.land, this.sea, this.border, required this.over, this.moves = false, this.scrollWheelZoom = true});
+  final WorldBox box;
+
+  /// The land's colour, and the sea's (none: the sea is what is behind the map, and lakes are not drawn).
+  final Color land;
+  final Color? sea;
+
+  /// The lines between countries, or none.
+  final Color? border;
+
+  final Widget Function(BuildContext context, WorldAt at) over;
+
+  /// Whether it can be zoomed and moved: dragged, pinched, a wheel or a trackpad's pinch over it, a double tap, and
+  /// its own buttons, from the whole of
+  /// [box] (as near out as it goes) to [nearer] steps in; what [over] draws follows, at its own size. Else it stands
+  /// still, the whole of [box].
+  final bool moves;
+  final bool scrollWheelZoom;
+
+  /// How many steps of zoom in from the whole of it it goes, each twice as near.
+  static const nearer = 4.0;
+
+  @override
+  State<WorldMap> createState() => _WorldMapState();
+}
+
+class _WorldMapState extends State<WorldMap> {
+  final _control = MapController();
+
+  /// The camera that shows the whole of the box in the space last laid out, and that space.
+  MapCamera? _whole;
+  Size? _size;
+
+  /// Whether it stands anywhere but the whole of it, so the button that puts it back is shown.
+  bool _moved = false;
+
+  @override
+  void dispose() {
+    _control.dispose();
+    super.dispose();
+  }
+
+  void _zoomBy(double steps) {
+    final whole = _whole;
+    if (whole == null) return;
+    final now = _control.camera;
+    final zoom = (now.zoom + steps).clamp(whole.zoom, whole.zoom + WorldMap.nearer);
+    _control.move(now.center, zoom);
+  }
+
+  void _wholeAgain() {
+    final whole = _whole;
+    if (whole != null) _control.move(whole.center, whole.zoom);
+  }
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, c) {
+        final size = Size(c.maxWidth, c.maxHeight);
+        if (!size.isFinite || size.isEmpty) return const SizedBox.shrink();
+        final box = widget.box;
+        final camera = CameraFit.bounds(bounds: box.bounds).fit(
+          MapCamera.initialCamera(MapOptions(initialCenter: box.bounds.center, initialZoom: 1)).withNonRotatedSize(math.Point(size.width, size.height)),
+        );
+        WorldAt atBy(MapCamera camera) => (double lon, double lat) {
+              final p = camera.latLngToScreenPoint(LatLng(lat, lon));
+              return Offset(p.x, p.y);
+            };
+        final at = atBy(camera);
+        if (!widget.moves) {
+          return Stack(clipBehavior: Clip.none, children: [
+            Positioned.fill(
+              child: ClipRect(
+                child: _Tiles(key: ValueKey(size), camera: camera, land: widget.land, sea: widget.sea, border: widget.border,
+                    fallback: _Overview(at: at, land: widget.land, sea: widget.sea, border: widget.border)),
+              ),
+            ),
+            Positioned.fill(child: widget.over(context, at)),
+          ]);
+        }
+        // A new size starts from the whole of it again: the map is made anew for it (its key).
+        if (_size != size) {
+          _size = size;
+          _moved = false;
+        }
+        _whole = camera;
+        final t = context.tokens;
+        Widget button(String key, LucideIcon icon, String label, VoidCallback press) => Padding(
+              padding: EdgeInsets.only(bottom: t.space(1)),
+              child: DecoratedBox(
+                decoration: BoxDecoration(color: t.color('glacier-bg'), shape: BoxShape.circle, border: Border.all(color: t.color('app-rule'))),
+                child: IconTap(key: ValueKey(key), icon: icon, label: label, size: 15, box: t.lenOf('1.75rem'), onPressed: press),
+              ),
+            );
+        return ClipRect(
+          child: Stack(children: [
+            Positioned.fill(
+              child: FlutterMap(
+                key: ValueKey(size),
+                mapController: _control,
+                options: MapOptions(
+                  initialCenter: camera.center,
+                  initialZoom: camera.zoom,
+                  minZoom: camera.zoom,
+                  maxZoom: camera.zoom + WorldMap.nearer,
+                  backgroundColor: const Color(0x00000000),
+                  // Its middle stays over the part of the world it shows whole: it can't be dragged off into the poles.
+                  cameraConstraint: CameraConstraint.containCenter(bounds: box.bounds),
+                  interactionOptions: InteractionOptions(
+                    flags: InteractiveFlag.drag | InteractiveFlag.flingAnimation | InteractiveFlag.pinchMove | InteractiveFlag.pinchZoom | InteractiveFlag.doubleTapZoom |
+                        (widget.scrollWheelZoom ? InteractiveFlag.scrollWheelZoom : 0),
+                  ),
+                  onPositionChanged: (p, _) {
+                    final moved = (p.zoom - camera.zoom).abs() > 0.01 || (p.center.latitude - camera.center.latitude).abs() > 0.01 || (p.center.longitude - camera.center.longitude).abs() > 0.01;
+                    if (moved != _moved && mounted) setState(() => _moved = moved);
+                  },
+                ),
+                children: [
+                  _Ground(land: widget.land, sea: widget.sea, border: widget.border, at: atBy),
+                  // What is drawn over the world, by the camera as it stands now.
+                  Builder(builder: (context) => widget.over(context, atBy(MapCamera.of(context)))),
+                ],
+              ),
+            ),
+            // At the top's end, over the Arctic, where no relay is: the foot's end is Sydney's.
+            PositionedDirectional(
+              end: t.space(2),
+              top: t.space(1),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                button('world-map-nearer', Lucide.zoomIn, 'Zoom in'.t, () => _zoomBy(1)),
+                button('world-map-farther', Lucide.zoomOut, 'Zoom out'.t, () => _zoomBy(-1)),
+                if (_moved) button('world-map-whole', Lucide.globe, 'Whole map'.t, _wholeAgain),
+              ]),
+            ),
+          ]),
+        );
+      });
+}
+
+/// Both providers follow the same camera, including when panning and zooming.
+class _Ground extends StatelessWidget {
+  const _Ground({required this.land, required this.sea, required this.border, required this.at});
+  final Color land;
+  final Color? sea, border;
+  final WorldAt Function(MapCamera camera) at;
+
+  @override
+  Widget build(BuildContext context) {
+    final overview = Builder(builder: (context) => _Overview(at: at(MapCamera.of(context)), land: land, sea: sea, border: border));
+    final tiles = worldTiles();
+    if (tiles == null) return overview;
+    return FutureBuilder<PmTilesVectorTileProvider>(
+      future: tiles,
+      builder: (context, got) {
+        final provider = got.data;
+        if (provider == null) return overview;
+        return VectorTileLayer(
+          tileProviders: TileProviders({'protomaps': provider}),
+          theme: _theme(land, sea, border),
+          maximumZoom: _maxZoom,
+          cacheFolder: worldTilesCacheForTests,
+          layerMode: VectorTileLayerMode.vector,
+        );
+      },
+    );
+  }
+}
+
+class _Tiles extends StatelessWidget {
+  const _Tiles({super.key, required this.camera, required this.land, required this.sea, required this.border, required this.fallback});
+  final MapCamera camera;
+  final Color land;
+  final Color? sea, border;
+  final Widget fallback;
+
+  @override
+  Widget build(BuildContext context) {
+    final tiles = worldTiles();
+    if (tiles == null) return fallback;
+    return FutureBuilder<PmTilesVectorTileProvider>(
+      future: tiles,
+      builder: (context, got) {
+        final provider = got.data;
+        if (provider == null) return fallback;
+        return FlutterMap(
+          options: MapOptions(
+            initialCenter: camera.center,
+            initialZoom: camera.zoom,
+            backgroundColor: const Color(0x00000000),
+            interactionOptions: const InteractionOptions(flags: InteractiveFlag.none),
+          ),
+          children: [
+            VectorTileLayer(
+              tileProviders: TileProviders({'protomaps': provider}),
+              theme: _theme(land, sea, border),
+              maximumZoom: _maxZoom,
+              cacheFolder: worldTilesCacheForTests,
+              layerMode: VectorTileLayerMode.vector,
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+final _themes = <String, vtr.Theme>{};
+
+/// The map's look in the page's colours: land, the sea and lakes where there is a sea colour, the lines between
+/// countries; no roads, no names.
+vtr.Theme _theme(Color land, Color? sea, Color? border) {
+  String hex(Color c) => '#${(c.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}';
+  final id = '${land.toARGB32()}-${sea?.toARGB32()}-${border?.toARGB32()}';
+  return _themes[id] ??= vtr.ThemeReader().read({
+    'version': 8,
+    'id': 'uplink-world-$id',
+    'sources': {
+      'protomaps': {'type': 'vector'},
+    },
+    'layers': [
+      if (sea != null) {'id': 'sea', 'type': 'background', 'paint': {'background-color': hex(sea), 'background-opacity': sea.a}},
+      {'id': 'land', 'type': 'fill', 'source': 'protomaps', 'source-layer': 'earth', 'paint': {'fill-color': hex(land), 'fill-opacity': land.a}},
+      if (sea != null) {'id': 'lakes', 'type': 'fill', 'source': 'protomaps', 'source-layer': 'water', 'paint': {'fill-color': hex(sea), 'fill-opacity': sea.a}},
+      if (border != null)
+        {
+          'id': 'borders',
+          'type': 'line',
+          'source': 'protomaps',
+          'source-layer': 'boundaries',
+          'filter': ['==', 'kind', 'country'],
+          'paint': {'line-color': hex(border), 'line-opacity': border.a, 'line-width': 0.6},
+        },
+    ],
+  });
+}
+
+// generators/map-overview.py in UplinkMessenger/design packages the original MVTs. Keep just three paths
+// per tile after decoding so changing theme or zoom needs no further I/O.
+typedef _Tile = ({int x, int y, int extent, Path land, Path water, Path borders});
+Future<List<_Tile>>? _overview;
+List<_Tile>? _decoded;
+
+Future<List<_Tile>> _loadOverview() async {
+  final data = await rootBundle.load('assets/art/world-z2.zip');
+  final archive = ZipDecoder().decodeBytes(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
+  const opaque = Color(0xffffffff);
+  final factory = vtr.TileFactory(_theme(opaque, opaque, opaque), const vtr.Logger.noop());
+  final reader = vtr.VectorTileReader();
+  final result = <_Tile>[];
+  for (var y = 0; y < 4; y++) {
+    for (var x = 0; x < 4; x++) {
+      final file = archive.findFile('$x/$y.mvt')!;
+      final tile = factory.create(reader.read(file.content));
+      final land = Path(), water = Path(), borders = Path();
+      for (final layer in tile.layers) {
+        for (final feature in layer.features) {
+          final target = switch (layer.name) {
+            'earth' when feature.type == vtr.TileFeatureType.polygon => land,
+            'water' when feature.type == vtr.TileFeatureType.polygon => water,
+            'boundaries' when feature.hasPaths && feature.properties['kind'] == 'country' => borders,
+            _ => null,
+          };
+          target?.addPath(feature.compoundPath.path, Offset.zero);
+        }
+      }
+      if (tile.layers.isNotEmpty) {
+        result.add((x: x, y: y, extent: tile.layers.first.extent, land: land, water: water, borders: borders));
+      }
+      // Decoding all 16 tiles in a single UI event also blocks input on
+      // native devices. Let the engine paint and handle input between tiles.
+      await Future<void>.delayed(Duration.zero);
+    }
+  }
+  return _decoded = result;
+}
+
+/// Preload the actual bundled geometry for deterministic map screenshots.
+@visibleForTesting
+Future<void> loadWorldOverview() async {
+  await (_overview ??= _loadOverview());
+}
+
+class _Overview extends StatelessWidget {
+  const _Overview({required this.at, required this.land, this.sea, this.border});
+  final WorldAt at;
+  final Color land;
+  final Color? sea, border;
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<List<_Tile>>(
+    initialData: _decoded,
+    future: _overview ??= _loadOverview(),
+    builder: (context, snapshot) => RepaintBoundary(
+      child: CustomPaint(
+        size: Size.infinite,
+        key: snapshot.hasData ? const ValueKey('world-overview-tiles') : null,
+        painter: _OverviewPainter(at, snapshot.data, land, sea, border, snapshot.hasError),
+      ),
+    ),
+  );
+}
+
+class _OverviewPainter extends CustomPainter {
+  _OverviewPainter(this.at, this.tiles, this.land, this.sea, this.border, this.failed);
+  final WorldAt at;
+  final List<_Tile>? tiles;
+  final Color land;
+  final Color? sea, border;
+  final bool failed;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final viewport = Offset.zero & size;
+    final fill = Paint()..color = land;
+    final water = sea == null ? null : (Paint()..color = sea!);
+    if (water != null) canvas.drawRect(viewport, water);
+    if (tiles == null) {
+      // Keep the land under the live pins while the bundled geometry decodes.
+      if (!failed) fill.color = land.withValues(alpha: land.a * .5);
+      canvas.drawPath(worldPath(at), fill);
+      return;
+    }
+    // Four square Web Mercator tiles span the world at z2. (0°, 0°) is
+    // exactly the corner shared by the four central tiles.
+    final origin = at(0, 0);
+    final side = at(90, 0).dx - origin.dx;
+    final line = Paint()..style = PaintingStyle.stroke;
+    for (final tile in tiles!) {
+      final rect = Rect.fromLTWH(origin.dx + (tile.x - 2) * side, origin.dy + (tile.y - 2) * side, side, side);
+      if (!rect.overlaps(viewport)) continue;
+      canvas.save();
+      // MVT geometries include a small buffer outside their own tile.
+      canvas.clipRect(rect, doAntiAlias: false);
+      canvas.translate(rect.left, rect.top);
+      canvas.scale(side / tile.extent);
+      canvas.drawPath(tile.land, fill);
+      if (water != null) canvas.drawPath(tile.water, water);
+      if (border != null) {
+        line.color = border!;
+        line.strokeWidth = .65 * tile.extent / side;
+        canvas.drawPath(tile.borders, line);
+      }
+      canvas.restore();
+    }
+  }
+
+  @override
+  bool shouldRepaint(_OverviewPainter old) => tiles != old.tiles || failed != old.failed ||
+      old.land != land || old.sea != sea || old.border != border || at(0, 0) != old.at(0, 0) || at(90, 0) != old.at(90, 0);
+}

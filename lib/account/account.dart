@@ -182,7 +182,7 @@ class Account extends ChangeNotifier {
   /// A device of its own the relay doesn't know as one of the account's, with nothing signed by the account to say it
   /// was removed: another relay than the account's (Settings › Routes), a relay that lost what it kept, a sign-up whose
   /// listing never arrived, or a relay saying what isn't so. Nothing is deleted or forgotten for it; Settings › Me says
-  /// so, and offers to sign in again (lib/ui/account_screens.dart).
+  /// so, and offers to sign in again (lib/ui/account/account_screens.dart).
   bool unknownHere = false;
 
   /// When this device last became the account's (ms; `acct_joined`): a removal signed before it is an old one, said
@@ -216,7 +216,7 @@ class Account extends ChangeNotifier {
 
   /// The recovery words this device keeps, to hand to a new device of the person's that a phone signed in here scanned
   /// the code of (GMFB-45; lib/account/handover.dart). Asked only once the phone's own lock was passed
-  /// (lib/ui/handover_screens.dart). Null where this device is signed in to nothing or keeps no words (a browser,
+  /// (lib/ui/account/handover_screens.dart). Null where this device is signed in to nothing or keeps no words (a browser,
   /// [keepsWords]): the password opens them there ([revealWords]).
   Future<List<String>?> wordsForNewDevice() async => signedIn && keepsWords ? _keptWords() : null;
 
@@ -1153,7 +1153,7 @@ class Account extends ChangeNotifier {
 
   /// Signs this device out: taken off the account's list, the words forgotten here, and a new identity of its own in
   /// place of the account's, so it is no longer the account to anyone; then the app starts again. What stays on the
-  /// device is said where this is asked (lib/ui/account_screens.dart): its conversations, spaces and choices. With
+  /// device is said where this is asked (lib/ui/account/account_screens.dart): its conversations, spaces and choices. With
   /// [everything], always in a browser, a device of its own deletes everything of the account it keeps instead
   /// ([_wipe]).
   Future<bool> signOut({bool everything = false}) => _onTheWayOut(() => _signOut(everything));
@@ -1717,7 +1717,7 @@ class AppAccountProfiles implements AccountProfiles, AccountTakesIn, AccountLeav
     for (final k in ['acct_strangers', 'linked_hubs']) {
       store.set(k, '');
     }
-    // A device of its own keeps its conversations and spaces at sign-out, and says so (lib/ui/account_screens.dart):
+    // A device of its own keeps its conversations and spaces at sign-out, and says so (lib/ui/account/account_screens.dart):
     // not the circles' seeds, kept where the circles were.
     if (Sms.standalone) {
       for (final e in circleLeftovers.entries) {

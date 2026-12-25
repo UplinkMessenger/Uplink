@@ -3,7 +3,7 @@
 /// call, music and every other app, as a phone call: mono, at 16 or 24 kHz, and quieter, until its microphone is let go
 /// of. The system and the headset do that, not Uplink, and the one whole cure is another microphone. So while a call
 /// plays to such a headset and talks through it, the call says so, with one press to make this computer's own
-/// microphone the system's, which the call follows (lib/ui/headset_line.dart).
+/// microphone the system's, which the call follows (lib/ui/calls/headset_line.dart).
 ///
 /// - **Mac**: the call's speaker is a Bluetooth device running below 44.1 kHz (MusicOut.way in
 ///   macos/Runner/MusicSink.swift, which the music without loss already asks: LosslessWhy.callHeadset), the call talks

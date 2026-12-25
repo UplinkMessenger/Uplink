@@ -86,7 +86,7 @@ Run the benchmarks on a macOS or Windows host.
 
 ```sh
 (cd native/uplink_compute && cargo test --locked --release)
-flutter test --no-pub test/compute_asset_test.dart test/native_history_test.dart test/native_topics_test.dart test/native_thumbnail_test.dart
+flutter test --no-pub test/compute/compute_asset_test.dart test/standalone/native_history_test.dart test/topics/native_topics_test.dart test/files/native_thumbnail_test.dart
 flutter test --no-pub --reporter expanded --concurrency=1 tool/perf/history_decode_bench.dart tool/perf/topic_group_bench.dart tool/perf/thumbnail_bench.dart
 flutter test --no-pub integration_test/native_compute_test.dart -d DEVICE_ID
 ```

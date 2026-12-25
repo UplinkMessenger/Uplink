@@ -79,7 +79,7 @@ These say something true about who is there and how much was said. None of them 
 ## Building blocks
 
 Screens can import [motion.dart](../lib/ui/motion/motion.dart) for the shared building blocks.
-[Control effects and Studio previews](../lib/ui/interaction_motion.dart) share the same
+[Control effects and Studio previews](../lib/ui/look/interaction_motion.dart) share the same
 [timing and reduced motion settings](../lib/ui/motion/pace.dart). Use one of these before writing a new controller.
 
 Inside the motion library, import the specific implementation you need. The files group related behavior.
@@ -135,11 +135,11 @@ Things to keep in mind:
 - A test that presses something in a list which has just opened needs to let it open first.
 - A mark or row can be taken out of the tree in the middle of a movement. Measure it while it stands, not as it goes.
 - A `setState` below a `LayoutBuilder` lays that whole box out again and paints the layer it is in. Do not call it at every frame, and where something below one must, put a `RepaintBoundary` round the `LayoutBuilder`.
-- `test/hover_ground_test.dart` holds the hover to what is said above.
-- `test/stardust_pass_test.dart` holds the invite pass to what is said above.
-- `test/both_here_test.dart` holds the light two people share to what is said above.
-- `test/key_moments_test.dart` holds the moments people wait for to what is said above.
-- `test/motion_cost_test.dart` holds the building blocks to this, and that they still move.
+- `test/ui/common/hover_ground_test.dart` holds the hover to what is said above.
+- `test/ui/wallet/stardust_pass_test.dart` holds the invite pass to what is said above.
+- `test/ui/chat/both_here_test.dart` holds the light two people share to what is said above.
+- `test/ui/motion/key_moments_test.dart` holds the moments people wait for to what is said above.
+- `test/ui/motion/motion_cost_test.dart` holds the building blocks to this, and that they still move.
 
 ## Filming a movement
 

@@ -7,7 +7,7 @@ import 'package:integration_test/integration_test.dart';
 
 /// The Mac's half of a video in a message (macos/Runner/DeskVideo.swift), with a real video and the Mac's own
 /// AVFoundation: a picture is made of where it starts and its length is read. (It is played in the app's own player
-/// since 2026-11-18, lib/ui/video_screen.dart, no longer in a window of DeskVideo's.)
+/// since 2026-11-18, lib/ui/calls/video_screen.dart, no longer in a window of DeskVideo's.)
 ///
 ///   flutter test integration_test/desk_video_test.dart -d macos --dart-define=DESK_VIDEO=/path/to/clip.mp4
 ///
