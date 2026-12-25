@@ -104,16 +104,28 @@ void main() {
         expect(laptop.list, {'on the train', 'at home'});
       }));
 
-  test('the account\'s choice is taken by a device that joins it, and a choice made later wins', () => run((async, relay) {
+  test('a device keeps its own look as it joins, takes what it had no word on, and a choice made later is on both', () => run((async, relay) {
         final laptop = _Device(relay, 'l', had: {'theme': 'dark'});
         _pass(async, [laptop]);
         final phone = _Device(relay, 'p', had: {'theme': 'light', 'sounds': 'off'});
         _pass(async, [phone, laptop]);
-        expect(phone.app.choice('theme', ''), 'dark');
+        expect(phone.app.choice('theme', ''), 'light', reason: 'nothing changes by itself the day they begin to share');
+        expect(laptop.app.choice('theme', ''), 'dark');
         expect(laptop.app.choice('sounds', ''), 'off', reason: 'what the account had no word on is added');
+        laptop.app.set('sounds', 'on');
+        laptop.app.set('theme', 'light');
+        phone.app.set('theme', 'dark');
+        _pass(async, [phone]);
+        _pass(async, [phone, laptop]);
+        expect(phone.app.choice('theme', ''), laptop.app.choice('theme', ''));
         phone.app.set('theme', 'light');
         _pass(async, [phone, laptop]);
         expect(laptop.app.choice('theme', ''), 'light');
+        // A third, signed in to for the first time, has the account's.
+        final tablet = _Device(relay, 't');
+        _pass(async, [tablet]);
+        expect(tablet.app.choice('theme', ''), 'light');
+        expect(tablet.app.choice('sounds', ''), 'on');
       }));
 
   test('two writing at once both get in', () => run((async, relay) {

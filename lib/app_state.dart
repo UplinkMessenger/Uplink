@@ -81,7 +81,12 @@ class AppState extends ChangeNotifier implements VoiceChoices {
     if (_prefs[key] == value) return;
     _prefs[key] = value;
     Sms.instance.setPref(key, value);
+    kept?.call(key);
   }
+
+  /// Told of each choice [keep] keeps, which no listener is: what the account's devices share may be among them
+  /// (lib/account/shared_choices.dart).
+  static void Function(String key)? kept;
 
   void setFlag(String key, bool on) => set(key, on ? 'on' : 'off');
 
@@ -101,7 +106,7 @@ class AppState extends ChangeNotifier implements VoiceChoices {
   void setEmoji(String v) => set('emoji', v);
 
   /// Orbit supplies the reply color in dark mode. A chosen color overrides it.
-  String get bubble => choice('bubble', look == Look.orbit ? 'theme' : 'white');
+  String get bubble => switch (choice('bubble', '')) { '' => look == Look.orbit ? 'theme' : 'white', final chosen => chosen };
   void setBubble(String v) => set('bubble', v);
 
   /// The look of the whole app (lib/appearance/looks.dart).

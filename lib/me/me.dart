@@ -426,6 +426,9 @@ class Me extends ChangeNotifier {
   /// Told when the record that lib/account/shared_choices.dart keeps may have changed, and as the relay is reached.
   void Function()? onSharedChoices;
 
+  /// Reads that record now: whether this device's choices are the account's as it stands, or there is no account to ask.
+  Future<bool> Function()? readShared;
+
   void _resetRequests() {
     _generation++;
     _refresh?.cancel();
@@ -507,7 +510,7 @@ class Me extends ChangeNotifier {
           _hub?.sayHandles({'dir': 'unlink', 'p': p});
         }
         if (_dropped.isNotEmpty) _app?.set('me_dropped', '');
-        if ((m['listed'] == true) != listed) _hub?.sayHandles({'dir': 'listed', 'on': listed});
+        if ((m['listed'] == true) != listed) unawaited(_agreeListed(m['listed'] == true));
         // The whole list again, in case the server was started afresh: said twice, a handle is watched once.
         final keys = [for (final w in watch) w.key];
         for (var i = 0; i < keys.length; i += 400) {
@@ -851,10 +854,43 @@ class Me extends ChangeNotifier {
       // new key would put one its other devices can't open in their place.
       final me = Net.instance.id ?? _hub?.signer.id;
       if (me != null && app.choice(keptNotFor, '') == me) return null;
+      // Nor on a computer that is its phone's identity and was handed no key: the lists at that name are the phone's.
+      if (Sms.paired && app.choice('acct_address', '').isEmpty) return null;
       hex = NetCrypto.hex(NetCrypto.randomBytes(32));
       app.set('kept_key', hex);
     }
     return NetCrypto.derive(NetCrypto.unhex(hex), 'kept lists');
+  }
+
+  /// The key of the lists as this device has it, where it is known to open what the relay keeps; '' where it isn't.
+  ///
+  /// Each install made a key of its own, and the account's backup carries one only from whoever sealed it last. So two
+  /// devices of an account could hold different ones, and the second could neither open the lists nor write them, and
+  /// said nothing. The device whose key opens them now gives it to the others (lib/account/shared_parts.dart), as a
+  /// phone does its computer (lib/friends/handover.dart).
+  String get goodListsKey => _goodListsKey.isNotEmpty && _goodListsKey == _app?.choice('kept_key', '') ? _goodListsKey : '';
+  String _goodListsKey = '';
+
+  /// Whether what the relay keeps was found sealed with another key than this device's.
+  bool get listsLocked => _listsLocked;
+  bool _listsLocked = false;
+  void _listsOpened(bool opened) {
+    final was = goodListsKey;
+    _listsLocked = !opened;
+    _goodListsKey = opened ? _app?.choice('kept_key', '') ?? '' : '';
+    if (goodListsKey != was) onListsKey?.call();
+  }
+
+  void Function()? onListsKey;
+
+  /// Takes [hex], the key another device of the account opens the lists with. True where it is new here; one that is
+  /// known to open them already is not given up for it.
+  bool takeListsKey(String hex) {
+    final app = _app;
+    if (app == null || !RegExp(r'^[0-9a-f]{64}$').hasMatch(hex) || goodListsKey.isNotEmpty || app.choice('kept_key', '') == hex) return false;
+    app.set('kept_key', hex);
+    _listsLocked = false;
+    return true;
   }
 
   /// Whose name this install spoke under as it left an account (Account._forgetHere): what the relay keeps at that name
@@ -866,6 +902,7 @@ class Me extends ChangeNotifier {
     final key = _keptKey;
     if (key == null) throw MeError('The relay server can\'t be reached right now.');
     await _record('keep', base: _wireCache['lists']?['rev'] as String? ?? '0', blob: base64Encode(NetCrypto.seal(key, utf8.encode(jsonEncode(what)))));
+    _listsOpened(true);
   }
 
   /// What this install kept on the relay, opened; null where nothing is kept or it can't be opened.
@@ -879,6 +916,7 @@ class Me extends ChangeNotifier {
     final blob = m['blob'];
     if (blob is! String || blob.isEmpty) return null;
     final clear = NetCrypto.open(key, base64Decode(blob));
+    _listsOpened(clear != null);
     if (strict && clear == null) throw MeError('The saved lists could not be opened.');
     return clear == null ? null : (jsonDecode(utf8.decode(clear)) as Map).cast<String, Object?>();
   }
@@ -1388,7 +1426,20 @@ class Me extends ChangeNotifier {
   String _clockKey(String part) => part == 'callsign' ? 'me_at_callsign_$callsignOwner' : 'me_at_$part';
 
   /// When [part] was last changed on any of this account's devices, as far as this one knows (ms); 0 for never.
-  int ownAt(String part) => int.tryParse(_app?.choice(_clockKey(part), '') ?? '') ?? 0;
+  ///
+  /// The least there is for a part put here before changes were timed: with no time it was never offered, and a picture
+  /// set back then stayed on the one device. Not for words that are only what the account's backup gave this device.
+  int ownAt(String part) {
+    final kept = int.tryParse(_app?.choice(_clockKey(part), '') ?? '') ?? 0;
+    if (kept > 0) return kept;
+    final had = switch (part) {
+      'picture' => picture.isNotEmpty,
+      'banner' => banner.isNotEmpty,
+      'words' => status.isNotEmpty || ownLinks.isNotEmpty || !cosmetics.isEmpty,
+      _ => false,
+    };
+    return had ? 1 : 0;
+  }
 
   /// The parts changed here, as they change: what the account's other devices are to be told.
   Stream<String> get ownChanged => _ownChanged.stream;
@@ -2029,6 +2080,30 @@ class Me extends ChangeNotifier {
     }
     _app?.setFlag('me_listed_chosen', true);
     _list(on);
+  }
+
+  /// The relay has this account's listing as [there], and this device has it otherwise. The relay keeps one for the
+  /// whole account, and every device used to give it its own as it connected, so "Tell friends I'm here" switched off on
+  /// the phone was on again as the computer woke, and a new computer, where nobody had chosen, switched it off. The
+  /// account's word is read first; then this device's is given only where someone chose it.
+  Future<void> _agreeListed(bool there) async {
+    final hub = _hub;
+    if (!(await readShared?.call() ?? true) || !identical(hub, _hub) || there == listed) return;
+    if (there && !(_app?.flag('me_listed_chosen', fallback: false) ?? false)) {
+      listed = true;
+      _write();
+      return;
+    }
+    _hub?.sayHandles({'dir': 'listed', 'on': listed});
+  }
+
+  /// Whether the person chose [listed], here or on another device of the account.
+  bool get listedChosen => _app?.flag('me_listed_chosen', fallback: false) ?? false;
+
+  /// [on] was chosen on another device of the account (lib/account/shared_parts.dart).
+  void takeListed(bool on) {
+    _app?.setFlag('me_listed_chosen', true);
+    if (on != listed) _list(on);
   }
 
   /// Sets [listed], keeps it and tells the server.

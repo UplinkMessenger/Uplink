@@ -361,9 +361,9 @@ Future<VoidCallback> startDesktopServices(
   // The keyboard's commands and push to talk (lib/app/keys.dart).
   Keys.instance.start(state);
   // Register linked chats before startPeople can receive the relay hello.
-  // Other inbox lists remain local on desktop.
+  // The other inbox lists are the account's, where this computer is signed in to one.
   ChatLinks.instance.app = state;
-  KeptLists.instance.shares = (key) => key == ChatLinks.key;
+  KeptLists.instance.shares = (key) => key == ChatLinks.key || state.choice('acct_address', '').isNotEmpty;
   KeptLists.instance.app = state;
   // And the circles, whose rooms ride Voice's connection (lib/circles/circles.dart).
   // On its own it runs the app's network itself, as the phone does: the routes, friends, groups, then voice and circles
@@ -547,6 +547,8 @@ VoidCallback watchDeskHandover(PhoneLink link, LinkCalls calls, DeskOwnCalls? ow
       }
       // The phone's account, as it is now (a phone from before says nothing, and what was known stays).
       if (r.containsKey('account')) own.takePhoneAccount(r['account']);
+      // And the key its lists are sealed with, for one person's linked chats (lib/chat/kept_lists.dart).
+      if (r['account'] case {'l': final String key} when state.choice('acct_address', '').isEmpty && Me.instance.takeListsKey(key)) unawaited(KeptLists.instance.unlocked());
       // The account's key for copies, where the phone handed it and this computer is still the phone's identity: what
       // is sent on either then shows on the other. Taken back where the phone is in no account now.
       final acct = r['account'], who = r['me'];

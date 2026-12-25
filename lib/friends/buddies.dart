@@ -861,6 +861,7 @@ class Buddies extends ChangeNotifier {
         unawaited(askOwnProfile());
       }
       unawaited(_tellWallet());
+      unawaited(tellUntold());
       // And the words as the relay keeps them, for a change made while every other device was away (Me.syncOwnWords).
       if (!_remote) unawaited(Me.instance.syncOwnWords());
     });
@@ -870,6 +871,7 @@ class Buddies extends ChangeNotifier {
       // Asked again until the routes took it once.
       if (!_ownAsked) unawaited(syncVouches(ask: true, keep: false));
       if (!_profileAsked) unawaited(askOwnProfile());
+      unawaited(tellUntold());
       if (!_remote) unawaited(Me.instance.syncOwnWords());
       unawaited(_tellWallet());
       // And whoever has not heard this account's home record yet (the relay was away when they were to be told).
@@ -1579,7 +1581,36 @@ class Buddies extends ChangeNotifier {
   DateTime? _profileAskedBack;
   final Map<String, Map<String, Object?>> _profilePieces = {};
 
+  /// The parts of the profile changed here that the account's other devices have not been told of, kept across starts:
+  /// one changed with the network away, or as the app was closed, was told once to nobody.
+  static const untoldKey = 'me_untold';
+  final Set<String> _untoldHere = {};
+  Set<String> get _untold {
+    final across = _across;
+    if (across == null) return {..._untoldHere};
+    return {for (final p in across.recall(untoldKey).split(',')) if (Me.ownParts.contains(p)) p};
+  }
+
+  void _setUntold(String part, bool on) {
+    final now = _untold;
+    if (!(on ? now.add(part) : now.remove(part))) return;
+    _untoldHere
+      ..clear()
+      ..addAll(now);
+    _across?.remember(untoldKey, now.join(','));
+  }
+
+  /// Tells again what could not be told of the profile ([untoldKey]).
+  @visibleForTesting
+  Future<void> tellUntold() async {
+    for (final part in _untold) {
+      if (_profileTimers.containsKey(part)) continue;
+      if (!await tellOwnProfile(part)) return;
+    }
+  }
+
   void _ownProfileSoon(String part) {
+    if (!_remote) _setUntold(part, true);
     _profileTimers[part]?.cancel();
     _profileTimers[part] = Timer(const Duration(seconds: 2), () {
       _profileTimers.remove(part);
@@ -1607,6 +1638,8 @@ class Buddies extends ChangeNotifier {
         all = false;
       }
     }
+    // Changed again meanwhile, it is told again by its own timer.
+    if (all && keep && me.ownAt(part) == at) _setUntold(part, false);
     return all;
   }
 

@@ -104,6 +104,19 @@ void main() {
     expect(phone.picturesPast, contains('c2hhcnA='), reason: 'still there to go back to');
   });
 
+  test('a picture from before changes were timed is offered; words that are only the backup\'s are not', () async {
+    final store = MemoryMeStore()
+      ..set('me_picture', 'c21hbGw=')
+      ..set('me_display', 'Sam');
+    final old = Me.forTest(), other = await device();
+    await old.start(store, ValueNotifier(0), () => null);
+    expect((old.ownAt('picture'), old.ownAt('banner'), old.ownAt('words')), (1, 0, 0));
+    expect(other.takeOwn('picture', 1, joined(old.ownPieces('picture'))), isTrue);
+    expect(old.takeOwn('picture', 1, {'p': 'b3RoZXI='}), isFalse, reason: 'neither is known to be the newer');
+    store.set('me_status', 'Out');
+    expect(old.ownAt('words'), 1);
+  });
+
   test('saving the profile page with nothing changed tells nobody', () async {
     final me = await device();
     me.setProfile(displayName: 'Sam', bio: '', status: '');
@@ -303,6 +316,29 @@ void main() {
       expect(phone.mine, isEmpty);
     });
 
+    test('a picture changed with the network away is told once it is back, also after a restart', () async {
+      final w = VouchWorld();
+      final maya = VouchPort(w, 'maya'), phone = _Device(w, 'sam')..up = false;
+      final b = await makeFriends([(maya, phone)]);
+      final friends = b[phone]!;
+      me.setPicture(const ProfilePicture(sharp: 'c2hhcnA=', small: 'c21hbGw='));
+      await pumpEventQueue();
+      expect(await friends.tellOwnProfile('picture'), isFalse);
+      Iterable<Envelope> told() => phone.mine.where((e) => e.kind == Buddies.profileKind && e.body['m'] == 'picture');
+      phone.up = true;
+      phone.mine.clear();
+      await Future<void>.delayed(const Duration(milliseconds: 2100));
+      await friends.tellUntold();
+      expect(told(), hasLength(2));
+      expect(told().every((e) => phone.toKeep.contains(e.id)), isTrue);
+      phone.mine.clear();
+      await friends.tellUntold();
+      expect(told(), isEmpty, reason: 'told once');
+      for (final x in b.values) {
+        x.dispose();
+      }
+    });
+
     testWidgets('another device asking during handover suppresses a duplicate profile request', (tester) async {
       final wait = Buddies.hereWait;
       addTearDown(() => Buddies.hereWait = wait);
@@ -387,8 +423,12 @@ class _Device extends VouchPort implements BuddiesMine {
   @override
   bool handingOver = false;
 
+  /// Whether the network is there.
+  bool up = true;
+
   @override
   Future<bool> sendMine(Envelope envelope, {bool keep = true}) async {
+    if (!up) return false;
     mine.add(envelope);
     sentAt[envelope.id] = DateTime.now();
     if (keep) toKeep.add(envelope.id);

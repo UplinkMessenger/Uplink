@@ -229,7 +229,7 @@ void _session(_Profile profile) {
       'pull sign-ins',
     ]);
     expect(KeptLists.instance.shares(ChatLinks.key), isTrue);
-    expect(KeptLists.instance.shares('local-only'), isFalse);
+    expect(KeptLists.instance.shares('inbox_slack_pinned'), app.choice('acct_address', '').isNotEmpty);
     expect(CurlSync.instance.app, same(app));
     expect(HumanCheck.instance, isNotNull);
     expect(InboxNetwork.holding, HumanCheck.instance!.held);

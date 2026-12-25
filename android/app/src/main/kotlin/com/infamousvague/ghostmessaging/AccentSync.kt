@@ -45,7 +45,7 @@ object AccentSync {
      */
     fun current(context: Context): Pair<String, Long> {
         val ui = ui(context)
-        val chosen = ui.getString("bubble", null)
+        val chosen = ui.getString("bubble", null)?.takeIf { it.isNotEmpty() }
         val at = ui.getString("bubble_at", null)?.toLongOrNull() ?: if (chosen != null) 1L else 0L
         return known(context, chosen ?: "white") to at
     }
@@ -105,7 +105,7 @@ object AccentSync {
         val taken = take(mineAt, id, at) ?: return false
         // Compared with what is stored, not its mapped id: a look's own 'theme' maps to, say, "blue", and the keyboard
         // then choosing blue itself changed the stored id without telling the screens, which kept 'theme'.
-        val stored = ui(context).getString("bubble", null) ?: "white"
+        val stored = ui(context).getString("bubble", null)?.takeIf { it.isNotEmpty() } ?: "white"
         ui(context).edit().putString("bubble", taken).putString("bubble_at", at.toString()).apply()
         if (taken != stored) { Bus.prefsChanged(); nowChanged(context) }
         return taken != stored

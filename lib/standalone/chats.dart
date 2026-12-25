@@ -14,6 +14,7 @@ import '../friends/buddies.dart';
 import '../friends/friends.dart';
 import 'package:uplink_crypto/crypto.dart';
 import '../sms.dart';
+import 'chat_marks.dart';
 import 'chat_row.dart';
 import 'history_codec.dart';
 
@@ -28,6 +29,12 @@ export 'chat_row.dart' show ChatRow;
 /// so a phone's own conversations and rows, numbered from 1, never meet them.
 class UsernameChats {
   UsernameChats({this.base = 0, required this.save, required this.buddies, this.onRead, this.photos = false, this.notes});
+
+  /// The app's own store, once its conversations are read: what the account's devices are told of is in this one.
+  static UsernameChats? app;
+
+  /// What the person said of each conversation: pinned, muted, archived ([ChatMarks]).
+  final ChatMarks marks = ChatMarks();
 
   /// Whether Notes to self (GMFB-88) are kept here now: on a device with an Uplink account, which is what keeps them
   /// and copies them to its other devices. None given (a test's store), never.
@@ -387,6 +394,8 @@ class UsernameChats {
     // Notes to self are pinned when first made ([sorted]), whoever makes them: a device that is handed its notes
     // before it has drawn its list ([keepHistory], a note's copy) has them at the top as every other device does.
     if (isNotes(address)) made.pinned = true;
+    // Said of it on another device, before there was anything of it here.
+    _marked(made);
     threads[id] = made;
     return made;
   }
@@ -678,8 +687,20 @@ class UsernameChats {
   /// brings one back on a phone (Store.setArchived in Messaging.kt, Store.backFromArchive): here nothing did, and a
   /// friend's answer in an archived conversation stayed in the archive unread. What the account has read already (a
   /// copy another device passes on) leaves it where it was put.
-  void _came(ChatThread t, int at) {
-    if (at > t.readAt) t.archived = false;
+  void _came(ChatThread t, int at, {bool past = false}) {
+    // Written after the person archived it is news too, though another device of theirs read it first: there it came
+    // back as it was written, and the conversation is in the list or the archive on all of them alike.
+    final archived = marks.of(ChatMark.archived, t.address) ?? 0;
+    if (past && archived > 0 && at <= archived) {
+      // Handed over by another device, and written before it was archived. Archived over there, it was there to be seen.
+      // Archived here, where it had not come yet, it is news, and the other devices are told it is back.
+      if (at > t.readAt && t.archived && marks.saidHere(ChatMark.archived, t.address)) {
+        t.archived = false;
+        marks.say(ChatMark.archived, t.address, false, from: t.newestIn);
+      }
+    } else if (at > t.readAt || (archived > 0 && at > archived)) {
+      t.archived = false;
+    }
     if (t.id == open) {
       if (t.readTo(at)) onRead?.call(t.address, t.readAt);
       return;
@@ -986,7 +1007,7 @@ class UsernameChats {
     // Said by a build with read marks: what is new from the friend is unread where the account has not read that far.
     // Open in front of the person, it is read as it comes.
     if (readAt != null && fresh.any((r) => !r.out)) {
-      _came(t, fresh.where((r) => !r.out).map((r) => r.at).reduce((a, b) => a > b ? a : b));
+      _came(t, fresh.where((r) => !r.out).map((r) => r.at).reduce((a, b) => a > b ? a : b), past: true);
     }
     _changed(t.id);
     return fresh.length;
@@ -1058,7 +1079,41 @@ class UsernameChats {
     final t = threads[thread];
     if (t == null) return;
     t.archived = on;
+    marks.say(ChatMark.archived, t.address, on, from: t.newestIn);
     _changed(t.id);
+  }
+
+  /// Notes how the conversations stood before the person's word on them was kept. Notes to self are pinned by the app
+  /// itself, so of those only their being unpinned is anybody's word.
+  void findMarks() {
+    for (final t in threads.values) {
+      if (!isUsername(t.address)) continue;
+      if (isNotes(t.address) ? !t.pinned : t.pinned) marks.found(ChatMark.pinned, t.address, t.pinned);
+      if (t.muted) marks.found(ChatMark.muted, t.address, true);
+      if (t.archived) marks.found(ChatMark.archived, t.address, true, at: t.newestIn);
+    }
+  }
+
+  /// Takes the account's words on the conversations, each by its name in [ChatMarks]: the newer of it and this device's
+  /// is what stands.
+  void takeMarks(Map<String, int> said) {
+    final fresh = {for (final e in said.entries) if (marks.take(e.key, e.value)) e.key};
+    if (fresh.isEmpty) return;
+    var changed = false;
+    for (final t in threads.values) {
+      if (ChatMark.values.any((m) => fresh.contains(ChatMarks.nameOf(m, t.address)))) changed = _marked(t) || changed;
+    }
+    if (changed) _changed(-1);
+  }
+
+  /// Puts [t] as the person said. An archive said before the friend last wrote is over, and is not put back.
+  bool _marked(ChatThread t) {
+    final pinned = marks.of(ChatMark.pinned, t.address), muted = marks.of(ChatMark.muted, t.address), archived = marks.of(ChatMark.archived, t.address);
+    final was = (t.pinned, t.muted, t.archived);
+    if (pinned != null) t.pinned = pinned > 0;
+    if (muted != null) t.muted = muted > 0;
+    if (archived != null && (archived < 0 || t.newestIn <= archived)) t.archived = archived > 0;
+    return was != (t.pinned, t.muted, t.archived);
   }
 
   /// Sets a thread's 'pinned' or 'muted'; any other name changes nothing.
@@ -1068,8 +1123,10 @@ class UsernameChats {
     switch (name) {
       case 'pinned':
         t.pinned = on;
+        marks.say(ChatMark.pinned, t.address, on);
       case 'muted':
         t.muted = on;
+        marks.say(ChatMark.muted, t.address, on);
     }
     _changed(t.id);
   }

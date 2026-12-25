@@ -244,6 +244,11 @@ class Keys extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Reads the keys again: chosen on another device of the account (lib/account/shared_parts.dart).
+  void reread() {
+    if (_app case final app?) start(app);
+  }
+
   /// Push to talk: in a call the microphone is off unless its key is held. Off unless switched on.
   bool get pushToTalk => _app?.flag('push_to_talk', fallback: false) ?? false;
   void setPushToTalk(bool on) {

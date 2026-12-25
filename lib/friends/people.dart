@@ -18,6 +18,7 @@ import '../sms.dart' show Sms;
 import '../circles/circles.dart';
 import '../circles/relay_offers.dart';
 import '../l10n/words.dart';
+import '../standalone/chats.dart';
 import 'buddies.dart';
 import 'friend_devices.dart';
 import 'friends.dart';
@@ -79,11 +80,17 @@ Future<void> startOwnFriends(AppState app) {
 
 /// What the account's devices keep the same (lib/account/shared_choices.dart): how the app is arranged, and who and what
 /// this person is with, each in a record of its own.
-void _shareChoices(AppState app) => SharedChoices.startApp(
-      app,
-      {PortableTopic.preferences: sharedParts(app), PortableTopic.connections: sharedPeople()},
-      told: [Buddies.instance, Circles.instance, Voice.instance],
-    );
+void _shareChoices(AppState app) {
+  UsernameChats.app
+    ?..marks.start(app)
+    ..marks.onSaid = SharedChoices.changed
+    ..findMarks();
+  SharedChoices.startApp(
+    app,
+    {PortableTopic.preferences: sharedParts(app), PortableTopic.connections: sharedPeople(), PortableTopic.packs: sharedLook(app)},
+    told: [Buddies.instance, Circles.instance, Voice.instance],
+  );
+}
 
 /// Looks for a device using the account that isn't on its list (lib/account/strangers.dart), once the routes have
 /// started: where words are kept to ask the list with (not a browser). A notification says so on a phone, and

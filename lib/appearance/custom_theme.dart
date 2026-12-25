@@ -231,6 +231,14 @@ class CustomTheme {
     use(app, theme);
   }
 
+  /// The look [code] says, made or taken out on another device of the account (lib/account/shared_parts.dart): kept among
+  /// [app]'s, or not, with the look in use left as it is.
+  static void keepSaved(AppState app, String code, bool on) {
+    final had = saved(app), theme = decode(code);
+    if (theme == null || had.contains(theme) == on) return;
+    app.set(savedPref, jsonEncode([for (final t in had) if (on || t != theme) t.code, if (on) theme.code]));
+  }
+
   /// Takes [theme] out of [app]'s looks; in use, the app's own look comes back.
   static void remove(AppState app, CustomTheme theme) {
     if (used(app) == theme) use(app, null);

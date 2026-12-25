@@ -19,6 +19,7 @@ import 'dart:io' show Directory;
 
 import 'package:flutter/foundation.dart';
 
+import '../account/own_things.dart';
 import '../analytics/analytics.dart';
 import '../app_state.dart';
 import '../circles/claude.dart' show ClaudeHost;
@@ -55,7 +56,9 @@ class AppClaudeDmPort implements ClaudeDmPort {
   String read() => app?.choice(_key, '') ?? '';
 
   @override
-  void write(String json) => app?.keep(_key, json);
+  void write(String json) {
+    if (assistant.isLocal || !OwnThings.turned) app?.keep(_key, json);
+  }
 
   @override
   int now() => DateTime.now().millisecondsSinceEpoch;

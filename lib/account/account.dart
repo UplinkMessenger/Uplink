@@ -33,6 +33,7 @@ import '../sms.dart';
 import '../voice/channels.dart' show Voice;
 import 'package:uplink_crypto/account_crypto.dart';
 import 'apple_seed.dart';
+import 'own_things.dart';
 import 'recovery_world.dart';
 
 part 'recovery.dart';
@@ -277,6 +278,7 @@ class Account extends ChangeNotifier {
       }
     }
     await _keepKeys(draft.words, pk);
+    OwnThings.turnTo(store, keys.address, was: address);
     _keepHere(address: keys.address, mode: backup.mode, sealed: sealed);
     if (fresh) await port.identityImport(identity.scalar, identity.public);
     Analytics.instance.capture(UsageEvent.accountCreated, {'password': store.choice('acct_pw_auto', '') != 'yes'});
@@ -604,6 +606,7 @@ class Account extends ChangeNotifier {
     if (identical(this, _instance) && Buddies.instance.me?.id != identity.id) Buddies.forgetIntroductions();
     await port.identityImport(identity.scalar, identity.public);
     await profiles.apply(restore.backup);
+    OwnThings.turnTo(store, restore.address, was: address);
     _keepHere(address: restore.address, mode: restore.backup.mode, sealed: sealed);
     if (Sms.computer && !Sms.browser) {
       store.set(desktopSyncKey, devices.any((d) => !d.here) ? 'history' : 'account');
@@ -726,18 +729,42 @@ class Account extends ChangeNotifier {
     if (kept != null) {
       backup = mine.copyWith(circles: _union(mine.circles, [for (final c in kept.circles) if (!(c is Map && c['s'] is String && Circles.instance.removed(c['s'] as String))) c], 's'), friends: _union(mine.friends, [for (final f in kept.friends) if (Buddy.fromJson(f) case final Buddy b when !Buddies.instance.outdated(b)) f], 'i'));
     }
-    String sealed;
-    try {
-      sealed = await _put(keys, identity, backup, pk, again: true);
-    } on AccountError catch (e) {
-      // Too much put together to keep (a backup is at most so big on the relay): this device's own, as before.
-      if (identical(backup, mine) || !e.message.contains('too big')) rethrow;
-      sealed = await _put(keys, identity, mine, pk, again: true);
+    // Too much put together to keep (a backup is at most so big on the relay): without the friends' pictures, which
+    // they say again themselves. A handful of friends with pictures and banners filled it, and from then on nothing
+    // another device had added was in it. Only then this device's own alone.
+    final tries = [backup, _light(backup), mine, _light(mine)];
+    // And the key the kept lists open with, not one of this device's own that is known not to open them.
+    if (kept != null && kept.keptKey.length == 64 && Me.instance.goodListsKey.isEmpty) {
+      for (final (i, b) in tries.indexed) {
+        tries[i] = b.copyWith(keptKey: kept.keptKey);
+      }
+    }
+    String? sealed;
+    for (final (i, b) in tries.indexed) {
+      try {
+        sealed = await _put(keys, identity, b, pk, again: true);
+        break;
+      } on AccountError catch (e) {
+        if (i == tries.length - 1 || !e.message.contains('too big')) rethrow;
+      }
     }
     if (!_in(address)) return false;
-    store.set('acct_sealed', sealed);
+    store.set('acct_sealed', sealed!);
     store.set('acct_refreshed', today);
+    store.set(_sealedFor, _holds(mine));
     return true;
+  }
+
+  /// [b] without its friends' pictures and banners.
+  static AccountBackup _light(AccountBackup b) => b.copyWith(friends: [for (final f in b.friends) f is Map ? ({...f}..remove('p')..remove('bp')) : f]);
+
+  /// Which friends and circles are in [b], to tell whether what this device has is what it last sealed (`acct_sealed_for`).
+  /// Kept across starts: it was held in memory, and what was added since the day's one sealing was taken as sealed by the
+  /// next start, so another device had it a day later.
+  static const _sealedFor = 'acct_sealed_for';
+  static String _holds(AccountBackup b) {
+    final ids = [for (final f in b.friends) if (f is Map) '${f['i']}']..sort(), seeds = [for (final c in b.circles) if (c is Map) '${c['s']}']..sort();
+    return NetCrypto.hex(NetCrypto.sha256(utf8.encode('${ids.join(',')}|${seeds.join(',')}')));
   }
 
   /// A failed list request is different from a successful, empty account.
@@ -785,7 +812,6 @@ class Account extends ChangeNotifier {
   /// this device's own friends or circles change ([refresh]), so another device's reading finds them. It was sealed at
   /// most once a day, as the app started.
   Timer? _keeping;
-  String _sealedFor = '';
   void _keepInStep() {
     _keeping ??= Timer.periodic(const Duration(minutes: 30), (_) => unawaited(inStep()));
   }
@@ -796,9 +822,7 @@ class Account extends ChangeNotifier {
     try {
       await takeIn();
       final mine = profiles.fill(AccountBackup(words: const [], identity: ""));
-      final now = '${[for (final f in mine.friends) if (f is Map) f['i']].join(',')}|${[for (final c in mine.circles) if (c is Map) c['s']].join(',')}';
-      if (now != _sealedFor && await refresh(force: _sealedFor.isNotEmpty)) _sealedFor = now;
-      if (_sealedFor.isEmpty) _sealedFor = now;
+      if (_holds(mine) != store.choice(_sealedFor, '')) await refresh(force: true);
     } catch (_) {}
   }
 
@@ -1048,6 +1072,7 @@ class Account extends ChangeNotifier {
     final p = profiles;
     final drive = p is AccountLeavesDrive ? (p as AccountLeavesDrive).leaveDrive().catchError((_) {}) : null;
     final githubOwner = address ?? '';
+    if (githubOwner.isNotEmpty) store.set(OwnThings.ofKey, githubOwner);
     final leavingGitHub = GitHub.leave(githubOwner);
     final leavingImages = McpImageSession.leave(githubOwner);
     store.set('acct_address', '');

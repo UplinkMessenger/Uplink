@@ -46,6 +46,7 @@ Future<Object?> answerHandover(Map<String, Object?> what) async {
   if (Account.instance.address != null) {
     final mine = await Me.instance.mineKey();
     if (mine != null) account['m'] = NetCrypto.hex(mine);
+    if (Me.instance.goodListsKey case final key when key.isNotEmpty) account['l'] = key;
   }
   final me = Me.instance;
   // Who this is, with each sync too: the computer is the same person, by the same username and name.

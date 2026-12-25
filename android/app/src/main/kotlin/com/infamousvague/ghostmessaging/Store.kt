@@ -1285,6 +1285,16 @@ class Store(private val context: Context) {
     /** [rows] with each one read here since its newest message shown as read. */
     private fun withReadHere(rows: ArrayList<Map<String, Any?>>) = readHere(rows, readThreads())
 
+    /**
+     * What this phone goes by among the account's, the same after the app is installed again: the texts deleted here are
+     * kept by the numbers this phone's own store gives them, which are other conversations on any other phone. Hashed, so
+     * Android's own id for the phone goes nowhere.
+     */
+    fun phoneName(): String = try {
+        val id = android.provider.Settings.Secure.getString(resolver, android.provider.Settings.Secure.ANDROID_ID) ?: ""
+        if (id.isEmpty()) "" else java.security.MessageDigest.getInstance("SHA-256").digest("uplink texts $id".toByteArray()).take(16).joinToString("") { "%02x".format(it) }
+    } catch (_: Exception) { "" }
+
     /** Conversations deleted here beside Google Messages, and when: out of the list until something newer comes. */
     fun hiddenThreads(): Map<Long, Long> = try {
         val o = org.json.JSONObject(prefs.getString("hidden_threads", "{}")!!)

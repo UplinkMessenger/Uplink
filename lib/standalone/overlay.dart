@@ -64,6 +64,7 @@ abstract class UsernameOverlay implements SmsCalls {
     try {
       keepBuddies(await inner.invokeMethod<String>('buddiesKept') ?? '[]');
     } catch (_) {}
+    UsernameChats.app = chats;
   }
 
   /// Takes the friends' list as JSON; a list that cannot be read is no friends.

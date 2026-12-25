@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/account/account.dart';
+import 'package:ghost_messaging/account/own_things.dart';
 import 'package:uplink_crypto/account_crypto.dart';
 import 'package:uplink_crypto/bip39_words.dart';
 import 'package:ghost_messaging/circles/circle_keys.dart' show CircleKeys;
@@ -455,6 +456,38 @@ void main() {
     expect(phone.account.signedIn, isFalse);
     expect(phone.keys.id, isNot(was));
     expect(phone.username, isEmpty);
+  });
+
+  test('one account\'s note, picture and status are not the next one\'s on the same device, and are there again with the first', () async {
+    addTearDown(() => OwnThings.turned = false);
+    final (_, _) = await made();
+    await made2();
+    final d = Device(accounts, handles);
+    // Kept before there was an account here: they go into the first one signed in to.
+    d.store.set('notes_doc', 'milk');
+    await d.account.finish(await d.account.signInWithPassword('maya', 'correct horse battery'));
+    d.store
+      ..set('me_picture', 'maya')
+      ..set('me_at_picture', '5000')
+      ..set('me_status', 'Out');
+    expect(d.store.choice('notes_doc', ''), 'milk');
+    expect(OwnThings.turned, isFalse);
+    await d.account.signOut();
+    expect(d.store.choice('me_picture', ''), 'maya', reason: 'signing out leaves what is here');
+
+    await d.account.finish(await d.account.signInWithPassword('nell', 'correct horse battery'));
+    expect([for (final k in ['notes_doc', 'me_picture', 'me_at_picture', 'me_status']) d.store.choice(k, '')], ['', '', '', '']);
+    expect(OwnThings.turned, isTrue);
+    d.store.set('me_status', 'Nell\'s');
+
+    // Over an account still signed in, as from it signed out.
+    await d.account.finish(await d.account.signInWithPassword('maya', 'correct horse battery'));
+    expect([for (final k in ['notes_doc', 'me_picture', 'me_at_picture', 'me_status']) d.store.choice(k, '')], ['milk', 'maya', '5000', 'Out']);
+    await d.account.signOut();
+    await d.account.finish(await d.account.signInWithPassword('maya', 'correct horse battery'));
+    expect(d.store.choice('me_status', ''), 'Out');
+    await d.account.finish(await d.account.signInWithPassword('nell', 'correct horse battery'));
+    expect(d.store.choice('me_status', ''), 'Nell\'s');
   });
 
   // docs/network/open-network.md, section 1: the node key is the device's, and a device that leaves an account takes nothing of

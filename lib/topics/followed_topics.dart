@@ -1,5 +1,5 @@
 // Topics a person follows across chats, each a list of references to messages. The words themselves are never saved.
-// Kept per account on this device. The pages are in lib/ui/chat/followed_topics.dart.
+// Kept per account, and the same on its devices (lib/account/shared_parts.dart). The pages are in lib/ui/chat/followed_topics.dart.
 import 'dart:convert';
 import 'dart:io' show File;
 
@@ -328,6 +328,30 @@ class FollowedTopics {
     } catch (_) {
       return [];
     }
+  }
+
+  /// Whether what is kept can be read: [all] is empty where it can't, which is not the same as following nothing.
+  bool get readable => active && (snapshot == '[]' || all.isNotEmpty);
+
+  /// Takes the account's topics: [refs] by the topic, whether each suggests more, and which of those here were taken
+  /// away. What only this device can have in one stays in it.
+  void take(Map<String, List<TopicRef>> refs, Map<String, bool> suggest, bool Function(String name, TopicRef ref) gone) {
+    if (!active) return;
+    final next = <FollowedTopic>[];
+    for (final t in all) {
+      final more = refs[t.name] ?? const [];
+      final kept = [for (final r in t.refs) if (!gone(t.name, r)) r], had = {for (final r in kept) r.id};
+      final joined = [...kept, for (final r in more) if (!had.contains(r.id)) r];
+      if (joined.isEmpty) continue;
+      final left = {for (final r in joined) r.version}, c = t.change;
+      next.add(FollowedTopic(t.name, joined, c != null && left.containsAll([c.earlier, c.later]) ? c : null, suggest[t.name] ?? t.suggest, t.dismissed));
+    }
+    final here = {for (final t in all) t.name};
+    for (final e in refs.entries) {
+      if (!here.contains(e.key) && e.value.isNotEmpty) next.add(FollowedTopic(e.key, e.value, null, suggest[e.key] ?? true));
+    }
+    final now = jsonEncode(next);
+    if (now != jsonEncode(all)) app.set(_key, now);
   }
 
   FollowedTopic? named(String name) => all.where((t) => t.name == name).firstOrNull;

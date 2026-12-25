@@ -669,7 +669,7 @@ open class MainActivity : FlutterActivity() {
                 "cancelInbox" -> bg { Notifier.cancelInbox(applicationContext, call.argument<String>("key")!!); null }
                 "keepNetworks" -> { NetworksService.keep(applicationContext, call.argument<List<String>>("names").orEmpty(), call.argument<Boolean>("calls") ?: false); result.success(null) }
                 // Uplink's own lists of what was deleted beside Google Messages, kept on the account too (lib/chat/kept_lists.dart).
-                "hiddenLists" -> bg { mapOf("threads" to store.hiddenThreads().mapKeys { it.key.toString() }, "msgs" to store.hiddenMessages().toList()) }
+                "hiddenLists" -> bg { mapOf("threads" to store.hiddenThreads().mapKeys { it.key.toString() }, "msgs" to store.hiddenMessages().toList(), "phone" to store.phoneName()) }
                 "addHiddenLists" -> bg {
                     val threads = (call.argument<Map<String, Number>>("threads") ?: emptyMap()).mapNotNull { (k, v) -> k.toLongOrNull()?.let { it to v.toLong() } }.toMap()
                     val added = store.addHidden(threads, call.argument<List<String>>("msgs") ?: emptyList())

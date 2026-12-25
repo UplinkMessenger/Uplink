@@ -111,6 +111,11 @@ class StandaloneCalls implements SmsCalls {
   /// start is not made, and its caller says so and tries again ([loadAgain]). Started empty, its first write would
   /// have replaced the conversations it couldn't read.
   Future<void> load() async {
+    await _load();
+    UsernameChats.app = chats;
+  }
+
+  Future<void> _load() async {
     await store.open();
     _historyFields = null;
     _historyVersion++;

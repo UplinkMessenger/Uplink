@@ -51,6 +51,10 @@ abstract class SharedPart {
   /// The names it can have, where they are a set list that a later version may add to; null where any name can come.
   Iterable<String>? get covers => null;
 
+  /// What the names begin with of the choices it reads that are kept without a word to the app's listeners
+  /// ([AppState.keep]), to look again as one is.
+  Iterable<String> get keptUnder => const [];
+
   /// Whether its lines say who or what is in the person's life, rather than how they like the app. Where another
   /// account was signed in to here before, such lines found here are that one's: they stay here and are not given to
   /// this one.
@@ -63,6 +67,14 @@ abstract class SharedPart {
   /// Which of two values of [name] is kept, for a part whose values say it themselves: above 0 the first, below 0 the
   /// second. Null, or 0, to go by the lines' counts.
   int? newer(String name, Object? a, Object? b) => null;
+
+  /// Which of two values stands where two devices meet for the first time and neither was changed since: above 0
+  /// [mine], below 0 [theirs]. Null where it makes no difference which.
+  int? first(String name, Object? mine, Object? theirs) => null;
+
+  /// Whether each device keeps its own value of a line until someone changes it after they met, so that nothing about
+  /// the app changes by itself the day its devices begin to share.
+  bool get waits => false;
 
   /// Whether [a] and [b] say the same of [name], so that what else is in them (a name as it is now) is no change made
   /// by the person.
@@ -145,6 +157,18 @@ class SharedChoices {
         shared.soon();
       }
     };
+    Me.instance.readShared = () async {
+      if (app.choice('acct_address', '').isEmpty) return true;
+      for (final shared in _running) {
+        await shared.sync();
+      }
+      return _running.every((s) => s.problem == null);
+    };
+    Me.instance.onListsKey = changed;
+    final quiet = {for (final list in parts.values) for (final part in list) ...part.keptUnder};
+    AppState.kept = (key) {
+      if (quiet.any(key.startsWith)) changed();
+    };
     for (final t in told) {
       t.addListener(changed);
     }
@@ -163,6 +187,9 @@ class SharedChoices {
   @visibleForTesting
   static void stopApp() {
     Me.instance.onSharedChoices = null;
+    Me.instance.readShared = null;
+    Me.instance.onListsKey = null;
+    AppState.kept = null;
     for (final shared in _running) {
       shared.dispose();
     }
@@ -177,6 +204,10 @@ class SharedChoices {
 
   /// The most the record may hold, as JSON: under what the relay takes (128 KiB once sealed and written as text).
   static const mostKept = 88000;
+
+  /// The most one line may be, as JSON. A longer one stays on the device it was made on, so that a style sheet pasted in
+  /// never keeps the rest from being shared.
+  static const mostLine = 24000;
 
   /// How long after a change it is sent, so a run of them goes once; and how often it is read again regardless.
   static const sendAfter = Duration(seconds: 2);
@@ -274,6 +305,12 @@ class SharedChoices {
 
   void _save() => _app.keep(_stateKey, jsonEncode({'who': _account, if (_another) 'another': true, 'doc': _doc.local()}));
 
+  /// [part]'s lines by their names in the record, without any too long to share ([mostLine]).
+  static Map<String, Object?> _fits(SharedPart part) => {
+        for (final e in part.read().entries)
+          if (!(e.value is String && (e.value as String).length > mostLine) && !(e.value is Map && jsonEncode(e.value).length > mostLine)) _name(part, e.key): e.value,
+      };
+
   /// Finds what the person changed since the last look and counts it. Whether there was anything.
   bool _collect() {
     var changed = false;
@@ -281,7 +318,7 @@ class SharedChoices {
       if (!part.ready) continue;
       final Map<String, Object?> here;
       try {
-        here = {for (final e in part.read().entries) _name(part, e.key): e.value};
+        here = _fits(part);
       } catch (e) {
         debugPrint('Shared choices: ${part.id} could not be read: $e');
         continue;
@@ -330,7 +367,12 @@ class SharedChoices {
       final next = row.cast<String, Object?>();
       final mine = _doc.items[name];
       final part = _partOf(name);
-      final which = part == null || mine == null || mine['value'] == null || next['value'] == null ? null : part.newer(name.substring(_start(part).length), mine['value'], next['value']);
+      int? which;
+      if (part != null && mine != null && mine['value'] != null && next['value'] != null) {
+        final line = name.substring(_start(part).length);
+        which = part.newer(line, mine['value'], next['value']);
+        if (which == null && mine['n'] == 0 && next['n'] == 0 && !part.same(line, mine['value'], next['value'])) which = part.first(line, mine['value'], next['value']);
+      }
       if (which != null && which > 0) {
         // This device's is the newer by its own word: kept, and counted past theirs so that everyone takes it.
         final n = next['n'] as int;
@@ -355,14 +397,12 @@ class SharedChoices {
         final start = _start(part);
         final lines = {
           for (final e in _doc.items.entries)
-            if (e.key.startsWith(start)) e.key.substring(start.length): e.value['value'],
+            if (e.key.startsWith(start) && !(part.waits && e.value['n'] == 0 && _doc.observed.containsKey(e.key))) e.key.substring(start.length): e.value['value'],
         };
         try {
           if (lines.isNotEmpty) part.apply(lines);
           _doc.observed.removeWhere((name, _) => name != start && name.startsWith(start));
-          for (final e in part.read().entries) {
-            _doc.observed[_name(part, e.key)] = e.value;
-          }
+          _doc.observed.addAll(_fits(part));
         } catch (e) {
           debugPrint('Shared choices: ${part.id} could not be taken in: $e');
         }
@@ -459,21 +499,26 @@ class SharedChoices {
 /// A choice of the app's ([AppState]) that is one word or a short text: [keys], each a line of its own, where [allowed]
 /// says which values are taken from another device.
 class SharedValues extends SharedPart {
-  const SharedValues(this.id, this._app, this.keys, {this.after});
+  const SharedValues(this.id, this._app, this.keys, {this.after, this.keptUnder = const []});
   @override
   final String id;
   final AppState _app;
 
-  /// Each key, and what a value from another device must be.
+  /// Each key, and what a value from another device must be. One of this device's own that isn't (a picture in this
+  /// phone's files) is neither given to the others nor changed by them.
   final Map<String, bool Function(String value)> keys;
 
   /// Told once something was taken from another device, for a store that read its choices once.
   final VoidCallback? after;
+  @override
+  final Iterable<String> keptUnder;
 
   @override
   Iterable<String> get covers => keys.keys;
   @override
   bool get personal => false;
+  @override
+  bool get waits => true;
 
   /// Nothing chosen here says nothing to the others.
   @override
@@ -482,7 +527,7 @@ class SharedValues extends SharedPart {
   @override
   Map<String, Object?> read() => {
         for (final k in keys.keys)
-          if (_app.choice(k, '\u0000') case final v when v != '\u0000') k: v,
+          if (_app.choice(k, '\u0000') case final v when v != '\u0000' && keys[k]!(v)) k: v,
       };
 
   @override
@@ -490,7 +535,9 @@ class SharedValues extends SharedPart {
     var changed = false;
     for (final e in lines.entries) {
       final good = keys[e.key], value = e.value;
-      if (good == null || value is! String || _app.choice(e.key, '\u0000') == value || !good(value)) continue;
+      if (good == null || value is! String || !good(value)) continue;
+      final own = _app.choice(e.key, '\u0000');
+      if (own == value || (own != '\u0000' && !good(own))) continue;
       _app.set(e.key, value);
       changed = true;
     }
@@ -500,7 +547,7 @@ class SharedValues extends SharedPart {
 
 /// A list of names, each a line of its own: two devices that each added one end with both.
 class SharedNames extends SharedPart {
-  const SharedNames(this.id, {required this.names, required this.put, this.isReady});
+  const SharedNames(this.id, {required this.names, required this.put, this.isReady, this.keptUnder = const []});
   @override
   final String id;
   final Iterable<String> Function() names;
@@ -508,6 +555,8 @@ class SharedNames extends SharedPart {
   /// Puts [name] in the list on this device, or takes it out.
   final void Function(String name, bool on) put;
   final bool Function()? isReady;
+  @override
+  final Iterable<String> keptUnder;
 
   @override
   bool get ready => isReady?.call() ?? true;
@@ -521,6 +570,95 @@ class SharedNames extends SharedPart {
     for (final e in lines.entries) {
       final on = e.value == true;
       if (on != here.contains(e.key)) put(e.key, on);
+    }
+  }
+}
+
+/// Several choices that make one thing between them, as a look does with its colours: kept and taken together, so that no
+/// device ever has half of one and half of another.
+class SharedSet extends SharedPart {
+  const SharedSet(this.id, this._app, this.keys, {this.now, this.after});
+  @override
+  final String id;
+  final AppState _app;
+
+  /// Each key, and what a value from another device must be. '' is none chosen, and always taken.
+  final Map<String, bool Function(String value)> keys;
+
+  /// What [key] is now where it was never chosen, if that isn't ''.
+  final String Function(String key)? now;
+  final VoidCallback? after;
+
+  static const _line = 'all';
+
+  @override
+  Iterable<String> get covers => const [_line];
+  @override
+  bool get personal => false;
+  @override
+  bool get waits => true;
+  @override
+  bool get removes => false;
+
+  Map<String, String> get _all => {for (final k in keys.keys) k: _app.choice(k, now?.call(k) ?? '')};
+
+  @override
+  Map<String, Object?> read() => {
+        if (keys.keys.any((k) => _app.choice(k, '').isNotEmpty)) _line: _all,
+      };
+
+  @override
+  void apply(Map<String, Object?> lines) {
+    final next = lines[_line];
+    if (next is! Map) return;
+    // All of it or none: a look from a later version, that this one can't draw, leaves this device's as it is.
+    for (final e in keys.entries) {
+      final value = next[e.key];
+      if (value != null && (value is! String || (value.isNotEmpty && !e.value(value)))) return;
+    }
+    var changed = false;
+    for (final k in keys.keys) {
+      if (next[k] case final String value when value != _app.choice(k, now?.call(k) ?? '')) {
+        _app.set(k, value);
+        changed = true;
+      }
+    }
+    if (changed) after?.call();
+  }
+}
+
+/// The choices whose names begin with one of [prefixes] and end with what they are of: the order of a server's channels,
+/// by the server.
+class SharedPrefixed extends SharedPart {
+  const SharedPrefixed(this.id, this._app, this.prefixes, {required this.allowed, this.after});
+  @override
+  final String id;
+  final AppState _app;
+  final Set<String> prefixes;
+  final bool Function(String key, String value) allowed;
+
+  /// Told with what was taken from another device.
+  final void Function(String key)? after;
+
+  @override
+  bool get waits => true;
+  @override
+  bool get removes => false;
+
+  @override
+  Map<String, Object?> read() => {
+        for (final prefix in prefixes)
+          for (final e in _app.withPrefix(prefix).entries)
+            if (allowed(e.key, e.value)) e.key: e.value,
+      };
+
+  @override
+  void apply(Map<String, Object?> lines) {
+    for (final e in lines.entries) {
+      final value = e.value;
+      if (value is! String || !prefixes.any(e.key.startsWith) || !allowed(e.key, value) || _app.choice(e.key, '') == value) continue;
+      _app.set(e.key, value);
+      after?.call(e.key);
     }
   }
 }

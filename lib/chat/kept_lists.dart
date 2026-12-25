@@ -126,12 +126,12 @@ class KeptLists {
   /// What parts the items of a list kept as one choice: the unit separator, which no id has in it.
   static const _sep = '\u001f';
 
-  /// Which of the `inbox_` lists this device keeps on the account and reads back: all of them on a phone. A computer
-  /// shares only one person's linked chats ([ChatLinks.key]; GMFB-176, Matt, 2026-12-15: links made on a computer
-  /// reach the account's other devices), and its other lists stay its own, as they always were.
+  /// Which of the `inbox_` lists this device keeps on the account and reads back: all of them, but on a computer that
+  /// is in no account of its own only one person's linked chats ([ChatLinks.key]; GMFB-176, Matt, 2026-12-15). Every
+  /// computer kept its others to itself: a chat pinned, archived or blocked on the phone was none of it on the computer.
   bool Function(String key) shares = (_) => true;
 
-  static final _list = RegExp(r'^inbox_[a-z0-9]+_(archived|deleted|blocked|pinned|muted|deleted_msg_.+)$');
+  static final _list = RegExp(r'^inbox_[a-z0-9]+_(archived|deleted|blocked|pinned|muted|notspam|deleted_msg_.+)$');
   bool _shared(String key) => shares(key) && (key == ChatLinks.key || _list.hasMatch(key));
   Set<String> _items(Object? raw) => raw is String ? raw.split(_sep).where((e) => e.isNotEmpty).toSet() : <String>{};
 
@@ -201,11 +201,15 @@ class KeptLists {
     if (writing) {
       final hidden = await Sms.instance.hiddenLists();
       if (account != _account || !identical(state, app)) return false;
-      await _write({
-        ...?remote, 'v': 1, 'inbox': inbox, 'removed': removals,
-        'threads': {...?remote?['threads'] as Map?, ...?hidden['threads'] as Map?},
-        'msgs': {...?remote?['msgs'] as List?, ...?hidden['msgs'] as List?}.toList(),
-      });
+      final phones = Map<String, Object?>.from(remote?['phones'] as Map? ?? const {}), phone = hidden['phone'];
+      if (phone is String && phone.isNotEmpty) {
+        final had = phones[phone] as Map?;
+        phones[phone] = {
+          'threads': {...?had?['threads'] as Map?, ...?hidden['threads'] as Map?},
+          'msgs': {...?had?['msgs'] as List?, ...?hidden['msgs'] as List?}.toList(),
+        };
+      }
+      await _write({...?remote, 'v': 1, 'inbox': inbox, 'removed': removals, if (phones.isNotEmpty) 'phones': phones});
     }
     if (account != _account || !identical(state, app)) return false;
     state.keep(saved, jsonEncode(writing ? {for (final k in inbox.keys) if (_shared(k)) k: inbox[k]} : before));
@@ -221,10 +225,16 @@ class KeptLists {
     }
     if (writing && edits == _edits) state.keep('kept_pending_$account', '');
     if (!writing && state.choice('kept_pending_$account', '') == 'yes') _schedule();
-    final threads = (remote?['threads'] as Map? ?? const {}).map((k, v) => MapEntry('$k', (v as num).toInt()));
-    final msgs = [for (final m in (remote?['msgs'] as List? ?? const [])) '$m'];
-    if (threads.isNotEmpty || msgs.isNotEmpty) {
-      if (await Sms.instance.addHiddenLists(threads, msgs)) changed = true;
+    // The phone's own texts deleted beside Google Messages, by the numbers its own store gives them: only what this very
+    // phone kept. They were given to any phone of the account, where the same number is another conversation, and one
+    // with somebody else was left out of the list (what was kept so, `threads` and `msgs`, is no longer read).
+    if (remote?['phones'] case final Map phones) {
+      final phone = (await Sms.instance.hiddenLists())['phone'];
+      if (phones[phone] case final Map mine when phone is String && phone.isNotEmpty) {
+        final threads = (mine['threads'] as Map? ?? const {}).map((k, v) => MapEntry('$k', (v as num).toInt()));
+        final msgs = [for (final m in (mine['msgs'] as List? ?? const [])) '$m'];
+        if ((threads.isNotEmpty || msgs.isNotEmpty) && await Sms.instance.addHiddenLists(threads, msgs)) changed = true;
+      }
     }
     return changed;
   }
@@ -267,6 +277,15 @@ class KeptLists {
     } catch (_) {
       if (account == _account && app?.choice('kept_pending_$account', '') == 'yes') _schedule(retry: true);
     }
+  }
+
+  /// Another device of the account gave the key they are sealed with ([Me.takeListsKey]): read at last, and what was
+  /// chosen here meanwhile written with them.
+  Future<void> unlocked() async {
+    try {
+      await pull();
+    } catch (_) {}
+    changed();
   }
 
   Future<bool> pull() => _serial(() => _exchange(writing: false));

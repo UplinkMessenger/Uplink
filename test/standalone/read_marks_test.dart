@@ -363,6 +363,16 @@ void main() {
       expect(unread(news.chats, '@amy'), isTrue);
     });
 
+    test('archived on another device, where it was to be seen: what is handed over after leaves it there', () {
+      final d = device();
+      d.chats.takeMarks({'archived:@ben': 9000});
+      d.chats.keepHistory('@ben', [(t: 'running late', at: 3000, o: false)], readAt: 2000);
+      expect(archived(d.chats, '@ben'), isTrue);
+      expect(unread(d.chats, '@ben'), isTrue);
+      d.chats.keepHistory('@ben', [(t: 'here now', at: 9500, o: false)], readAt: 2000);
+      expect(archived(d.chats, '@ben'), isFalse, reason: 'written after it was archived');
+    });
+
     test('a mark from another device moves nothing out of the archive', () {
       final d = put('@ben');
       d.chats.readUpTo('@ben', 5000);
