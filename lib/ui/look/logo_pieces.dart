@@ -11,11 +11,11 @@ import 'package:uplink_icons/svg_path.dart';
 import '../motion/pace.dart';
 
 /// The logos by their network's id ([InboxNetwork.id]), as the middle of each line, on the 256 by 256 square the app's
-/// icons are drawn on and with their line ([LogoLines.thick]). They are Phosphor's (MIT) but for two drawn here to match:
-/// Signal's, which it has none of, and Discord's, whose there is the one from before 2021 (this is the symbol on
-/// discord.com/branding, its edge and its eyes, seen 2026-12-25). A dot (a lens) is a small cross gone over once: a line
-/// this thick round a small circle leaves a hole in it, which in Discord's eyes the line down the middle fills. The marks
-/// are trademarks of their owners.
+/// icons are drawn on and with their line ([LogoLines.thick]). They are Phosphor's (MIT) but for three drawn here to
+/// match, from each app's own page on 2026-12-25: Signal's, which it has none of; Discord's, whose there is the one from
+/// before 2021 (discord.com/branding); and Telegram's, whose there is the old plane, with no circle (telegram.org). A line
+/// this thick round something small leaves a hole in it: a lens is a small cross gone over once, and Discord's eyes and
+/// Telegram's plane have a line across them that fills it. The marks are trademarks of their owners.
 const _logos = <String, List<String>>{
   'discord': [
     'M77.5 190C74 198 70 204.5 66.1 210.3C48.4 203.4 31.6 194.8 15.66 184.6C13.2 143 27.1 100.8 49.2 58C62.3 52.7 75.8 48.45 89.5 45.18C90.66 47.57 91.79 49.97 92.84 52.39A8 8 0 0 0 101.39 57.17C110.2 55.86 119.1 55.2 128 55.2C136.9 55.2 145.8 55.86 154.61 57.17A8 8 0 0 0 163.16 52.39C164.21 49.97 165.34 47.57 166.5 45.18C180.2 48.45 193.7 52.7 206.8 58C228.9 100.8 242.8 143 240.34 184.6C224.4 194.8 207.6 203.4 189.9 210.3C186 204.5 182 198 178.5 190',
@@ -34,8 +34,8 @@ const _logos = <String, List<String>>{
     'M104 80a24 24 0 1 1 24-24V80Z',
   ],
   'telegram': [
-    'M223.41 32.09L80 134.87L21 123.3A6.23 6.23 0 0 1 20 111.38L222.63 32.07',
-    'M223.41 32.09L183.35 209.79A8 8 0 0 1 170.26 214L80 134.87V200a8 8 0 0 0 13.76 5.56L124.37 173.8',
+    'M224 128A96 96 0 1 1 32 128A96 96 0 1 1 224 128Z',
+    'M128.4 113.5L94.5 136.3L73 133.3L175.5 92.1L161.9 177L124.8 152.8L161.5 112.7L150 161.2L142.6 147.3',
   ],
   'whatsapp': [
     _bubble,
