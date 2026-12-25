@@ -352,13 +352,13 @@ class SharedChoices {
 
   void _save() => _app.keep(_stateKey, jsonEncode({'who': _account, if (_another) 'another': true, if (_unsent.isNotEmpty) 'unsent': [..._unsent], 'doc': _doc.local()}));
 
-  /// [part]'s lines by their names in the record, and the names of those too long to share ([mostLine]).
-  static ({Map<String, Object?> lines, Set<String> long}) _read(SharedPart part) {
-    final lines = <String, Object?>{}, long = <String>{};
+  /// [part]'s lines by their names in the record, and apart from them those too long to share ([mostLine]).
+  static ({Map<String, Object?> lines, Map<String, Object?> long}) _read(SharedPart part) {
+    final lines = <String, Object?>{}, long = <String, Object?>{};
     for (final e in part.read().entries) {
       final name = _name(part, e.key), value = e.value;
       final size = value is String ? value.length : value is Map || value is List ? jsonEncode(value).length : 0;
-      size > mostLine ? long.add(name) : lines[name] = value;
+      (size > mostLine ? long : lines)[name] = value;
     }
     return (lines: lines, long: long);
   }
@@ -390,7 +390,7 @@ class SharedChoices {
       if (!part.ready) continue;
       _mend(part);
       final Map<String, Object?> here;
-      final Set<String> long;
+      final Map<String, Object?> long;
       try {
         (lines: here, :long) = _read(part);
       } catch (e) {
@@ -417,7 +417,7 @@ class SharedChoices {
       }
       if (!part.removes) continue;
       for (final name in [..._doc.observed.keys]) {
-        if (name == start || !name.startsWith(start) || here.containsKey(name) || long.contains(name)) continue;
+        if (name == start || !name.startsWith(start) || here.containsKey(name) || long.containsKey(name)) continue;
         _doc.observed.remove(name);
         _edit(part, name, null);
         changed = true;
@@ -481,9 +481,9 @@ class SharedChoices {
           final long = _read(part).long;
           final lines = {
             for (final e in _doc.items.entries)
-              if (e.key.startsWith(start) && !long.contains(e.key) && !(part.waits && e.value['n'] == 0 && _doc.observed.containsKey(e.key))) e.key.substring(start.length): e.value['value'],
+              if (e.key.startsWith(start) && !long.containsKey(e.key) && !(part.waits && e.value['n'] == 0 && _doc.observed.containsKey(e.key))) e.key.substring(start.length): e.value['value'],
           };
-          if (lines.isNotEmpty) part.apply(lines);
+          if (lines.isNotEmpty) part.apply({...lines, for (final e in long.entries) e.key.substring(start.length): e.value});
           _doc.observed.removeWhere((name, _) => name != start && name.startsWith(start));
           _doc.observed.addAll(_read(part).lines);
         } catch (e) {

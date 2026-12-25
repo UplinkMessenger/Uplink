@@ -70,6 +70,20 @@ class _Marks extends SharedStanding {
   }
 }
 
+/// Things with a value each, which a person can take away.
+class _Groups extends SharedPart {
+  _Groups(this.lines);
+  final Map<String, Object?> lines;
+  @override
+  String get id => 'groups';
+  @override
+  Map<String, Object?> read() => {...lines};
+  @override
+  void apply(Map<String, Object?> now) => lines
+    ..clear()
+    ..addAll(now);
+}
+
 void _pass(FakeAsync async, List<_Device> devices) => passRecord(async, [for (final d in devices) d.shared]);
 
 void main() {
@@ -435,6 +449,19 @@ void main() {
         phone.app.set('note:a', 'shorter');
         _pass(async, [phone, laptop]);
         expect(laptop.app.choice('note:a', ''), 'shorter');
+      }));
+
+  test('nor is one of a list taken for removed as it grows too long', () => run((async, relay) {
+        final app = AppState()..keep('acct_address', 'me'), groups = _Groups({'a': 'one', 'b': 'two'});
+        final shared = SharedChoices(app, [groups], port: FakeRecordPort(relay), device: 'p')..start();
+        _pass(async, []);
+        groups.lines['a'] = 'x' * (SharedChoices.mostLine + 1);
+        groups.lines.remove('b');
+        shared.touched();
+        _pass(async, []);
+        shared.dispose();
+        expect(relay.lines, {'own:groups:a': 'one', 'own:groups:b': null});
+        expect(groups.lines['a'], hasLength(SharedChoices.mostLine + 1));
       }));
 
   test('a line of a later version is written back as it was found', () => run((async, relay) {
