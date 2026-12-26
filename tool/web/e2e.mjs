@@ -47,24 +47,23 @@
  *   9. One signs in on a third, new browser with the username and password: the same person, the friend still there,
  *      and the conversation with him from before, handed over by her other browser (GMFB-53),
  *      both browsers in the account's devices as browsers, after the password. How long signing in took is said.
- *  10. The page's own Argon2id (web/argon2id.js, in a worker) is held to test/vectors/argon2id.json.
- *  11. In a narrow window the page is laid out as a phone; wide again, as a computer.
- *  12. From the third browser the first is removed: left open and looked at again (no reload), it checks the account's
+ *  10. In a narrow window the page is laid out as a phone; wide again, as a computer.
+ *  11. From the third browser the first is removed: left open and looked at again (no reload), it checks the account's
  *      signed removal, deletes everything of the account and opens at the welcome saying why, and what is written to
  *      the account after reaches the third and not it.
- *  13. The third signs out: everything deleted, the welcome saying so; the next person signs up there and finds nothing
+ *  12. The third signs out: everything deleted, the welcome saying so; the next person signs up there and finds nothing
  *      of the one before. Signed in once more (from an address naming a page after its #), the account lists that
  *      browser alone: the removed one and the one that signed out (by its own number) are gone.
- *  12b. Another browser of the account, removed while it was closed and the backup brought up to date after (as every
+ *  11b. Another browser of the account, removed while it was closed and the backup brought up to date after (as every
  *      phone and computer does once a day), opened again: it deletes everything of the account and opens at the welcome.
- *  13b. (Chromium) In a profile on disk, after signing out, the profile's IndexedDB files hold none of the account's
+ *  12b. (Chromium) In a profile on disk, after signing out, the profile's IndexedDB files hold none of the account's
  *      records' bytes and not the deleted store's key; first searched with the page's Clear-Site-Data answer withheld,
  *      to show what the search finds without it.
- *  13c. Another site sending the browser to /app/clear-site-data (a picture, a navigation), or the address typed, clears
+ *  12c. Another site sending the browser to /app/clear-site-data (a picture, a navigation), or the address typed, clears
  *      nothing of what the app keeps; the page's own asking does.
- *  14. Every answer from the app's address carries the headers in tool/web/headers.json, the page's own policy among
+ *  13. Every answer from the app's address carries the headers in tool/web/headers.json, the page's own policy among
  *      them with frame-ancestors 'none'.
- *  15. Nothing was asked of any address but the relay's own, the pages logged no error, and the relay wrote nothing to
+ *  14. Nothing was asked of any address but the relay's own, the pages logged no error, and the relay wrote nothing to
  *      stderr.
  *
  * The page is a canvas: what is on it is found through Flutter's accessibility tree (the fields' and buttons' names),
@@ -243,7 +242,7 @@ class Seat {
     this.headers = {};
     page.on('response', (r) => {
       const u = new URL(r.url());
-      if (u.origin === origin && (u.pathname === '/app/' || u.pathname === '/app/argon2id.js')) this.headers[u.pathname] = r.headers();
+      if (u.origin === origin && (u.pathname === '/app/' || u.pathname === '/app/uplink_core.js')) this.headers[u.pathname] = r.headers();
     });
   }
 
@@ -470,33 +469,6 @@ class Seat {
     }
   }
 
-  /// The page's own Argon2id (argon2id.js beside it, started as the app starts it: a worker) asked for each of
-  /// [vectors]: what it made of each, and how long each took.
-  async argon2(vectors) {
-    return this.page.evaluate(async (vectors) => {
-      const unhex = (t) => Uint8Array.from((t.match(/../g) || []).map((h) => parseInt(h, 16)));
-      const hex = (b) => [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
-      const out = [];
-      for (const v of vectors) {
-        const began = performance.now();
-        const key = await new Promise((done, fail) => {
-          const worker = new Worker('argon2id.js');
-          worker.onmessage = (e) => {
-            worker.terminate();
-            e.data.key ? done(e.data.key) : fail(new Error(String(e.data.error)));
-          };
-          worker.onerror = (e) => {
-            worker.terminate();
-            fail(new Error(e.message || 'the worker could not be started'));
-          };
-          worker.postMessage({ password: new TextEncoder().encode(v.password), salt: unhex(v.salt), memoryKiB: v.m, passes: v.t, lanes: v.p, length: v.key.length / 2 });
-        });
-        out.push({ got: hex(key), ms: Math.round(performance.now() - began) });
-      }
-      return out;
-    }, vectors);
-  }
-
   /// Writes [text] in the open conversation's field (called [label], the words it shows while empty) and sends it
   /// with Enter, as someone with a screen reader would: the field pressed, the words typed, Enter. Its words gone from
   /// the field is the app taking them.
@@ -683,7 +655,7 @@ async function run(engine) {
     };
     const mayaBrowser = await person(), samBrowser = await person();
     let m, s;
-    let signIn = 0, stretch = 0;
+    let signIn = 0;
     await step('two browsers open the page', async () => {
       m = await Seat.open(mayaBrowser, 'Maya', origin);
       s = await Seat.open(samBrowser, 'Sam', origin);
@@ -1093,17 +1065,6 @@ async function run(engine) {
       await elsewhere.lacks('Computer', 'Computer · browser', 'Mac', 'Linux');
       await elsewhere.shot(`${engine}-Maya-16-devices`);
     });
-    await step('the page\'s own Argon2id gives every vector the app\'s other half is held to', async () => {
-      const { vectors } = JSON.parse(readFileSync(join(root, 'test', 'vectors', 'argon2id.json'), 'utf8'));
-      const got = await elsewhere.argon2(vectors);
-      vectors.forEach((v, i) => {
-        if (got[i].got !== v.key) throw new Problem(`a vector fails in the page (${v.m} KiB, ${v.t} passes, ${v.p} lanes, ${JSON.stringify(v.password)}): ${got[i].got}, not ${v.key}.`);
-      });
-      // The account's own settings (packages/uplink_crypto/lib/account_crypto.dart): 64 MiB, 3 passes, 1 lane.
-      const accounts = vectors.findIndex((v) => v.m === 65536 && v.t === 3 && v.p === 1);
-      if (accounts < 0) throw new Problem('no vector has the account\'s own settings.');
-      stretch = got[accounts].ms;
-    });
     await step('in a narrow window it is laid out as a phone: a page over everything, Back to the list; wide again, side by side', async () => {
       // Wide, the devices page stands beside Settings' list, with the handle between them.
       await elsewhere.sees('Resize the list');
@@ -1367,7 +1328,7 @@ async function run(engine) {
       const list = JSON.parse(readFileSync(join(root, 'tool', 'web', 'headers.json'), 'utf8'));
       const page = readFileSync(join(webDir, 'index.html'), 'utf8');
       const meta = /<meta http-equiv="Content-Security-Policy" content="([^"]+)">/.exec(page)?.[1];
-      for (const path of ['/app/', '/app/argon2id.js', '/app/nothing-here.js']) {
+      for (const path of ['/app/', '/app/uplink_core.js', '/app/nothing-here.js']) {
         const got = await fetch(`${origin}${path}`);
         for (const [name, value] of Object.entries(list.every)) {
           if (got.headers.get(name) !== value) throw new Problem(`${path} says ${name}: ${got.headers.get(name)}, not ${value}.`);
@@ -1375,7 +1336,7 @@ async function run(engine) {
         if (got.headers.get('content-security-policy') !== `${meta}; ${list.frameAncestors}`) throw new Problem(`${path}'s policy is ${got.headers.get('content-security-policy')}`);
       }
     });
-    if (!quick) say(`  ${engine}: signing in took ${(signIn / 1000).toFixed(1)} s from the press to the app, signed in (the page loads again on the way); the password itself took ${stretch} ms of it, on a thread of its own.`);
+    if (!quick) say(`  ${engine}: signing in took ${(signIn / 1000).toFixed(1)} s from the press to the app, signed in (the page loads again on the way).`);
     if (process.env.GHOST_E2E_LOOK) {
       let x = seats[seats.length - 1];
       for (const name of process.env.GHOST_E2E_LOOK.split('>')) {

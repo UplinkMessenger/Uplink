@@ -70,7 +70,7 @@ void main() {
       '<meta name="twitter:image" content="$card">',
     ];
     final other = RegExp(r'(?:https?:)?//[A-Za-z0-9.-]+\.[A-Za-z]{2,}');
-    for (final file in ['web/index.html', 'web/manifest.json', 'web/flutter_bootstrap.js', 'web/argon2id.js']) {
+    for (final file in ['web/index.html', 'web/manifest.json', 'web/flutter_bootstrap.js', 'native/core/web/uplink_core.js']) {
       final lines = File(file).readAsLinesSync().map((line) => line.trim());
       final addresses = lines.where((line) => !line.startsWith('//') && !line.startsWith('*') && !line.startsWith('/*') && other.hasMatch(line));
       expect(addresses, file == 'web/index.html' ? unorderedEquals(previewTags) : isEmpty, reason: file);
@@ -89,29 +89,6 @@ void main() {
     expect(code, isNot(contains('gstatic')));
   });
 
-  // Signing in stretches the password with Argon2id. In a browser that is web/argon2id.js, run as a worker
-  // (packages/uplink_crypto/lib/argon2_browser_web.dart): built by tool/web/build-argon2.mjs from the copy of @noble/hashes
-  // pinned beside it (the browser extension's version), held to test/vectors/argon2id.json as it is built, and committed. That it is what the
-  // script builds is `node tool/web/build-argon2.mjs --check` (tool/build/build-web.mjs runs it); what is held here is that
-  // the file says where it came from, and that it is still the pinned one.
-  test('the Argon2id the page carries is the pinned one, and says so', () {
-    final worker = File('web/argon2id.js').readAsStringSync();
-    final pin = ((jsonDecode(File('tool/web/package.json').readAsStringSync()) as Map)['dependencies'] as Map)['@noble/hashes'] as String;
-    final lock = ((jsonDecode(File('tool/web/package-lock.json').readAsStringSync()) as Map)['packages'] as Map)['node_modules/@noble/hashes'] as Map;
-    expect(pin, matches(RegExp(r'^\d+\.\d+\.\d+$')), reason: 'one version, not a range');
-    expect(lock['version'], pin);
-    expect(worker, startsWith('/* Argon2id for Uplink in a browser'));
-    expect(worker, contains('Written by tool/web/build-argon2.mjs'));
-    expect(worker, contains('From @noble/hashes $pin (${lock['integrity']})'));
-    expect(worker, contains('MIT licensed'));
-    // One file, with nothing to fetch: no other file brought in, no address asked.
-    expect(worker, isNot(contains('importScripts')));
-    expect(worker, isNot(contains('fetch(')));
-    expect(worker, isNot(contains('XMLHttpRequest')));
-    expect(worker.length, lessThan(40000));
-    // The page starts it by this name, beside itself.
-    expect(File('packages/uplink_crypto/lib/argon2_browser_web.dart').readAsStringSync(), contains("const _script = 'argon2id.js';"));
-  });
   // app.satellite.im (tool/release/deploy-site.mjs, tool/lib/web_site.mjs): the app at an address of its own, every answer with the
   // headers both of its addresses are held to (tool/web/headers.json; the relay's are held to it in
   // services/relay/test/web_app_test.dart), and the page's own policy with satellite.im's hub as the header.

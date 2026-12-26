@@ -15,7 +15,7 @@
 
   <!--
     What this page may do, said to the browser (the server says the same in a header, with frame-ancestors 'none',
-    which a page can't say of itself; the worker, argon2id.js, is held to the header alone): run its own scripts and
+    which a page can't say of itself; the core's worker, uplink_core.js, is held to the header alone): run its own scripts and
     nobody else's (and compile Flutter's engine, which is WebAssembly); speak to its own address and to the hub, which
     is that same address where a relay serves the app, and satellite.im's for the site's build (tool/build-web.mjs --app names
     it here); take pictures, fonts and sounds only from there or from bytes it made itself; be the address of no form

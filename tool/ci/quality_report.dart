@@ -72,7 +72,7 @@ final _notOurs = RegExp(
   r'(^|/)(third_party|vendor|node_modules|build|\.dart_tool)/'
   r'|^native/voicefx/(rnnoise|signalsmith)/'
   r'|^native/wireguardkit/'
-  r'|(^|/)web/(argon2id|flutter_bootstrap)\.js$'
+  r'|(^|/)web/flutter_bootstrap\.js$'
   r'|\.(g|freezed)\.dart$|\.d\.ts$'
   r'|(^|/)generated_plugin_registrant\.|GeneratedPluginRegistrant\.',
 );
