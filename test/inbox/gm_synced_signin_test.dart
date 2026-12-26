@@ -77,9 +77,17 @@ void main() {
     expect(find.byKey(const ValueKey('sign-in-page-host')), findsNothing, reason: 'the window is closed');
     expect(find.text('Google said no'), findsWidgets);
 
-    // On the phone there is no such page.
+    // On the phone there is no such page, and no word of an extension for a computer's browser, unless what it signed in
+    // to is there already.
+    expect(find.byKey(const ValueKey('gm-synced')), findsOneWidget);
     await showFlow(t, GoogleSignInFlow(onPhone: true, synced: () async => null, onPair: (_) async => null));
+    await settle(t);
     expect(find.byKey(const ValueKey('gm-page')), findsNothing);
+    expect(find.byKey(const ValueKey('gm-synced')), findsNothing);
+    expect(find.textContaining('extension'), findsNothing);
+    await showFlow(t, GoogleSignInFlow(key: UniqueKey(), onPhone: true, synced: () async => const SyncedSignIn(_google, at: 1), onPair: (_) async => null));
+    await settle(t);
+    expect(find.text('Use the Google sign-in from your browser'), findsOneWidget);
   });
 
   testWidgets('a failed helper call lets the user try again and keeps exception details out of the form', (t) async {
