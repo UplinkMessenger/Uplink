@@ -1,3 +1,5 @@
+import 'package:uplink_core/uplink_core.dart' as core;
+
 /// A provider owns a separate chat, task log, set of keys and circle identity.
 /// The original Claude identifiers are also the on-disk and wire format.
 enum Assistant {
@@ -15,8 +17,8 @@ enum Assistant {
   String get keyLabel => '$company API key';
   String get keyHint => isCodex ? 'sk-proj-…' : 'sk-ant-…';
   String get environmentKey => isCodex ? 'OPENAI_API_KEY' : 'ANTHROPIC_API_KEY';
-  bool accepts(String key) =>
-      isCodex ? !key.startsWith('sk-ant-') && RegExp(r'^sk-[A-Za-z0-9_-]{16,}$').hasMatch(key) : RegExp(r'^sk-ant-[A-Za-z0-9_-]{16,}$').hasMatch(key);
+  core.Assistant get who => core.Assistant.values.byName(name);
+  bool accepts(String key) => core.assistantAccepts(who, key);
 
   static const claudeModels = ['fable', 'opus', 'sonnet', 'haiku'];
   static const claudeEfforts = ['low', 'medium', 'high', 'xhigh', 'max'];

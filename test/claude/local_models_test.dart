@@ -25,6 +25,7 @@ class _Fake extends Ollama {
   final turns = <List<Map<String, String>>>[];
   final contexts = <int?>[];
   final finish = Completer<void>();
+  Completer<void>? answering;
   @override
   Future<Set<String>> installed() async => tags;
   @override
@@ -35,9 +36,11 @@ class _Fake extends Ollama {
   }
 
   @override
-  Future<String> chat(String tag, List<Map<String, String>> messages, {int? context}) async {
-    turns.add(messages);
-    contexts.add(context);
+  Future<String> answer(String body, {bool Function()? wanted}) async {
+    final request = jsonDecode(body) as Map;
+    turns.add([for (final m in request['messages'] as List) (m as Map).cast<String, String>()]);
+    contexts.add(request['options']?['num_ctx']);
+    if (answering case final gate?) await gate.future;
     return 'hello';
   }
 }
@@ -127,36 +130,43 @@ void main() {
     }, _RealHttp()),
   );
   test('thread context is isolated and Stop suppresses late answers', () async {
-    final dm = ClaudeDm(AppClaudeDmPort(null, Assistant.local));
+    final dm = ClaudeDm(AppClaudeDmPort(null, Assistant.local), assistant: Assistant.local);
     final api = _Fake();
     final runner = LocalRunner(dm, api)..start();
     addTearDown(runner.stop);
-    final id = dm.write('first', model: localModels.first.tag);
+    final id = await dm.write('first', model: localModels.first.tag);
     await Future<void>.delayed(Duration.zero);
     expect(dm.stateOf(id).status, ClaudeTaskStatus.done);
-    dm.write('next', root: id);
+    await dm.write('next', root: id);
     await Future<void>.delayed(Duration.zero);
     expect(api.turns.last.map((m) => m['content']), ['first', 'hello', 'next']);
-    final other = dm.write('other');
-    dm.say(dm.stateOf(other).copyWith(status: ClaudeTaskStatus.stopped));
+    api.answering = Completer<void>();
+    final other = await dm.write('other', model: localModels.first.tag);
+    await dm.stop(other);
+    api.answering!.complete();
     await Future<void>.delayed(Duration.zero);
     expect(api.turns.last.single['content'], 'other');
     expect(dm.threadOf(other), isEmpty);
+    expect(dm.stateOf(other).status, ClaudeTaskStatus.stopped);
     expect(dm.owed, 0);
+    final unknown = await dm.write('never sent', model: 'unknown:cloud');
+    await dm.running.settled;
+    expect(dm.stateOf(unknown).status, ClaudeTaskStatus.failed);
+    expect(api.turns.length, 3);
   });
   test('a task naming Uplink gets the project guide as a system message, with room for it; others none', () async {
-    final dm = ClaudeDm(AppClaudeDmPort(null, Assistant.local));
+    final dm = ClaudeDm(AppClaudeDmPort(null, Assistant.local), assistant: Assistant.local);
     final api = _Fake();
     final runner = LocalRunner(dm, api)..start();
     addTearDown(runner.stop);
-    dm.write("I'd like to build an Uplink plugin that sorts receipts", model: localModels.first.tag);
+    await dm.write("I'd like to build an Uplink plugin that sorts receipts", model: localModels.first.tag);
     await Future<void>.delayed(Duration.zero);
     expect(api.turns.last.first['role'], 'system');
     expect(api.turns.last.first['content'], UplinkProject.guide(push: false, prs: false));
     expect(api.turns.last.first['content'], contains('Pushing is disabled'));
     expect(api.turns.last[1]['content'], contains('Uplink plugin'));
     expect(api.contexts.last, 8192);
-    dm.write('Write a haiku about rain', model: localModels.first.tag);
+    await dm.write('Write a haiku about rain', model: localModels.first.tag);
     await Future<void>.delayed(Duration.zero);
     expect(api.turns.last.map((m) => m['role']), ['user']);
     expect(api.contexts.last, isNull);

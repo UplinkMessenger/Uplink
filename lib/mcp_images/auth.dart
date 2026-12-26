@@ -1,11 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math';
 
-import 'package:crypto/crypto.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:http/http.dart' as http;
 
+import '../app_core.dart';
 import 'mcp.dart';
 import 'provider.dart';
 
@@ -21,49 +21,25 @@ class McpImageAuth {
 
   McpImageAuth(this.provider, {String? id, http.Client? client}) : _id = id ?? provider.clientId, _http = client ?? http.Client();
 
-  static String _random() {
-    final rng = Random.secure();
-    return base64Url.encode(List.generate(32, (_) => rng.nextInt(256))).replaceAll('=', '');
-  }
-
   void close() {
     if (!_code.isCompleted) _code.complete('');
     unawaited(_listener?.close(force: true));
     _http.close();
   }
 
-  Future<McpImageGrant> authorize(Future<bool> Function(String) open) async {
+  Future<McpImageGrant> authorize(Future<bool> Function(String) open) => AppCore.use((app) async {
     if (_id.isEmpty || _code.isCompleted) throw McpImageProblem.login;
-    final verifier = _random(), state = _random();
-    final challenge = base64Url.encode(sha256.convert(ascii.encode(verifier)).bytes).replaceAll('=', '');
-    final url = Uri.parse('$issuer/oauth/authorize').replace(
-      queryParameters: {
-        'client_id': _id,
-        'response_type': 'code',
-        'redirect_uri': callback.toString(),
-        'resource': provider.endpoint.toString(),
-        'code_challenge_method': 'S256',
-        'code_challenge': challenge,
-        'state': state,
-      },
-    );
+    final id = provider.open(), running = app.running;
+    final url = await running.pictureLogin(id, provider.service(id: _id));
+    if (url == null) throw McpImageProblem.login;
     try {
       final server = _listener = await HttpServer.bind(InternetAddress.loopbackIPv4, callback.port);
       if (_code.isCompleted) throw McpImageProblem.login;
-      var received = false;
       server.listen((r) async {
-        final query = r.uri.queryParametersAll;
-        final valid =
-            !received &&
-            !_code.isCompleted &&
-            r.method == 'GET' &&
-            r.headers.host == callback.host &&
-            r.headers.port == callback.port &&
-            r.uri.path == callback.path &&
-            query['state']?.length == 1 &&
-            query['state']!.single == state &&
-            (query.containsKey('error') || query['code']?.length == 1);
-        if (valid) received = true;
+        final body = _code.isCompleted
+            ? null
+            : await running.pictureCallback(id: id, method: r.method, host: r.headers.value('host') ?? '', target: r.uri.toString());
+        final valid = body != null && !_code.isCompleted;
         final res = r.response;
         res.headers
           ..contentType = ContentType.text
@@ -76,31 +52,28 @@ class McpImageAuth {
         } catch (_) {
           // The browser may have closed the tab already.
         }
-        if (valid && !_code.isCompleted) _code.complete(query.containsKey('error') ? '' : query['code']!.single);
+        if (valid && !_code.isCompleted) _code.complete(body);
       }, onError: (Object _) => close());
-      if (!await open(url.toString()).timeout(const Duration(seconds: 15))) throw McpImageProblem.login;
-      final code = await _code.future.timeout(const Duration(minutes: 5));
-      if (code.isEmpty) throw McpImageProblem.login;
-      return await _exchange({
-        'grant_type': 'authorization_code',
-        'code_verifier': verifier,
-        'code': code,
-        'redirect_uri': callback.toString(),
-      });
+      if (!await open(url).timeout(const Duration(seconds: 15))) throw McpImageProblem.login;
+      final body = await _code.future.timeout(const Duration(minutes: 5));
+      if (body.isEmpty) throw McpImageProblem.login;
+      return await _exchange(body);
     } catch (_) {
       throw McpImageProblem.login;
     } finally {
       unawaited(_listener?.close(force: true));
+      await running.pictureClose(id);
     }
-  }
+  });
 
-  Future<McpImageGrant> refresh(String token) => _exchange({'grant_type': 'refresh_token', 'refresh_token': token});
+  Future<McpImageGrant> refresh(String token) => _exchange(core.pictureRenewal(provider.service(id: _id), token), had: token);
 
-  Future<McpImageGrant> _exchange(Map<String, String> fields) async {
+  Future<McpImageGrant> _exchange(String body, {String? had}) async {
     if (_id.isEmpty) throw McpImageProblem.login;
-    final req = http.Request('POST', Uri.parse('$issuer/oauth/token'))
+    final req = http.Request('POST', Uri.parse(core.pictureTradeUrl(provider.service())))
       ..followRedirects = false
-      ..bodyFields = {...fields, 'client_id': _id, 'resource': provider.endpoint.toString()};
+      ..headers['Content-Type'] = 'application/x-www-form-urlencoded'
+      ..body = body;
     final response = await _http.send(req).timeout(const Duration(seconds: 20));
     if (response.statusCode != 200) throw McpImageProblem.auth;
     final bytes = <int>[];
@@ -108,14 +81,9 @@ class McpImageAuth {
       if (bytes.length + chunk.length > 65536) throw McpImageProblem.login;
       bytes.addAll(chunk);
     }
-    final data = jsonDecode(utf8.decode(bytes));
-    if (data is! Map || data['access_token'] is! String || (data['access_token'] as String).isEmpty) throw McpImageProblem.auth;
-    final lifetime = int.tryParse('${data['expires_in']}');
-    return McpImageGrant(
-      data['access_token'],
-      refresh: data['refresh_token'] ?? fields['refresh_token'],
-      expires: lifetime == null ? null : DateTime.now().millisecondsSinceEpoch + lifetime * 1000,
-    );
+    final raw = core.pictureGrant(answer: utf8.decode(bytes), had: had, now: DateTime.now().millisecondsSinceEpoch);
+    if (raw == null) throw McpImageProblem.auth;
+    return McpImageGrant.decode(raw);
   }
 }
 
@@ -124,7 +92,7 @@ class McpImageGrant {
   final String access;
   final String? refresh;
   final int? expires;
-  bool get stale => expires != null && expires! <= DateTime.now().millisecondsSinceEpoch + 30000;
+  bool get stale => core.pictureStale(encode(), DateTime.now().millisecondsSinceEpoch);
   String encode() => jsonEncode({'access': access, 'refresh': refresh, 'expires': expires});
   factory McpImageGrant.decode(String raw) {
     final data = jsonDecode(raw);

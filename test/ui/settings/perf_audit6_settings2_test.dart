@@ -432,8 +432,8 @@ void main() {
       final dm = ClaudeNetwork.instance.dm;
       final at = DateTime.now().millisecondsSinceEpoch;
       Map<String, Object?> task(String id) => {'m': ClaudeMessage(id: id, by: ClaudeBy.me, text: 'Tidy the garden', at: at).toJson()};
-      dm.heard(task('t1'));
-      dm.heard({'s': ClaudeTaskState(task: 't1', status: ClaudeTaskStatus.done, at: at).toJson()});
+      await dm.heard(task('t1'));
+      await dm.heard({'s': ClaudeTaskState(task: 't1', status: ClaudeTaskStatus.done, at: at).toJson()});
       final probe = _probe();
       await _draw(tester, 'appearance', app);
       final model = _model(tester);
@@ -444,7 +444,7 @@ void main() {
       final told = await _told(model, () async {
         built = await _built(() async {
           for (var i = 0; i < 20; i++) {
-            dm.heard({'m': ClaudeMessage(id: 'w$i', by: ClaudeBy.claude, text: 'Word $i', at: at + i, root: 't1', progress: true).toJson()});
+            await dm.heard({'m': ClaudeMessage(id: 'w$i', by: ClaudeBy.claude, text: 'Word $i', at: at + i, root: 't1', progress: true).toJson()});
             await _frame(tester);
           }
         });
@@ -455,7 +455,7 @@ void main() {
       _perf('settings21', 'widgets built for those 20 words, with Appearance open beside the list', built, 'widgets');
       expect((told, probe.made, built), (0, 0, 0));
       final begun = await _told(model, () async {
-        dm.heard(task('t2'));
+        await dm.heard(task('t2'));
         await _frame(tester);
       });
       expect(summary(), '1 task running');

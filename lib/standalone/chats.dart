@@ -86,6 +86,7 @@ class UsernameChats {
         keepBlock: keepBlock,
         begin: (core) {
           begun = core.chatsBegin(file: file, oldForm: oldForm, base: base, record: record, again: begun != null)..ignore();
+          if (file == null && keepBlock != null) core.assistantsStore().ignore();
           _tellFriends(core);
           if (_notesTold) core.chatsNotes(true).ignore();
           if (_open != -1) core.chatOpen(_open).ignore();

@@ -2,10 +2,12 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/claude/claude_agent.dart';
 import 'package:ghost_messaging/claude/claude_dm.dart';
@@ -92,7 +94,8 @@ void main() {
     expect(ClaudeNetwork.instance.presenceOf(ClaudeNetwork.chatId)?.online, isTrue);
     expect(Inbox.instance.presenceOfAddress(ClaudeNetwork.address)?.online, isTrue);
 
-    ClaudeNetwork.instance.dm.write('Fix the TL;DR crash');
+    await ClaudeNetwork.instance.dm.write('Fix the TL;DR crash');
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await settle(tester);
     expect(find.textContaining('Working on 1 task', findRichText: true), findsOneWidget);
 
@@ -152,6 +155,16 @@ void main() {
   });
 
   testWidgets('a task written in the chat runs here, with its card; its answer is in its thread; Stop stops one', (tester) async {
+    var now = DateTime.now();
+    AppCore.clock = () => now;
+    addTearDown(() => AppCore.clock = DateTime.now);
+    Future<void> takeTask() async {
+      now = now.add(const Duration(seconds: 2));
+      await AppCore.of(app).running.settled;
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await settle(tester);
+    }
+
     pluginOn(true);
     final sheet = await loadSheet(tester);
     final n = ClaudeNetwork.instance;
@@ -161,8 +174,7 @@ void main() {
     expect(find.byKey(const ValueKey('claude-face')), findsOneWidget, reason: 'its mark in the header, with no network mark on it');
     expect(find.text('Claude · online'), findsOneWidget, reason: 'this computer is ready for tasks');
     await n.send(ClaudeNetwork.chatId, 'Release Uplink');
-    await tester.pump(const Duration(seconds: 2));
-    await settle(tester);
+    await takeTask();
     expect(asked, hasLength(1), reason: 'this computer takes it up, asking Anthropic');
     expect(find.text('Release Uplink'), findsOneWidget);
     expect(find.text('Working'), findsOneWidget, reason: 'the card says where it stands');
@@ -180,8 +192,7 @@ void main() {
 
     // The answer, in the thread, runs it again; Stop on its card stops it.
     await n.replyInThread(ClaudeNetwork.chatId, task, 'Yes');
-    await tester.pump(const Duration(seconds: 2));
-    await settle(tester);
+    await takeTask();
     expect(asked, hasLength(2));
     expect(asked.last.body['messages'], hasLength(3), reason: 'the same conversation, carried on');
     await tester.tap(find.text('Stop'));
@@ -200,22 +211,22 @@ void main() {
     app.set('claude_desk', jsonEncode(const ClaudeDeskSetup(runHere: false).toJson()));
     final n = ClaudeNetwork.instance;
     final dm = n.dm;
-    final a = dm.write('Fix the TL;DR crash'), b = dm.write('Open a PR in the relay');
+    final a = await dm.write('Fix the TL;DR crash'), b = await dm.write('Open a PR in the relay');
     final sheet = await loadSheet(tester);
     await pumpScreen(tester, sheet, InboxThreadView(network: n, chatId: ClaudeNetwork.chatId, root: n.messageOf(dm.message(b)!)), app);
     final line = find.byKey(const ValueKey('busy-words'));
     expect(tester.widget<Text>(line).data, 'In line behind 1 other task', reason: 'one written before it waits too');
 
-    dm.say(dm.stateOf(a).copyWith(status: ClaudeTaskStatus.running, runner: 'Matt\'s Mac', doing: 'Starting'));
-    dm.say(dm.stateOf(b).copyWith(status: ClaudeTaskStatus.running, runner: 'Matt\'s Mac', doing: 'Thinking'));
+    await dm.say(dm.stateOf(a).copyWith(status: ClaudeTaskStatus.running, runner: 'Matt\'s Mac', doing: 'Starting'));
+    await dm.say(dm.stateOf(b).copyWith(status: ClaudeTaskStatus.running, runner: 'Matt\'s Mac', doing: 'Thinking'));
     await settle(tester);
     expect(tester.widget<Text>(line).data, 'Claude is thinking…');
-    dm.say(dm.stateOf(b).copyWith(doing: 'Running dart test test/link_test.dart'));
+    await dm.say(dm.stateOf(b).copyWith(doing: 'Running dart test test/link_test.dart'));
     await settle(tester);
     expect(tester.widget<Text>(line).data, 'Claude is working · Running dart test test/link_test.dart');
 
 
-    dm.say(dm.stateOf(b).copyWith(status: ClaudeTaskStatus.asking, doing: ''));
+    await dm.say(dm.stateOf(b).copyWith(status: ClaudeTaskStatus.asking, doing: ''));
     await settle(tester);
     expect(line, findsNothing, reason: 'nothing at work: nothing said');
 
@@ -230,8 +241,8 @@ void main() {
     app.set('claude_desk', jsonEncode(const ClaudeDeskSetup(runHere: false).toJson()));
     final n = ClaudeNetwork.instance;
     final dm = n.dm;
-    final task = dm.write('Fix the TL;DR crash');
-    dm.say(dm.stateOf(task).copyWith(status: ClaudeTaskStatus.running, runner: 'Matt\'s Mac', doing: 'Thinking'));
+    final task = await dm.write('Fix the TL;DR crash');
+    await dm.say(dm.stateOf(task).copyWith(status: ClaudeTaskStatus.running, runner: 'Matt\'s Mac', doing: 'Thinking'));
     final sheet = await loadSheet(tester);
     await pumpScreen(tester, sheet, InboxThreadView(network: n, chatId: ClaudeNetwork.chatId, root: n.messageOf(dm.message(task)!)), app);
     for (final k in ['composer-emoji', 'composer-stickers', 'composer-mic']) {
@@ -263,12 +274,12 @@ void main() {
     app.set('claude_desk', jsonEncode(const ClaudeDeskSetup(runHere: false).toJson()));
     final n = ClaudeNetwork.instance;
     final dm = n.dm;
-    final a = dm.write('Fix the TL;DR crash'), b = dm.write('Open a PR in the relay');
-    dm.say(dm.stateOf(a).copyWith(status: ClaudeTaskStatus.asking));
-    dm.say(dm.stateOf(b).copyWith(status: ClaudeTaskStatus.done));
+    final a = await dm.write('Fix the TL;DR crash'), b = await dm.write('Open a PR in the relay');
+    await dm.say(dm.stateOf(a).copyWith(status: ClaudeTaskStatus.asking));
+    await dm.say(dm.stateOf(b).copyWith(status: ClaudeTaskStatus.done));
     // Enough of them to be worth narrowing.
     for (var i = 0; i < 4; i++) {
-      dm.write('Task $i');
+      await dm.write('Task $i');
     }
     final sheet = await loadSheet(tester);
     await pumpScreen(tester, sheet, InboxChatScreen(network: n, chatId: ClaudeNetwork.chatId), app);
@@ -296,12 +307,12 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  test('a task whose computer went quiet says so, without the quill, and how to carry it on', () {
+  test('a task whose computer went quiet says so, without the quill, and how to carry it on', () async {
     var now = 1000000;
     final dm = ClaudeDm(_ClockPort(() => now));
     final n = ClaudeNetwork.over(dm);
-    final task = dm.write('Release it');
-    dm.say(dm.stateOf(task).copyWith(status: ClaudeTaskStatus.running, runner: 'Matt\'s Mac', doing: 'Running make'));
+    final task = await dm.write('Release it');
+    await dm.say(dm.stateOf(task).copyWith(status: ClaudeTaskStatus.running, runner: 'Matt\'s Mac', doing: 'Running make'));
     expect(n.busyIn(ClaudeNetwork.chatId, thread: task), (words: 'Claude is working · Running make', live: true));
     now += const Duration(minutes: 4).inMilliseconds;
     expect(n.busyIn(ClaudeNetwork.chatId, thread: task), (words: 'No word from Matt\'s Mac for 4 min · reply to carry it on', live: false));
@@ -313,11 +324,11 @@ void main() {
     pluginOn(true);
     app.set('claude_desk', jsonEncode(const ClaudeDeskSetup(folder: '/Users/matt/Development').toJson()));
     final dm = ClaudeNetwork.instance.dm;
-    final a = dm.write('Fix the crash when opening TL;DR with no messages, then release it');
-    dm.write('Found it: an empty day made the summary bar divide by zero. Fixed on branch claude/fix-tldr-empty with a test; all 4,880 tests pass.\n\nRelease 0.13.52 now, or wait for the paid circles review?', root: a, by: ClaudeBy.claude);
-    dm.say(dm.stateOf(a).copyWith(status: ClaudeTaskStatus.asking, runner: 'Matt\'s MacBook Pro', cost: 1.84));
-    final b = dm.write('Open a PR in relay that raises the link limit to 1 MB');
-    dm.say(dm.stateOf(b).copyWith(status: ClaudeTaskStatus.running, runner: 'Matt\'s MacBook Pro', doing: 'Running dart test test/link_test.dart', cost: 0.31));
+    final a = await dm.write('Fix the crash when opening TL;DR with no messages, then release it');
+    await dm.write('Found it: an empty day made the summary bar divide by zero. Fixed on branch claude/fix-tldr-empty with a test; all 4,880 tests pass.\n\nRelease 0.13.52 now, or wait for the paid circles review?', root: a, by: ClaudeBy.claude);
+    await dm.say(dm.stateOf(a).copyWith(status: ClaudeTaskStatus.asking, runner: 'Matt\'s MacBook Pro', cost: 1.84));
+    final b = await dm.write('Open a PR in relay that raises the link limit to 1 MB');
+    await dm.say(dm.stateOf(b).copyWith(status: ClaudeTaskStatus.running, runner: 'Matt\'s MacBook Pro', doing: 'Running dart test test/link_test.dart', cost: 0.31));
     final sheet = await loadSheet(tester);
     await pumpScreen(tester, sheet, InboxChatScreen(network: ClaudeNetwork.instance, chatId: ClaudeNetwork.chatId), app);
     await expectLater(find.byType(WidgetsApp), matchesGoldenFile('shots/claude-chat-light.png'));
@@ -355,5 +366,5 @@ class _ClockPort implements ClaudeDmPort {
   @override
   int now() => clock();
   @override
-  Future<bool> send(Map<String, Object?> body, {required bool keep, bool live = false}) async => true;
+  Future<bool> send(String packetKind, Map<String, Object?> body, core.TaskWay way) async => true;
 }
