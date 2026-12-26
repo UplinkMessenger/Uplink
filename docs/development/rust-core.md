@@ -65,4 +65,6 @@ A fifth, `uplink-core`, is in the [SDK's repository](https://github.com/UplinkMe
 | The same for circles, that is what a circle is, who is in it and may do what, its room, its keys, its relays and its invite words | Done. `Circles` only shows what the core says |
 | The same for the network: links to relays, which way a packet goes, where an account lives, its own room, who goes on under new keys, and which relay is used | Done. The Dart keeps the sockets, the direct connections and the signing |
 | The same for a space's room | Being done, in a copy of its own |
+| The parts reaching each other inside the core, without a word through Dart | Begun: who goes on under new keys, and where accounts live |
+| The account with the record its devices share, money, the app's lock, the vault and agents | Being done, each in a copy of its own |
 | The rules of what comes after them: files, calls, the record an account's devices share, other apps' chats and signing in to them, the list of chats, one open chat, search, the app's lock, the vault, agents, money, summaries and topics, the assistant, plugin packs, the account itself, and the programs that speak to Signal, WhatsApp, Matrix and Telegram | Done, each held to recordings of the Dart. The app doesn't ask for them yet |
