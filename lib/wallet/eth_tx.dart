@@ -8,8 +8,6 @@ library;
 
 import 'dart:typed_data';
 
-import 'package:pointycastle/export.dart';
-
 import 'package:uplink_crypto/account_crypto.dart';
 import 'chains.dart';
 
@@ -101,26 +99,8 @@ String txHashOf(List<int> raw) => hexOf(keccak256(raw));
 /// [scalar]'s ECDSA signature over the 32-byte [hash] on secp256k1: r, the low s, and the recovery id v (0 or 1). k is
 /// RFC 6979's, as every Ethereum library's is, so the same hash signs the same.
 ({BigInt r, BigInt s, int v}) signDigest(List<int> scalar, List<int> hash) {
-  final k1 = AccountCrypto.k1;
-  final d = _int(scalar);
-  final signer = ECDSASigner(null, HMac(SHA256Digest(), 64))..init(true, PrivateKeyParameter<ECPrivateKey>(ECPrivateKey(d, k1)));
-  final sig = signer.generateSignature(Uint8List.fromList(hash)) as ECSignature;
-  var s = sig.s;
-  if (s > k1.n >> 1) s = k1.n - s;
-  final own = AccountCrypto.publicOf(scalar);
-  for (var v = 0; v < 2; v++) {
-    final back = AccountCrypto.recover(hash, sig.r, s, v);
-    if (back != null && _same(back, own)) return (r: sig.r, s: s, v: v);
-  }
-  throw StateError('no recovery id');
+  final sig = AccountCrypto.signHash(scalar, hash);
+  return (r: _int(sig.sublist(0, 32)), s: _int(sig.sublist(32, 64)), v: sig[64] - 27);
 }
 
 BigInt _int(List<int> b) => b.fold(BigInt.zero, (v, x) => (v << 8) | BigInt.from(x & 0xff));
-
-bool _same(List<int> a, List<int> b) {
-  if (a.length != b.length) return false;
-  for (var i = 0; i < a.length; i++) {
-    if (a[i] != b[i]) return false;
-  }
-  return true;
-}

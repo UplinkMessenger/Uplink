@@ -10,6 +10,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/inbox/helper_store.dart';
 import 'package:ghost_messaging/market/market_models.dart' show CatalogEntry;
@@ -87,7 +88,7 @@ void main() {
         ..clearRead()
         ..testRoute = null
         ..testApp = null;
-      SpaceSeals.checker = null;
+      SpaceSeals.checker = core.verifyAll;
       history.dirForTest = null;
       dir.deleteSync(recursive: true);
     });

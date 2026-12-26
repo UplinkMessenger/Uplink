@@ -2,13 +2,11 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show immutable, kIsWeb;
+import 'package:flutter/foundation.dart' show immutable;
 
 import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_crypto/crypto.dart' show NetCrypto;
-import 'package:uplink_crypto/file_seal_async.dart';
 import '../net/hub_carrier.dart' show NetSigner;
-import '../voice/seal_check.dart' show signSeal;
 import 'files_http.dart';
 
 /// What goes up in one piece, with its checksum where the core that sealed it gave it.
@@ -63,13 +61,8 @@ class FilesApi {
     return u.replace(scheme: u.scheme == 'ws' ? 'http' : (u.scheme == 'wss' ? 'https' : u.scheme), pathSegments: [...segments, 'files'], query: null, fragment: null);
   }
 
-  /// The hex SHA-256 of a body to sign. A blob's piece is 4 MB, a millisecond or two of the core's time; in a browser it
-  /// would be many more, and the browser's own is asked (packages/uplink_crypto/lib/file_seal_async.dart).
-  static Future<String> bodySha(List<int> body) async {
-    final bytes = body is Uint8List ? body : Uint8List.fromList(body);
-    if (kIsWeb && bytes.length >= 256 * 1024) return NetCrypto.hex(await SealAsync.sha256(bytes));
-    return core.sha256(bytes);
-  }
+  /// The hex SHA-256 of a body to sign: a blob's piece is 4 MB.
+  static Future<String> bodySha(List<int> body) async => NetCrypto.hex(await core.sha256Large(body is Uint8List ? body : Uint8List.fromList(body)));
 
   String _path(String rest) => '${base.path.endsWith('/') ? base.path.substring(0, base.path.length - 1) : base.path}/$space$rest';
 
@@ -81,8 +74,7 @@ class FilesApi {
       final time = DateTime.now().millisecondsSinceEpoch;
       final sha = preparedHash ?? await bodySha(signBody);
       final words = 'ghost-files v1\n$method\n$path\n$time\n$sha';
-      // By the browser itself in one, where signing in Dart holds the page still (lib/voice/seal_check.dart).
-      final sig = await signSeal(signer, utf8.encode(words));
+      final sig = await signer.sign(utf8.encode(words));
       headers
         ..['x-ghost-key'] = base64Encode(signer.publicKey)
         ..['x-ghost-time'] = '$time'

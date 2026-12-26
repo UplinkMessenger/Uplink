@@ -130,7 +130,6 @@ class _Device {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   // Sealing and opening inline, for speed (test/friends/forward_secrecy_test.dart holds it to the other isolate).
-  ForwardSecrecy.offThread = false;
 
   group('a route that carries only what is sent by its name', () {
     late Peer me;

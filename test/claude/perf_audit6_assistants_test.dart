@@ -19,7 +19,6 @@ import 'package:ghost_messaging/friends/buddies.dart' show Buddies, BuddiesPort;
 import 'package:ghost_messaging/me/me.dart' show Me;
 import 'package:uplink_routes/carrier.dart';
 import 'package:uplink_crypto/crypto.dart';
-import 'package:uplink_crypto/forward_secrecy.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/hub_link.dart';
 import 'package:ghost_messaging/net/net.dart';
@@ -382,7 +381,6 @@ ClaudeAgent _agent(ClaudeApiSend send, {Future<void> Function()? during}) => Cla
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   // Sealing and opening inline, for speed (test/friends/forward_secrecy_test.dart holds it to the other isolate).
-  ForwardSecrecy.offThread = false;
 
   // The app's own routes (lib/net/net.dart) against a relay on this machine, as test/net/own_room_test.dart holds them: only
   // the phone is stood in for (its key, its signing, its secret store).

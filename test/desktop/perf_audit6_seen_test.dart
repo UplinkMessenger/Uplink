@@ -24,7 +24,7 @@ import '../friends/forward_secrecy_test.dart' show Account, Book, Bus, BusCarrie
 import '../support/direct_world.dart' show PlainCarrier;
 
 // The sixth performance audit, second pass, batch "seen": what it costs to remember that an envelope came, in the two
-// lists a replay is known by (packages/uplink_crypto/lib/forward_secrecy.dart and seen.dart), which the app keeps with
+// lists a replay is known by (packages/crypto/lib/forward_secrecy.dart and seen.dart), which the app keeps with
 // its choices (lib/net/net.dart).
 //
 // - seen1: two seconds after an envelope came, both lists were written again whole (5,000 one-off keys, and every
@@ -272,7 +272,6 @@ void main() {
   late _World world;
 
   setUpAll(() async {
-    ForwardSecrecy.offThread = false;
     world = _World();
     await world.make();
   });

@@ -35,11 +35,11 @@ void main() {
   group('the pass phrase', () {
     const phrase = 'correct horse battery staple';
     final salt = 'ab' * 16;
-    test('the app makes the key and the proof as the relay does, with the relay\'s own salt', () {
-      final key = HubPass.keyNow(phrase, salt);
+    test('the app makes the key and the proof as the relay does, with the relay\'s own salt', () async {
+      final key = await HubPass.keyOf(phrase, salt);
       expect(NetCrypto.hex(key), '57127492378841a4077eb48b9242dd3ab2f4d818086d9e7b010dac4843bbb1b4', reason: 'the value relay/test/hosted_options_test.dart holds the relay to');
       expect(key, Hub.passKeyOf(phrase, salt));
-      expect(HubPass.keyNow(phrase, 'cd' * 16), isNot(key), reason: 'another relay, another key');
+      expect(await HubPass.keyOf(phrase, 'cd' * 16), isNot(key), reason: 'another relay, another key');
       final nonce = NetCrypto.randomBytes(32), id = NetKeys.generate().id;
       expect(HubPass.proof(key, nonce, id), NetCrypto.hex(Hub.passProof(key, nonce, id)));
       expect([HubPass.words, HubPass.rounds], [Hub.passWords, Hub.passRounds]);

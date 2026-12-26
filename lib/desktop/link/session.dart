@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:uplink_crypto/crypto.dart';
+
 import 'crypto.dart';
 
 /// What carries frames between the Mac and the phone: a socket on the local network ([TcpTransport]) or the relay
@@ -176,7 +178,7 @@ class LinkSession {
     Uint8List? pairKey,
     Uint8List? link,
     Future<void> Function(Uint8List next)? onNext,
-    DeskKeyPair? pairing,
+    NetKeys? pairing,
     Uint8List? secret,
     required String name,
     String app = '',
@@ -185,8 +187,8 @@ class LinkSession {
     assert((pairKey != null) != (pairing != null && secret != null));
     _sub = transport.frames.listen(_onFrame, onDone: _ended, onError: (_) => _ended(), cancelOnError: true);
     try {
-      final nonce = DeskCrypto.randomBytes(16);
-      final ephemeral = DeskCrypto.newKeyPair();
+      final nonce = NetCrypto.randomBytes(16);
+      final ephemeral = NetKeys.generate();
       _helloBack = Completer<Uint8List>();
       // `v` stays 1: a phone from before refuses any other. What this Mac can do more is said beside it (`r`), and which
       // link key it holds (`g`), where it holds one of its own.

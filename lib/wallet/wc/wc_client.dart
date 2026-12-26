@@ -21,6 +21,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:uplink_crypto/crypto.dart';
+
 import '../chains.dart';
 import 'curve25519.dart';
 import 'wc_crypto.dart';
@@ -159,7 +161,7 @@ class WcSession {
   WcSession copyWith({List<String>? accounts, int? expiry, String? active, List<String>? methods}) =>
       WcSession(topic: topic, symKey: symKey, peer: peer, accounts: accounts ?? this.accounts, expiry: expiry ?? this.expiry, active: active ?? this.active, methods: methods ?? this.methods);
 
-  Map<String, Object?> toJson() => {'t': topic, 'k': WcCrypto.hex(symKey), 'p': peer.toJson(), 'a': accounts, 'e': expiry, if (active.isNotEmpty) 'c': active, if (methods.isNotEmpty) 'm': methods};
+  Map<String, Object?> toJson() => {'t': topic, 'k': NetCrypto.hex(symKey), 'p': peer.toJson(), 'a': accounts, 'e': expiry, if (active.isNotEmpty) 'c': active, if (methods.isNotEmpty) 'm': methods};
 
   static WcSession? fromJson(Object? j) {
     if (j is! Map) return null;
@@ -167,7 +169,7 @@ class WcSession {
     if (t is! String || k is! String || a is! List || e is! int) return null;
     final Uint8List key;
     try {
-      key = WcCrypto.unhex(k);
+      key = NetCrypto.unhex(k);
     } catch (_) {
       return null;
     }
@@ -328,7 +330,7 @@ class WcClient {
           'relays': const [
             {'protocol': 'irn'},
           ],
-          'proposer': {'publicKey': WcCrypto.hex(X25519.publicKey(private)), 'metadata': metadata},
+          'proposer': {'publicKey': NetCrypto.hex(X25519.publicKey(private)), 'metadata': metadata},
           'expiryTimestamp': offer.expiry,
           'pairingTopic': offer.topic,
         },
@@ -453,7 +455,7 @@ class WcClient {
     final theirs = result is Map ? result['responderPublicKey'] : null;
     final Uint8List key;
     try {
-      key = WcCrypto.unhex(theirs is String ? theirs : '!');
+      key = NetCrypto.unhex(theirs is String ? theirs : '!');
     } catch (_) {
       return;
     }

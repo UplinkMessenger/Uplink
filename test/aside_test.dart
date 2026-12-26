@@ -8,7 +8,7 @@ import 'package:uplink_crypto/aside_web.dart' as web;
 /// Changed by the work in the tests below: an isolate changes its own copy, work done in place changes this one.
 var _touched = 0;
 
-/// Heavy work done aside (packages/uplink_crypto/lib/aside.dart): on an isolate of its own wherever there are
+/// Heavy work done aside (packages/crypto/lib/aside.dart): on an isolate of its own wherever there are
 /// isolates, in place in a browser, and asked for the same way in both.
 void main() {
   setUp(() => _touched = 0);
@@ -54,13 +54,13 @@ void main() {
   test('nothing in lib/ calls Isolate.run itself', () {
     // Where `Isolate.run` may be called, and why.
     const allowed = {
-      'packages/uplink_crypto/lib/aside_io.dart': 'the half of packages/uplink_crypto/lib/aside.dart that is Isolate.run (in uplink_crypto since 2026-12-10)',
+      'packages/crypto/lib/aside_io.dart': 'the half of packages/crypto/lib/aside.dart that is Isolate.run (packages/crypto)',
     };
     final use = RegExp(r'(?<![A-Za-z0-9_$])Isolate\s*\.\s*run\b');
     final found = <String>[];
     var files = 0;
-    // The app's own files, and the message cryptography's, which is a package of its own (packages/uplink_crypto).
-    for (final file in [Directory('lib'), Directory('packages/uplink_crypto/lib')].expand((d) => d.listSync(recursive: true)).whereType<File>().where((f) => f.path.endsWith('.dart'))) {
+    // The app's own files, and the message cryptography's, which is a package of its own (packages/crypto).
+    for (final file in [Directory('lib'), Directory('packages/crypto/lib')].expand((d) => d.listSync(recursive: true)).whereType<File>().where((f) => f.path.endsWith('.dart'))) {
       final path = file.path.replaceAll('\\', '/');
       if (allowed.containsKey(path)) continue;
       files++;
@@ -73,7 +73,7 @@ void main() {
       }
     }
     expect(files, greaterThan(300));
-    expect(File('packages/uplink_crypto/lib/aside_io.dart').readAsStringSync(), contains('Isolate.run<R>(work)'));
-    expect(found, isEmpty, reason: 'Isolate.run throws in a browser before it has begun: call runAside (packages/uplink_crypto/lib/aside.dart) instead.\n${found.join('\n')}');
+    expect(File('packages/crypto/lib/aside_io.dart').readAsStringSync(), contains('Isolate.run<R>(work)'));
+    expect(found, isEmpty, reason: 'Isolate.run throws in a browser before it has begun: call runAside (packages/crypto/lib/aside.dart) instead.\n${found.join('\n')}');
   });
 }

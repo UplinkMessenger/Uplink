@@ -1,15 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
-import 'package:uplink_crypto/aside.dart';
 import 'dart:typed_data';
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_crypto/crypto.dart';
-import 'package:uplink_crypto/fast_gcm.dart';
 import 'package:uplink_crypto/forward_secrecy.dart' show FsStore, MemoryFsStore;
-import 'package:uplink_crypto/ml_kem.dart';
 import '../net/hub_carrier.dart' show NetSigner;
-import '../voice/seal_check.dart' show SealJob, checkSeals;
 import 'circle.dart';
 
 /// A circle's key, changed when someone is put out of it (GMFB-26, from the Uplink gap review: "rotate the circle's
@@ -48,7 +45,7 @@ class CircleKeys {
   /// Ready at once, kept in memory: for a test.
   factory CircleKeys.fresh({String? device}) => CircleKeys(secrets: MemoryFsStore(), device: device)
     .._inbox = NetKeys.generate()
-    .._inboxKem = MlKem768.generate().seed
+    .._inboxKem = _newKem()
     .._inboxMade = DateTime.now().millisecondsSinceEpoch
     .._loaded = true;
 
@@ -103,9 +100,8 @@ class CircleKeys {
   /// sealed with both secrets, so a quantum computer that later breaks P-256 still can't open the box it recorded.
   late Uint8List _inboxKem;
 
-  /// The ML-KEM key pairs made from seeds, by the seed's hex: making one is the slow part.
-  final Map<String, MlKemKeyPair> _kemPairs = {};
-  MlKemKeyPair _kemOf(Uint8List seed) => _kemPairs[NetCrypto.hex(seed)] ??= MlKem768.keyPairFromSeed(seed);
+  static const _kemSeedBytes = 64;
+  static Uint8List _newKem() => NetCrypto.randomBytes(_kemSeedBytes);
 
   /// Whether this device says its inbox's ML-KEM key, so keys handed to it are sealed post-quantum: the device's
   /// Encryption method (Settings › Security), Post-quantum by default (Net.postQuantumIn). Set by Net as it starts
@@ -216,14 +212,14 @@ class CircleKeys {
       final j = jsonDecode(kept) as Map;
       if (j['d'] is String && RegExp(r'^[0-9a-f]{32}$').hasMatch(j['d'] as String)) device = j['d'] as String;
       if (j['i'] is String && (j['i'] as String).length == 64) inbox = NetKeys.fromScalar(NetCrypto.unhex(j['i'] as String));
-      if (j['iq'] is String && (j['iq'] as String).length == MlKem768.seedBytes * 2) kem = NetCrypto.unhex(j['iq'] as String);
+      if (j['iq'] is String && (j['iq'] as String).length == _kemSeedBytes * 2) kem = NetCrypto.unhex(j['iq'] as String);
       // Kept by a build from before inboxes were renewed: counted from now, so devices that update don't all make a new
       // one at once.
       _inboxMade = j['im'] is int ? j['im'] as int : clock();
       _oldInboxes.clear();
       for (final o in (j['io'] as List? ?? const [])) {
         if (o is Map && o['s'] is String && (o['s'] as String).length == 64 && o['r'] is int) {
-          final q = o['q'] is String && (o['q'] as String).length == MlKem768.seedBytes * 2 ? NetCrypto.unhex(o['q'] as String) : null;
+          final q = o['q'] is String && (o['q'] as String).length == _kemSeedBytes * 2 ? NetCrypto.unhex(o['q'] as String) : null;
           _oldInboxes.add((keys: NetKeys.fromScalar(NetCrypto.unhex(o['s'] as String)), kem: q, retired: o['r'] as int));
         }
       }
@@ -248,7 +244,7 @@ class CircleKeys {
     if (made) _inboxMade = clock();
     // An inbox kept by a build from before post-quantum gets its ML-KEM key now, kept before it is ever said.
     final kemMade = made || kem == null;
-    _inboxKem = made ? MlKem768.generate().seed : kem ?? MlKem768.generate().seed;
+    _inboxKem = made ? _newKem() : kem ?? _newKem();
     _loaded = true;
     if (kemMade || _dropOldInboxes()) await _save();
   }
@@ -413,7 +409,7 @@ class CircleKeys {
     }
     _oldInboxes.add((keys: _inbox, kem: _inboxKem, retired: now));
     _inbox = NetKeys.generate();
-    _inboxKem = MlKem768.generate().seed;
+    _inboxKem = _newKem();
     _inboxMade = now;
     unawaited(_save());
     _renewed.add(null);
@@ -424,7 +420,6 @@ class CircleKeys {
   bool _dropOldInboxes() {
     final now = clock(), before = _oldInboxes.length;
     _oldInboxes.removeWhere((o) => now - o.retired >= inboxKeepFor.inMilliseconds);
-    if (_oldInboxes.length != before) _kemPairs.removeWhere((seed, _) => seed != NetCrypto.hex(_inboxKem) && !_oldInboxes.any((o) => o.kem != null && NetCrypto.hex(o.kem!) == seed));
     return _oldInboxes.length != before;
   }
 
@@ -452,9 +447,8 @@ class CircleKeys {
     _said.clear();
     _saidKept.clear();
     _oldInboxes.clear();
-    _kemPairs.clear();
     _inbox = NetKeys.generate();
-    _inboxKem = MlKem768.generate().seed;
+    _inboxKem = _newKem();
     _inboxMade = clock();
     await _save();
   }
@@ -515,7 +509,7 @@ class CircleKeys {
   /// [signer] (its identity); with [postQuantum], its ML-KEM key (`q`) besides, signed with the inbox (`sq`). A build
   /// from before reads `k`, `d`, `b` and `sig` as ever and passes the rest over.
   Future<Map<String, Object?>> inboxSaid(String seed, NetSigner signer) async {
-    final kem = _kemOf(_inboxKem).encapsulationKey;
+    final kem = core.kemPublic(_inboxKem);
     return {
       't': 'ik',
       'k': NetCrypto.hex(signer.publicKey),
@@ -544,12 +538,12 @@ class CircleKeys {
   }
 
   /// Each of [said] in [seed]'s circle's room as [inboxChecked] answers for one: a circle's many at once, off the
-  /// screens' isolate, as a space's seals are ([checkSeals]).
+  /// screens' isolate.
   static Future<List<CircleInbox?>> checkInboxes(String seed, List<SaidInbox> said) async {
-    final holds = await checkSeals(<SealJob>[
+    final holds = await core.verifyAll([
       for (final i in said) ...[
-        (key: i._by, bytes: inboxMessage(seed, i.device, i._key), sig: i._sig),
-        if (i._kem case final kem?) (key: i._by, bytes: inboxPqMessage(seed, i.device, i._key, kem), sig: i._kemSig!),
+        (by: i._by, message: inboxMessage(seed, i.device, i._key), signature: i._sig),
+        if (i._kem case final kem?) (by: i._by, message: inboxPqMessage(seed, i.device, i._key, kem), signature: i._kemSig!),
       ],
     ]);
     final out = <CircleInbox?>[];
@@ -575,21 +569,10 @@ class CircleKeys {
     if (q is String && sq is String && sq.length == 128 && RegExp(r'^[0-9a-f]+$').hasMatch(sq)) {
       try {
         final ek = base64Decode(q);
-        if (kemFits(ek)) (kem, kemSig) = (ek, NetCrypto.unhex(sq));
+        if (core.kemFits(ek)) (kem, kemSig) = (ek, NetCrypto.unhex(sq));
       } catch (_) {}
     }
     return SaidInbox._(from, d, key, inbox, NetCrypto.unhex(sig), kem, kemSig);
-  }
-
-  /// Whether [ek] is an ML-KEM-768 encapsulation key FIPS 203 (section 7.2) lets a sender use: 1,184 bytes, and each of
-  /// its 768 twelve-bit numbers below q (3329). One that fails is not taken, so sealing never meets it.
-  static bool kemFits(Uint8List ek) {
-    if (ek.length != MlKem768.encapsulationKeyBytes) return false;
-    for (var i = 0; i < 1152; i += 3) {
-      final a = ek[i] | (ek[i + 1] & 0x0f) << 8, b = ek[i + 1] >> 4 | ek[i + 2] << 4;
-      if (a >= 3329 || b >= 3329) return false;
-    }
-    return true;
   }
 
   // --- a new key --------------------------------------------------------------------------------------------------------
@@ -614,11 +597,11 @@ class CircleKeys {
     _learned[c.seed] = clock();
     _madeHere.add('${c.seed}:${header.name}');
     unawaited(_save());
-    // Each box is an EC key made and multiplied, and an ML-KEM encapsulation where post-quantum: built on an isolate of
-    // their own, off the screens' (finding 9). Post-quantum only up to [pqBoxesMost] devices (the relay's room).
+    // Post-quantum only up to [pqBoxesMost] devices (the relay's room).
     final inboxes = [for (final i in to) if (!(i.id == signer.id && i.device == device)) i];
-    final boxes = await _boxesAway(c.key, c.seed, header, key, inboxes, pq: inboxes.length <= pqBoxesMost);
-    return messagesOf(header, boxes);
+    final pq = inboxes.length <= pqBoxesMost;
+    final boxes = await core.boxAll(circle: c.key, key: key, inboxes: [for (final i in inboxes) _inboxFor(c.seed, header, i, pq: pq)]);
+    return messagesOf(header, [for (final (n, box) in boxes.indexed) if (box != null) _box(inboxes[n], box)]);
   }
 
   /// [boxes] put into messages: the first `rk`, any more `kb`, each at most [boxesPerMessage] boxes and about
@@ -665,43 +648,20 @@ class CircleKeys {
     return out;
   }
 
-  /// What a box's key is bound to: the circle, the epoch and its commitment, and the one device it is for.
-  static List<int> _boxInfo(String seed, CircleEpoch h, String id, String device) => utf8.encode('ghost-circle box v1|$seed|${h.epoch}|${h.commit}|$id|$device');
+  /// What a box says of itself, so that it opens only as what it is: the circle, the epoch and its commitment, and the
+  /// one device it is for.
+  static String _about(String seed, CircleEpoch h, String id, String device) => '$seed|${h.epoch}|${h.commit}|$id|$device';
 
-  /// What a post-quantum box's key is bound to: the same, and the SHA-256 of its ML-KEM ciphertext, so the ciphertext
-  /// can't be swapped.
-  static List<int> _boxPqInfo(String seed, CircleEpoch h, String id, String device, List<int> ciphertext) =>
-      utf8.encode('ghost-circle box pq1|$seed|${h.epoch}|${h.commit}|$id|$device|${NetCrypto.hex(NetCrypto.sha256(ciphertext))}');
+  static core.Inbox _inboxFor(String seed, CircleEpoch h, CircleInbox to, {required bool pq}) => (key: to.key, kem: pq ? to.kem : null, about: _about(seed, h, to.id, to.device));
 
-  /// An epoch's [key] sealed to one device's inbox: a key pair made for this box alone agrees a secret with the inbox,
-  /// and the box carries its public half (`o`) with the sealed key (`s`). Where the inbox says an ML-KEM key and [pq],
-  /// an encapsulation to it gives a second secret, both go into the box's key, and its ciphertext goes too (`c`): such
-  /// a box opens only with both of the inbox's private keys. Null where the inbox's key is no key.
-  static Map<String, Object?>? box(Uint8List circleKey, String seed, CircleEpoch h, Uint8List key, CircleInbox to, {bool pq = true}) {
-    final once = NetKeys.generate();
-    final shared = NetCrypto.agree(once, to.key);
-    if (shared == null) return null;
-    final kem = pq && to.kem != null ? MlKem768.encapsulate(to.kem!) : null;
-    final k = kem == null
-        ? NetCrypto.hkdf(salt: circleKey, ikm: shared, info: _boxInfo(seed, h, to.id, to.device))
-        : NetCrypto.hkdf(salt: circleKey, ikm: [...shared, ...kem.sharedSecret], info: _boxPqInfo(seed, h, to.id, to.device, kem.ciphertext));
-    return {
-      'i': to.id,
-      'd': to.device,
-      'o': NetCrypto.hex(once.public),
-      if (kem != null) 'c': base64Encode(kem.ciphertext),
-      's': base64Encode(NetCrypto.seal(k, key)),
-    };
-  }
+  static Map<String, Object?> _box(CircleInbox to, core.Boxed box) =>
+      {'i': to.id, 'd': to.device, 'o': NetCrypto.hex(box.once), if (box.sent case final sent?) 'c': base64Encode(sent), 's': base64Encode(box.sealed)};
 
-  /// Whether boxes are built on an isolate of their own.
-  static bool offThread = true;
-
-  /// A box for each of [to], built off the screens' isolate where there is more than one.
-  static Future<List<Map<String, Object?>>> _boxesAway(Uint8List circleKey, String seed, CircleEpoch h, Uint8List key, List<CircleInbox> to, {bool pq = true}) async {
-    List<Map<String, Object?>> make() => [for (final i in to) ?box(circleKey, seed, h, key, i, pq: pq)];
-    if (!offThread || to.length < 2) return make();
-    return runAside(make);
+  /// An epoch's [key] sealed to one device's inbox (native/core/src/crypto/boxes.rs), to both of its keys where it says
+  /// an ML-KEM one. Null where the inbox's key is no key.
+  static Map<String, Object?>? box(Uint8List circleKey, String seed, CircleEpoch h, Uint8List key, CircleInbox to) {
+    final box = core.boxFor(circle: circleKey, key: key, inbox: _inboxFor(seed, h, to, pq: true));
+    return box == null ? null : _box(to, box);
   }
 
   /// Takes an `rk` or `kb` heard in [c]'s room by this device's identity [me]: the header where the owner or an admin
@@ -725,28 +685,17 @@ class CircleKeys {
         // The inbox held, then those put away and still kept, newest first: sealed by a member who hadn't yet heard of
         // the new one, or kept by the relay from before it.
         final now = clock();
-        Uint8List? ciphertext;
-        try {
-          ciphertext = b['c'] is String ? base64Decode(b['c'] as String) : null;
-        } catch (_) {
-          continue;
-        }
-        if (ciphertext != null && ciphertext.length != MlKem768.ciphertextBytes) continue;
         for (final (inbox, kemSeed) in [(_inbox, _inboxKem), for (final o in _oldInboxes.reversed) if (now - o.retired < inboxKeepFor.inMilliseconds) (o.keys, o.kem)]) {
           try {
-            final shared = NetCrypto.agree(inbox, NetCrypto.unhex(b['o'] as String));
-            if (shared == null) continue;
-            // Post-quantum: both secrets, the ML-KEM one from the inbox's own key (implicit rejection: a wrong one
-            // gives a secret that opens nothing, never an error).
-            if (ciphertext != null && kemSeed == null) continue;
-            final k = ciphertext == null
-                ? NetCrypto.hkdf(salt: c.key, ikm: shared, info: _boxInfo(c.seed, h, me, device))
-                : NetCrypto.hkdf(
-                    salt: c.key,
-                    ikm: [...shared, ...MlKem768.decapsulate(_kemOf(kemSeed!).decapsulationKey, ciphertext)],
-                    info: _boxPqInfo(c.seed, h, me, device, ciphertext),
-                  );
-            final key = NetCrypto.open(k, base64Decode(b['s'] as String));
+            final key = core.unbox(
+              circle: c.key,
+              about: _about(c.seed, h, me, device),
+              own: inbox.scalar,
+              seed: kemSeed,
+              once: NetCrypto.unhex(b['o'] as String),
+              sent: b['c'] is String ? base64Decode(b['c'] as String) : null,
+              sealed: base64Decode(b['s'] as String),
+            );
             // Only the key the header's signer committed to: nobody else's.
             if (key == null || key.length != 32 || commitOf(c.seed, h.epoch, key) != h.commit) continue;
             (_keys[c.seed] ??= {})[h.name] = key;
@@ -770,7 +719,7 @@ class CircleKeys {
   static Uint8List _keyFor(List<int> epochKey, List<int> base, String purpose, int epoch) => NetCrypto.hkdf(salt: epochKey, ikm: base, info: utf8.encode('ghost-circle epoch v1|$purpose|$epoch'));
 
   /// What is authenticated beside the sealed bytes: the packet's head and the purpose, so neither can be changed.
-  static Uint8List _aad(List<int> head, String purpose) => Uint8List.fromList([...head, ...utf8.encode('|$purpose')]);
+  static Uint8List _bound(List<int> head, String purpose) => Uint8List.fromList([...head, ...utf8.encode('|$purpose')]);
 
   /// [clear] sealed for [seed]'s circle with the newest key held, from [base] (the seed's own key for this room) and
   /// [purpose] ('circle' its room, 'space' a space's chat); the old way, with [base] alone, where no epoch is held.
@@ -785,8 +734,7 @@ class CircleKeys {
       ..setAll(0, _magic)
       ..buffer.asByteData().setUint32(3, h.epoch)
       ..setAll(7, NetCrypto.unhex(h.tag));
-    final nonce = NetCrypto.randomBytes(12);
-    return Uint8List.fromList([...head, ...nonce, ...FastGcm(_keyFor(epochKey, base, purpose, h.epoch)).seal(nonce, _aad(head, purpose), Uint8List.fromList(clear))]);
+    return Uint8List.fromList([...head, ...NetCrypto.sealBound(_keyFor(epochKey, base, purpose, h.epoch), _bound(head, purpose), clear)]);
   }
 
   /// [bytes] opened for [seed]'s circle: under an epoch's key where it says one and this device holds it, or the old
@@ -801,7 +749,7 @@ class CircleKeys {
       final name = '$epoch:${NetCrypto.hex(b.sublist(7, 11))}';
       final epochKey = _keys[seed]?[name];
       if (epochKey != null) {
-        final clear = FastGcm(_keyFor(epochKey, base, purpose, epoch)).open(Uint8List.sublistView(b, _head, _head + 12), _aad(b.sublist(0, _head), purpose), Uint8List.sublistView(b, _head + 12));
+        final clear = NetCrypto.openBound(_keyFor(epochKey, base, purpose, epoch), _bound(b.sublist(0, _head), purpose), Uint8List.sublistView(b, _head));
         if (clear != null) return (clear: clear, unknown: false, stale: stale(seed, epoch));
       } else {
         unknown = true;
@@ -812,14 +760,14 @@ class CircleKeys {
     return (clear: clear, unknown: clear == null && unknown, stale: clear != null && stale(seed, 0));
   }
 
-  /// [b] in its parts, for a browser to open as [open] would (SealAsync.openEach): under the epoch's key it says, where
+  /// [b] with what opens it, for a page of them to be opened at once (core.unsealAll) as [open] would: under the epoch's key it says, where
   /// this device holds that one, else the old way. Of one that doesn't open so, only [open] can say why.
-  GcmBox? boxOf(String seed, Uint8List base, String purpose, Uint8List b) {
+  core.Sealed boxOf(String seed, Uint8List base, String purpose, Uint8List b) {
     if (b.length > _head + 28 && b[0] == _magic[0] && b[1] == _magic[1] && b[2] == _magic[2]) {
       final epoch = ByteData.sublistView(b, 3, 7).getUint32(0);
       final epochKey = _keys[seed]?['$epoch:${NetCrypto.hex(b.sublist(7, 11))}'];
       if (epochKey != null) {
-        return (key: _keyFor(epochKey, base, purpose, epoch), nonce: Uint8List.sublistView(b, _head, _head + 12), aad: _aad(b.sublist(0, _head), purpose), sealed: Uint8List.sublistView(b, _head + 12));
+        return (key: _keyFor(epochKey, base, purpose, epoch), bound: _bound(b.sublist(0, _head), purpose), sealed: Uint8List.sublistView(b, _head));
       }
     }
     return NetCrypto.boxOf(base, b);

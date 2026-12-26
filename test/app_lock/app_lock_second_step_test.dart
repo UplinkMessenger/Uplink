@@ -14,8 +14,8 @@ import 'package:ghost_messaging/appearance/looks.dart';
 import 'package:ghost_messaging/main.dart' show InkOverrides;
 import 'package:ghost_messaging/ui/account/app_lock_ui.dart';
 import 'package:glacier/glacier.dart';
-import 'package:pointycastle/asn1.dart';
-import 'package:pointycastle/export.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
+import 'package:uplink_crypto/crypto.dart';
 
 import 'app_lock_test.dart' show MemoryStore, FakeDevice;
 
@@ -27,19 +27,14 @@ import 'app_lock_test.dart' show MemoryStore, FakeDevice;
 
 /// A security key: a P-256 key made in the test, answering the channel as the systems do.
 class FakeKey extends SecurityKeyPlatform {
-  FakeKey({bool can = true, this.viaAuthData = false}) : reaches = can {
-    final gen = ECKeyGenerator()..init(ParametersWithRandom(ECKeyGeneratorParameters(ECCurve_secp256r1()), _random()));
-    final pair = gen.generateKeyPair();
-    priv = pair.privateKey;
-    pub = pair.publicKey;
-  }
+  FakeKey({bool can = true, this.viaAuthData = false}) : reaches = can;
 
   bool reaches;
 
   /// Answers make with authData alone, its key in the attested credential data, as some systems do.
   final bool viaAuthData;
-  late final ECPrivateKey priv;
-  late final ECPublicKey pub;
+  final _keys = NetKeys.generate();
+  late final _point = core.publicPoint(_keys.public)!;
   final id = Uint8List.fromList(List.generate(16, (_) => Random.secure().nextInt(256)));
 
   /// The counter the next signature carries; 0 for a key that keeps none.
@@ -52,18 +47,8 @@ class FakeKey extends SecurityKeyPlatform {
   bool cancel = false;
   int asked = 0;
 
-  static FortunaRandom _random() {
-    final rnd = Random.secure();
-    return FortunaRandom()..seed(KeyParameter(Uint8List.fromList(List.generate(32, (_) => rnd.nextInt(256)))));
-  }
-
-  static Uint8List _int32(BigInt v) {
-    final hex = v.toRadixString(16).padLeft(64, '0');
-    return Uint8List.fromList([for (var i = 0; i < 64; i += 2) int.parse(hex.substring(i, i + 2), radix: 16)]);
-  }
-
-  Uint8List get x => _int32(pub.Q!.x!.toBigInteger()!);
-  Uint8List get y => _int32(pub.Q!.y!.toBigInteger()!);
+  Uint8List get x => Uint8List.sublistView(_point, 1, 33);
+  Uint8List get y => Uint8List.sublistView(_point, 33);
 
   /// The key as a COSE_Key: {1: 2, 3: -7, -1: 1, -2: x, -3: y}.
   Uint8List get cose => Uint8List.fromList([0xa5, 0x01, 0x02, 0x03, 0x26, 0x20, 0x01, 0x21, 0x58, 0x20, ...x, 0x22, 0x58, 0x20, ...y]);
@@ -73,10 +58,17 @@ class FakeKey extends SecurityKeyPlatform {
     return Uint8List.fromList([...rp, flags, (n >> 24) & 255, (n >> 16) & 255, (n >> 8) & 255, n & 255, ...extra]);
   }
 
+  /// As a key answers: r and s as DER's whole numbers, each without its leading noughts and with one where it would else
+  /// be below nothing.
   Uint8List sign(Uint8List message) {
-    final signer = ECDSASigner(SHA256Digest(), HMac(SHA256Digest(), 64))..init(true, PrivateKeyParameter<ECPrivateKey>(priv));
-    final s = signer.generateSignature(message) as ECSignature;
-    return ASN1Sequence(elements: [ASN1Integer(s.r), ASN1Integer(s.s)]).encode();
+    final both = NetCrypto.sign(_keys, message);
+    List<int> number(Uint8List n) {
+      final from = n.indexWhere((b) => b != 0), said = [if (n[from] > 127) 0, ...n.skip(from)];
+      return [2, said.length, ...said];
+    }
+
+    final body = [...number(both.sublist(0, 32)), ...number(both.sublist(32))];
+    return Uint8List.fromList([0x30, body.length, ...body]);
   }
 
   @override
@@ -129,7 +121,7 @@ void main() {
   setUp(() => now = DateTime.utc(2026, 12, 16, 12));
 
   AppLock lockOn(MemoryStore store, {FakeKey? key, FakeDevice? device}) =>
-      AppLock(store: store, platform: device ?? FakeDevice(), keyPlatform: key ?? FakeKey(can: false), now: () => now, hasher: PinHash.here, memoryKiB: 16, passes: 1, timers: false, desktop: false);
+      AppLock(store: store, platform: device ?? FakeDevice(), keyPlatform: key ?? FakeKey(can: false), now: () => now, memoryKiB: 16, passes: 1, timers: false, desktop: false);
 
   String codeNow(String secret, {int off = 0}) => Totp.code(Totp.unbase32(secret)!, Totp.stepAt(now) + off);
 

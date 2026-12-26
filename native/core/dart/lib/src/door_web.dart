@@ -14,8 +14,17 @@ external JSPromise<JSObject> _compile(JSPromise<web.Response> response);
 
 @JS('WebAssembly.Instance')
 extension type _Instance._(JSObject _) implements JSObject {
-  external _Instance(JSObject module);
+  external _Instance(JSObject module, _World world);
   external _Core get exports;
+}
+
+/// What the core asks of the browser: random bytes (src/door.rs).
+extension type _World._(JSObject _) implements JSObject {
+  external factory _World({_Asked env});
+}
+
+extension type _Asked._(JSObject _) implements JSObject {
+  external factory _Asked({@JS('uplink_random') JSFunction random});
 }
 
 extension type _Core._(JSObject _) implements JSObject {
@@ -81,8 +90,14 @@ class Door {
 
   Future<void> open() async {
     _module = await _compile(web.window.fetch('uplink_core.wasm'.toJS)).toDart;
-    _core = _Instance(_module).exports;
+    _core = _start();
     if (_core.contract().toUnsigned(32) != _contract) throw CoreFault('a core of another build');
+  }
+
+  _Core _start() {
+    late final _Core core;
+    void random(int at, int length) => web.window.crypto.getRandomValues(core.memory.buffer.toDart.asUint8List(at, length).toJS);
+    return core = _Instance(_module, _World(env: _Asked(random: random.toJS))).exports;
   }
 
   T call<T>(int number, void Function(Out) write, T Function(In) read) {
@@ -94,7 +109,7 @@ class Door {
       rethrow;
     } catch (_) {
       // A fault stops a copy of the core where it stands. This one keeps nothing from call to call, so another is as good.
-      _core = _Instance(_module).exports;
+      _core = _start();
       throw CoreFault('call $number');
     }
     if (said == 0) throw CoreFault('an answer too long');

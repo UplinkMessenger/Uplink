@@ -8,7 +8,6 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/chat/conversation_feed.dart';
-import 'package:ghost_messaging/desktop/link/crypto.dart' show DeskCrypto;
 import 'package:ghost_messaging/desktop/link/link.dart' show LinkStore, PairedPhone, PhoneLink;
 import 'package:ghost_messaging/desktop/main.dart' show DesktopApp;
 import 'package:ghost_messaging/desktop/remote.dart' show LinkCalls;
@@ -121,7 +120,7 @@ class _Store implements LinkStore {
 /// A computer's link to its phone, which stands as the test says.
 class _Link extends PhoneLink {
   _Link() : super(store: _Store(), name: 'Computer', app: '0.15.15') {
-    phone = PairedPhone(id: 'd387c0690aec58b7', name: 'Phone', key: DeskCrypto.randomBytes(32), mode: 'both', relay: 'wss://satellite.im/relay', since: DateTime(2026, 12, 1));
+    phone = PairedPhone(id: 'd387c0690aec58b7', name: 'Phone', key: NetCrypto.randomBytes(32), mode: 'both', relay: 'wss://satellite.im/relay', since: DateTime(2026, 12, 1));
   }
 
   /// The phone reached by [via], or lost.

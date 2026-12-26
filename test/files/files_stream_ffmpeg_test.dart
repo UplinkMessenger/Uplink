@@ -9,7 +9,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/files/file_stream.dart';
 import 'package:ghost_messaging/files/files_model.dart';
 import 'package:uplink_crypto/crypto.dart';
-import 'package:uplink_crypto/file_seal.dart';
+
+import '../support/chunk_seal.dart';
 
 void main() {
   final clip = Platform.environment['STREAM_FFMPEG'];
@@ -18,7 +19,7 @@ void main() {
     final data = File(clip!).readAsBytesSync();
     final key = NetCrypto.randomBytes(32), prefix = NetCrypto.randomBytes(8);
     const id = '00112233445566778899aabbccddeeff';
-    final sealed = FileSeal.sealRun(SealRun(key: key, prefix: prefix, fileId: id, size: data.length, first: 0, plain: data));
+    final sealed = sealRun(key: key, prefix: prefix, fileId: id, size: data.length, first: 0, plain: data);
     final f = SpaceFile(id: id, name: 'clip.mkv', size: data.length, mime: 'video/x-matroska', sha: NetCrypto.hex(NetCrypto.sha256(data)), key: key, prefix: prefix, by: 'x', byName: 'x', at: 0);
     final asked = <String>[];
     final s = FileStream(

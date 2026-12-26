@@ -18,12 +18,10 @@ import 'package:ghost_messaging/files/kept_log.dart';
 import 'package:ghost_messaging/inbox/kept_writer.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:uplink_crypto/file_seal.dart';
-import 'package:uplink_crypto/file_seal_async.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner, NetSigner;
 import 'package:ghost_messaging/ui/common/skeleton.dart' show SkeletonPicture;
 import 'package:ghost_messaging/files/ui/files_screen.dart';
 import 'package:ghost_messaging/ui/spaces/space_chat_files.dart' show autoFetchMost;
-import 'package:ghost_messaging/voice/seal_check.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:image/image.dart' as img;
 
@@ -585,16 +583,6 @@ void main() {
   });
 
   group('files23: a list read in a browser', () {
-    /// How many signatures the browser was asked of, each time it was.
-    final asked = <int>[];
-    setUp(asked.clear);
-
-    /// A log's entries checked as a browser checks them.
-    Future<List<LoggedOp>> checked(List<LoggedOp> log) => checkAllBy(log, _room, checker: (jobs) {
-          asked.add(jobs.length);
-          return checkSeals(jobs);
-        });
-
     Future<Map<String, Object?>> signed(Map<String, Object?> op, int prev) => FileOp.sign(op, space: _room, prev: prev, rv: 3, publicKey: _sam.publicKey, sign: _sam.sign);
 
     /// 200 good entries, then one each of unsigned, under another's key, changed, moved, and played again.
@@ -614,39 +602,14 @@ void main() {
 
     List<Object> told(List<LoggedOp> log) => [for (final e in log) (e.seq, e.trust, e.rv)];
 
-    test('205 entries checked at once', () async {
-      final entries = await log(), before = NetCrypto.verifications;
-      final got = await checked(entries);
-      _perf('files23', 'signatures checked in Dart in one go, the page held still, for a list of 205 entries', NetCrypto.verifications - before, 'signatures');
-      expect((NetCrypto.verifications - before, asked.join(' ')), (0, '203'), reason: 'all but the unsigned one and the one under another\'s key, at once');
-      expect(told(got), told(checkAll(entries, _room)));
-      expect([for (final e in got.skip(199)) e.trust], [OpTrust.signed, OpTrust.unsigned, OpTrust.bad, OpTrust.bad, OpTrust.moved, OpTrust.moved]);
-    });
-
-    test('a long list is checked a lot at a time: 256 entries, or half a megabyte of photos', () async {
-      final entries = await log(), long = [for (var i = 0; i < 600; i++) entries[i % 200]];
-      expect(told(await checked(long)), told(long.map((e) => e.checked(_room)).toList()));
-      expect(asked, [256, 256, 88]);
-      asked.clear();
-      final photos = [for (var i = 0; i < 40; i++) LoggedOp(seq: i + 1, by: _sam.id, at: 1, op: await signed(FileOp.add(_picture(i)), i))];
-      expect([for (final e in await checked(photos)) e.trust], List.filled(40, OpTrust.signed));
-      expect(asked, [29, 11]);
-    });
-
-    test('an entry is good only where its signature was found to hold, and bad only where it was found not to', () async {
-      final entries = (await log()).skip(190).toList(), right = told(checkAll(entries, _room)), before = NetCrypto.verifications;
-      // No answer, or one that isn't one: checked here, in Dart.
-      for (final checker in <Future<List<bool>> Function(List<SealJob>)>[
-        (jobs) => throw StateError('none here'),
-        (jobs) async => throw StateError('gone'),
-        (jobs) async => const [],
-        (jobs) async => List.filled(jobs.length + 1, true),
-      ]) {
-        expect(told(await checkAllBy(entries, _room, checker: checker)), right);
+    test('a list checked a lot at a time is what each entry is by itself', () async {
+      final entries = await log(), long = [for (var i = 0; i < 600; i++) entries[i % 205]];
+      for (final some in [entries, long]) {
+        expect(told(await checkAll(some, _room)), told(some.map((e) => e.checked(_room)).toList()));
       }
-      expect(NetCrypto.verifications - before, 4 * 13);
-      final no = await checkAllBy(entries, _room, checker: (jobs) async => List.filled(jobs.length, false));
-      expect([for (final e in no) (e.trust, e.rv)], [for (var i = 0; i < 15; i++) (i == 10 ? OpTrust.unsigned : OpTrust.bad, null)]);
+      expect([for (final e in (await checkAll(entries, _room)).skip(199)) e.trust], [OpTrust.signed, OpTrust.unsigned, OpTrust.bad, OpTrust.bad, OpTrust.moved, OpTrust.moved]);
+      final photos = [for (var i = 0; i < 40; i++) LoggedOp(seq: i + 1, by: _sam.id, at: 1, op: await signed(FileOp.add(_picture(i)), i))];
+      expect([for (final e in await checkAll(photos, _room)) e.trust], List.filled(40, OpTrust.signed));
     });
 
     test('a page in a browser has the very list a computer has', () async {
@@ -718,17 +681,6 @@ void main() {
       final s = page.of(_space);
       expect([for (final e in s.log) (e.by, e.trust)], [for (final who in [_sam, _sam, _sam, _maya]) (who.id, OpTrust.signed)]);
       expect(s.folders, {'Sam 1', 'Sam 2', 'Sam 3', 'Mine'});
-    });
-
-    test('what is opened a page at a time is what is opened one by one', () async {
-      final key = _bytes(32), sealed = [for (final n in [0, 1, 700, 18000]) NetCrypto.seal(key, _bytes(n))];
-      final all = [
-        for (final s in sealed) ...[s, Uint8List.fromList(s)..[s.length - 1] ^= 1, Uint8List.fromList(s)..[3] ^= 1, Uint8List.sublistView(s, 0, 27)],
-        Uint8List(0),
-      ];
-      for (final k in [key, _bytes(32)]) {
-        expect(await SealAsync.openEach([for (final s in all) NetCrypto.boxOf(k, s)]), [for (final s in all) NetCrypto.open(k, s)]);
-      }
     });
 
     // D10, as files_space_test.dart has it of a computer.

@@ -372,7 +372,6 @@ void main() {
     AppLock.instance = AppLock(
       platform: device,
       store: locks.MemoryStore(),
-      hasher: PinHash.here,
       memoryKiB: 16,
       passes: 1,
       timers: false,

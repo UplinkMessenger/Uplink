@@ -7,11 +7,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:uplink_routes/carrier.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:uplink_crypto/forward_secrecy.dart';
-import 'package:uplink_crypto/ml_kem.dart';
 import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/net/switchboard.dart';
 
-/// Forward secrecy between friends and between an account's own devices (GMFB-26, packages/uplink_crypto/lib/forward_secrecy.dart,
+/// Forward secrecy between friends and between an account's own devices (GMFB-26, packages/crypto/lib/forward_secrecy.dart,
 /// docs/security/forward-secrecy.md): the sealing on its own, then switchboards talking over a stand-in for the relay's hub that
 /// hands a packet for an id to every device of it that is connected, or keeps it for the first to come.
 
@@ -205,7 +204,6 @@ Future<void> _until(bool Function() ok) async {
 
 void main() {
   // Sealing and opening off the screens' isolate is held to in one test below; the rest run inline, for speed.
-  ForwardSecrecy.offThread = false;
 
   group('the sealing', () {
     late Clock clock;
@@ -747,62 +745,6 @@ void main() {
       expect(bus.held[bob.id]?.where((h) => Packet.parse(h.$2)!.passed), isNotEmpty);
     });
 
-    test('the worker isolate: one that hangs or dies doesn\'t stop anything, and a failed start isn\'t kept', () async {
-      ForwardSecrecy.offThread = true;
-      ForwardSecrecy.debugWorkerJobFor = const Duration(milliseconds: 300);
-      addTearDown(() {
-        ForwardSecrecy.offThread = false;
-        ForwardSecrecy.debugWorkerHangs = false;
-        ForwardSecrecy.debugFailWorkerStarts = 0;
-        ForwardSecrecy.debugWorkerJobFor = const Duration(seconds: 5);
-        ForwardSecrecy.stopWorker();
-      });
-      final b = Dev(clock);
-      await b.fs.load();
-      final key = NetCrypto.randomBytes(32), from = _device(), to = _device();
-      // A start that fails: done here instead, and the next call starts one.
-      ForwardSecrecy.debugFailWorkerStarts = 1;
-      final one = await ForwardSecrecy.sealAway(from: from, to: to, pairKey: key, clear: [1], targets: [b.fs.bundle!]);
-      expect(b.fs.open(from: from, to: to, pairKey: key, payload: one).result, FsResult.opened);
-      expect(ForwardSecrecy.debugWorkerHeld, isFalse, reason: 'the failed start is not kept');
-      await ForwardSecrecy.sealAway(from: from, to: to, pairKey: key, clear: [2], targets: [b.fs.bundle!]);
-      expect(ForwardSecrecy.debugWorkerHeld, isTrue);
-      // Killed: everything waiting fails over to here, and the next job starts another.
-      ForwardSecrecy.debugKillWorker();
-      await _tick(100);
-      expect(ForwardSecrecy.debugWorkerHeld, isFalse, reason: 'its end was heard, and it was let go');
-      final two = await ForwardSecrecy.sealAway(from: from, to: to, pairKey: key, clear: [3], targets: [b.fs.bundle!]);
-      expect((await b.fs.openAway(from: from, to: to, pairKey: key, payload: two)).result, FsResult.opened);
-      // One that answers nothing: each job gives up after its time and is done here, in order.
-      ForwardSecrecy.stopWorker();
-      ForwardSecrecy.debugWorkerHangs = true;
-      final three = await ForwardSecrecy.sealAway(from: from, to: to, pairKey: key, clear: [4], targets: [b.fs.bundle!]);
-      final o = await b.fs.openAway(from: from, to: to, pairKey: key, payload: three);
-      expect(o.result, FsResult.opened);
-      expect(o.clear, [4]);
-    });
-
-    test('through a hung worker, what arrives still arrives, in order', () async {
-      ForwardSecrecy.offThread = true;
-      ForwardSecrecy.debugWorkerJobFor = const Duration(milliseconds: 200);
-      ForwardSecrecy.debugWorkerHangs = true;
-      addTearDown(() {
-        ForwardSecrecy.offThread = false;
-        ForwardSecrecy.debugWorkerHangs = false;
-        ForwardSecrecy.debugWorkerJobFor = const Duration(seconds: 5);
-        ForwardSecrecy.stopWorker();
-      });
-      final a = await phone(alice, [bob]);
-      final b = await phone(bob, [alice]);
-      await a.say(bob, 'warm');
-      await _tick();
-      for (var i = 0; i < 3; i++) {
-        await a.board.send(a.peerOf(bob), Envelope(kind: 'text', body: {'t': '$i'}, ack: false));
-      }
-      await _until(() => b.words.length == 4);
-      expect(b.words, ['warm', '0', '1', '2']);
-    });
-
     test('an old build on the account, before 2026-12-20: once it is heard from, what goes to the account is sealed the old way so it can read it', () async {
       final until = ForwardSecrecy.oldBuildsCopiedUntil;
       ForwardSecrecy.oldBuildsCopiedUntil = DateTime.now().add(const Duration(days: 30));
@@ -921,18 +863,12 @@ void main() {
       expect(_isFs(bus.carried[before]), isTrue);
     });
 
-    test('in order: what comes is handled one after another, even opened on the worker isolate', () async {
-      ForwardSecrecy.offThread = true;
-      addTearDown(() {
-        ForwardSecrecy.offThread = false;
-        ForwardSecrecy.stopWorker();
-      });
+    test('in order: what comes is handled one after another', () async {
       final a = await phone(alice, [bob]);
       final b = await phone(bob, [alice]);
       await a.say(bob, 'warm');
       await _tick();
-      // A forward-secret packet (opened on the worker) then one sealed the old way (opened at once): handled in the
-      // order they came, not the quicker first.
+      // A forward-secret packet then one sealed the old way: handled in the order they came.
       final key = a.peerOf(bob).key!;
       Uint8List fsText(String t) => Packet.wrap(from: alice.id, sealed: true, fs: true, payload: ForwardSecrecy.seal(from: alice.id, to: bob.id, pairKey: key, clear: Envelope(kind: 'text', body: {'t': t}, ack: false).encode(), targets: [b.dev.fs.bundle!]));
       Uint8List oldText(String t) => Packet.wrap(from: alice.id, sealed: true, payload: NetCrypto.seal(key, Envelope(kind: 'text', body: {'t': t}, ack: false).encode()));
@@ -976,18 +912,6 @@ void main() {
       expect(store.kept[ForwardSecrecy.secretsName], contains(d.fs.bundle!.prekey));
     });
 
-    test('sealing and opening on an isolate of their own give the same bytes back', () async {
-      ForwardSecrecy.offThread = true;
-      addTearDown(() => ForwardSecrecy.offThread = false);
-      final b = Dev(clock);
-      await b.fs.load();
-      final key = NetCrypto.randomBytes(32), from = _device(), to = _device();
-      final sealed = await ForwardSecrecy.sealAway(from: from, to: to, pairKey: key, clear: utf8.encode('away'), targets: [b.fs.bundle!]);
-      final o = await b.fs.openAway(from: from, to: to, pairKey: key, payload: sealed);
-      expect(o.result, FsResult.opened);
-      expect(utf8.decode(o.clear!), 'away');
-      expect((await b.fs.openAway(from: from, to: to, pairKey: key, payload: sealed)).result, FsResult.replay);
-    });
   });
 
   // ML-KEM-768 beside P-256 (docs/security/post-quantum.md).
@@ -1030,7 +954,7 @@ void main() {
       final key = NetCrypto.randomBytes(32), from = _device(), to = _device();
       final targets = [b1.fs.bundle!, b2.fs.bundle!];
       final sealed = ForwardSecrecy.seal(from: from, to: to, pairKey: key, clear: utf8.encode('see you at 7'), targets: targets, pq: true);
-      expect(sealed.sublist(0, 3), [0, ForwardSecrecy.pqScheme, 2]);
+      expect(sealed.sublist(0, 3), [0, 1, 2]);
       expect(ForwardSecrecy.devicesIn(sealed), [b1.device, b2.device]);
       for (final d in [b1, b2]) {
         final o = d.fs.open(from: from, to: to, pairKey: key, payload: sealed);
@@ -1039,7 +963,7 @@ void main() {
       }
       expect(a.fs.open(from: from, to: to, pairKey: key, payload: sealed).result, FsResult.notForThisDevice);
       final classic = ForwardSecrecy.seal(from: from, to: to, pairKey: key, clear: utf8.encode('see you at 7'), targets: targets);
-      expect(sealed.length - classic.length, 2 + 2 * MlKem768.ciphertextBytes);
+      expect(sealed.length - classic.length, 2 + 2 * 1088);
       expect(ForwardSecrecy.pqSize(2, utf8.encode('see you at 7').length), sealed.length);
     });
 
@@ -1056,7 +980,7 @@ void main() {
 
       // What someone with a quantum computer would have: the P-256 prekey worked out from its public half, not the
       // ML-KEM key.
-      expect(await openWith([for (final p in kept) {...p, 'q': NetCrypto.hex(NetCrypto.randomBytes(MlKem768.seedBytes))}]), FsResult.bad);
+      expect(await openWith([for (final p in kept) {...p, 'q': NetCrypto.hex(NetCrypto.randomBytes(64))}]), FsResult.bad);
       // And a flaw in ML-KEM alone: its key, not the P-256 prekey.
       expect(await openWith([for (final p in kept) {...p, 's': NetCrypto.hex(NetKeys.generate().scalar)}]), FsResult.bad);
       expect(await openWith(kept), FsResult.opened);
@@ -1085,8 +1009,8 @@ void main() {
     test('an ML-KEM key pair is made with each prekey and kept with it in the secret store, and a prekey from before gets one before it is offered', () async {
       final d = await dev();
       final kept = (jsonDecode(d.secrets.kept[ForwardSecrecy.secretsName]!) as List).single as Map;
-      expect((kept['q'] as String).length, MlKem768.seedBytes * 2);
-      expect(d.fs.bundle!.kem!.length, MlKem768.encapsulationKeyBytes);
+      expect((kept['q'] as String).length, 64 * 2);
+      expect(d.fs.bundle!.kem!.length, 1184);
       // A build from before kept a prekey with no ML-KEM seed.
       final old = Map<String, dynamic>.from(kept)..remove('q');
       final again = Dev(clock, device: d.device, secrets: MemoryFsStore()..kept[ForwardSecrecy.secretsName] = jsonEncode([old]));
@@ -1136,7 +1060,7 @@ void main() {
       expect(held.kem, isNotNull);
       expect(held.wants, isFalse);
       expect(b.fs.pqWith(aliceId, me: bobId), isFalse, reason: 'nobody is set to it now');
-      final junk = FsBundle.fromJson({...plain, 'q': base64Encode(List.filled(MlKem768.encapsulationKeyBytes, 0xff)), 'h': ['nothex!!', 7, 'a1b2c3d4']})!;
+      final junk = FsBundle.fromJson({...plain, 'q': base64Encode(List.filled(1184, 0xff)), 'h': ['nothex!!', 7, 'a1b2c3d4']})!;
       expect(junk.kem, isNull, reason: 'its numbers are not below q');
       expect(junk.holds, {'a1b2c3d4'});
       expect(junk.prekey, plain['p']);
@@ -1209,16 +1133,5 @@ void main() {
       expect(b.words.last, long);
     });
 
-    test('sealed and opened on the worker isolate, post-quantum gives the same bytes back', () async {
-      ForwardSecrecy.offThread = true;
-      addTearDown(() => ForwardSecrecy.offThread = false);
-      final b = await dev();
-      final key = NetCrypto.randomBytes(32), from = _device(), to = _device();
-      final sealed = await ForwardSecrecy.sealAway(from: from, to: to, pairKey: key, clear: utf8.encode('away'), targets: [b.fs.bundle!], pq: true);
-      expect(sealed.first, 0);
-      final o = await b.fs.openAway(from: from, to: to, pairKey: key, payload: sealed);
-      expect(o.result, FsResult.opened);
-      expect(utf8.decode(o.clear!), 'away');
-    });
   });
 }

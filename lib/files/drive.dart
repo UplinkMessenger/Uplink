@@ -39,6 +39,9 @@ class Drive {
   @visibleForTesting
   static int pairs = 0;
 
+  /// P-256's order (FIPS 186-4).
+  static final _order = BigInt.parse('ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551', radix: 16);
+
   /// The key pair every device of the account writes to the drive of [seed] with. A private key is a number from 1 to
   /// one under the curve's order: the 32 bytes made from the seed are brought into that range, never refused.
   static NetKeys keysOf(String seed) {
@@ -47,7 +50,7 @@ class Drive {
       return true;
     }());
     final raw = BigInt.parse(NetCrypto.hex(NetCrypto.derive(NetCrypto.unhex(seed), 'my files signer')), radix: 16);
-    final d = raw % (NetCrypto.curve.n - BigInt.one) + BigInt.one;
+    final d = raw % (_order - BigInt.one) + BigInt.one;
     return NetKeys.fromScalar(NetCrypto.unhex(d.toRadixString(16).padLeft(64, '0')));
   }
 

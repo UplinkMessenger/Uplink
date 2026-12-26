@@ -6,13 +6,13 @@
 
 pub mod bindings;
 pub mod calls;
+mod crypto;
 #[allow(unsafe_code)]
 mod door;
 pub mod wire;
 
 mod files;
 mod history;
-mod keys;
 mod pictures;
 mod recording;
 pub mod search;
@@ -33,6 +33,12 @@ static PARTS: &[&[&[calls::Call]]] = &[
     pictures::ASSISTANT,
     recording::CALLS,
     files::CALLS,
-    keys::CALLS,
+    crypto::P256,
+    crypto::PACKETS,
+    crypto::SEALS,
+    crypto::STRETCH,
+    crypto::CHAIN,
+    crypto::KEM,
+    crypto::BOXES,
     update::CALLS,
 ];

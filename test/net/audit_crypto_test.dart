@@ -89,7 +89,6 @@ Future<void> _tick([int ms = 80]) => Future<void>.delayed(Duration(milliseconds:
 
 /// The audit of crypto of 2026-12-11, as the app meets it: what a relay could do with packets it carried.
 void main() {
-  ForwardSecrecy.offThread = false;
   late Clock clock;
   late Bus bus;
   late Account alice, bob;
@@ -328,7 +327,7 @@ void main() {
       await _until(() => b.words.length == 1);
       final sent = bus.carried.lastWhere((p) => Packet.parse(p)!.fs && Packet.parse(p)!.from == alice.id);
       // What forward secrecy itself remembers is gone, as when its last 5,000 one-off keys have rolled over
-      // (packages/uplink_crypto's own test rolls them), and the app starts again.
+      // (packages/crypto's own test rolls them), and the app starts again.
       await b.dev.fs.flush();
       b.dev.plain.kept[ForwardSecrecy.seenName] = '[]';
       b.dev.fs = ForwardSecrecy(device: b.dev.device, secrets: b.dev.secrets, plain: b.dev.plain, now: clock.now);

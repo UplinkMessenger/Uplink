@@ -13,7 +13,7 @@ library;
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:pointycastle/digests/keccak.dart';
+import 'package:uplink_crypto/account_crypto.dart';
 
 /// A chain coins can be sent on: its number (EIP-155), what it and its coin are called, where it is read
 /// ([rpc], tried in order), and where a person can look a transfer up.
@@ -343,7 +343,7 @@ bool sameAddress(String a, String b) => EthAddress.same(a, b);
 String shortAddress(String address) => EthAddress.short(address);
 
 /// Keccak-256, which addresses and checksums are made with (not the SHA-3 the standard became).
-Uint8List keccak256(List<int> bytes) => KeccakDigest(256).process(Uint8List.fromList(bytes));
+Uint8List keccak256(List<int> bytes) => AccountCrypto.keccak(bytes);
 
 /// [v] as JSON-RPC writes a number: "0x0", "0xb1a2bc2ec50000".
 String hexQuantity(BigInt v) => '0x${v.toRadixString(16)}';

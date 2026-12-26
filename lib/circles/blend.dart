@@ -36,7 +36,6 @@ import 'package:flutter/foundation.dart';
 
 import '../invites/link_relay.dart';
 import 'package:uplink_crypto/crypto.dart';
-import 'package:uplink_crypto/fast_gcm.dart';
 import '../voice/voice.dart';
 import 'circle.dart';
 import '../site.dart';
@@ -515,19 +514,15 @@ class BlendRoster {
   }
 
   static Uint8List _boxKey(String seed, int epoch, String secret) => NetCrypto.hkdf(salt: NetCrypto.unhex(secret), ikm: utf8.encode('ghost-blend box'), info: utf8.encode('ghost-blend box v1|$seed|$epoch'));
-  static Uint8List _boxAad(String seed, int epoch, String secret) => Uint8List.fromList(utf8.encode('$seed|$epoch|${blendIdOf(secret)}'));
+  static Uint8List _boxBound(String seed, int epoch, String secret) => Uint8List.fromList(utf8.encode('$seed|$epoch|${blendIdOf(secret)}'));
 
   /// [key] sealed for the circle whose secret is [secret], in hex.
-  static String box(String seed, int epoch, String secret, List<int> key) {
-    final nonce = NetCrypto.randomBytes(12);
-    return NetCrypto.hex([...nonce, ...FastGcm(_boxKey(seed, epoch, secret)).seal(nonce, _boxAad(seed, epoch, secret), Uint8List.fromList(key))]);
-  }
+  static String box(String seed, int epoch, String secret, List<int> key) => NetCrypto.hex(NetCrypto.sealBound(_boxKey(seed, epoch, secret), _boxBound(seed, epoch, secret), key));
 
   /// A key opened from [box]; null where it doesn't open under [secret].
   static Uint8List? unbox(String seed, int epoch, String secret, String box) {
     if (!_isHex(box, box.length) || box.length < (12 + 16 + 32) * 2) return null;
-    final b = NetCrypto.unhex(box);
-    final clear = FastGcm(_boxKey(seed, epoch, secret)).open(Uint8List.sublistView(b, 0, 12), _boxAad(seed, epoch, secret), Uint8List.sublistView(b, 12));
+    final clear = NetCrypto.openBound(_boxKey(seed, epoch, secret), _boxBound(seed, epoch, secret), NetCrypto.unhex(box));
     return clear == null || clear.length != 32 ? null : clear;
   }
 
@@ -681,7 +676,7 @@ class BlendKeys {
   }
 
   static Uint8List _keyFor(List<int> blendKey, List<int> base, String purpose, int epoch) => NetCrypto.hkdf(salt: blendKey, ikm: base, info: utf8.encode('ghost-blend v1|$purpose|$epoch'));
-  static Uint8List _aad(List<int> head, String purpose) => Uint8List.fromList([...head, ...utf8.encode('|$purpose')]);
+  static Uint8List _bound(List<int> head, String purpose) => Uint8List.fromList([...head, ...utf8.encode('|$purpose')]);
 
   /// [clear] sealed under [seed]'s newest key, from [base] (the space's own key for the room) and [purpose]; null where
   /// no key is held yet.
@@ -692,8 +687,7 @@ class BlendKeys {
     final head = Uint8List(_head)
       ..setAll(0, _magic)
       ..buffer.asByteData().setUint32(3, epoch);
-    final nonce = NetCrypto.randomBytes(12);
-    return Uint8List.fromList([...head, ...nonce, ...FastGcm(_keyFor(key, base, purpose, epoch)).seal(nonce, _aad(head, purpose), Uint8List.fromList(clear))]);
+    return Uint8List.fromList([...head, ...NetCrypto.sealBound(_keyFor(key, base, purpose, epoch), _bound(head, purpose), clear)]);
   }
 
   /// [bytes] opened for [seed]: under the key of the epoch it names, where held ([unknown] where not: it should ask).
@@ -706,7 +700,7 @@ class BlendKeys {
       final epoch = ByteData.sublistView(b, 3, 7).getUint32(0);
       final key = _keys[seed]?[epoch];
       if (key != null) {
-        final clear = FastGcm(_keyFor(key, base, purpose, epoch)).open(Uint8List.sublistView(b, _head, _head + 12), _aad(b.sublist(0, _head), purpose), Uint8List.sublistView(b, _head + 12));
+        final clear = NetCrypto.openBound(_keyFor(key, base, purpose, epoch), _bound(b.sublist(0, _head), purpose), Uint8List.sublistView(b, _head));
         if (clear != null) return (clear: clear, unknown: false, stale: stale(seed, epoch), plain: false);
       } else {
         unknown = epoch > newest(seed);

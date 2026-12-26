@@ -74,19 +74,15 @@ abstract final class Eip712 {
 
   /// Half the curve's order: an s above it is the other of a signature's two forms, which Ethereum since Homestead,
   /// and OpenZeppelin's ECDSA, refuse.
-  static final BigInt _halfN = AccountCrypto.k1.n >> 1;
+  static final BigInt _halfN = BigInt.parse('7fffffffffffffffffffffffffffffff5d576e7357a4501ddfe92f46681b20a0', radix: 16);
 
   /// The address that signed [digest] with [signature] (65 bytes: r, s, v), checksummed; null where it is not a
   /// signature the bridge would take: not 65 bytes, r or s out of range, s in its high form, or v other than 27 or 28
   /// (0 and 1, which some signers write, are read as 27 and 28).
   static String? signer(List<int> digest, List<int> signature) {
     if (digest.length != 32 || signature.length != 65) return null;
-    final r = _int(signature.sublist(0, 32)), s = _int(signature.sublist(32, 64));
-    final v = signature[64] >= 27 ? signature[64] - 27 : signature[64];
-    if (v != 0 && v != 1) return null;
-    if (s > _halfN) return null;
-    final public = AccountCrypto.recover(digest, r, s, v);
-    return public == null ? null : AccountCrypto.addressOf(public);
+    if (!const {0, 1, 27, 28}.contains(signature[64]) || _int(signature.sublist(32, 64)) > _halfN) return null;
+    return AccountCrypto.hashSigner(digest, signature);
   }
 
   static BigInt _int(List<int> b) => b.fold(BigInt.zero, (v, x) => (v << 8) | BigInt.from(x & 0xff));

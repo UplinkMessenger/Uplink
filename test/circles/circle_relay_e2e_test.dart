@@ -19,6 +19,7 @@ import 'package:ghost_relay/fed_dial.dart' show WebSocketHubSocket, linkMost;
 import 'package:ghost_relay/files.dart' show Files;
 import 'package:ghost_relay/ws_door.dart' show dialGuarded;
 
+import '../support/chunk_seal.dart';
 import '../support/host_support.dart';
 
 // The actual relay executable, isolated from the developer's accounts and
@@ -107,16 +108,14 @@ Future<void> _say(HangoutRoom from, HangoutRoom to, String text) async {
   await waitFor(() => to.messages.any((m) => m.text == text), 'message lost: $text');
 }
 
-Uint8List _sealed(int size) => FileSeal.sealRun(
-  SealRun(
+Uint8List _sealed(int size) => sealRun(
     key: NetCrypto.randomBytes(32),
     prefix: NetCrypto.randomBytes(8),
     fileId: NetCrypto.hex(NetCrypto.randomBytes(16)),
     size: size,
     first: 0,
     plain: Uint8List(size),
-  ),
-);
+  );
 
 Future<String> _upload(FilesApi api, Uint8List data) async {
   final id = await api.newBlob(data.length);

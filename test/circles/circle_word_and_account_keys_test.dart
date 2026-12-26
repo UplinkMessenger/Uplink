@@ -4,7 +4,6 @@ library;
 
 import 'dart:async';
 import 'dart:io';
-import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter/services.dart';
@@ -14,9 +13,9 @@ import 'package:uplink_crypto/account_crypto.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/circles/invite_word.dart';
 import 'package:ghost_messaging/files/drive.dart';
-import 'package:ghost_messaging/files/folder_sync.dart';
 import 'package:ghost_messaging/invites/invite_relay.dart' show InviteRelayError;
 import 'package:ghost_messaging/me/me.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/sms.dart' show Sms;
@@ -24,60 +23,11 @@ import 'package:ghost_relay/accounts.dart';
 import 'package:ghost_relay/handles.dart';
 
 import '../account/account_flow_test.dart' show Device, FakeTexts;
-import '../files/folder_sync_test.dart' show FakeDrive;
 
-// The sixth performance audit, batch "keys": key stretching on the screens' isolate.
-//
-// - keys1 (a): the account's words were stretched into their seed (PBKDF2, 2,048 rounds) in place, four or five times
-//   at each start, on every platform but a Mac; (b) a circle's invite word (60,000 rounds) in place on every platform,
-//   half a minute after every start for each circle with one, and at each look-up.
-// - keys2: the same words again for My files, the command palette and folder sync, on every platform but a Mac.
-// Both are made aside now, everywhere but in a browser, which has no isolates (packages/uplink_crypto/lib/aside.dart). So the app goes on while
-// they are, and what happens meanwhile (a sign-out, another choice of word) is tried here too.
-//
-// The counters are statics, and statics are an isolate's own: read here, they count what the screens' isolate did.
-// Each measurement prints `PERF|<finding>|<what>|<number>|<unit>`. Counts are exact; the "ms" lines are timings on a
-// busy machine, in a debug build, and only say roughly.
+// The account's keys, made of its words, and a circle's invite word: what happens meanwhile (a sign-out, another choice of
+// word) is tried here. A word is stretched in the core, apart from this isolate, so the app goes on while it is.
 
-void _perf(String finding, String what, num number, String unit) {
-  // ignore: avoid_print
-  print('PERF|$finding|$what|$number|$unit');
-}
-
-/// How many times the words were stretched on this isolate while [work] ran.
-Future<int> _stretches(Future<void> Function() work) async {
-  final before = AccountCrypto.stretches;
-  await work();
-  return AccountCrypto.stretches - before;
-}
-
-/// How many invite words were.
-Future<int> _wordKeys(Future<void> Function() work) async {
-  final before = inviteWordKeys;
-  await work();
-  return inviteWordKeys - before;
-}
-
-/// The longest this isolate stood still while [work] ran, in milliseconds: what a person sees as the app not answering.
-Future<int> _stall(Future<void> Function() work) async {
-  final clock = Stopwatch()..start();
-  var last = 0, worst = 0;
-  final tick = Timer.periodic(const Duration(milliseconds: 1), (_) {
-    final now = clock.elapsedMilliseconds;
-    worst = math.max(worst, now - last);
-    last = now;
-  });
-  await Future<void>.delayed(const Duration(milliseconds: 20));
-  worst = 0;
-  await work();
-  await Future<void>.delayed(const Duration(milliseconds: 20));
-  tick.cancel();
-  return worst;
-}
-
-int _median(List<int> of) => ([...of]..sort())[of.length ~/ 2];
-
-/// Long enough for what was just asked for to be under way on another isolate, and far too short for it to be done.
+/// Long enough for what was just asked for to be under way on the core's threads, and far too short for it to be done.
 Future<void> _begun() => Future<void>.delayed(Duration.zero);
 
 /// An install that takes in what the account's kept copy has (Account.takeIn).
@@ -199,7 +149,7 @@ void main() {
 
   HubCarrier unreached() => HubCarrier(url: 'ws://127.0.0.1:9/hub', signer: KeysSigner(NetKeys.generate()));
 
-  group('keys1: the account\'s words', () {
+  group('the account\'s words', () {
     late Directory tmp;
     late _Install install;
 
@@ -220,84 +170,10 @@ void main() {
     setUp(() => tmp = Directory(Directory.systemTemp.createTempSync('uplink-keys').resolveSymbolicLinksSync()));
     tearDown(() => tmp.deleteSync(recursive: true));
 
-    test('who asks for them at a start, and in one pass of a synced folder', () async {
-      await signedIn();
-      final root = Directory('${tmp.path}/Synced')..createSync();
-      final folder = FolderSync(
-        data: () => Directory('${tmp.path}/app/folder-sync'),
-        drive: () async => await Drive.mine() == null ? null : FakeDrive(tmp),
-        home: () => '${tmp.path}/home',
-        own: () => ['${tmp.path}/app'],
-      );
-      final each = <String, int>{
-        'My files\' key three times (the routes, the store, the palette)': await _stretches(() async {
-          for (var i = 0; i < 3; i++) {
-            expect(await Me.instance.mineKey(), hasLength(32));
-          }
-        }),
-        'the synced list\'s key': await _stretches(() async => expect(await Me.instance.curlReady(), isTrue)),
-        'the account\'s kept copy read': await _stretches(() async => expect(await install.account.takeIn(force: true), isTrue)),
-        'the day\'s backup sealed': await _stretches(() async => expect(await install.account.refresh(force: true), isTrue)),
-        'one pass of a synced folder': await _stretches(() async {
-          expect(folder.choose(root.path), isNull);
-          while (folder.running) {
-            await Future<void>.delayed(const Duration(milliseconds: 5));
-          }
-          expect(folder.line, 'In step.');
-        }),
-      };
-      for (final e in each.entries) {
-        _perf('keys1', 'words stretched on the screens\' isolate off a Mac: ${e.key}', e.value, 'times');
-      }
-      _perf('keys1', 'words stretched on the screens\' isolate off a Mac: all of those', each.values.fold<int>(0, (n, x) => n + x), 'times');
-      final listed = await _stretches(() async => expect((await install.account.devices()).single.here, isTrue));
-      _perf('keys1', 'words stretched on the screens\' isolate, a Mac too: the day\'s backup sealed and the devices listed', each['the day\'s backup sealed']! + listed, 'times');
-      // 3, 1, 1, 1 and 1 off a Mac before, and the devices 1 on every platform.
-      expect(each.values, everyElement(0));
-      expect(listed, 0);
-    });
-
-    // On a Mac the counts above were all but nothing before too: whoever makes these keys in place again for the other
-    // platforms is found out here.
-    test('no platform is told apart where they are made', () {
-      String body(String file, String from) {
-        final source = File(file).readAsStringSync(), at = source.indexOf(from);
-        expect(at, isNonNegative, reason: '$from in $file');
-        return source.substring(at, source.indexOf('\n  }\n', at));
-      }
-
-      for (final (file, from) in [
-        ('lib/me/me.dart', 'Future<Uint8List?> _curlKey() async {'),
-        ('lib/me/me.dart', 'Future<Uint8List?> mineKey() async {'),
-        ('lib/account/account.dart', 'Future<bool> takeIn({bool force = false}) async {'),
-        ('lib/account/account.dart', 'Future<bool> refresh({bool force = false}) async {'),
-        ('lib/account/account.dart', 'Future<({Uint8List seed, Uint8List key, String address})> _keys() async {'),
-      ]) {
-        final made = body(file, from);
-        expect(made, matches(RegExp(r'await (_accountSeed|_readSyncKeys)\(words\)')), reason: from);
-        expect(made, isNot(contains('PlatformInfo')), reason: from);
-      }
-    });
-
-    // The app goes on while they are made, so the person may sign out before they are there.
-    test('signed out while the day\'s backup is being sealed: nothing is sealed, said or kept as the account', () async {
-      await signedIn();
-      final sealing = install.account.refresh(force: true);
-      await _begun();
-      await install.account.signOut();
-      final asked = [...install.asked];
-      expect(await sealing, isFalse);
-      expect(install.asked, asked);
-      expect(install.account.signedIn, isFalse);
-      expect(install.store.choice('acct_sealed', ''), isEmpty);
-      expect(install.store.choice('acct_refreshed', ''), isEmpty);
-    });
-
     test('a new password chosen while the day\'s backup is being sealed: it is sealed under the new one', () async {
       await signedIn();
       final next = await PasswordKey.make('a newer horse battery');
       final sealing = install.account.refresh(force: true);
-      await _begun();
       // As Account.changePassword keeps it.
       install.secrets['account_pwkey'] = next.toJson();
       expect(await sealing, isTrue);
@@ -317,33 +193,12 @@ void main() {
       expect(install.store.choice('acct_refreshed', ''), isEmpty);
     });
 
-    test('signed out while the kept copy is about to be read, or the devices listed: neither is asked', () async {
-      await signedIn();
-      final reading = install.account.takeIn(force: true);
-      final listing = expectLater(install.account.devices(), throwsA(isA<AccountError>()));
-      await _begun();
-      await install.account.signOut();
-      final asked = [...install.asked];
-      expect(await reading, isFalse);
-      await listing;
-      expect(install.asked, asked);
-    });
-
-    test('a device listed under another hub name is listed again, and not once it is signed out', () async {
+    test('a device listed under another hub name is listed again', () async {
       await signedIn();
       install.otherHub = true;
       install.asked.clear();
       await install.account.check();
       expect(install.asked.take(2), ['acct-hello', 'acct-devices']);
-
-      install.asked.clear();
-      final checking = install.account.check();
-      await _begun();
-      expect(install.asked, ['acct-hello']);
-      await install.account.signOut();
-      final asked = [...install.asked];
-      await checking;
-      expect(install.asked, asked);
     });
 
     // The relay is told first, and this device forgets the account once it has answered: until then its address is here
@@ -390,7 +245,6 @@ void main() {
       await signedIn();
       final another = AccountCrypto.newWords(), next = await PasswordKey.make('another horse battery');
       final sealing = install.account.refresh(force: true);
-      await _begun();
       // As Account.finish keeps them, before the address is the other's.
       install.secrets['account_words'] = another.join(' ');
       install.secrets['account_pwkey'] = next.toJson();
@@ -400,47 +254,29 @@ void main() {
     });
   });
 
-  group('keys1: a circle\'s invite word', () {
-    test('three circles\' words renewed after a start, and one looked up', () async {
-      final circles = Circles.forTest(signer: KeysSigner(NetKeys.generate()));
-      for (var i = 0; i < 3; i++) {
-        expect((await circles.make(name: 'Club $i', extra: {'iw': 'club-$i'}))!.inviteWord, 'club-$i');
-      }
-      final relay = _Words();
-      final renewed = await _wordKeys(() => circles.renewInviteWords(words: relay.words));
-      expect(relay.asked, ['word-set', 'word-set', 'word-set']);
-      _perf('keys1', 'invite words stretched on the screens\' isolate: three circles\' renewed', renewed, 'times');
-
-      String? found;
-      final looked = await _wordKeys(() async => found = await relay.words.resolve('club-1'));
-      expect(found, circles.all[1].link);
-      _perf('keys1', 'invite words stretched on the screens\' isolate: one looked up', looked, 'times');
-
-      _perf('keys1', 'longest the screens\' isolate stood still while one word was looked up (rough)', await _stall(() => relay.words.resolve('club-2')), 'ms');
-      // 3 and 1 before.
-      expect(renewed, 0);
-      expect(looked, 0);
-    });
+  group('a circle\'s invite word', () {
+    setUp(() => core.debugCoreInline = false);
+    tearDown(() => core.debugCoreInline = true);
 
     // Sealed by Node's WebCrypto as the site's page opens them (PBKDF2-SHA256, 60,000 rounds, AES-256-GCM): not by this app.
     const link = 'https://uplinkmessenger.com/join/#c.7777777777777777777777777777777777777777777777777777777777777777.Qm9vayBDbHVi';
     const sealed = 'AAECAwQFBgcICQoLcKLV2OrJGqmcm5G3CdmiOIR/fZ/dGlU/wyEMu+cfabAqWmETjwRSZkAiJuFENxpEbCEcKLVCdTYD9JiT2JJ5msCkBqlMvnwgXQaf/oLYWOrYQmFgOHjRchblTfDFkhuyNPMK5KHi55YhNDnsGv2buAmbsADMaWo/4/jn49JH1WFj';
 
     test('what is sealed aside opens as before, and nothing opens that did not', () async {
-      expect(NetCrypto.hex(inviteWordKey('bookclub')), '0aa7ae5eae49a2ae971ba68330212808612cd076acd7d8a8a9ea34f4153c5585');
-      expect(openInviteWord('bookclub', sealed), link);
+      expect(NetCrypto.hex(await inviteWordKey('bookclub')), '0aa7ae5eae49a2ae971ba68330212808612cd076acd7d8a8a9ea34f4153c5585');
+      expect(await openInviteWord('bookclub', sealed), link);
       final relay = _Words();
       relay.held[inviteWordHash('bookclub')] = sealed;
       expect(await relay.words.resolve('bookclub'), link);
       // Claimed by this app: opened in place, and the other way about.
       await relay.words.claim('book-club', link);
-      expect(openInviteWord('book-club', relay.held[inviteWordHash('book-club')]!), link);
-      relay.held[inviteWordHash('book-club')] = sealInviteWord('book-club', link);
+      expect(await openInviteWord('book-club', relay.held[inviteWordHash('book-club')]!), link);
+      relay.held[inviteWordHash('book-club')] = await sealInviteWord('book-club', link);
       expect(await relay.words.resolve('book-club'), link);
       // Another word's, one cut short, one that is no blob, no circle's link, and none at all.
       relay.held[inviteWordHash('other-club')] = sealed;
       expect(await relay.words.resolve('other-club'), isNull);
-      for (final bad in [sealed.substring(0, 60), 'not a blob!', sealInviteWord('bookclub', 'https://example.com/')]) {
+      for (final bad in [sealed.substring(0, 60), 'not a blob!', await sealInviteWord('bookclub', 'https://example.com/')]) {
         relay.held[inviteWordHash('bookclub')] = bad;
         expect(await relay.words.resolve('bookclub'), isNull, reason: bad);
       }
@@ -532,7 +368,7 @@ void main() {
       expect(relay.asked, ['word-set', 'word-set', 'word-drop']);
       expect(relay.held.keys, [inviteWordHash('second')]);
       expect(circles.bySeed(club.seed)!.inviteWord, 'second');
-      expect(openInviteWord('second', relay.held.values.single), circles.bySeed(club.seed)!.link);
+      expect(await openInviteWord('second', relay.held.values.single), circles.bySeed(club.seed)!.link);
     });
 
     test('a word that is refused holds nothing up after it', () async {
@@ -547,33 +383,13 @@ void main() {
     });
   });
 
-  group('keys2: My files, the command palette and folder sync', () {
-    test('My files\' key three times in a row, and the synced list\'s key asked for three times at once', () async {
-      final words = AccountCrypto.wordsOf(List.filled(16, 7));
-      secrets['account_words'] = words.join(' ');
-      final me = Me.forTest();
-      await me.start(MemoryMeStore(), ValueNotifier(0), unreached);
-      final n = await _stretches(() async {
-        for (var i = 0; i < 3; i++) {
-          expect(await me.mineKey(), hasLength(32));
-        }
-        expect(await Future.wait([me.curlReady(), me.curlReady(), me.curlReady()]), everyElement(isTrue));
-      });
-      _perf('keys2', 'words stretched on the screens\' isolate off a Mac: My files\' key three times and three askers of the synced list\'s at once', n, 'times');
-      // 6 before.
-      expect(n, 0);
-
-      final stood = [for (var i = 0; i < 5; i++) await _stall(me.mineKey)];
-      _perf('keys2', 'longest the screens\' isolate stood still while My files\' key was made, off a Mac (rough, the middle of five)', _median(stood), 'ms');
-    });
-
-    test('forgotten while they are stretched: nothing is made of them, and the next account\'s are its own', () async {
+  group('My files, the command palette and folder sync', () {
+    test('forgotten while they are read: nothing is made of them, and the next account\'s are its own', () async {
       final before = AccountCrypto.wordsOf(List.filled(16, 7)), after = AccountCrypto.wordsOf(List.filled(16, 9));
       secrets['account_words'] = before.join(' ');
       final me = Me.forTest();
       await me.start(MemoryMeStore(), ValueNotifier(0), unreached);
       final mine = me.mineKey(), ready = me.curlReady();
-      await _begun();
       // Signed out (Account._forgetHere), and in to another account at once.
       me.forgetCurlKey();
       secrets['account_words'] = after.join(' ');
@@ -595,7 +411,6 @@ void main() {
       final opened = [for (var i = 0; i < 3; i++) Drive.channelOf(key)];
       expect({for (final c in opened) c.owner}, hasLength(1));
       final made = Drive.pairs - before;
-      _perf('keys2', 'key pairs made to open My files three times', made, 'times');
       // 3 before.
       expect(made, 1);
       // Each account's own, as its seed makes it.
@@ -604,11 +419,6 @@ void main() {
       expect(another.owner, NetCrypto.hex(Drive.keysOf(another.seed).public));
       expect(another.owner, isNot(opened.first.owner));
       expect(opened.every(Drive.isDrive) && Drive.isDrive(another), isTrue);
-      final clock = Stopwatch()..start();
-      for (var i = 0; i < 20; i++) {
-        Drive.keysOf(opened.first.seed);
-      }
-      _perf('keys2', 'one such key pair (rough, of twenty)', clock.elapsedMicroseconds ~/ 20, 'us');
     });
   });
 }

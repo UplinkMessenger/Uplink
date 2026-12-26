@@ -19,6 +19,8 @@ import 'package:ghost_messaging/voice/voice.dart';
 import 'package:ghost_relay/files.dart';
 import 'package:ghost_relay/relay.dart';
 
+import '../support/chunk_seal.dart';
+
 /// The hub's rooms between the test's devices: what one sends to a room the others in it get.
 class FakeHub {
   final List<FakeRoute> routes = [];
@@ -125,22 +127,22 @@ void main() {
     test('opens what it sealed, and nothing changed, moved or cut short', () {
       const size = 3 * 1000 + 7;
       final plain = bytesOf(size, 1);
-      final sealed = FileSeal.sealRun(SealRun(key: key, prefix: prefix, fileId: id, size: size, first: 0, plain: plain, chunkSize: 1000));
+      final sealed = sealRun(key: key, prefix: prefix, fileId: id, size: size, first: 0, plain: plain, chunkSize: 1000);
       expect(sealed.length, FileSeal.sealedSize(size, chunkSize: 1000));
-      expect(FileSeal.openRun(OpenRun(key: key, prefix: prefix, fileId: id, size: size, first: 0, sealed: sealed, chunkSize: 1000)), plain);
+      expect(openRun(key: key, prefix: prefix, fileId: id, size: size, first: 0, sealed: sealed, chunkSize: 1000), plain);
       // From the middle: chunks 2 and 3 alone.
       final from = FileSeal.sealedOffset(2, chunkSize: 1000);
-      expect(FileSeal.openRun(OpenRun(key: key, prefix: prefix, fileId: id, size: size, first: 2, sealed: Uint8List.sublistView(sealed, from), chunkSize: 1000)), plain.sublist(2000));
+      expect(openRun(key: key, prefix: prefix, fileId: id, size: size, first: 2, sealed: Uint8List.sublistView(sealed, from), chunkSize: 1000), plain.sublist(2000));
       // A byte changed.
       final changed = Uint8List.fromList(sealed)..[5] ^= 1;
-      expect(FileSeal.openRun(OpenRun(key: key, prefix: prefix, fileId: id, size: size, first: 0, sealed: changed, chunkSize: 1000)), isNull);
+      expect(openRun(key: key, prefix: prefix, fileId: id, size: size, first: 0, sealed: changed, chunkSize: 1000), isNull);
       // Chunk 1 where chunk 0 should be.
       final chunk1 = Uint8List.sublistView(sealed, 1016, 2032);
-      expect(FileSeal.openChunk(key, prefix, id, 0, false, chunk1), isNull);
+      expect(openChunk(key, prefix, id, 0, false, chunk1), isNull);
       // Cut short after a whole chunk: that chunk was not sealed as the last, so it can't pass for the whole file.
-      expect(FileSeal.openChunk(key, prefix, id, 0, true, Uint8List.sublistView(sealed, 0, 1016)), isNull);
+      expect(openChunk(key, prefix, id, 0, true, Uint8List.sublistView(sealed, 0, 1016)), isNull);
       // Another file's id.
-      expect(FileSeal.openChunk(key, prefix, 'ffffffffffffffffffffffffffffffff', 0, false, Uint8List.sublistView(sealed, 0, 1016)), isNull);
+      expect(openChunk(key, prefix, 'ffffffffffffffffffffffffffffffff', 0, false, Uint8List.sublistView(sealed, 0, 1016)), isNull);
     });
 
     test('a description opens with the space\'s files key and no other', () {

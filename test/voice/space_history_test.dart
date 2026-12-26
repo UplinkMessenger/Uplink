@@ -4,6 +4,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:ghost_messaging/agents/agent.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/chat/mentions.dart';
@@ -656,7 +657,7 @@ void main() {
         ann = FakeRoute(hub, hers.id);
         await ann.join(there, channel.chatToken);
       });
-      tearDown(() => SpaceSeals.checker = null);
+      tearDown(() => SpaceSeals.checker = core.verifyAll);
 
       Future<void> say(Map<String, Object?> what) async {
         ann.send(there, NetCrypto.seal(channel.key, utf8.encode(jsonEncode(what))));

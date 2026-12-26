@@ -681,7 +681,7 @@ void main() {
       for (final host in [siteHost, backendHost]) {
         final got = await _getJson(host, '/word/${inviteWordHash(word)}');
         expect(got.status, 200, reason: 'GET https://$host/word/…');
-        expect(openInviteWord(word, (got.body! as Map)['b'] as String), link);
+        expect(await openInviteWord(word, (got.body! as Map)['b'] as String), link);
       }
       await mine.drop(word);
       for (final r in _some.take(3)) {

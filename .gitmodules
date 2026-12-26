@@ -7,9 +7,6 @@
 [submodule "services/relay"]
 	path = services/relay
 	url = https://github.com/UplinkMessenger/relay.git
-[submodule "packages/uplink_crypto"]
-	path = packages/uplink_crypto
-	url = https://github.com/UplinkMessenger/crypto.git
 [submodule "packages/uplink_icons"]
 	path = packages/uplink_icons
 	url = https://github.com/UplinkMessenger/icons.git

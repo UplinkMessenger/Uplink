@@ -10,6 +10,7 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:ghost_messaging/agents/agent.dart' show AgentRevocation;
 import 'package:ghost_messaging/agents/agents.dart' show AgentsManager;
 import 'package:ghost_messaging/app/app_seen.dart';
@@ -723,7 +724,7 @@ void _answers() {
     });
     tearDown(() {
       AgentsManager.instance = priorAgents;
-      SpaceSeals.checker = null;
+      SpaceSeals.checker = core.verifyAll;
     });
 
     /// A seal of [by]'s as long as a real one: whoever hands a message on doesn't check it again.

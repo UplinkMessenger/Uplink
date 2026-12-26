@@ -4,6 +4,7 @@ import 'dart:math' show min;
 import 'dart:typed_data';
 
 import 'package:uplink_core/uplink_core.dart' as core;
+import 'package:uplink_crypto/crypto.dart';
 import '../files/file_digest.dart';
 import 'update_download.dart';
 
@@ -413,7 +414,7 @@ Future<Uint8List> _fetchChunkMap(HttpClient client, ChunkMapRef ref) async {
   if (bytes.length != ref.bytes) {
     throw const UpdateProblem('Chunk map stopped short');
   }
-  if (core.sha256(bytes) != ref.sha256) {
+  if (NetCrypto.hex(core.sha256(bytes)) != ref.sha256) {
     throw const UpdateProblem('Chunk map SHA-256 mismatch');
   }
   return bytes;

@@ -1,9 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:pointycastle/export.dart' show HMac, PBKDF2KeyDerivator, Pbkdf2Parameters, SHA256Digest;
-
-import 'package:uplink_crypto/aside.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_crypto/crypto.dart';
 
 /// A relay's pass phrase as the app shows it knows it (services/relay/lib/hub.dart: passKeyOf, passProof): a relay hosted from
@@ -23,23 +21,16 @@ abstract final class HubPass {
   /// Whether [salt] is one a relay may say: 1 to 64 lowercase letters and digits.
   static bool saltOk(Object? salt) => salt is String && RegExp(r'^[0-9a-z]{1,64}$').hasMatch(salt);
 
-  /// The key [phrase] makes for the relay that salts with [salt], worked out aside the first time it is wanted this run
-  /// (a tenth of a second or so), and kept in memory after: the last four asked for.
+  /// The key [phrase] makes for the relay that salts with [salt], worked out the first time it is wanted this run, and kept in memory after: the last four asked for.
   static Future<Uint8List> keyOf(String phrase, String salt) {
     final which = '$salt\n$phrase';
     final had = _keys.remove(which);
-    final key = had ?? runAside(() => keyNow(phrase, salt));
+    final key = had ?? core.pbkdf2(words: utf8.encode(phrase), salt: utf8.encode('$words $salt'), rounds: rounds);
     _keys[which] = key;
     while (_keys.length > 4) {
       _keys.remove(_keys.keys.first);
     }
     return key;
-  }
-
-  /// [keyOf], worked out here and now.
-  static Uint8List keyNow(String phrase, String salt) {
-    final d = PBKDF2KeyDerivator(HMac(SHA256Digest(), 64))..init(Pbkdf2Parameters(Uint8List.fromList(utf8.encode('$words $salt')), rounds, 32));
-    return d.process(Uint8List.fromList(utf8.encode(phrase)));
   }
 
   /// What is said in the hello (`"pass"`, hex) to the hub that gave the number [nonce], by the install [id]: HMAC-SHA256

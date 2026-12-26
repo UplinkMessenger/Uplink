@@ -18,7 +18,6 @@ import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/workspaces.dart' show InboxWorkspace;
 import 'package:ghost_messaging/invites/invite_relay.dart';
-import 'package:ghost_messaging/invites/invite_seal.dart' show inviteWorker;
 import 'package:ghost_messaging/app/keys.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
@@ -94,7 +93,6 @@ void main() {
   late int reviews;
 
   // An invite word's slow key made in place: a widget test's clock is its own, and another isolate's answer would wait on it.
-  setUpAll(() => inviteWorker = <R>(work) async => await work());
   setUp(() {
     phone = ListPhone([
       ListPhone.conversation(1, '+15550100', 'Call me when you land', name: 'Maya'),
@@ -398,7 +396,7 @@ void main() {
       final words = InviteWords(ask: (what) async {
         requests.add(what);
         if (answer == 'offline') throw const InviteRelayError('No relay');
-        return {if (answer == 'found') 'b': sealInviteWord('film-club', _team.link)};
+        return {if (answer == 'found') 'b': await sealInviteWord('film-club', _team.link)};
       });
       final shell = await invite(tester, 'film-club', held: false, words: words);
       expect(requests.single['dir'], 'word');

@@ -34,6 +34,7 @@ import 'package:ghost_messaging/wallet/wallet.dart';
 import 'package:glacier/glacier.dart';
 import 'package:qr/qr.dart';
 
+import '../support/chunk_seal.dart';
 import '../support/list_harness.dart';
 import '../support/open_space_fakes.dart' show FakeHub, FakeRoute;
 import '../support/wallet_harness.dart';
@@ -315,7 +316,7 @@ void main() {
     expect(so(), isTrue, reason: 'waited three seconds and more');
   }
 
-  final sealed = FileSeal.sealRun(SealRun(key: report.key, prefix: report.prefix, fileId: report.id, size: size, first: 0, plain: Uint8List(size)));
+  final sealed = sealRun(key: report.key, prefix: report.prefix, fileId: report.id, size: size, first: 0, plain: Uint8List(size));
   var sent = 0;
 
   /// The report asked for, and its first byte waited for.
@@ -791,7 +792,7 @@ void main() {
         return (await (await r.endRecording().toImage(64, 40)).toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List();
       }))!;
       final f = file(1, 'Beach.png', size: png.length);
-      return (f, FileSeal.sealRun(SealRun(key: f.key, prefix: f.prefix, fileId: f.id, size: png.length, first: 0, plain: png)));
+      return (f, sealRun(key: f.key, prefix: f.prefix, fileId: f.id, size: png.length, first: 0, plain: png));
     }
 
     testWidgets('for a picture in the list, which shows its own small one once it has come down', (tester) async {

@@ -2,9 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:uplink_crypto/fast_gcm.dart';
-
 import 'package:uplink_crypto/crypto.dart';
+
 import '../platform_info.dart';
 import '../sms.dart';
 
@@ -155,9 +154,9 @@ class HelperSeal {
   static String? open(Uint8List data, {required String name, Uint8List? key}) {
     if (!isSealed(data)) return utf8.decode(data);
     final at = utf8.encode(mark).length;
-    if (key == null || data.length < at + 12 + 16) return null;
+    if (key == null) return null;
     try {
-      final clear = FastGcm(key).open(Uint8List.sublistView(data, at, at + 12), Uint8List.fromList(utf8.encode('$mark$name')), Uint8List.fromList(data.sublist(at + 12)));
+      final clear = NetCrypto.openBound(key, utf8.encode('$mark$name'), Uint8List.sublistView(data, at));
       return clear == null ? null : utf8.decode(clear);
     } catch (_) {
       return null;

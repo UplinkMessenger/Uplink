@@ -122,7 +122,7 @@ abstract class PeerBook {
 /// **Arriving.** A packet is put back together if it came in pieces, opened, told apart from copies that came
 /// another way, answered, and passed on ([received]).
 ///
-/// **Forward secrecy** (GMFB-26, packages/uplink_crypto/lib/forward_secrecy.dart). With [fs] given, everything sealed carries this
+/// **Forward secrecy** (GMFB-26, packages/crypto/lib/forward_secrecy.dart). With [fs] given, everything sealed carries this
 /// device's prekey, and what goes to someone whose devices offered theirs is sealed under a one-off key for those
 /// devices; to anyone else (a build from before, or someone not heard from in a week) it goes sealed the old way. A
 /// route that carries only small packets (a data text) takes the old sealing, without the prekey. A packet sealed for
@@ -151,7 +151,7 @@ class Switchboard {
   /// old way then, as before.
   final ForwardSecrecy? fs;
 
-  /// Which envelopes came before, kept across restarts (packages/uplink_crypto/lib/seen.dart; the audit of 2026-12-11,
+  /// Which envelopes came before, kept across restarts (packages/crypto/lib/seen.dart; the audit of 2026-12-11,
   /// M2): what someone wrote, or did, is taken once however long ago its first copy came. Null, or not yet loaded:
   /// only the last two thousand names of this run are held ([_fresh]), as before.
   final SeenEnvelopes? seen;
@@ -172,6 +172,11 @@ class Switchboard {
   final Map<String, _Unacked> _unacked = {};
   static const unackedFor = Duration(minutes: 5);
   static const mostUnacked = 200;
+
+  /// What one of the peer's devices has just answered, for [lateFor] more: another of theirs that couldn't open it may
+  /// say so a moment after, and it goes again to that one all the same.
+  final Map<String, (_Unacked, DateTime)> _justAnswered = {};
+  static const lateFor = Duration(seconds: 10);
 
   /// What came, handled one after another ([add]).
   Future<void> _arrivals = Future.value();
@@ -448,7 +453,7 @@ class Switchboard {
       newer = peer.id != me && fs.readsNew(peer.id);
       big = old
           ? _oldSealed(key!, clear, peer.id, newer, envelope.id)
-          : Packet.wrap(from: me, sealed: true, fs: true, payload: await ForwardSecrecy.sealAway(from: me, to: peer.id, pairKey: key!, clear: clear, targets: targets, pq: pq, bound: pq && newer));
+          : Packet.wrap(from: me, sealed: true, fs: true, payload: ForwardSecrecy.seal(from: me, to: peer.id, pairKey: key!, clear: clear, targets: targets, pq: pq, bound: pq && newer));
       // A device of theirs that can't do forward secrecy now: an old-sealed copy besides, for it (third review, item
       // 3). Their other devices take the forward-secret one; the envelope's id drops whichever comes second.
       if (!old && fs.needsOld(peer.id)) oldCopy = _oldSealed(key, clear, peer.id, false, envelope.id);
@@ -618,6 +623,7 @@ class Switchboard {
   /// Lets go of everything kept to send [peerId] again: they are no one to this device now (the account's own other
   /// devices, once this one is out of the account), and what was kept holds the key it was to be sealed with.
   void letGoOf(String peerId) {
+    _justAnswered.removeWhere((_, it) => it.$1.peer.id == peerId);
     for (final id in [for (final u in _unacked.values) if (u.peer.id == peerId) u.envelope.id]) {
       _unacked.remove(id);
       _waiting.remove(id)?.complete();
@@ -674,10 +680,13 @@ class Switchboard {
     }
   }
 
-  /// Sends again, sealed anew, what [peer] has not answered: one of their devices has just said its prekey.
+  /// Sends again, sealed anew, what [peer] has not answered, or only just: one of their devices has said its prekey.
   void _sendAgain(Peer peer) {
     final now = _now();
-    final list = _unacked.values.where((u) => u.peer.id == peer.id && now.difference(u.at) <= unackedFor).toList();
+    final list = [
+      for (final (u, answered) in _justAnswered.values) if (now.difference(answered) <= lateFor) u,
+      ..._unacked.values,
+    ].where((u) => u.peer.id == peer.id && now.difference(u.at) <= unackedFor).toList();
     bool isCall(Envelope e, String t) => e.kind == 'voice' && e.body['t'] == t;
     final cancelled = {for (final u in list) if (isCall(u.envelope, 'cancel')) u.envelope.body['i']};
     for (final u in list) {
@@ -845,7 +854,7 @@ class Switchboard {
           _logged(() => log?.unopened(peer, via: a.carrier));
           return;
         }
-        final o = await fs.openAway(from: whole.from, to: me, pairKey: peer!.key!, payload: whole.payload);
+        final o = fs.open(from: whole.from, to: me, pairKey: peer!.key!, payload: whole.payload);
         switch (o.result) {
           case FsResult.opened:
             break;
@@ -921,7 +930,9 @@ class Switchboard {
     if (envelope.kind == 'ack') {
       final id = envelope.body['i'];
       if (id is String) {
-        _unacked.remove(id);
+        final sent = _unacked.remove(id), now = _now();
+        _justAnswered.removeWhere((_, it) => now.difference(it.$2) > lateFor);
+        if (sent != null && _justAnswered.length < mostUnacked) _justAnswered[id] = (sent, now);
         _waiting.remove(id)?.complete();
         _acks.add(id);
         _logged(() => log?.answered(peer, id));

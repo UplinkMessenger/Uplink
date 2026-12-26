@@ -98,7 +98,7 @@ void main() {
     final web = await relayGet(box, '/word/${inviteWordHash(word)}');
     print('GET /word/… on ${box.host}: ${web.status}');
     expect(web.status, 200);
-    expect(openInviteWord(word, (web.body! as Map)['b'] as String), link);
+    expect(await openInviteWord(word, (web.body! as Map)['b'] as String), link);
 
     // Joined by it: the manifest comes from the owner, the word with it.
     stranger.joinLink(link);

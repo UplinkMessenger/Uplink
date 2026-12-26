@@ -194,7 +194,6 @@ Circle _copy(Circle c) => Circle.fromJson(jsonDecode(jsonEncode(c.toJson())))!;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  CircleKeys.offThread = false;
   late Directory dir;
   late Map<String, String> vault;
   var refuse = false;

@@ -8,6 +8,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:ghost_messaging/app_state.dart';
 import 'package:uplink_routes/carrier.dart';
 import 'package:uplink_crypto/crypto.dart';
@@ -123,7 +124,7 @@ void main() {
       return List.filled(jobs.length, true);
     };
   });
-  tearDown(() => SpaceSeals.checker = null);
+  tearDown(() => SpaceSeals.checker = core.verifyAll);
 
   HangoutRoom roomWith(HangoutStore store) => HangoutRoom(channel: channel, route: FakeRoute(hub, me.id), name: 'Matt', signer: KeysSigner(me), store: store);
 

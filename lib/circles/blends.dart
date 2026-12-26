@@ -490,16 +490,13 @@ class CircleBlends {
   static Uint8List _wordsKey(String secret, String seed, String what) => NetCrypto.hkdf(salt: NetCrypto.unhex(secret), ikm: utf8.encode('ghost-blend words'), info: utf8.encode('ghost-blend $what v1|$seed'));
 
   /// [clear] sealed under a guest circle's [secret], for [what] ('hi', 'bye') in [seed], in hex.
-  static String _sealFor(String secret, String seed, String what, Map<String, Object?> clear) {
-    final nonce = NetCrypto.randomBytes(12);
-    return NetCrypto.hex([...nonce, ...FastGcm(_wordsKey(secret, seed, what)).seal(nonce, Uint8List.fromList(utf8.encode(seed)), Uint8List.fromList(utf8.encode(jsonEncode(clear))))]);
-  }
+  static String _sealFor(String secret, String seed, String what, Map<String, Object?> clear) =>
+      NetCrypto.hex(NetCrypto.sealBound(_wordsKey(secret, seed, what), utf8.encode(seed), utf8.encode(jsonEncode(clear))));
 
   static Map<String, dynamic>? _openFor(String secret, String seed, String what, Object? sealed) {
     if (sealed is! String || sealed.length < 60 || sealed.length > 20000 || !RegExp(r'^[0-9a-f]+$').hasMatch(sealed)) return null;
     try {
-      final b = NetCrypto.unhex(sealed);
-      final clear = FastGcm(_wordsKey(secret, seed, what)).open(Uint8List.sublistView(b, 0, 12), Uint8List.fromList(utf8.encode(seed)), Uint8List.sublistView(b, 12));
+      final clear = NetCrypto.openBound(_wordsKey(secret, seed, what), utf8.encode(seed), NetCrypto.unhex(sealed));
       if (clear == null) return null;
       final j = jsonDecode(utf8.decode(clear));
       return j is Map ? j.cast<String, dynamic>() : null;

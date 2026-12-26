@@ -40,7 +40,7 @@ import 'package:ghost_messaging/wallet/eth_tx.dart';
 import 'package:ghost_messaging/wallet/own_wallet.dart';
 import 'package:ghost_messaging/wallet/rpc.dart';
 import 'package:ghost_messaging/wallet/wallet.dart' show WalletError;
-import 'package:pointycastle/export.dart' show ECCurve_secp256r1;
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import 'live_kit.dart';
 
@@ -153,7 +153,7 @@ Future<String> ecrecoverOnChain(List<int> digest, List<int> sig) async {
 
 /// A P-256 key's (x, y), from the 33 bytes the app keeps.
 ({Uint8List x, Uint8List y}) uncompressed(List<int> compressed) {
-  final p = ECCurve_secp256r1().curve.decodePoint(compressed)!.getEncoded(false);
+  final p = core.publicPoint(Uint8List.fromList(compressed))!;
   return (x: Uint8List.fromList(p.sublist(1, 33)), y: Uint8List.fromList(p.sublist(33, 65)));
 }
 

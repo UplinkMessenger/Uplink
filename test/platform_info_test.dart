@@ -61,7 +61,6 @@ void main() {
       'lib/platform_info_io.dart': 'the half of lib/platform_info.dart that hands on Platform\'s answers',
       // Packages of their own (2026-12-10), which can't reach lib/platform_info.dart: each a half only dart:io loads,
       // never a browser.
-      'packages/uplink_crypto/lib/ml_kem_native_io.dart': 'where Uplink\'s Rust core is, for native ML-KEM',
       'packages/uplink_routes/lib/lan/lan_ground_io.dart': 'the local network\'s sockets',
       'packages/uplink_routes/lib/lora/mesh_link_io.dart': 'a LoRa radio\'s serial port',
       'packages/uplink_voice/lib/src/platform_info_io.dart': 'the voice engine\'s own small PlatformInfo, for calls and recordings',

@@ -7,7 +7,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import '../platform_info.dart';
-import 'package:uplink_crypto/aside.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -24,10 +23,8 @@ import '../net/hub_carrier.dart' show NetSigner;
 import '../net/official_relays.dart' show sharedHubHere;
 import '../voice/channels.dart';
 import '../voice/roles.dart';
-import '../voice/seal_check.dart' show signSeal;
 import 'chat_uploads.dart' show ChatUploads, OutgoingFile;
 import '../voice/voice.dart';
-import 'package:uplink_crypto/file_seal_async.dart';
 import 'file_digest.dart';
 import 'file_cache_manager.dart';
 import 'drive.dart';
@@ -61,7 +58,7 @@ export 'file_sink.dart' show HeldFiles;
 /// - **Live.** When a device adds to the log it says `{"t": "files", "seq": n}` in the space's chat room, sealed with
 ///   the space's key; everyone with the space open reads the log again. An older build ignores the word. A device that
 ///   was away catches up from its last number on opening, and an open space looks again every [poll] besides.
-/// - **Going up** ([upload]): one file at a time, sealed in chunks (packages/uplink_crypto/lib/file_seal.dart) a few megabytes a request.
+/// - **Going up** ([upload]): one file at a time, sealed in chunks (packages/crypto/lib/file_seal.dart) a few megabytes a request.
 ///   The queue is kept on disk, so a file half sent when the app closes picks up where the relay says it got to.
 ///   On a phone the picked file is first copied into the app's own folder ([FilePlatform.keep]), since Android's
 ///   permission to read what was picked ends with the app. Once it is all there it is added to the log, and a line is
@@ -233,12 +230,11 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
     return (op: FileOp.read(o.clear), waiting: o.clear == null && o.unknown && k.lacking(circle));
   }
 
-  /// What is in each of [sealed], a page of [c]'s log, opened by the browser itself beside the page (SealAsync.openEach):
-  /// in Dart a photo's entry holds the page still for some tens of milliseconds. Only what opens under the keys held now;
+  /// What is in each of [sealed], a page of [c]'s log, opened together. Only what opens under the keys held now;
   /// null for the rest, which [_openEntry] is asked of in its turn: it alone says that one waits for a key.
   Future<List<Uint8List?>> _openPage(VoiceChannel c, Uint8List key, List<Uint8List> sealed) {
     final circle = c.circle, k = circleKeys;
-    return SealAsync.openEach([for (final s in sealed) circle == null || k == null || c.blend ? NetCrypto.boxOf(key, s) : k.boxOf(circle, key, 'files', s)]);
+    return core.unsealAll([for (final s in sealed) circle == null || k == null || c.blend ? NetCrypto.boxOf(key, s) : k.boxOf(circle, key, 'files', s)]);
   }
   String? _meOf(VoiceChannel c) => Drive.signerOf(c)?.id ?? _me();
 
@@ -807,7 +803,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
     Future<int> add(Map<String, Object?> o, int rv) async {
       final at = s.seq, last = s._log.lastOrNull;
       final ph = last != null && last.seq == at ? last.sh ?? '' : '';
-      final signed = await FileOp.sign(o, space: room, prev: at, prevHash: ph, rv: rv, publicKey: signer.publicKey, sign: (words) => signSeal(signer, Uint8List.fromList(words)));
+      final signed = await FileOp.sign(o, space: room, prev: at, prevHash: ph, rv: rv, publicKey: signer.publicKey, sign: (words) => signer.sign(Uint8List.fromList(words)));
       return api.append(_sealEntry(c, key, signed), after: at);
     }
 
@@ -1265,17 +1261,17 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
       // Each piece is read, sealed and given its checksum by the core.
       Future<UploadBody> sealPiece(int first) async {
         final count = math.min(piece, total - first);
-        final from = first * FileSeal.chunk;
-        final length = math.min(t.size - from, count * FileSeal.chunk);
+        final whole = (key: t.fileKey!, prefix: t.prefix!, id: t.blob!, size: t.size, chunk: FileSeal.chunk);
         if (file == null) {
-          // A browser's: the piece read from the picked file, sealed by the browser's own AES-GCM (SealAsync).
+          // A browser's, which the core can't read for itself.
+          final from = first * FileSeal.chunk;
+          final length = math.min(t.size - from, count * FileSeal.chunk);
           final plain = await src!.read(from, length);
           if (plain.length != length) throw const FileSystemException('The file changed while it was going up.');
-          return UploadBody(await SealAsync.sealRun(SealRun(key: t.fileKey!, prefix: t.prefix!, fileId: t.blob!, size: t.size, first: first, plain: plain)));
+          return UploadBody(await core.sealChunks(file: whole, first: first, plain: plain));
         }
         final core.SealedPiece? sealed;
         try {
-          final whole = (key: t.fileKey!, prefix: t.prefix!, id: t.blob!, size: t.size, chunk: FileSeal.chunk);
           sealed = await core.sealPiece(file: whole, path: file.path, first: first, count: count);
         } on core.CoreRefusal catch (refusal) {
           throw FileSystemException(refusal.why, file.path);
@@ -1820,13 +1816,13 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
       got(0);
       await Future<void>.delayed(Duration(milliseconds: 400 * (tries + 1)));
     }
-    final plain = await core.openPiece(file: f.sealed, first: first, sealed: sealed);
+    final plain = await core.openChunks(file: f.sealed, first: first, sealed: sealed);
     if (plain == null) throw FilesError(-2, 'The file didn\'t open: it was changed on the way, or isn\'t whole.');
     return plain;
   }
 
   /// A browser's download (docs/network/open-network.md, part 6): read from the relay as it streams, opened [16] chunks at a
-  /// time by the browser's own AES-GCM, each handed to the tab as it opens ([HeldFiles]) and hashed as it goes, then
+  /// time by the core, each handed to the tab as it opens ([HeldFiles]) and hashed as it goes, then
   /// checked against its SHA-256 as the app checks its part file. Held for the tab's life under the address [fetch]
   /// gives; nothing is kept once the tab closes. Stopped, nothing is held. A cut connection is read again from the
   /// last whole lot, twice, as a stream's is (lib/files/file_stream.dart).
@@ -1860,7 +1856,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
               final need = bytesOf(index), lot = lotOf(index), first = index;
               final bytes = buffer.takeBytes();
               buffer.add(Uint8List.sublistView(bytes, need));
-              final plain = await SealAsync.openRun(OpenRun(key: f.key, prefix: f.prefix, fileId: f.id, size: f.size, first: first, sealed: Uint8List.sublistView(bytes, 0, need), chunkSize: f.chunk));
+              final plain = await core.openChunks(file: f.sealed, first: first, sealed: Uint8List.sublistView(bytes, 0, need));
               if (plain == null) throw FilesError(-2, 'The file didn\'t open: it was changed on the way, or isn\'t whole.');
               if (t._cancel) throw FilesError(-1, 'Stopped.');
               out.add(plain);
@@ -1976,8 +1972,6 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
 /// never more than the cores spare. Two at least, so reading goes on while a lot is opened.
 @visibleForTesting
 int downloadWays() => math.max(2, math.min(Voice.instance.session != null ? 2 : 4, PlatformInfo.numberOfProcessors - 1));
-
-Future<List<LoggedOp>> _checkAside(List<LoggedOp> log, String space) => runAside(() => checkAll(log, space));
 
 /// What the roster of a space's chat room says of its files (lib/voice/roles.dart): adding needs Add files; renaming,
 /// moving and removing someone else's needs Manage files and a higher role, or being the owner. A space from before
@@ -2305,16 +2299,9 @@ class FilesSpace {
       if (more && !waiting && cursor == before) throw FilesError(0, 'Incomplete files log.');
     }
     _waitKey(waiting);
-    // Each entry's signature, author and place checked as it comes (FileOp.check): a few at once here, a page of them
-    // on another isolate; in a browser, which has none, the signatures by the browser itself (checkAllBy).
+    // Each entry's signature, author and place checked as it comes (FileOp.check).
     final room = FileSeal.filesRoom(channel.seed);
-    if (_store.browser) {
-      fresh = await checkAllBy(fresh, room);
-    } else if (fresh.length > 8) {
-      fresh = await _checkAside(fresh, room);
-    } else {
-      fresh = checkAll(fresh, room);
-    }
+    fresh = await checkAll(fresh, room);
     // Older relays return metadata separately. Publish the cursor only
     // when every page and its verified operations are ready.
     final got = metadata ?? await api.info();

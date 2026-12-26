@@ -39,6 +39,7 @@ import 'package:ghost_messaging/site.dart' show backendHost, siteUrl, webAppHost
 import 'package:ghost_messaging/files/chat_uploads.dart' show OutgoingFile;
 import 'package:ghost_messaging/voice/voice.dart';
 
+import '../support/chunk_seal.dart';
 import '../support/website.dart';
 import 'live_kit.dart';
 
@@ -133,7 +134,7 @@ Uint8List openDealFile(Map f, Uint8List sealed) {
   var at = 0;
   for (var i = 0; i < n; i++) {
     final want = (i < n - 1 ? chunk : total - (n - 1) * chunk) + 16;
-    final opened = FileSeal.openChunk(key, prefix, f['b'] as String, i, i == n - 1, Uint8List.sublistView(sealed, at, at + want));
+    final opened = openChunk(key, prefix, f['b'] as String, i, i == n - 1, Uint8List.sublistView(sealed, at, at + want));
     expect(opened, isNotNull, reason: 'chunk $i of ${f['n']} opens with the key in the link');
     out.add(opened!);
     at += want;
@@ -422,7 +423,7 @@ void main() {
         head.add(piece);
       }
       expect(head.length, 100);
-      expect(FileSeal.openChunk(f.key, f.prefix, blob, 1, false, [...head.takeBytes(), ...await _rest(api, blob, FileSeal.chunk + FileSeal.tag + 100, 2 * (FileSeal.chunk + FileSeal.tag) - 1)]), data.sublist(FileSeal.chunk, 2 * FileSeal.chunk));
+      expect(openChunk(f.key, f.prefix, blob, 1, false, [...head.takeBytes(), ...await _rest(api, blob, FileSeal.chunk + FileSeal.tag + 100, 2 * (FileSeal.chunk + FileSeal.tag) - 1)]), data.sublist(FileSeal.chunk, 2 * FileSeal.chunk));
       expect(await a.delete(space, a.of(space).files[blob] ?? mine), isTrue);
     }, skip: unlessLive, timeout: const Timeout(Duration(minutes: 3)));
 

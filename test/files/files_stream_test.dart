@@ -15,6 +15,8 @@ import 'package:ghost_messaging/voice/voice.dart';
 import 'package:ghost_relay/files.dart';
 import 'package:ghost_relay/relay.dart';
 
+import '../support/chunk_seal.dart';
+
 const chunk = FileSeal.chunk;
 
 /// The relay's blobs as services/relay/lib/files.dart serves them: a sealed file, whole or the Range asked for. It says each
@@ -78,7 +80,7 @@ void main() {
   setUp(() async {
     dir = await Directory.systemTemp.createTemp('ghost-files-stream');
     data = bytesOf(size, 11);
-    final sealed = FileSeal.sealRun(SealRun(key: key, prefix: prefix, fileId: id, size: size, first: 0, plain: data));
+    final sealed = sealRun(key: key, prefix: prefix, fileId: id, size: size, first: 0, plain: data);
     expect(sealed.length, FileSeal.sealedSize(size));
     relay = FakeRelay(sealed);
     final base = await relay.start();
@@ -367,7 +369,7 @@ void main() {
     const bigSize = (chunksCount - 1) * chunk + 777;
     final bigData = bytesOf(bigSize, 37);
     const bigId = '11223344556677889900aabbccddeeff';
-    final bigSealed = FileSeal.sealRun(SealRun(key: key, prefix: prefix, fileId: bigId, size: bigSize, first: 0, plain: bigData));
+    final bigSealed = sealRun(key: key, prefix: prefix, fileId: bigId, size: bigSize, first: 0, plain: bigData);
     final bigFile = SpaceFile(
       id: bigId,
       name: 'batch.mkv',
@@ -459,7 +461,7 @@ void main() {
     const bigSize = chunksCount * chunk;
     final bigData = bytesOf(bigSize, 53);
     const bigId = '22334455667788990011aabbccddeeff';
-    final bigSealed = FileSeal.sealRun(SealRun(key: key, prefix: prefix, fileId: bigId, size: bigSize, first: 0, plain: bigData));
+    final bigSealed = sealRun(key: key, prefix: prefix, fileId: bigId, size: bigSize, first: 0, plain: bigData);
     final bigFile = SpaceFile(
       id: bigId,
       name: 'lru.mkv',
@@ -573,7 +575,7 @@ void main() {
     const bigSize = chunksCount * chunk;
     final bigData = bytesOf(bigSize, 91);
     const bigId = '33445566778899001122aabbccddeeff';
-    final bigSealed = FileSeal.sealRun(SealRun(key: key, prefix: prefix, fileId: bigId, size: bigSize, first: 0, plain: bigData));
+    final bigSealed = sealRun(key: key, prefix: prefix, fileId: bigId, size: bigSize, first: 0, plain: bigData);
     final bigFile = SpaceFile(
       id: bigId,
       name: 'seek.mkv',

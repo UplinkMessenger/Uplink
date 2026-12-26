@@ -131,7 +131,6 @@ void main() {
     late DateTime now;
     late ForwardSecrecy mine, theirs;
     setUp(() async {
-      ForwardSecrecy.offThread = false;
       now = DateTime.now();
       mine = ForwardSecrecy(device: '6' * 32, secrets: MemoryFsStore(), plain: MemoryFsStore(), now: () => now);
       theirs = ForwardSecrecy(device: laptop, secrets: MemoryFsStore(), plain: MemoryFsStore(), now: () => now);

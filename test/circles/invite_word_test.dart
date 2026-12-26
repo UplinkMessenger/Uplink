@@ -22,15 +22,15 @@ void main() {
     expect(inviteWordIn('https://gogho.st/join/#c.abc'), isNull);
   });
 
-  test('the link sealed under a word opens with that word alone, and the relay is told only a hash', () {
-    final blob = sealInviteWord('bookclub', link);
-    expect(openInviteWord('bookclub', blob), link);
-    expect(openInviteWord('bookclubs', blob), isNull);
+  test('the link sealed under a word opens with that word alone, and the relay is told only a hash', () async {
+    final blob = await sealInviteWord('bookclub', link);
+    expect(await openInviteWord('bookclub', blob), link);
+    expect(await openInviteWord('bookclubs', blob), isNull);
     expect(inviteWordHash('bookclub'), hasLength(64));
     expect(inviteWordHash('bookclub'), isNot(contains('bookclub')));
     expect(inviteWordHash('bookclub'), inviteWordHash('bookclub'));
     // Anything but a circle's link is not taken, sealed right or not.
-    expect(openInviteWord('bookclub', sealInviteWord('bookclub', 'https://example.com/')), isNull);
+    expect(await openInviteWord('bookclub', await sealInviteWord('bookclub', 'https://example.com/')), isNull);
     if (Platform.environment['WORD_FIXTURE'] == '1') {
       Directory('build/word-check/word').createSync(recursive: true);
       File('build/word-check/word/${inviteWordHash('bookclub')}').writeAsStringSync(jsonEncode({'b': blob}));

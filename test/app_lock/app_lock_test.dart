@@ -69,7 +69,7 @@ void main() {
 
   /// A lock on [store] with a quick hash, a clock the test moves and no timers of its own.
   AppLock lockOn(MemoryStore store, {FakeDevice? device, bool desktop = false}) =>
-      AppLock(store: store, platform: device ?? FakeDevice(), now: () => now, hasher: PinHash.here, memoryKiB: 16, passes: 1, timers: false, desktop: desktop);
+      AppLock(store: store, platform: device ?? FakeDevice(), now: () => now, memoryKiB: 16, passes: 1, timers: false, desktop: desktop);
 
   group('the PIN', () {
     test('is kept only as a salted hash, and checked against it', () async {
@@ -282,7 +282,7 @@ void main() {
     test('a fingerprint prompt over the app is not the person going away', () async {
       final device = FakeDevice(can: true, gives: true);
       final store = MemoryStore();
-      final lock = AppLock(store: store, platform: _Prompting(device, () => AppLock.instance.away(behind: true)), now: () => now, hasher: PinHash.here, memoryKiB: 16, passes: 1, timers: false, desktop: true);
+      final lock = AppLock(store: store, platform: _Prompting(device, () => AppLock.instance.away(behind: true)), now: () => now, memoryKiB: 16, passes: 1, timers: false, desktop: true);
       AppLock.instance = lock;
       addTearDown(() => AppLock.instance = AppLock());
       await lock.load();

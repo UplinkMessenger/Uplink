@@ -2,11 +2,11 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/wallet/chains.dart';
 import 'package:ghost_messaging/wallet/pay_card.dart';
 import 'package:ghost_messaging/wallet/wallet.dart';
 import 'package:ghost_messaging/wallet/wc/wc_client.dart';
-import 'package:ghost_messaging/wallet/wc/wc_crypto.dart';
 import 'package:ghost_messaging/wallet/wc/wc_relay.dart';
 
 import '../support/wallet_harness.dart';
@@ -467,7 +467,7 @@ void main() {
     final kept = jsonDecode(vault.kept!) as Map;
     final session = Map<String, Object?>.of((kept['session'] as Map).cast<String, Object?>());
     expect(WcSession.fromJson(session), isNotNull);
-    expect(WcSession.fromJson({...session, 'k': WcCrypto.hex(List.filled(32, 1))}), isNull, reason: 'a topic is its key\'s own');
+    expect(WcSession.fromJson({...session, 'k': NetCrypto.hex(List.filled(32, 1))}), isNull, reason: 'a topic is its key\'s own');
     expect(WcSession.fromJson({...session, 'a': <String>[]}), isNull);
     vault.kept = jsonEncode({...kept, 'session': {...session, 'e': 1000}});
     final later = make();

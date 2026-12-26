@@ -21,7 +21,6 @@ dependencies:
     git:
       url: https://github.com/UplinkMessenger/notes.git
       ref: 39c75ba8f8eebf7e262e09dccff90cc794721854
-  pointycastle: ^4.0.0
   archive: ^4.7.1
   crypto: ^3.0.6
   image: ^4.13.1
@@ -32,7 +31,7 @@ dependencies:
   uplink_core:
     path: native/core/dart
   uplink_crypto:
-    path: packages/uplink_crypto
+    path: packages/crypto
   uplink_routes:
     path: packages/uplink_routes
   uplink_plugin_sdk:
@@ -71,7 +70,7 @@ dependency_overrides:
   glacier:
     path: packages/glacier
   uplink_crypto:
-    path: packages/uplink_crypto
+    path: packages/crypto
 
 dev_dependencies:
   fake_async: ^1.3.3

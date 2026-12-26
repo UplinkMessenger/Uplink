@@ -8,15 +8,12 @@
 library;
 
 import 'dart:convert';
-import 'dart:math';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show visibleForTesting;
-import 'package:pointycastle/export.dart' show HMac, PBKDF2KeyDerivator, Pbkdf2Parameters, SHA256Digest;
+import 'package:uplink_core/uplink_core.dart' as core;
+import 'package:uplink_crypto/crypto.dart';
 
 import '../invites/invite_relay.dart';
-import '../invites/invite_seal.dart' show inviteWorker;
-import 'package:uplink_crypto/fast_gcm.dart';
 import 'circles.dart';
 import '../site.dart';
 
@@ -61,47 +58,21 @@ String? inviteWordIn(String? text) {
   return m == null ? null : tidyInviteWord(m.group(1)!);
 }
 
-/// Bytes as lower-case hex.
-String _hex(List<int> b) => b.map((x) => x.toRadixString(16).padLeft(2, '0')).join();
-
 /// What the relay keeps [word] by: a SHA-256 of it, as hex.
-String inviteWordHash(String word) {
-  final d = SHA256Digest();
-  return _hex(d.process(Uint8List.fromList(utf8.encode('$_label:$word'))));
-}
-
-/// How many words' keys were made on this isolate ([inviteWordKey]), for a test that counts them; only where asserts run.
-@visibleForTesting
-int inviteWordKeys = 0;
+String inviteWordHash(String word) => NetCrypto.hex(NetCrypto.sha256(utf8.encode('$_label:$word')));
 
 /// The key [word]'s link is sealed with.
-Uint8List inviteWordKey(String word) {
-  assert(() {
-    inviteWordKeys++;
-    return true;
-  }());
-  final k = PBKDF2KeyDerivator(HMac(SHA256Digest(), 64))..init(Pbkdf2Parameters(Uint8List.fromList(utf8.encode(_label)), inviteWordRounds, 32));
-  return k.process(Uint8List.fromList(utf8.encode(word)));
-}
-
-final _aad = Uint8List.fromList(utf8.encode(_label));
+Future<Uint8List> inviteWordKey(String word) => core.pbkdf2(words: utf8.encode(word), salt: utf8.encode(_label), rounds: inviteWordRounds);
 
 /// [link] sealed under [word]: the nonce, then AES-GCM's words and tag, as base64.
-String sealInviteWord(String word, String link, {Random? random}) {
-  final r = random ?? Random.secure();
-  final nonce = Uint8List.fromList(List.generate(12, (_) => r.nextInt(256)));
-  final sealed = FastGcm(inviteWordKey(word)).seal(nonce, _aad, Uint8List.fromList(utf8.encode(link)));
-  return base64Encode([...nonce, ...sealed]);
-}
+Future<String> sealInviteWord(String word, String link) async => base64Encode(NetCrypto.sealBound(await inviteWordKey(word), utf8.encode(_label), utf8.encode(link)));
 
 /// The circle's link sealed under [word], where it opens and is a circle's; else null.
-String? openInviteWord(String word, String blob) {
+Future<String?> openInviteWord(String word, String blob) async {
+  final key = await inviteWordKey(word);
   try {
-    final bytes = base64Decode(blob);
-    if (bytes.length < 12 + 16) return null;
-    final clear = FastGcm(inviteWordKey(word)).open(Uint8List.fromList(bytes.sublist(0, 12)), _aad, Uint8List.fromList(bytes.sublist(12)));
-    if (clear == null) return null;
-    return Circles.linkIn(utf8.decode(clear));
+    final clear = NetCrypto.openBound(key, utf8.encode(_label), base64Decode(blob));
+    return clear == null ? null : Circles.linkIn(utf8.decode(clear));
   } catch (_) {
     return null;
   }
@@ -115,7 +86,7 @@ class InviteWords {
   /// Holds [word] for [link]. Throws an [InviteRelayError] saying why where it is taken or refused. The relay is asked
   /// nothing where [still], looked at once the word's key is made, says it is not wanted any more.
   Future<void> claim(String word, String link, {bool Function()? still}) async {
-    final sealed = await _sealAside(word, link);
+    final sealed = await sealInviteWord(word, link);
     if (still?.call() ?? true) await _ask({'dir': 'word-set', 'h': inviteWordHash(word), 'b': sealed});
   }
 
@@ -128,11 +99,6 @@ class InviteWords {
   Future<String?> resolve(String word) async {
     final got = await _ask({'dir': 'word', 'h': inviteWordHash(word)});
     final b = got['b'];
-    return b is String ? await _openAside(word, b) : null;
+    return b is String ? await openInviteWord(word, b) : null;
   }
-
-  // Off the screen's isolate, as an invite to a number is (lib/invites/invite_seal.dart): a word's key is a second or
-  // more of work, and several on a phone. Handed nothing but the word and the link, or what the link is sealed in.
-  static Future<String> _sealAside(String word, String link) => inviteWorker(() => sealInviteWord(word, link));
-  static Future<String?> _openAside(String word, String blob) => inviteWorker(() => openInviteWord(word, blob));
 }

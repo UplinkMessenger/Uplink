@@ -47,7 +47,7 @@ void main() {
     final body = await utf8.decodeStream(res);
     client.close();
     stdout.writeln('GET /word/… answered ${res.statusCode}${res.statusCode == 200 ? '' : ' (the site\'s /word/ route is not deployed yet)'}');
-    if (res.statusCode == 200) expect(openInviteWord(word, (jsonDecode(body) as Map)['b'] as String), link);
+    if (res.statusCode == 200) expect(await openInviteWord(word, (jsonDecode(body) as Map)['b'] as String), link);
 
     await expectLater(theirs.drop(word), throwsA(isA<InviteRelayError>()));
     await mine.drop(word);

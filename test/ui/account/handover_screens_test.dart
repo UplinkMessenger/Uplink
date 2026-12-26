@@ -92,7 +92,7 @@ void main() {
     got = [];
   });
 
-  AppLock lockOn(MemoryStore store, FakeDevice device) => AppLock(store: store, platform: device, now: now, hasher: PinHash.here, memoryKiB: 16, passes: 1, timers: false, desktop: false);
+  AppLock lockOn(MemoryStore store, FakeDevice device) => AppLock(store: store, platform: device, now: now, memoryKiB: 16, passes: 1, timers: false, desktop: false);
 
   Future<void> show(WidgetTester tester, Widget page) async {
     tester.view.physicalSize = const Size(412, 1400) * 2.0;

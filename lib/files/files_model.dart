@@ -5,7 +5,6 @@ import 'package:flutter/foundation.dart';
 
 import 'package:uplink_crypto/crypto.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
-import '../voice/seal_check.dart';
 import 'file_kinds.dart';
 
 /// One file in a Files space, as its description says (sealed in the space's log with the space's files key): what it
@@ -384,33 +383,22 @@ class _Read {
   }
 }
 
-/// [log]'s entries checked ([LoggedOp.checked]) for [space]: run on another isolate for a page of them, since each
-/// signature takes a few milliseconds.
-List<LoggedOp> checkAll(List<LoggedOp> log, String space) => [for (final e in log) e.checked(space)];
-
-/// [checkAll], in the same order and to the same end, with the signatures' own arithmetic left to [checker]: for a
-/// browser, which has no other isolate and is held still while Dart does it, some ten milliseconds an entry, but does it
-/// itself beside the page (lib/voice/seal_check.dart). A lot at a time, since a log may be thousands long. An entry is
-/// good only where [checker] says its signature holds; one it could say nothing of is checked here.
-Future<List<LoggedOp>> checkAllBy(List<LoggedOp> log, String space, {Future<List<bool>> Function(List<SealJob> jobs) checker = checkSeals}) async {
+/// [log]'s entries checked for [space], in their order, each as [LoggedOp.checked] would: the signatures' arithmetic by
+/// the core, a lot at a time, since a log may be thousands long.
+Future<List<LoggedOp>> checkAll(List<LoggedOp> log, String space) async {
   final out = <LoggedOp>[];
   while (out.length < log.length) {
     final lot = <({OpTrust trust, _Seal? seal})>[];
     for (var bytes = 0; lot.length < _lotEntries && bytes < _lotBytes && out.length + lot.length < log.length;) {
       final e = log[out.length + lot.length], c = FileOp._sealOf(e.op, space: space, by: e.by);
       lot.add(c);
-      bytes += c.seal?.job.bytes.length ?? 0;
+      bytes += c.seal?.job.message.length ?? 0;
     }
-    final jobs = [for (final c in lot) ?c.seal?.job];
-    List<bool>? holds;
-    try {
-      holds = jobs.isEmpty ? const [] : await checker(jobs);
-    } catch (_) {}
-    if (holds?.length != jobs.length) holds = [for (final j in jobs) NetCrypto.verify(j.key, j.bytes, j.sig)];
+    final holds = await core.verifyAll([for (final c in lot) ?c.seal?.job]);
     var n = 0;
     for (final c in lot) {
       final e = log[out.length];
-      out.add(e._believed(c.seal == null ? (trust: c.trust, rv: null) : FileOp._placed(c.seal!, holds![n++], e.seq)));
+      out.add(e._believed(c.seal == null ? (trust: c.trust, rv: null) : FileOp._placed(c.seal!, holds[n++], e.seq)));
     }
   }
   return out;
@@ -421,7 +409,7 @@ const _lotEntries = 256, _lotBytes = 512 << 10;
 
 /// An entry's signature, left to check, with what it says of its place and of the roster its author held: these count for
 /// nothing until it holds ([FileOp._placed]).
-typedef _Seal = ({SealJob job, int pr, int rv});
+typedef _Seal = ({core.Signed job, int pr, int rv});
 
 /// The operations a space's log holds, each sealed with the files key: a file added (`add`), renamed (`ren`), moved to
 /// a folder (`mv`), removed (`del`), and a folder made (`dir`), let go (`rmdir`) or renamed or moved with all it holds
@@ -480,7 +468,7 @@ class FileOp {
     final (:trust, :seal) = _sealOf(op, space: space, by: by);
     if (seal == null) return (trust: trust, rv: null);
     final j = seal.job;
-    return _placed(seal, NetCrypto.verify(j.key, j.bytes, j.sig), seq);
+    return _placed(seal, NetCrypto.verify(j.by, j.message, j.signature), seq);
   }
 
   /// [check] but for the arithmetic: the signature left to check; or, where there is none to, how far [op] is believed.
@@ -505,7 +493,7 @@ class FileOp {
     // another way would have looked like another entry to a reader looking for one played again.
     if (sig.length != 64 || base64Encode(sig) != gs) return bad;
     final unsigned = {...op!}..remove('gs');
-    return (trust: OpTrust.bad, seal: (job: (key: key, bytes: utf8.encode('$signedWords${canonical(unsigned)}'), sig: sig), pr: pr, rv: rv));
+    return (trust: OpTrust.bad, seal: (job: (by: key, message: utf8.encode('$signedWords${canonical(unsigned)}'), signature: sig), pr: pr, rv: rv));
   }
 
   /// The rest of [check], for an entry at [seq] whose signature [holds] or doesn't.

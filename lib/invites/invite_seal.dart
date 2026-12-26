@@ -17,12 +17,10 @@
 ///   signed it is that friend's (lib/invites/pending_invites.dart).
 library;
 
-import 'dart:async';
 import 'dart:convert';
-import 'package:uplink_crypto/aside.dart';
 import 'dart:typed_data';
 
-import 'package:pointycastle/export.dart' show Scrypt, ScryptParameters;
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../me/me.dart' show handleKey, numberFits, tidyNumber;
 import 'package:uplink_crypto/crypto.dart';
@@ -89,16 +87,14 @@ String? copyNumber(String raw, {String? own}) {
 /// The hash a number's invites are kept by: the one its verification is linked by.
 String numberHash(String e164) => handleKey('phone', e164);
 
-/// scrypt's cost: about a tenth of a second on a phone for each invite sealed or opened.
-const _cost = 1 << 14;
+/// scrypt's cost, as a power of two: a tenth of a second or less on a phone for each invite sealed or opened.
+const _cost = 14;
 const _saltLength = 16;
 
 /// The key an invite to [e164] is sealed with under [salt]: slow by design, and never [numberHash], so the hash the
 /// relay keeps does not open it.
-Uint8List sealKey(String e164, List<int> salt) {
-  final s = Scrypt()..init(ScryptParameters(_cost, 8, 1, 32, Uint8List.fromList(salt)));
-  return NetCrypto.derive(s.process(Uint8List.fromList(utf8.encode('ghost-invite v2|$e164'))), 'invite seal');
-}
+Future<Uint8List> sealKey(String e164, List<int> salt) async =>
+    NetCrypto.derive(await core.scrypt(password: utf8.encode('ghost-invite v2|$e164'), salt: Uint8List.fromList(salt), cost: _cost), 'invite seal');
 
 /// A quick key made from the number alone, for [inviteTag], which must come out the same each time; it seals nothing.
 Uint8List _tagKey(String e164) => NetCrypto.derive(NetCrypto.sha256(utf8.encode('ghost-invite v1|$e164')), 'invite seal');
@@ -111,18 +107,18 @@ Uint8List inviteSigned(String e164, WaitingInvite invite) => Uint8List.fromList(
 const _version = 2;
 
 /// [invite], sealed for [e164], as base64, with the inviter's public key and signature ([inviteSigned]) where given.
-String sealInvite(String e164, WaitingInvite invite, {List<int>? publicKey, List<int>? signature}) {
+Future<String> sealInvite(String e164, WaitingInvite invite, {List<int>? publicKey, List<int>? signature}) async {
   final salt = NetCrypto.randomBytes(_saltLength);
   final body = {...invite.toJson(), if (publicKey != null && signature != null) 'pk': base64Encode(publicKey), if (publicKey != null && signature != null) 'sig': base64Encode(signature)};
-  return base64Encode([_version, ...salt, ...NetCrypto.seal(sealKey(e164, salt), utf8.encode(jsonEncode(body)))]);
+  return base64Encode([_version, ...salt, ...NetCrypto.seal(await sealKey(e164, salt), utf8.encode(jsonEncode(body)))]);
 }
 
 /// What [blob] holds, where it was sealed for [e164]; null where it was not, or is not an invite.
-WaitingInvite? openInvite(String e164, String blob, {DateTime? at}) {
+Future<WaitingInvite?> openInvite(String e164, String blob, {DateTime? at}) async {
   try {
     final bytes = base64Decode(blob);
     if (bytes.length < 1 + _saltLength || bytes[0] != _version) return null;
-    final clear = NetCrypto.open(sealKey(e164, bytes.sublist(1, 1 + _saltLength)), bytes.sublist(1 + _saltLength));
+    final clear = NetCrypto.open(await sealKey(e164, bytes.sublist(1, 1 + _saltLength)), bytes.sublist(1 + _saltLength));
     if (clear == null) return null;
     final j = jsonDecode(utf8.decode(clear));
     final plain = WaitingInvite.fromJson(j, at: at);
@@ -139,29 +135,12 @@ WaitingInvite? openInvite(String e164, String blob, {DateTime? at}) {
   }
 }
 
-/// Where the slow sealing and opening are done: another isolate, so the screen keeps moving while a list of invites
-/// is sealed. A widget test, whose clock is its own, sets it to do the work in place.
-Future<R> Function<R>(FutureOr<R> Function() work) inviteWorker = runAside;
+/// Seals [invite] for each of [to] (a number with its public key and signature, where signed).
+Future<List<String>> sealInvites(List<({String e164, Uint8List? key, Uint8List? sig})> to, WaitingInvite invite) =>
+    Future.wait([for (final t in to) sealInvite(t.e164, invite, publicKey: t.key, signature: t.sig)]);
 
-/// Seals [invite] for each of [to] (a number with its public key and signature, where signed), off the screen's
-/// isolate.
-Future<List<String>> sealInvites(List<({String e164, Uint8List? key, Uint8List? sig})> to, WaitingInvite invite) {
-  final kind = invite.kind, link = invite.link, name = invite.name, by = invite.by;
-  final each = [for (final t in to) (t.e164, t.key, t.sig)];
-  return inviteWorker(() {
-    final w = WaitingInvite(kind: kind, link: link, name: name, by: by);
-    return [for (final (n, k, s) in each) sealInvite(n, w, publicKey: k, signature: s)];
-  });
-}
-
-/// Opens each of [blobs] for [e164], off the screen's isolate; null for each that does not open.
-Future<List<WaitingInvite?>> openInvites(String e164, List<String> blobs) async {
-  final opened = await inviteWorker(() => [
-        for (final b in blobs)
-          if (openInvite(e164, b) case final i?) {'j': i.toJson(), 's': i.signer} else null,
-      ]);
-  return [for (final o in opened) o == null ? null : WaitingInvite.fromJson(o['j'], signer: o['s'] as String?)];
-}
+/// Opens each of [blobs] for [e164]; null for each that does not open.
+Future<List<WaitingInvite?>> openInvites(String e164, List<String> blobs) => Future.wait([for (final b in blobs) openInvite(e164, b)]);
 
 /// The tag the relay knows the same invite again by, so a second invite to one place for one number replaces the
 /// first: made from the number, so to the relay it is noise that says nothing across numbers.

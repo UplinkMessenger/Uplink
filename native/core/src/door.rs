@@ -80,6 +80,21 @@ pub unsafe extern "C" fn uplink_free(room: *mut u8) {
     }
 }
 
+/// Random bytes from the system, the only thing the core's plain calls ask of it.
+pub fn random(bytes: &mut [u8]) {
+    #[cfg(not(target_family = "wasm"))]
+    getrandom::fill(bytes).expect("the system's random bytes");
+    #[cfg(target_family = "wasm")]
+    {
+        #[link(wasm_import_module = "env")]
+        unsafe extern "C" {
+            fn uplink_random(at: *mut u8, len: usize);
+        }
+        // SAFETY: the browser's side writes that many bytes there and keeps neither (door_web.dart, uplink_core.js).
+        unsafe { uplink_random(bytes.as_mut_ptr(), bytes.len()) }
+    }
+}
+
 /// Runs the request in the first `len` bytes of `room` and lets the room go.
 ///
 /// # Safety

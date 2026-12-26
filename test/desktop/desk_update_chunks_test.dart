@@ -11,7 +11,6 @@ import 'package:ghost_messaging/desktop/updates.dart';
 import 'package:ghost_messaging/files/file_digest.dart';
 import 'package:ghost_messaging/inbox/helper_store.dart';
 import 'package:uplink_crypto/crypto.dart';
-import 'package:pointycastle/digests/sha256.dart';
 
 Uint8List _deterministicBytes(int length, [int seed = 0x12345678]) {
   final out = Uint8List(length);
@@ -58,11 +57,11 @@ void main() {
   test('the map of a package is what tool/ and the phones make of the same bytes', () async {
     final data = _deterministicBytes(200000);
     final encoded = await _mapOf(data);
-    final map = UpdateChunkMap.parse(encoded, expectedSize: data.length, expectedSha256: core.sha256(data));
+    final map = UpdateChunkMap.parse(encoded, expectedSize: data.length, expectedSha256: NetCrypto.hex(core.sha256(data)));
     expect(map.fileSha256, '963f21c518dd9b178077d6e9124a0a716d9b3b7115f994ee8eaf2c5f18c16652');
     expect(map.chunks.map((c) => c.length).toList(), [72931, 39793, 68919, 18357]);
     expect(encoded.length, 208);
-    expect(core.sha256(encoded), '1c3ec3f7479a8838d7ad41d960a4558c365d6ee06f29243449dbe5df53e119db');
+    expect(NetCrypto.hex(core.sha256(encoded)), '1c3ec3f7479a8838d7ad41d960a4558c365d6ee06f29243449dbe5df53e119db');
   });
 
   test('every piece already here is put in its place, and no file is written over', () async {
@@ -79,7 +78,7 @@ void main() {
   test('a network\'s helper is checked before every start', () async {
     final root = Directory.systemTemp.createTempSync('helper-native');
     addTearDown(() => root.deleteSync(recursive: true));
-    final helper = _deterministicBytes(3 << 20), sha = NetCrypto.hex(SHA256Digest().process(helper));
+    final helper = _deterministicBytes(3 << 20), sha = NetCrypto.hex(core.sha256(helper));
     var fetched = 0;
     HelperStore on(String platform) => HelperStore(
           pins: {'$platform/discord': HelperPin(file: 'discord-sidecar', version: 'abc1234', sha256: sha, bytes: helper.length)},
@@ -152,8 +151,8 @@ void main() {
       v1Bytes = Uint8List.fromList([...head, ...mid1, ...tail]);
       v2Bytes = Uint8List.fromList([...head, ...mid2, ...tail]);
       v2MapBytes = await _mapOf(v2Bytes);
-      v2Sha = core.sha256(v2Bytes);
-      v2MapSha = core.sha256(v2MapBytes);
+      v2Sha = NetCrypto.hex(core.sha256(v2Bytes));
+      v2MapSha = NetCrypto.hex(core.sha256(v2MapBytes));
 
       artifactGets = 0;
       rangeGets = 0;
@@ -379,7 +378,7 @@ void main() {
     });
 
     Future<Map<String, Object?>> publishArtifact(String urlPath, Uint8List data, {required String version, required int build, NetKeys? signKey, String? signedAs}) async {
-      final sha = core.sha256(data), encodedMap = await _mapOf(data);
+      final sha = NetCrypto.hex(core.sha256(data)), encodedMap = await _mapOf(data);
       final mapUrl = 'chunks/$sha.ucm';
       files['/$urlPath'] = data;
       files['/$mapUrl'] = encodedMap;
@@ -389,7 +388,7 @@ void main() {
         'url': urlPath,
         'bytes': data.length,
         'sha256': sha,
-        'chunks': {'url': mapUrl, 'bytes': encodedMap.length, 'sha256': core.sha256(encodedMap)},
+        'chunks': {'url': mapUrl, 'bytes': encodedMap.length, 'sha256': NetCrypto.hex(core.sha256(encodedMap))},
       };
       if (signKey != null && signedAs != null) {
         final parsed = MacRelease.parse(jsonEncode(entry), feedUri)!;

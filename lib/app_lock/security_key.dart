@@ -1,10 +1,9 @@
 import 'dart:convert';
 
-import 'package:crypto/crypto.dart' as hash;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:pointycastle/asn1.dart';
-import 'package:pointycastle/export.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
+import 'package:uplink_crypto/crypto.dart';
 
 import '../l10n/words.dart';
 import '../platform_info.dart';
@@ -81,7 +80,7 @@ class SecurityKey {
   static bool verify({required Uint8List xy, required Uint8List authData, required Uint8List sig, required Uint8List challenge, Uint8List? clientData, Uint8List? clientDataHash}) {
     try {
       if (authData.length < 37) return false;
-      final rp = hash.sha256.convert(utf8.encode(rpId)).bytes;
+      final rp = NetCrypto.sha256(utf8.encode(rpId));
       for (var i = 0; i < 32; i++) {
         if (authData[i] != rp[i]) return false;
       }
@@ -90,27 +89,40 @@ class SecurityKey {
       if (clientData != null) {
         final j = jsonDecode(utf8.decode(clientData));
         if (j is! Map || j['type'] != 'webauthn.get' || j['challenge'] != b64(challenge)) return false;
-        cdh = Uint8List.fromList(hash.sha256.convert(clientData).bytes);
+        cdh = NetCrypto.sha256(clientData);
       } else if (clientDataHash != null) {
         cdh = clientDataHash;
       } else {
         return false;
       }
-      final curve = ECCurve_secp256r1();
-      final q = curve.curve.decodePoint([4, ...xy]);
-      final signer = Signer('SHA-256/ECDSA')..init(false, PublicKeyParameter<ECPublicKey>(ECPublicKey(q, curve)));
-      final der = ASN1Parser(sig).nextObject() as ASN1Sequence;
-      final r = (der.elements![0] as ASN1Integer).integer!, s = (der.elements![1] as ASN1Integer).integer!;
-      return signer.verifySignature(Uint8List.fromList([...authData, ...cdh]), ECSignature(r, s));
+      final signature = _signature(sig);
+      return signature != null && core.verify(by: Uint8List.fromList([4, ...xy]), message: Uint8List.fromList([...authData, ...cdh]), signature: signature);
     } catch (_) {
       return false;
     }
   }
 
+  /// r and s, 32 bytes each, from the DER a key writes them in: a sequence of two whole numbers. Null where it is not that.
+  static Uint8List? _signature(Uint8List der) {
+    if (der.length < 8 || der[0] != 0x30 || der[1] != der.length - 2) return null;
+    final out = Uint8List(64);
+    var at = 2;
+    for (final end in const [32, 64]) {
+      if (at + 2 > der.length || der[at] != 2) return null;
+      final from = at + 2;
+      at = from + der[at + 1];
+      if (at > der.length) return null;
+      final number = der.sublist(from, at).skipWhile((byte) => byte == 0).toList();
+      if (number.length > 32) return null;
+      out.setAll(end - number.length, number);
+    }
+    return at == der.length ? out : null;
+  }
+
   /// The hash of the client data the app makes for [challenge] where the system signs a hash it is given
   /// ([SecurityKeyPlatform.ask] passes it in; the lock works it out again to check what came back against).
   static Uint8List clientDataHashFor(Uint8List challenge) =>
-      Uint8List.fromList(hash.sha256.convert(utf8.encode(jsonEncode({'type': 'webauthn.get', 'challenge': b64(challenge), 'origin': 'https://$rpId'}))).bytes);
+      NetCrypto.sha256(utf8.encode(jsonEncode({'type': 'webauthn.get', 'challenge': b64(challenge), 'origin': 'https://$rpId'})));
 
   /// The lines for a prompt the system draws itself, translated as the app is drawn now (see the channel above).
   static Map<String, String> get words => {

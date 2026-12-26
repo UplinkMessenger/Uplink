@@ -1483,7 +1483,6 @@ void main() {
     // by the route it came by alone; with no sibling linked that failed unsaid, and it was already marked passed on, so
     // the relay's own copy was never passed on either, and the sibling never got it from this device.
     test('a packet for another device of this account that came straight is passed on by the relay first, and marked passed on only once a route took it', () async {
-      ForwardSecrecy.offThread = false;
       final me = NetKeys.generate(), sam = NetKeys.generate();
       final pair = NetCrypto.netKey(NetCrypto.conversationKey(me, sam.public)!);
       final book = _Book({me.id: Peer(id: me.id, key: NetCrypto.randomBytes(32)), sam.id: Peer(id: sam.id, key: pair)});

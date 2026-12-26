@@ -9,10 +9,10 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/automod/automod.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/circles/claude.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_crypto/crypto.dart';
 import 'package:uplink_crypto/forward_secrecy.dart' show MemoryFsStore;
 import 'package:ghost_messaging/net/hub_carrier.dart';
-import 'package:uplink_crypto/ml_kem.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/space_seals.dart';
 import 'package:ghost_messaging/voice/voice.dart';
@@ -146,11 +146,12 @@ bool _opensWithSeedsOnly(Circle c, Uint8List bytes, {CircleKeys? keys}) {
   return false;
 }
 
+Uint8List kemKey() => core.kemPublic(core.randomBytes(64));
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   CircleKeys.enabled = true;
   CircleKeys.makes = true;
-  CircleKeys.offThread = false;
   setUp(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (_) async => null));
 
   group('the keys', () {
@@ -195,7 +196,7 @@ void main() {
         ('for another device', {...hers, 'd': his['d']}, 'nothing'),
         ('his ML-KEM key beside her inbox', {...hers, 'q': his['q']}, 'the inbox'),
         ('and with his signature', {...hers, 'q': his['q'], 'sq': his['sq']}, 'the inbox'),
-        ('an ML-KEM key that is none', {...hers, 'q': base64Encode(Uint8List(MlKem768.encapsulationKeyBytes)..fillRange(0, 3, 0xff))}, 'the inbox'),
+        ('an ML-KEM key that is none', {...hers, 'q': base64Encode(Uint8List(1184)..fillRange(0, 3, 0xff))}, 'the inbox'),
         ('an ML-KEM key that can\'t be read', {...hers, 'q': 'not base64!'}, 'the inbox'),
         ('in another circle', await k.inboxSaid('${c.seed.substring(1)}0', KeysSigner(maya)), 'nothing'),
         ('under his key', {...hers, 'k': his['k'], 'sig': his['sig']}, 'nothing'),
@@ -513,10 +514,10 @@ void main() {
         final said = await mayaKeys.inboxSaid(c.seed, KeysSigner(maya));
         expect(said['q'], isA<String>());
         final inbox = CircleKeys.inboxOf(c.seed, maya.id, said)!;
-        expect(inbox.kem, hasLength(MlKem768.encapsulationKeyBytes));
+        expect(inbox.kem, hasLength(1184));
         final rk = (await mine.keys!.rotate(c, KeysSigner(owner), [inbox]))!.single;
         final box = (rk['x'] as List).single as Map;
-        expect(base64Decode(box['c'] as String), hasLength(MlKem768.ciphertextBytes));
+        expect(base64Decode(box['c'] as String), hasLength(1088));
         expect(mayaKeys.take(c, maya.id, rk), isTrue);
         final sealed = mine.keys!.seal(c.seed, c.key, 'space', utf8.encode('under a key handed post-quantum'))!;
         expect(utf8.decode(mayaKeys.open(c.seed, c.key, 'space', sealed).clear!), 'under a key handed post-quantum');
@@ -528,7 +529,7 @@ void main() {
         final box = Map<String, Object?>.from((rk['x'] as List).single as Map);
         Map<String, Object?> withBox(Map<String, Object?> b) => {...rk, 'x': [b]};
         expect(mayaKeys.take(c, maya.id, withBox({...box}..remove('c'))), isFalse, reason: 'P-256 alone opens nothing');
-        final other = MlKem768.encapsulate(MlKem768.generate().keys.encapsulationKey).ciphertext;
+        final other = core.kemWrap(kemKey())!.sent;
         expect(mayaKeys.take(c, maya.id, withBox({...box, 'c': base64Encode(other)})), isFalse, reason: 'another ciphertext');
         expect(mayaKeys.take(c, maya.id, withBox({...box, 'c': 'not base64!'})), isFalse);
         expect(mayaKeys.take(c, maya.id, withBox(box)), isTrue);
@@ -542,8 +543,8 @@ void main() {
         expect(CircleKeys.inboxOf(c.seed, maya.id, {...hers, 'sq': his['sq']})!.kem, isNull);
         final bad = base64Decode(hers['q'] as String)..[0] ^= 1;
         expect(CircleKeys.inboxOf(c.seed, maya.id, {...hers, 'q': base64Encode(bad)})!.kem, isNull);
-        final unfit = Uint8List(MlKem768.encapsulationKeyBytes)..fillRange(0, 3, 0xff);
-        expect(CircleKeys.kemFits(unfit), isFalse, reason: 'a number past q');
+        final unfit = Uint8List(1184)..fillRange(0, 3, 0xff);
+        expect(core.kemFits(unfit), isFalse, reason: 'a number past q');
       });
 
       test('a mixed circle: an inbox from a build from before (no ML-KEM key) gets a P-256 box in the same change, and both read', () async {
@@ -608,7 +609,7 @@ void main() {
               id: NetCrypto.hex(NetCrypto.randomBytes(16)),
               device: NetCrypto.hex(NetCrypto.randomBytes(16)),
               key: NetKeys.generate().public,
-              kem: MlKem768.generate().keys.encapsulationKey,
+              kem: kemKey(),
             );
         final said = (await mine.keys!.rotate(c, KeysSigner(owner), [for (var i = 0; i < 1000; i++) inbox()]))!;
         final sizes = [for (final m in said) utf8.encode(jsonEncode(m)).length];
@@ -620,7 +621,7 @@ void main() {
         expect(said.skip(1).every((m) => m['t'] == 'kb'), isTrue);
         expect([for (final m in said) ...(m['x'] as List)], hasLength(1000));
         // Past [pqBoxesMost], none is post-quantum: the relay's room couldn't keep them.
-        final one = MlKem768.generate().keys.encapsulationKey;
+        final one = kemKey();
         final many = [for (var i = 0; i <= CircleKeys.pqBoxesMost; i++) CircleInbox(id: NetCrypto.hex(NetCrypto.randomBytes(16)), device: NetCrypto.hex(NetCrypto.randomBytes(16)), key: NetKeys.generate().public, kem: one)];
         final big = (await mine.keys!.rotate(c, KeysSigner(owner), many))!;
         expect([for (final m in big) ...(m['x'] as List)].any((b) => (b as Map).containsKey('c')), isFalse);

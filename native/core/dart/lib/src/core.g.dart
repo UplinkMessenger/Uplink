@@ -2,7 +2,17 @@
 // ignore_for_file: type=lint
 part of '../uplink_core.dart';
 
-const _contract = 0xedb9e10e;
+const _contract = 0x8ff0a9df;
+
+/// What goes to an inbox.
+typedef Boxed = ({
+  /// The key made for this box.
+  Uint8List once,
+  /// What tells the holder of the ML-KEM key of the second secret.
+  Uint8List? sent,
+  Uint8List sealed,
+});
+Boxed _readBoxed(In i) => (once: i.bytes(), sent: i.maybe(() => i.bytes()), sealed: i.bytes());
 
 /// A file's checksum, or as far as it has got.
 typedef Checksum = ({
@@ -19,6 +29,13 @@ void _putChecksum(Out o, Checksum v) {
   o.i64(v.read);
   o.bytes(v.state);
 }
+
+/// One of the devices a packet is for, and which of its keys opens it.
+typedef Entry = ({
+  Uint8List device,
+  Uint8List prekey,
+});
+Entry _readEntry(In i) => (device: i.bytes(), prekey: i.bytes());
 
 typedef GainPoint = ({
   int sample,
@@ -49,8 +66,31 @@ typedef HistoryRow = ({
 });
 HistoryRow _readHistoryRow(In i) => (id: i.i64(), at: i.i64(), out: i.flag(), body: i.text(), state: i.text(), notice: i.maybe(() => i.text()), mid: i.maybe(() => i.text()), kept: i.maybe(() => i.i64()));
 
+/// Where a device takes boxes.
+typedef Inbox = ({
+  Uint8List key,
+  /// Its ML-KEM key, for a post-quantum box.
+  Uint8List? kem,
+  /// What is in the box and who it is for, in words both ends have.
+  String about,
+});
+void _putInbox(Out o, Inbox v) {
+  o.bytes(v.key);
+  o.maybe(v.kem, (v) => o.bytes(v));
+  o.text(v.about);
+}
+
 /// Which rows are found, and in what order.
 enum Matching { ranked, every, phrase, words, menu, choices, exact, chats }
+
+/// What can be seen of a packet without opening it.
+typedef Outside = ({
+  /// The key made for it, which no other packet has.
+  Uint8List once,
+  bool postQuantum,
+  List<Entry> entries,
+});
+Outside _readOutside(In i) => (once: i.bytes(), postQuantum: i.flag(), entries: i.list(() => _readEntry(i)));
 
 /// A profile picture at its three sizes, each a square JPEG. Empty where none is small enough.
 typedef ProfileSizes = ({
@@ -59,6 +99,23 @@ typedef ProfileSizes = ({
   Uint8List full,
 });
 ProfileSizes _readProfileSizes(In i) => (sharp: i.bytes(), small: i.bytes(), full: i.bytes());
+
+/// A device a packet is for, and the short-lived keys it offered.
+typedef Reader = ({
+  /// Its name, 16 bytes.
+  Uint8List device,
+  /// The name of its keys, 4 bytes.
+  Uint8List prekey,
+  Uint8List key,
+  /// Its ML-KEM key, for a post-quantum packet.
+  Uint8List? kem,
+});
+void _putReader(Out o, Reader v) {
+  o.bytes(v.device);
+  o.bytes(v.prekey);
+  o.bytes(v.key);
+  o.maybe(v.kem, (v) => o.bytes(v));
+}
 
 /// A picture as an assistant takes one.
 typedef ReadyPicture = ({
@@ -96,6 +153,18 @@ typedef Restored = ({
   int length,
 });
 Restored _readRestored(In i) => (pages: i.bytes(), record: i.text(), length: i.i64());
+
+/// Something `seal` sealed, with what opens it.
+typedef Sealed = ({
+  Uint8List key,
+  Uint8List bound,
+  Uint8List sealed,
+});
+void _putSealed(Out o, Sealed v) {
+  o.bytes(v.key);
+  o.bytes(v.bound);
+  o.bytes(v.sealed);
+}
 
 /// A file that is sealed, as what tells of it in the space says.
 typedef SealedFile = ({
@@ -162,6 +231,19 @@ void _putSearchRow(Out o, SearchRow v) {
   o.text(v.title);
   o.text(v.text);
   o.text(v.about);
+}
+
+/// A signature to check: whose it says it is, and over what.
+typedef Signed = ({
+  /// The public key.
+  Uint8List by,
+  Uint8List message,
+  Uint8List signature,
+});
+void _putSigned(Out o, Signed v) {
+  o.bytes(v.by);
+  o.bytes(v.message);
+  o.bytes(v.signature);
 }
 
 /// A small picture, and the size of the one it is of.
@@ -253,6 +335,15 @@ typedef Waveform = ({
   int samples,
 });
 Waveform _readWaveform(In i) => (peaks: i.f64s(), samples: i.i64());
+
+/// A secret for the holder of a key, and what tells them of it.
+typedef Wrapped = ({
+  /// What goes to them: 1,088 bytes.
+  Uint8List sent,
+  /// The secret, 32 bytes, which both have then.
+  Uint8List secret,
+});
+Wrapped _readWrapped(In i) => (sent: i.bytes(), secret: i.bytes());
 
 /// Finds `query` in rows whose texts are folded as it is, `words` being its words. No more than `limit`; 0 for
 /// all.
@@ -384,28 +475,38 @@ Future<Waveform> voiceWav({required String raw, required int rate, required int 
       o.text(wav);
     }, (i) => _readWaveform(i));
 
-/// The SHA-256 of `bytes`, in hex.
-String sha256(Uint8List bytes) => _door.call(20, (o) => o.bytes(bytes), (i) => i.text());
-
 /// Goes on from `after` with `bytes`, of a file that comes a piece at a time; its last piece ends it.
-Checksum checksumOf({Checksum? after, required Uint8List bytes, required bool last}) => _door.call(21, (o) {
+Checksum checksumOf({Checksum? after, required Uint8List bytes, required bool last}) => _door.call(20, (o) {
       o.maybe(after, (v) => _putChecksum(o, v));
       o.bytes(bytes);
       o.flag(last);
     }, (i) => _readChecksum(i));
 
+/// Bytes made smaller, as gzip has them.
+Uint8List gzip(Uint8List bytes) => _door.call(21, (o) => o.bytes(bytes), (i) => i.bytes());
+
+/// What `gzip` packed; none for what is not that, whole.
+Uint8List? gunzip(Uint8List packed) => _door.call(22, (o) => o.bytes(packed), (i) => i.maybe(() => i.bytes()));
+
 /// Seals `count` chunks of the file at `path`, from `first` on, or as many as there are. None where it has
 /// become shorter than it was said to be.
-Future<SealedPiece?> sealPiece({required SealedFile file, required String path, required int first, required int count}) => _door.ask(22, (o) {
+Future<SealedPiece?> sealPiece({required SealedFile file, required String path, required int first, required int count}) => _door.ask(23, (o) {
       _putSealedFile(o, file);
       o.text(path);
       o.u32(first);
       o.u32(count);
     }, (i) => i.maybe(() => _readSealedPiece(i)));
 
+/// Seals the chunks in `plain`, which begins with the `first` and ends where one does.
+Future<Uint8List> sealChunks({required SealedFile file, required int first, required Uint8List plain}) => _door.ask(24, (o) {
+      _putSealedFile(o, file);
+      o.u32(first);
+      o.bytes(plain);
+    }, (i) => i.bytes());
+
 /// Opens the sealed chunks in `sealed`, which begins with the `first`. None where one was changed, moved, cut
 /// short or sealed with another key.
-Future<Uint8List?> openPiece({required SealedFile file, required int first, required Uint8List sealed}) => _door.ask(23, (o) {
+Future<Uint8List?> openChunks({required SealedFile file, required int first, required Uint8List sealed}) => _door.ask(25, (o) {
       _putSealedFile(o, file);
       o.u32(first);
       o.bytes(sealed);
@@ -414,26 +515,262 @@ Future<Uint8List?> openPiece({required SealedFile file, required int first, requ
 /// Reads at most `most` bytes more of the file at `path` into its checksum, from where `after` left off (none
 /// at its start). A large file is asked for in parts, so that it can be told how far it is and never keeps a
 /// thread from the rest for long.
-Future<Checksum> checksum({required String path, Checksum? after, required int most}) => _door.ask(24, (o) {
+Future<Checksum> checksum({required String path, Checksum? after, required int most}) => _door.ask(26, (o) {
       o.text(path);
       o.maybe(after, (v) => _putChecksum(o, v));
       o.i64(most);
     }, (i) => _readChecksum(i));
 
+/// A new private key.
+Uint8List newKey() => _door.call(27, (o) {}, (i) => i.bytes());
+
+/// Whether 32 bytes are a private key, as all but one in 2^32 are.
+bool keyFits(Uint8List own) => _door.call(28, (o) => o.bytes(own), (i) => i.flag());
+
+/// The public key of a private one; none for 32 bytes that are no private key, as one in 2^32 is.
+Uint8List? publicKey(Uint8List own) => _door.call(29, (o) => o.bytes(own), (i) => i.maybe(() => i.bytes()));
+
+/// The whole point a public key stands for: 4, then x and y, 65 bytes. None for one that is no public key.
+Uint8List? publicPoint(Uint8List key) => _door.call(30, (o) => o.bytes(key), (i) => i.maybe(() => i.bytes()));
+
+/// What the holders of two keys both arrive at: the x of one's private times the other's public. Never a key
+/// by itself, always through `hkdf` first. None for a peer that is no public key.
+Uint8List? agree(Uint8List own, Uint8List peer) => _door.call(31, (o) {
+      o.bytes(own);
+      o.bytes(peer);
+    }, (i) => i.maybe(() => i.bytes()));
+
+/// The key two people share for their conversation, by the private key of one and the public key of the other.
+/// None for a peer that is no public key.
+Uint8List? conversationKey(Uint8List own, Uint8List peer) => _door.call(32, (o) {
+      o.bytes(own);
+      o.bytes(peer);
+    }, (i) => i.maybe(() => i.bytes()));
+
+/// A signature over `message`, the same each time.
+Uint8List? sign(Uint8List own, Uint8List message) => _door.call(33, (o) {
+      o.bytes(own);
+      o.bytes(message);
+    }, (i) => i.maybe(() => i.bytes()));
+
+/// Whether `signature` is over `message` by the holder of `by`: a public key, or the whole point of one.
+bool verify({required Uint8List by, required Uint8List message, required Uint8List signature}) => _door.call(34, (o) {
+      o.bytes(by);
+      o.bytes(message);
+      o.bytes(signature);
+    }, (i) => i.flag());
+
+/// `verify`, for many.
+Future<List<bool>> verifyAll(List<Signed> signed) => _door.ask(35, (o) => o.list(signed, (v) => _putSigned(o, v)), (i) => i.list(() => i.flag()));
+
 /// The key for what goes by a route between this device, whose private key is `own`, and each of `peers`, by
-/// their compressed public keys. None for one that is no public key.
-Future<List<Uint8List?>> routeKeys(Uint8List own, List<Uint8List> peers) => _door.ask(25, (o) {
+/// their public keys. None for one that is no public key.
+Future<List<Uint8List?>> routeKeys(Uint8List own, List<Uint8List> peers) => _door.ask(36, (o) {
       o.bytes(own);
       o.list(peers, (v) => o.bytes(v));
     }, (i) => i.list(() => i.maybe(() => i.bytes())));
 
+/// `clear` from one name to another (16 bytes each), who share the key `pair`, for each of `readers`. It is
+/// post-quantum where all of them have an ML-KEM key here, `bound` in the way older builds can't read. None
+/// where a key is none.
+Uint8List? packetSeal({required Uint8List from, required Uint8List to, required Uint8List pair, required Uint8List clear, required List<Reader> readers, required bool bound}) => _door.call(37, (o) {
+      o.bytes(from);
+      o.bytes(to);
+      o.bytes(pair);
+      o.bytes(clear);
+      o.list(readers, (v) => _putReader(o, v));
+      o.flag(bound);
+    }, (i) => i.maybe(() => i.bytes()));
+
+/// What was said in a packet, to the holder of the private key `own` and the seed of an ML-KEM key, which are
+/// those its entry for `device` names. None where anything does not fit.
+Uint8List? packetOpen({required Uint8List from, required Uint8List to, required Uint8List pair, required Uint8List packet, required Uint8List device, required Uint8List own, Uint8List? seed}) => _door.call(38, (o) {
+      o.bytes(from);
+      o.bytes(to);
+      o.bytes(pair);
+      o.bytes(packet);
+      o.bytes(device);
+      o.bytes(own);
+      o.maybe(seed, (v) => o.bytes(v));
+    }, (i) => i.maybe(() => i.bytes()));
+
+/// A packet's outside; none for what is no packet, or of a scheme from after this build.
+Outside? packetOutside(Uint8List packet) => _door.call(39, (o) => o.bytes(packet), (i) => i.maybe(() => _readOutside(i)));
+
+/// SHA-256: 32 bytes.
+Uint8List sha256(Uint8List bytes) => _door.call(40, (o) => o.bytes(bytes), (i) => i.bytes());
+
+/// Keccak-256, as Ethereum has it: not the SHA-3 it became.
+Uint8List keccak256(Uint8List bytes) => _door.call(41, (o) => o.bytes(bytes), (i) => i.bytes());
+
+/// HMAC-SHA256: 32 bytes.
+Uint8List hmac(Uint8List key, Uint8List bytes) => _door.call(42, (o) {
+      o.bytes(key);
+      o.bytes(bytes);
+    }, (i) => i.bytes());
+
+/// HKDF-SHA256 (RFC 5869): `length` bytes for one purpose, `info`, out of a secret that is no key yet.
+Uint8List hkdf({required Uint8List secret, required Uint8List salt, required Uint8List info, required int length}) => _door.call(43, (o) {
+      o.bytes(secret);
+      o.bytes(salt);
+      o.bytes(info);
+      o.u32(length);
+    }, (i) => i.bytes());
+
+/// Random bytes for a key, a name or a salt.
+Uint8List randomBytes(int count) => _door.call(44, (o) => o.u32(count), (i) => i.bytes());
+
+/// `clear` sealed with AES-256-GCM and bound to some words, which have to be said again to open it: a nonce of
+/// 12 random bytes, what was sealed, and a tag of 16.
+Uint8List seal({required Uint8List key, required Uint8List bound, required Uint8List clear}) => _door.call(45, (o) {
+      o.bytes(key);
+      o.bytes(bound);
+      o.bytes(clear);
+    }, (i) => i.bytes());
+
+/// What `seal` sealed; none where any of it is not what it was sealed with.
+Uint8List? unseal({required Uint8List key, required Uint8List bound, required Uint8List sealed}) => _door.call(46, (o) {
+      o.bytes(key);
+      o.bytes(bound);
+      o.bytes(sealed);
+    }, (i) => i.maybe(() => i.bytes()));
+
+/// `seal` for the two ends that count a nonce of their own and so need not send it. It must never be the same
+/// twice for one key.
+Uint8List sealAt({required Uint8List key, required Uint8List nonce, required Uint8List bound, required Uint8List clear}) => _door.call(47, (o) {
+      o.bytes(key);
+      o.bytes(nonce);
+      o.bytes(bound);
+      o.bytes(clear);
+    }, (i) => i.bytes());
+
+Uint8List? unsealAt({required Uint8List key, required Uint8List nonce, required Uint8List bound, required Uint8List sealed}) => _door.call(48, (o) {
+      o.bytes(key);
+      o.bytes(nonce);
+      o.bytes(bound);
+      o.bytes(sealed);
+    }, (i) => i.maybe(() => i.bytes()));
+
+/// `seal_at`, with ChaCha20-Poly1305 (RFC 8439).
+Uint8List chachaSeal({required Uint8List key, required Uint8List nonce, required Uint8List bound, required Uint8List clear}) => _door.call(49, (o) {
+      o.bytes(key);
+      o.bytes(nonce);
+      o.bytes(bound);
+      o.bytes(clear);
+    }, (i) => i.bytes());
+
+Uint8List? chachaUnseal({required Uint8List key, required Uint8List nonce, required Uint8List bound, required Uint8List sealed}) => _door.call(50, (o) {
+      o.bytes(key);
+      o.bytes(nonce);
+      o.bytes(bound);
+      o.bytes(sealed);
+    }, (i) => i.maybe(() => i.bytes()));
+
+/// `sha256`, for what is large.
+Future<Uint8List> sha256Large(Uint8List bytes) => _door.ask(51, (o) => o.bytes(bytes), (i) => i.bytes());
+
+/// `unseal`, for many; none for one there is none of, too.
+Future<List<Uint8List?>> unsealAll(List<Sealed?> all) => _door.ask(52, (o) => o.list(all, (v) => o.maybe(v, (v) => _putSealed(o, v))), (i) => i.list(() => i.maybe(() => i.bytes())));
+
+/// The seed of an account's recovery words, written with one space between them (BIP-39): 64 bytes.
+Uint8List wordsSeed(String words, String passphrase) => _door.call(53, (o) {
+      o.text(words);
+      o.text(passphrase);
+    }, (i) => i.bytes());
+
+/// PBKDF2 with HMAC-SHA256: a key of 32 bytes.
+Future<Uint8List> pbkdf2({required Uint8List words, required Uint8List salt, required int rounds}) => _door.ask(54, (o) {
+      o.bytes(words);
+      o.bytes(salt);
+      o.u32(rounds);
+    }, (i) => i.bytes());
+
+/// Argon2id (RFC 9106): a key of 32 bytes, in `memory` KiB gone over `passes` times.
+Future<Uint8List> argon2id({required Uint8List password, required Uint8List salt, required int memory, required int passes, required int lanes}) => _door.ask(55, (o) {
+      o.bytes(password);
+      o.bytes(salt);
+      o.u32(memory);
+      o.u32(passes);
+      o.u32(lanes);
+    }, (i) => i.bytes());
+
+/// scrypt (RFC 7914) in blocks of 8: a key of 32 bytes, at a cost of 2 to the `cost`.
+Future<Uint8List> scrypt({required Uint8List password, required Uint8List salt, required int cost}) => _door.ask(56, (o) {
+      o.bytes(password);
+      o.bytes(salt);
+      o.u8(cost);
+    }, (i) => i.bytes());
+
+/// The private key at the end of `path` from a seed (BIP-32). None where a step comes to no key, as one in
+/// 2^127 does.
+Uint8List? chainKey(Uint8List seed, List<int> path) => _door.call(57, (o) {
+      o.bytes(seed);
+      o.u32s(path);
+    }, (i) => i.maybe(() => i.bytes()));
+
+/// The public key of a private one.
+Uint8List? chainPublic(Uint8List own) => _door.call(58, (o) => o.bytes(own), (i) => i.maybe(() => i.bytes()));
+
+/// A signature over `hash`, the same each time, with the lower s of the two there are, as chains ask.
+Uint8List? chainSign(Uint8List own, Uint8List hash) => _door.call(59, (o) {
+      o.bytes(own);
+      o.bytes(hash);
+    }, (i) => i.maybe(() => i.bytes()));
+
+/// Whose signature over `hash` it is: their public key. The last byte may be 0 or 1 too.
+Uint8List? chainSigner(Uint8List hash, Uint8List signature) => _door.call(60, (o) {
+      o.bytes(hash);
+      o.bytes(signature);
+    }, (i) => i.maybe(() => i.bytes()));
+
+/// The public key of a private one, by its seed: 1,184 bytes.
+Uint8List kemPublic(Uint8List seed) => _door.call(61, (o) => o.bytes(seed), (i) => i.bytes());
+
+/// Whether it is a public key: of the right length, and each number in it below the most there is.
+bool kemFits(Uint8List key) => _door.call(62, (o) => o.bytes(key), (i) => i.flag());
+
+/// A new secret for the holder of `key`. None for what is no such key.
+Wrapped? kemWrap(Uint8List key) => _door.call(63, (o) => o.bytes(key), (i) => i.maybe(() => _readWrapped(i)));
+
+/// The secret `sent` tells of. One that was changed on the way comes to another secret, and nothing says so.
+/// None for what is not as long as one.
+Uint8List? kemUnwrap(Uint8List seed, Uint8List sent) => _door.call(64, (o) {
+      o.bytes(seed);
+      o.bytes(sent);
+    }, (i) => i.maybe(() => i.bytes()));
+
+/// `key` for one inbox, from someone who has `circle` too. None where a key of the inbox's is none.
+Boxed? boxFor({required Uint8List circle, required Uint8List key, required Inbox inbox}) => _door.call(65, (o) {
+      o.bytes(circle);
+      o.bytes(key);
+      _putInbox(o, inbox);
+    }, (i) => i.maybe(() => _readBoxed(i)));
+
+/// What is in a box, to the holder of the inbox's private key `own` and the seed of its ML-KEM key.
+Uint8List? unbox({required Uint8List circle, required String about, required Uint8List own, Uint8List? seed, required Uint8List once, Uint8List? sent, required Uint8List sealed}) => _door.call(66, (o) {
+      o.bytes(circle);
+      o.text(about);
+      o.bytes(own);
+      o.maybe(seed, (v) => o.bytes(v));
+      o.bytes(once);
+      o.maybe(sent, (v) => o.bytes(v));
+      o.bytes(sealed);
+    }, (i) => i.maybe(() => i.bytes()));
+
+/// `box_for`, for each of many.
+Future<List<Boxed?>> boxAll({required Uint8List circle, required Uint8List key, required List<Inbox> inboxes}) => _door.ask(67, (o) {
+      o.bytes(circle);
+      o.bytes(key);
+      o.list(inboxes, (v) => _putInbox(o, v));
+    }, (i) => i.list(() => i.maybe(() => _readBoxed(i))));
+
 /// Writes to a new file at `out` the pieces of `map` that are in the packages at `bases`. Says of each piece
 /// whether it is there: 1, or 0.
-Future<Uint8List> stageUpdate({required Uint8List map, required String out, required List<String> bases}) => _door.ask(26, (o) {
+Future<Uint8List> stageUpdate({required Uint8List map, required String out, required List<String> bases}) => _door.ask(68, (o) {
       o.bytes(map);
       o.text(out);
       o.list(bases, (v) => o.text(v));
     }, (i) => i.bytes());
 
 /// The map of the package at `path`, as a release publishes it.
-Future<Uint8List> updateMap(String path) => _door.ask(27, (o) => o.text(path), (i) => i.bytes());
+Future<Uint8List> updateMap(String path) => _door.ask(69, (o) => o.text(path), (i) => i.bytes());

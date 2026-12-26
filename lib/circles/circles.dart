@@ -28,7 +28,6 @@ import '../app_state.dart';
 import '../friends/buddies.dart';
 import '../me/me.dart';
 import 'package:uplink_crypto/crypto.dart';
-import 'package:uplink_crypto/fast_gcm.dart';
 import 'package:uplink_crypto/forward_secrecy.dart' show FsStore;
 import '../net/hub_carrier.dart';
 import '../net/move_statement.dart';

@@ -1,14 +1,15 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/wallet/wc/curve25519.dart';
 import 'package:ghost_messaging/wallet/wc/wc_crypto.dart';
 
 /// The Wallet plugin's own X25519 and Ed25519 (lib/wallet/wc/curve25519.dart), held to the RFCs' test vectors, and the
 /// sealing and the relay's token made with them (lib/wallet/wc/wc_crypto.dart).
 void main() {
-  List<int> h(String hex) => WcCrypto.unhex(hex);
-  String x(List<int> bytes) => WcCrypto.hex(bytes);
+  List<int> h(String hex) => NetCrypto.unhex(hex);
+  String x(List<int> bytes) => NetCrypto.hex(bytes);
 
   group('X25519, by RFC 7748', () {
     test('section 5.2: a scalar on a point', () {
@@ -150,7 +151,7 @@ void main() {
   });
 
   test('a pairing\'s address carries its topic, its key and when it ends', () {
-    final offer = WcPairingOffer(symKey: WcCrypto.unhex('1c9d7c9f6a3e4b5d8f0a1b2c3d4e5f60718293a4b5c6d7e8f9a0b1c2d3e4f506'), expiry: 1764000300);
+    final offer = WcPairingOffer(symKey: NetCrypto.unhex('1c9d7c9f6a3e4b5d8f0a1b2c3d4e5f60718293a4b5c6d7e8f9a0b1c2d3e4f506'), expiry: 1764000300);
     final uri = Uri.parse(offer.uri);
     expect(uri.scheme, 'wc');
     expect(uri.path, '${offer.topic}@2');
@@ -175,7 +176,7 @@ List<int> _hmac(List<int> key, List<int> message) {
   return _sha256([for (final b in block) b ^ 0x5c, ...inner]);
 }
 
-List<int> _sha256(List<int> bytes) => WcCrypto.unhex(WcCrypto.topicOf(bytes));
+List<int> _sha256(List<int> bytes) => NetCrypto.unhex(WcCrypto.topicOf(bytes));
 
 /// Bitcoin's base 58, read back: the test's own, apart from the one it checks.
 List<int> _unbase58(String text) {

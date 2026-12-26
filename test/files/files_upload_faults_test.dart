@@ -5,10 +5,11 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/files/files_store.dart';
 import 'package:uplink_crypto/crypto.dart' show NetCrypto, NetKeys;
-import 'package:uplink_crypto/file_seal.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/files/chat_uploads.dart' show OutgoingFile;
 import 'package:ghost_messaging/voice/voice.dart' show VoiceChannel;
+
+import '../support/chunk_seal.dart';
 
 /// A relay that takes uploads, and answers [odd] of its own requests with something no relay says.
 class _Relay {
@@ -95,7 +96,7 @@ void main() {
       relay.odd = null;
       for (final again in [f, after]) {
         final got = await send(again);
-        final plain = FileSeal.openRun(OpenRun(key: got.key, prefix: got.prefix, fileId: got.id, size: got.size, first: 0, sealed: relay.blobs[got.id]!.toBytes()));
+        final plain = openRun(key: got.key, prefix: got.prefix, fileId: got.id, size: got.size, first: 0, sealed: relay.blobs[got.id]!.toBytes());
         expect(plain, orderedEquals(File(again.path).readAsBytesSync()));
       }
     });

@@ -24,6 +24,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_crypto/crypto.dart';
 
 import '../friends/friends.dart';
 import '../net/hub_link.dart';
@@ -236,7 +237,7 @@ class Wallet extends ChangeNotifier {
     List<int>? seed;
     try {
       final s = j?['seed'];
-      if (s is String && s.length == 64) seed = WcCrypto.unhex(s);
+      if (s is String && s.length == 64) seed = NetCrypto.unhex(s);
     } catch (_) {}
     final fresh = seed == null;
     seed ??= WcCrypto.randomBytes(32);
@@ -275,7 +276,7 @@ class Wallet extends ChangeNotifier {
 
   Future<void> _save() async {
     try {
-      await _vault.write(jsonEncode({'seed': WcCrypto.hex(_seed), 'session': ?session?.toJson(), if (_pending.isNotEmpty) 'pending': [for (final p in _pending.values) p.toJson()], if (_preferOwn) 'own': true}));
+      await _vault.write(jsonEncode({'seed': NetCrypto.hex(_seed), 'session': ?session?.toJson(), if (_pending.isNotEmpty) 'pending': [for (final p in _pending.values) p.toJson()], if (_preferOwn) 'own': true}));
     } catch (_) {
       // A vault that can't be written keeps nothing: the wallet is connected until the app closes.
     }
@@ -349,7 +350,7 @@ class Wallet extends ChangeNotifier {
     try {
       words = await (_words ?? () => Account.instance.walletWords())();
     } catch (_) {}
-    final made = words == null ? null : await OwnWallet.fromWords(words);
+    final made = words == null ? null : OwnWallet.fromWords(words);
     if (read != _ownReads) {
       made?.forget();
       return;
@@ -701,7 +702,7 @@ class Wallet extends ChangeNotifier {
     _asked = id;
     notifyListeners();
     try {
-      final result = await client.request(chain: chain.caip, method: method, params: ['0x${WcCrypto.hex(bytes)}', address], id: id);
+      final result = await client.request(chain: chain.caip, method: method, params: ['0x${NetCrypto.hex(bytes)}', address], id: id);
       final signature = result is String && RegExp(r'^0x[0-9a-fA-F]{130}$').hasMatch(result) ? result.toLowerCase() : null;
       if (signature == null) throw const WalletError('Your wallet answered, but not with a signature. Try again.');
       return WalletSignature(chain: chain, address: address, signature: signature);

@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:pointycastle/export.dart' show SHA256Digest;
+import 'package:uplink_crypto/crypto.dart';
 
 /// Profile pictures of people on Uplink, by their id on the hub: a friend's comes with their profile; someone in a
 /// space says only their picture's [hashOf] when they come in, and the picture itself is asked of them when someone
@@ -51,8 +51,7 @@ class ProfilePictures extends ChangeNotifier {
   static String hashOf(String picture) {
     if (picture.isEmpty) return '';
     hashesMade++;
-    final d = SHA256Digest().process(Uint8List.fromList(utf8.encode(picture)));
-    return [for (final b in d.take(6)) b.toRadixString(16).padLeft(2, '0')].join();
+    return NetCrypto.hex(NetCrypto.sha256(utf8.encode(picture)).sublist(0, 6));
   }
 
   /// [hashOf] this person's own [picture], which a space's greeting carries: the same picture is said in every room

@@ -1,15 +1,18 @@
 //! Files: their checksums, and those of a Files space sealed and opened. A file is sealed in chunks, each with
 //! AES-256-GCM, so that it can go up and come down a piece at a time and be read from the middle. A chunk's nonce is the
 //! file's own eight bytes and its number; it is bound to the file, its number and whether it is the last, so none can be
-//! moved or left out. (packages/uplink_crypto/lib/file_seal.dart says the same for a browser, whose own AES is quicker.)
+//! moved or left out.
 use crate::calls::Refusal;
 use crate::{calls, wire};
 use aes_gcm::aead::AeadInOut;
 use aes_gcm::{Aes256Gcm, KeyInit};
+use flate2::Compression;
+use flate2::read::GzDecoder;
+use flate2::write::GzEncoder;
 use sha2::digest::common::hazmat::{SerializableState, SerializedState};
 use sha2::{Digest, Sha256};
 use std::fs::File;
-use std::io::{ErrorKind, Read, Seek, SeekFrom};
+use std::io::{ErrorKind, Read, Seek, SeekFrom, Write};
 use std::ops::Range;
 
 const TAG: usize = 16;
@@ -45,16 +48,22 @@ wire! {
 
 calls! {
     now {
-        /// The SHA-256 of `bytes`, in hex.
-        pub fn sha256(bytes: &[u8]) -> String {
-            hex(&Sha256::digest(bytes))
-        }
-
         /// Goes on from `after` with `bytes`, of a file that comes a piece at a time; its last piece ends it.
         pub fn checksum_of(after: Option<Checksum>, bytes: &[u8], last: bool) -> Checksum {
             let (mut sum, read) = begun(after);
             sum.update(bytes);
             so_far(sum, read + bytes.len() as i64, last)
+        }
+        /// Bytes made smaller, as gzip has them.
+        pub fn gzip(bytes: &[u8]) -> Vec<u8> {
+            let mut packed = GzEncoder::new(Vec::new(), Compression::default());
+            packed.write_all(bytes).and_then(|()| packed.finish()).expect("room in memory")
+        }
+        /// What `gzip` packed; none for what is not that, whole.
+        pub fn gunzip(packed: &[u8]) -> Option<Vec<u8>> {
+            let mut bytes = Vec::new();
+            GzDecoder::new(packed).read_to_end(&mut bytes).ok()?;
+            Some(bytes)
         }
     }
     aside {
@@ -73,12 +82,17 @@ calls! {
                 read => read?,
             }
             let bytes = file.sealed(&chunks, &plain);
-            Ok(Some(SealedPiece { sha: sha256(&bytes), bytes }))
+            Ok(Some(SealedPiece { sha: hex(&Sha256::digest(&bytes)), bytes }))
+        }
+
+        /// Seals the chunks in `plain`, which begins with the `first` and ends where one does.
+        pub fn seal_chunks(file: SealedFile, first: u32, plain: &[u8]) -> Vec<u8> {
+            file.sealed(&file.chunks(first, plain.len(), 0).expect("whole chunks the file has"), plain)
         }
 
         /// Opens the sealed chunks in `sealed`, which begins with the `first`. None where one was changed, moved, cut
         /// short or sealed with another key.
-        pub fn open_piece(file: SealedFile, first: u32, sealed: &[u8]) -> Option<Vec<u8>> {
+        pub fn open_chunks(file: SealedFile, first: u32, sealed: &[u8]) -> Option<Vec<u8>> {
             file.opened(first, sealed)
         }
 
@@ -196,7 +210,7 @@ pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().flat_map(|b| [b >> 4, b & 15]).map(|n| DIGITS[n as usize] as char).collect()
 }
 
-fn unhex(text: &str) -> Option<Vec<u8>> {
+pub(crate) fn unhex(text: &str) -> Option<Vec<u8>> {
     let digit = |c: u8| (c as char).to_digit(16).map(|n| n as u8);
     let (pairs, rest) = text.as_bytes().as_chunks::<2>();
     rest.is_empty().then_some(())?;
@@ -206,6 +220,10 @@ fn unhex(text: &str) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn sum(bytes: &[u8]) -> String {
+        hex(&Sha256::digest(bytes))
+    }
 
     fn here(name: &str) -> std::path::PathBuf {
         std::env::temp_dir().join(format!("uplink-core-{name}-{}", std::process::id()))
@@ -225,13 +243,23 @@ mod tests {
                 last = part.read;
                 part = checksum(name, Some(part), most.max(50_000)).unwrap();
             }
-            assert_eq!((part.sha.unwrap(), part.read), (sha256(&bytes), 300_000));
+            assert_eq!((part.sha.unwrap(), part.read), (sum(&bytes), 300_000));
         }
         let some = checksum_of(None, &bytes[..70], false);
-        assert_eq!(checksum_of(Some(some), &bytes[70..], true).sha.unwrap(), sha256(&bytes));
+        assert_eq!(checksum_of(Some(some), &bytes[70..], true).sha.unwrap(), sum(&bytes));
         std::fs::remove_file(&path).unwrap();
         assert!(checksum(name, None, 1).is_err());
-        assert_eq!(sha256(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        assert_eq!(sum(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    }
+
+    #[test]
+    fn what_was_packed_comes_back_whole_or_not_at_all() {
+        for bytes in [&b""[..], b"the same, the same, the same, the same"] {
+            assert_eq!(gunzip(&gzip(bytes)).as_deref(), Some(bytes));
+        }
+        let packed = gzip(&[7; 5000]);
+        assert!(packed.len() < 100);
+        assert_eq!([gunzip(&packed[..packed.len() - 1]), gunzip(&packed[1..]), gunzip(b"plain")], [None, None, None]);
     }
 
     const FILE: SealedFile = SealedFile { key: &[7; 32], prefix: &[1, 2, 3, 4, 5, 6, 7, 8], id: "00ff10", size: 2500, chunk: 1000 };
@@ -251,12 +279,13 @@ mod tests {
         let name = path.to_str().unwrap();
         let piece = |first, count| seal_piece(FILE, name, first, count).unwrap().unwrap();
         let all = piece(0, 9);
-        assert_eq!((all.bytes.len(), &all.sha), (2500 + 3 * TAG, &sha256(&all.bytes)));
+        assert_eq!((all.bytes.len(), &all.sha), (2500 + 3 * TAG, &sum(&all.bytes)));
         assert_eq!([piece(0, 1).bytes, piece(1, 2).bytes].concat(), all.bytes);
-        assert_eq!(open_piece(FILE, 0, &all.bytes).unwrap(), plain);
-        assert_eq!(open_piece(FILE, 2, &all.bytes[2 * 1016..]).unwrap(), plain[2000..]);
-        assert_eq!(open_piece(FILE, 0, &all.bytes[..1016]).unwrap(), plain[..1000]);
-        assert_eq!(open_piece(FILE, 0, b"").unwrap(), b"");
+        assert_eq!([seal_chunks(FILE, 0, &plain[..1000]), seal_chunks(FILE, 1, &plain[1000..])].concat(), all.bytes);
+        assert_eq!(open_chunks(FILE, 0, &all.bytes).unwrap(), plain);
+        assert_eq!(open_chunks(FILE, 2, &all.bytes[2 * 1016..]).unwrap(), plain[2000..]);
+        assert_eq!(open_chunks(FILE, 0, &all.bytes[..1016]).unwrap(), plain[..1000]);
+        assert_eq!(open_chunks(FILE, 0, b"").unwrap(), b"");
         for (file, first, sealed) in [
             (FILE, 1, &all.bytes[..]),
             (FILE, 0, &all.bytes[..1017]),
@@ -271,17 +300,17 @@ mod tests {
             (SealedFile { key: &[7; 31], ..FILE }, 0, &all.bytes),
             (SealedFile { prefix: &[1], ..FILE }, 0, &all.bytes),
         ] {
-            assert_eq!(open_piece(file.clone(), first, sealed), None, "{file:?} from {first}");
+            assert_eq!(open_chunks(file.clone(), first, sealed), None, "{file:?} from {first}");
         }
         let mut changed = all.bytes;
         changed[1500] ^= 1;
-        assert_eq!(open_piece(FILE, 0, &changed), None);
+        assert_eq!(open_chunks(FILE, 0, &changed), None);
         // It was longer when it was added.
         assert_eq!(seal_piece(SealedFile { size: 2501, ..FILE }, name, 2, 1).unwrap(), None);
         std::fs::write(&path, b"").unwrap();
         let empty = SealedFile { size: 0, ..FILE };
         let sealed = seal_piece(empty.clone(), name, 0, 1).unwrap().unwrap().bytes;
-        assert_eq!((sealed.len(), open_piece(empty, 0, &sealed).unwrap().len()), (TAG, 0));
+        assert_eq!((sealed.len(), open_chunks(empty, 0, &sealed).unwrap().len()), (TAG, 0));
         std::fs::remove_file(&path).unwrap();
     }
 }

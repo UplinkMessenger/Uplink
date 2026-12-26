@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
+import 'package:uplink_crypto/crypto.dart' show NetCrypto;
 
 void main() {
   setUpAll(() => core.debugCoreInline = false);
@@ -42,9 +43,9 @@ void main() {
       final file = (key: Uint8List(32), prefix: Uint8List(8), id: 'ff', size: size, chunk: 4 << 20);
       final sealed = (await core.sealPiece(file: file, path: path, first: 0, count: 1))!;
       expect(sealed.bytes.length, size + 16);
-      expect(sealed.sha, core.sha256(sealed.bytes));
-      expect(await core.openPiece(file: file, first: 0, sealed: sealed.bytes), plain);
-      expect(await core.openPiece(file: file, first: 1, sealed: sealed.bytes), isNull);
+      expect(sealed.sha, NetCrypto.hex(core.sha256(sealed.bytes)));
+      expect(await core.openChunks(file: file, first: 0, sealed: sealed.bytes), plain);
+      expect(await core.openChunks(file: file, first: 1, sealed: sealed.bytes), isNull);
     }
   });
 
@@ -53,7 +54,7 @@ void main() {
       () => core.historyPage(page: Uint8List.fromList('no page'.codeUnits), inflated: 0, take: 1),
       throwsA(isA<core.CoreFault>().having((fault) => fault.where, 'where', startsWith('src/history/mod.rs:'))),
     );
-    expect(core.sha256(Uint8List(0)), startsWith('e3b0c442'));
+    expect(core.sha256(Uint8List(0)).take(4), [0xe3, 0xb0, 0xc4, 0x42]);
   });
 
   test('many asked at once are each answered with their own', () async {
@@ -61,7 +62,7 @@ void main() {
     addTearDown(() => folder.delete(recursive: true));
     final files = [for (var i = 0; i < 40; i++) File('${folder.path}/$i')..writeAsStringSync('$i' * (i * 999))];
     final said = await Future.wait([for (final file in files) core.checksum(path: file.path, most: 1 << 30)]);
-    expect([for (final one in said) one.sha], [for (final file in files) core.sha256(file.readAsBytesSync())]);
+    expect([for (final one in said) one.sha], [for (final file in files) NetCrypto.hex(core.sha256(file.readAsBytesSync()))]);
   });
 
   test('a file that is not there is refused without its name', () async {
@@ -78,7 +79,7 @@ void main() {
       return (await core.routeKeys(mine, [Uint8List(33)]), core.sha256(Uint8List(0)));
     });
     expect(said.$1, [null]);
-    expect(said.$2, startsWith('e3b0c442'));
+    expect(said.$2.take(4), [0xe3, 0xb0, 0xc4, 0x42]);
   });
 
   testWidgets('a widget test is answered in place', (t) async {

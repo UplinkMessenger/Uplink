@@ -64,19 +64,6 @@ class StandInFetch {
 }
 
 void main() {
-  test('FileSeal.runChunks walks a run as sealRun and openRun always did: every chunk, the last marked, short refused', () {
-    const size = 2500, chunk = 1000;
-    final plain = [for (final c in FileSeal.runChunks(size: size, first: 0, length: size, chunkSize: chunk, sealed: false)) (c.index, c.last, c.start, c.end)];
-    expect(plain, [(0, false, 0, 1000), (1, false, 1000, 2000), (2, true, 2000, 2500)]);
-    final sealed = [for (final c in FileSeal.runChunks(size: size, first: 1, length: FileSeal.sealedSize(size, chunkSize: chunk) - 1016, chunkSize: chunk, sealed: true)) (c.index, c.last, c.start, c.end)];
-    expect(sealed, [(1, false, 0, 1016), (2, true, 1016, 1532)]);
-    // Sealed bytes that stop inside a chunk: that chunk has no end, and opening says no.
-    expect(FileSeal.runChunks(size: size, first: 0, length: 1500, chunkSize: chunk, sealed: true).last.end, -1);
-    expect(() => FileSeal.runChunks(size: size, first: 0, length: 1500, chunkSize: chunk, sealed: false).toList(), throwsArgumentError);
-    // An empty file is one empty chunk, its last.
-    expect([for (final c in FileSeal.runChunks(size: 0, first: 0, length: 0, chunkSize: chunk, sealed: false)) (c.index, c.last)], [(0, true)]);
-  });
-
   test('a fetch that throws is the relay out of reach (status 0), its words kept short; the length is never set by the page', () async {
     final sent = <Map<String, String>>[];
     final http = FetchFilesHttp((m, u, h, b) async {

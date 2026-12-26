@@ -12,7 +12,6 @@ import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/circles/invite_word.dart';
 import 'package:ghost_messaging/invites/invite_relay.dart' show InviteRelayError;
-import 'package:ghost_messaging/invites/invite_seal.dart' show inviteWorker;
 import 'package:ghost_messaging/kit/settings_kit.dart' show SettingRow;
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
@@ -41,7 +40,6 @@ void main() {
   final host = GlobalKey();
   Circle getCircle() => cs.bySeed(circle.seed)!;
   // An invite word's slow key made in place: a widget test's clock is its own, and another isolate's answer would wait on it.
-  setUpAll(() => inviteWorker = <R>(work) async => await work());
   Finder key(String text) => find.byKey(ValueKey(text));
 
   setUp(() async {

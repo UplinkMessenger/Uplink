@@ -5,6 +5,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/ui/shell/shell.dart' show pillScrolledScale;
 import 'package:ghost_messaging/ui/chat/conversations.dart' show ConversationsScreen;
 import 'package:ghost_messaging/ui/settings/feedback_screen.dart' show FeedbackScreen;
@@ -14,7 +15,6 @@ import 'package:ghost_messaging/ui/tldr/tldr_dashboard.dart' show tldrChoice;
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/art/loading_logo.dart';
 import 'package:ghost_messaging/ui/shell/nav_style.dart';
-import 'package:ghost_messaging/desktop/link/crypto.dart';
 import 'package:ghost_messaging/desktop/link/link.dart';
 import 'package:ghost_messaging/desktop/main.dart';
 import 'package:ghost_messaging/desktop/platform.dart' show computerWord;
@@ -172,7 +172,7 @@ void main() {
       final dir = Directory.systemTemp.createTempSync('uplink-resize');
       final store = DeskStore(dir, keychain: false);
       final link = PhoneLink(store: _Store(), name: 'Computer', app: '0.6.0')
-        ..phone = PairedPhone(id: 'd387c0690aec58b7', name: 'Phone', key: DeskCrypto.randomBytes(32), mode: 'both', relay: 'wss://satellite.im/relay', since: DateTime.now())
+        ..phone = PairedPhone(id: 'd387c0690aec58b7', name: 'Phone', key: NetCrypto.randomBytes(32), mode: 'both', relay: 'wss://satellite.im/relay', since: DateTime.now())
         ..shownVia = 'local';
       final calls = _Calls(link, store);
       final previous = (calls: Sms.calls, strip: MacChrome.stripEnabled, buttons: MacChrome.windowsButtons);
@@ -288,7 +288,7 @@ void main() {
 
       // Paired: the conversations, one of them open, a text waiting for the phone.
       PhoneLink paired(String? via) => fresh()
-        ..phone = PairedPhone(id: 'd387c0690aec58b7', name: 'Galaxy Z Fold8', key: DeskCrypto.randomBytes(32), mode: 'both', relay: 'wss://satellite.im/relay', since: DateTime.now().subtract(const Duration(days: 9)))
+        ..phone = PairedPhone(id: 'd387c0690aec58b7', name: 'Galaxy Z Fold8', key: NetCrypto.randomBytes(32), mode: 'both', relay: 'wss://satellite.im/relay', since: DateTime.now().subtract(const Duration(days: 9)))
         ..shownVia = via;
       await shoot('4-conversations', paired('local'), dark: dark, then: () async {
         await tester.tap(find.descendant(of: find.byType(ConversationsScreen), matching: find.text('Maya Chen')));

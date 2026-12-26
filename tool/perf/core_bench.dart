@@ -85,10 +85,33 @@ Future<void> main(List<String> args) async {
   final space = (key: noise(32), prefix: noise(8), id: 'ab', size: piece, chunk: piece);
   final sealed = (await core.sealPiece(file: space, path: path, first: 0, count: 1))!;
   await time('4 MiB of a file sealed, with its checksum', () => core.sealPiece(file: space, path: path, first: 0, count: 1));
-  await time('4 MiB of a file opened', () => core.openPiece(file: space, first: 0, sealed: sealed.bytes));
+  await time('4 MiB of a file opened', () => core.openChunks(file: space, first: 0, sealed: sealed.bytes));
   await time('4 MiB of a file, its checksum', () => core.checksum(path: path, most: piece));
-  final short = Uint8List.sublistView(bytes, 0, 300);
-  await time('300 bytes, their checksum, at once', () => core.sha256(short));
+
+  final own = core.newKey(), peer = core.publicKey(core.newKey())!, short = noise(300), long = noise(64 << 10), key = noise(32), tag = noise(16);
+  final signature = core.sign(own, short)!, by = core.publicKey(own)!;
+  await time('a new key', core.newKey);
+  await time('a key agreed on with someone', () => core.agree(own, peer));
+  await time('300 bytes signed', () => core.sign(own, short));
+  await time('a signature checked', () => core.verify(by: by, message: short, signature: signature));
+  await time('256 signatures checked', () => core.verifyAll([for (var i = 0; i < 256; i++) (by: by, message: short, signature: signature)]));
+  for (final (what, clear) in [('300 bytes', short), ('64 KiB', long)]) {
+    final sealed = core.seal(key: key, bound: tag, clear: clear);
+    await time('$what, their checksum', () => core.sha256(clear));
+    await time('$what sealed', () => core.seal(key: key, bound: tag, clear: clear));
+    await time('$what opened', () => core.unseal(key: key, bound: tag, sealed: sealed));
+  }
+  final kemSeed = noise(64), kem = core.kemPublic(kemSeed), wrapped = core.kemWrap(kem)!;
+  await time('a post-quantum key', () => core.kemPublic(kemSeed));
+  await time('a secret wrapped for it', () => core.kemWrap(kem));
+  await time('and unwrapped', () => core.kemUnwrap(kemSeed, wrapped.sent));
+  final readers = [for (var i = 0; i < 3; i++) (device: noise(16), prekey: noise(4), key: core.publicKey(core.newKey())!, kem: core.kemPublic(noise(64)))];
+  Uint8List? packet() => core.packetSeal(from: noise(16), to: noise(16), pair: key, clear: short, readers: readers, bound: true);
+  await time('a message sealed for three devices, post-quantum', packet);
+  final inboxes = [for (var i = 0; i < 1000; i++) (key: peer, kem: kem, about: 'someone')];
+  await time('a circle\'s key put in 1,000 boxes', () => core.boxAll(circle: key, key: key, inboxes: inboxes));
+  await time('the seed of twelve words', () => core.wordsSeed('legal winner thank year wave sausage worth useful legal winner thank yellow', ''));
+  await time('a password stretched, 64 MiB three times', () => core.argon2id(password: short, salt: tag, memory: 64 << 10, passes: 3, lanes: 1));
 
   final voice = file('voice', noise(48000 * 2 * 60 * 10)), wav = '${folder.path}/wav';
   await time('ten minutes of a voice, its waveform', () => core.waveform(path: voice, header: 0, step: 4800));

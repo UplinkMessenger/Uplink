@@ -3,6 +3,7 @@
 @TestOn('browser')
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -28,8 +29,30 @@ void main() {
   test('a fault in the page is told, and the next is answered', () {
     for (var i = 0; i < 3; i++) {
       expect(() => core.historyPage(page: Uint8List(9), inflated: 0, take: 1), throwsA(isA<core.CoreFault>()));
-      expect(core.sha256(Uint8List(0)), startsWith('e3b0c442'));
+      expect(core.sha256(Uint8List(0)).take(4), [0xe3, 0xb0, 0xc4, 0x42]);
     }
+  });
+
+  test('chance is the browser\'s own, in the page and in the worker', () async {
+    final own = [for (var i = 0; i < 20; i++) core.newKey()];
+    expect({for (final key in own) base64Encode(key)}, hasLength(20));
+    expect(own.every(core.keyFits), isTrue);
+    expect({for (var i = 0; i < 20; i++) base64Encode(core.randomBytes(16))}, hasLength(20));
+    final inbox = (key: core.publicKey(own.first)!, kem: core.kemPublic(core.randomBytes(64)), about: 'someone');
+    final boxes = await core.boxAll(circle: Uint8List(32), key: Uint8List(32), inboxes: [inbox, inbox]);
+    expect({for (final box in boxes) base64Encode(box!.once)}, hasLength(2));
+  });
+
+  // The account's own settings; the rest of test/vectors/argon2id.json is held in native/core/src/crypto/stretch.rs.
+  test('a password is stretched in the worker, twice over, and the page goes on meanwhile', () async {
+    var turns = 0;
+    final page = Timer.periodic(Duration.zero, (_) => turns++);
+    for (var i = 0; i < 2; i++) {
+      final key = await core.argon2id(password: utf8.encode('correct horse battery'), salt: Uint8List.fromList([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]), memory: 65536, passes: 3, lanes: 1);
+      expect(key.take(8), [144, 75, 66, 73, 45, 160, 64, 49]);
+    }
+    page.cancel();
+    expect(turns, greaterThan(10));
   });
 
   test('the worker answers each with its own, and keeps what it is told to', () async {
