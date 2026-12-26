@@ -59,47 +59,62 @@ It can begin once parts 5, 7 and 18 below are in. From then on each part adds it
 
 ## Who has what
 
-Two agents share the work, Claude and Codex, and **no file belongs to both at the same time**. What is under way right now stands in [the open pull requests into `claude/rust-core`](https://github.com/UplinkMessenger/Uplink/pulls?q=is%3Apr+is%3Aopen+base%3Aclaude%2Frust-core), so look there before you begin.
+**Since the evening of 26 December 2026 all of the building is Codex's, in several chats at once.** Claude writes the status on [the one pull request](https://github.com/UplinkMessenger/Uplink/pull/2115) and does the last round of reviews and mending. Where this section differs from the rest of the page, this section holds.
 
-- Recording the old Dart and writing the rules of a part can start before its "after" is in the branch. Switching the app can't.
-- Open your drafts with your first commit, named for the part, so that others see it is taken.
-- If your part has branches already, don't begin anew: [carry it on](#carrying-on-what-someone-else-began).
-- Stay out of the other's files. Where a caller of yours lies in one, change that line and nothing around it.
-- The tables name the folders where most of a part lies, not every file. Folders that both work in are [divided below](#folders-with-two-owners).
+1. **Write first, switch after, test at the end.** The core's side of every part is written at once: rules, engine, calls, and unit tests for what could be got wrong. That needs none of the parts under "after", since the app doesn't change. Then the app is switched to them, in the order of "after". Then one round of all tests and reviews goes over everything.
+2. **One pull request for the app: 2115.** App changes go straight onto `claude/rust-core`. Open no other pull request there.
+3. **Core changes go straight onto the core's `main`** wherever they compile. What doesn't compile yet waits on a branch of its own.
+4. **Before each push:** fetch, rebase, write `core.g.dart` anew (never merge it by hand), `cargo check --all-targets` in the core, `dart analyze lib test` in the app. Push without force. In the app, move the pin of `native/core` in the same commit that uses it. The pin only goes forward.
+5. **Until the last round, run only** the unit tests of the module you touched. No whole test folders, no release build, no clippy, no timing, no breaking of rules on purpose, no second review. `flutter test` builds the whole core with link-time optimisation and takes minutes each time, so leave it for the last round.
+6. **As many helpers at once as the chat allows,** one part each, each in a clone of its own. Writing doesn't wait for a build. All chats share one computer, so take one of four places for each heavy command: `lockf -k /tmp/uplink-build-$((RANDOM % 4)).lock cargo check --all-targets`. A clone's `target` takes 1 to 3 GB: delete the clone when its part is in.
+7. **A part is ready** when 4 is true. Say so in your chat: READY, the two commits, and TO TEST with what was not checked, the dangerous first (what 0.16.6 kept, two devices with an old and a new version, money, keys). Bring its row below up to date.
+8. A fault in security or privacy that today's app has is never named in a commit, a comment, a test or a pull request. Tell the owner in the chat.
+9. `main` of the app stays closed. Nothing is released or deployed.
+
+| Chat | Parts, in this order |
+| --- | --- |
+| **Core** | 1, 3, 11 to 17, then 37, 42, 43, 44 |
+| **Core 2** | 5, 6, 7, 8, 9 and the update's fixes, then 10 and 21 |
+| **Core 3** | 18, 19, 20, 22, 23, 24, 25 |
+| **Core 4** | 26, 27, 28, 29, 30, 31, 32 |
+| **Core 5** | 33, 34, 35, 36, 38, 39, 40, 41, 45, 46, 47, 48, 49 |
+
+No file belongs to two chats at the same time. Where a caller of yours lies in another's file, change that line and nothing around it. A chat that is done takes the next part nobody has begun, from the chat with the most left.
 
 ### In hand
 
-As of 26 December 2026. They come in one at a time, in this order. Where one has no pull request yet, this table holds.
+Half finished or further, with their branches. Those of parts 5 to 9 were begun by Claude, and nobody works on them now: Core 2 takes them over whole.
+
+- They were written beside each other, so they meet in `running.rs`, `lib.rs`, `app_core.dart` and a few more. Bring them in one at a time, in this order: 9, 7, 6, 8, 5, then the update's fixes.
+- Parts 6 and 7 both have a question named `relay_ask`, with other arguments. Call the one of part 6 `web_ask`.
 
 | | Part | In the app | In the core | Who | After | State |
 | ---: | --- | --- | --- | --- | --- | --- |
-| 1 | Plugin packs and the marketplace | `lib/plugins/pack`, `lib/market` | `packs` | Codex | | Draft [2117](https://github.com/UplinkMessenger/Uplink/pull/2117), core [1](https://github.com/UplinkMessenger/core/pull/1) |
-| 2 | Files, folder sync and Drop | `lib/files`, `lib/drop` | `shared_files` | Codex | | App switched, under review in [2116](https://github.com/UplinkMessenger/Uplink/pull/2116), core [2](https://github.com/UplinkMessenger/core/pull/2) |
-| 3 | Calls | `lib/voice` | `talk` | Codex | | Draft [2118](https://github.com/UplinkMessenger/Uplink/pull/2118), core [3](https://github.com/UplinkMessenger/core/pull/3) |
+| 1 | Plugin packs and the marketplace | `lib/plugins/pack`, `lib/market` | `packs` | Core | | [core](https://github.com/UplinkMessenger/core/tree/codex/packs), [app](https://github.com/UplinkMessenger/Uplink/tree/codex/core-packs) |
+| 2 | Files, folder sync and Drop | `lib/files`, `lib/drop` | `shared_files` | Codex | | **In the branch** |
+| 3 | Calls | `lib/voice` | `talk` | Core | | [core](https://github.com/UplinkMessenger/core/tree/codex/calls), [app](https://github.com/UplinkMessenger/Uplink/tree/codex/core-calls) |
 | 4 | The assistant | `lib/claude`, `lib/mcp_images` | `assistant` | Codex | | **In the branch** |
-| 5 | Sending from friends to the network inside the core | `lib/friends`, `lib/net` | `friends`, `people`, `net` | Claude | | Under way |
-| 6 | Money, then the app's lock, the vault and agents | `lib/wallet`, `lib/stardust`, `lib/app_lock`, `lib/vault`, `lib/agents` | `money`, `locks`, `agents` | Claude | | Money under way |
-| 7 | The account, the profile and the record its devices share | `lib/account`, `lib/me`, `lib/invites` | `account`, `sign_ins` | Claude | | Under way |
-| 8 | Other apps' chats | `lib/inbox` | `linked`, `helpers` | Claude | | Under way |
-| 9 | Search and emoji | `lib/app`, `lib/emoji`, `lib/ui/command_palette` | `search` | Claude | | Under way |
-| 10 | The list of all chats | `lib/chat`, `lib/ui/chat` | `list` | Claude | 8, 9 | Rules written |
-| 11 | Summaries, topics and the day | `lib/ai`, `lib/tldr`, `lib/topics` | `recaps` | Codex | 10, for reading all chats | Draft [2123](https://github.com/UplinkMessenger/Uplink/pull/2123), core [8](https://github.com/UplinkMessenger/core/pull/8) |
-| 12 | Work links | `lib/work`, `lib/github`, `lib/notion` | new `work` | Codex | | Draft [2121](https://github.com/UplinkMessenger/Uplink/pull/2121), core [6](https://github.com/UplinkMessenger/core/pull/6) |
-| 13 | Copying a Discord server | `lib/discord_clone` | new `clone` | Codex | | Draft [2120](https://github.com/UplinkMessenger/Uplink/pull/2120), core [5](https://github.com/UplinkMessenger/core/pull/5) |
-| 14 | Games, notes, usage counts, theme codes | `lib/games`, `lib/notes`, `lib/analytics`, `lib/appearance` | new, a file each | Codex | | Draft [2122](https://github.com/UplinkMessenger/Uplink/pull/2122), core [7](https://github.com/UplinkMessenger/core/pull/7) |
-| 15 | Help with signing in, and connection checks | `lib/inbox` | `sign_ins` | Codex | 7, 8 | Draft [2126](https://github.com/UplinkMessenger/Uplink/pull/2126), core [11](https://github.com/UplinkMessenger/core/pull/11) |
-| 16 | Playing a file while it comes down | `lib/files/file_stream.dart` | new `shared_files/stream` | Codex | 2 | Draft [2124](https://github.com/UplinkMessenger/Uplink/pull/2124), core [9](https://github.com/UplinkMessenger/core/pull/9) |
-| 17 | Shared music, recording and spoken words | `lib/voice`, `packages/uplink_voice` | `talk`, new files | Codex | 3 | Draft [2125](https://github.com/UplinkMessenger/Uplink/pull/2125), core [10](https://github.com/UplinkMessenger/core/pull/10) |
+| 5 | Sending from friends to the network inside the core | `lib/friends`, `lib/net` | `friends`, `people`, `net` | Core 2 | | [core](https://github.com/UplinkMessenger/core/tree/claude/wires), [app](https://github.com/UplinkMessenger/Uplink/tree/claude/core-wires): switched; some tests of `test/friends` still to follow the new stand-ins. Its base is older than the others' |
+| 6 | Money, then the app's lock, the vault and agents | `lib/wallet`, `lib/stardust`, `lib/app_lock`, `lib/vault`, `lib/agents` | `money`, `locks`, `agents` | Core 2 | | [core](https://github.com/UplinkMessenger/core/tree/claude/money), [app](https://github.com/UplinkMessenger/Uplink/tree/claude/core-money): money and passes switched, 1,500 core tests and the wallet's screens passed. The lock, the vault and agents: the core's side is written, the app isn't switched |
+| 7 | The account, the profile and the record its devices share | `lib/account`, `lib/me`, `lib/invites` | `account`, `sign_ins` | Core 2 | | [core](https://github.com/UplinkMessenger/core/tree/claude/account), [app](https://github.com/UplinkMessenger/Uplink/tree/claude/core-account): the shared record switched, 1,572 core tests passed. Signing in, devices, starting over and invites are written in the core and not switched |
+| 8 | Other apps' chats | `lib/inbox` | `linked`, `helpers` | Core 2 | | [core](https://github.com/UplinkMessenger/core/tree/claude/inbox), [app](https://github.com/UplinkMessenger/Uplink/tree/claude/core-inbox): switched, its tests being carried over |
+| 9 | Search and emoji | `lib/app`, `lib/emoji`, `lib/ui/command_palette` | `search` | Core 2 | | [core](https://github.com/UplinkMessenger/core/tree/claude/words), [app](https://github.com/UplinkMessenger/Uplink/tree/claude/core-words): switched, its tests passed. Ready to come in |
+| 10 | The list of all chats | `lib/chat`, `lib/ui/chat` | `list` | Core 2 | 8, 9 | Rules written, no call yet |
+| 11 | Summaries, topics and the day | `lib/ai`, `lib/tldr`, `lib/topics` | `recaps` | Core | 10, for reading all chats | [core](https://github.com/UplinkMessenger/core/tree/codex/recaps), [app](https://github.com/UplinkMessenger/Uplink/tree/codex/core-recaps) |
+| 12 | Work links | `lib/work`, `lib/github`, `lib/notion` | new `work` | Core | | [core](https://github.com/UplinkMessenger/core/tree/codex/work), [app](https://github.com/UplinkMessenger/Uplink/tree/codex/core-work) |
+| 13 | Copying a Discord server | `lib/discord_clone` | new `clone` | Core | | [core](https://github.com/UplinkMessenger/core/tree/codex/clone), [app](https://github.com/UplinkMessenger/Uplink/tree/codex/core-clone) |
+| 14 | Games, notes, usage counts, theme codes | `lib/games`, `lib/notes`, `lib/analytics`, `lib/appearance` | new, a file each | Core | | [core](https://github.com/UplinkMessenger/core/tree/codex/small), [app](https://github.com/UplinkMessenger/Uplink/tree/codex/core-small) |
+| 15 | Help with signing in, and connection checks | `lib/inbox` | `sign_ins` | Core | 7, 8 | [core](https://github.com/UplinkMessenger/core/tree/codex/signin), [app](https://github.com/UplinkMessenger/Uplink/tree/codex/core-signin) |
+| 16 | Playing a file while it comes down | `lib/files/file_stream.dart` | new `shared_files/stream` | Core | 2 | [core](https://github.com/UplinkMessenger/core/tree/codex/stream), [app](https://github.com/UplinkMessenger/Uplink/tree/codex/core-stream) |
+| 17 | Shared music, recording and spoken words | `lib/voice`, `packages/uplink_voice` | `talk`, new files | Core | 3 | [core](https://github.com/UplinkMessenger/core/tree/codex/media), [app](https://github.com/UplinkMessenger/Uplink/tree/codex/core-media) |
 
-Beside these, Codex is making the core's library smaller.
+**The update's fixes** ([core](https://github.com/UplinkMessenger/core/tree/claude/update), [app](https://github.com/UplinkMessenger/Uplink/tree/claude/core-update)) belong to no part: an update on a full disk, what an older version left behind, and the way back to 0.16.6. They are whole, with 1,555 core and 700 app tests passed.
+
+Beside these, Core is making the core's library smaller.
 
 ### Not begun
 
-One list for both. **Claude works down from the top, Codex up from the bottom, until they meet.** The top holds what most other parts wait for; the bottom waits for nothing of Claude's.
-
-- Finish what you have in hand first. Then take the next part from your end whose "after" is in, passing over the ones that still wait.
-- Taking a part takes its files along. Open the draft with your first commit, and say in it which files are now yours.
-- Where the next part from your end is taken already, you have met. Take the nearest one that is free, or ask what is left to finish.
+What each part holds, keeps and risks, and what reading its Dart has shown so far, stands in [the notes on the parts](rust-core-parts.md). "After" is only about switching the app.
 
 "New" is Rust that isn't there yet.
 
@@ -139,31 +154,6 @@ One list for both. **Claude works down from the top, Codex up from the bottom, u
 | 42 | App updates | `lib/desktop`, Kotlin, Swift | `update` | 1 |
 
 **Some rules stand in several places today.** One part writes each, and the others ask it: marking all as read (10), how a connection to a network stands (15), what a link or an invite opens (18), a choice's default and whether it is shared (19), sending, with the words given back where it fails (24), whether something is told and how (25), who is in a circle and with which rights (26), what a file is and what opens it (33), whether a plugin is on (34).
-
-### Folders with two owners
-
-The number behind a name is its part. This is how the files lie until somebody takes a part: whoever takes it has its files from then on, on whichever side they stand here.
-
-| Folder | Claude | Codex |
-| --- | --- | --- |
-| `lib` itself | The rest | `sms` (49) |
-| `lib/app` | `finding`, `command_search` and what part 9 adds | The rest |
-| `lib/circles` | The rest | `claude*` (39), `relay_offers` (43) |
-| `lib/desktop` and its folders | `main`, `links`, `wake_watch`, `mac_quit` (18), `notices` (25) | The rest |
-| `lib/friends` | The rest | `friend_files` (33) |
-| `lib/inbox` | The rest | `telegram_approval`, `code_on_computer`, `connection_check` (15), `sign_in_page`, `discord_oauth` (44), `discord_voice` (3, 37) |
-| `lib/plugins` | `plugin_sync`, `portable_sync` (7, 19), and `list` until part 10 is in | The rest, then `list` too (36) |
-| `lib/voice` | `hangout*`, `rooms_host`, `space_*`, `polls`, `roles`, `mention_alerts`, `message_card`, and `channels` once part 3 is in (27) | The rest |
-| `lib/ui/calls` | `hangout_screen` (24) | The rest |
-| `lib/ui/chat` | The rest | `followed_topics` (40), `link_cards`, `translated_card` (41) |
-| `lib/ui/inbox` | `inbox_ui`, `inbox_thread`, `inbox_cards` (24), `inbox_selector` (25) | The rest |
-| `lib/ui/look` | `cosmetics_picker` (28) | The rest |
-| `lib/ui/network` | The rest | `host_relay*`, `relay_host_section`, `remote_relay_ui` (43), `connecting_banner` (37) |
-| `lib/ui/shell` | The rest | `update_banner`, `required_version_gate`, `whats_new` (42) |
-| `lib/ui/spaces` | The rest | `open_space_*` (37) |
-| Kotlin | The notices (25): `Notifier`, `HubPeek`, `Reminders`, `Codes`, `Screenless`, `DartAsk`, `Bubbles` | The rest |
-
-`lib/app_core.dart`, `lib/main.dart`, and `running.rs`, `lib.rs` and `database.rs` in the core are shared by all. Each part only adds its own lines there.
 
 ## Starting
 
@@ -387,47 +377,21 @@ Also run `make check AREA=plugins`.
 
 ## Handing back
 
-Two draft pull requests a part, small enough to read:
-
-1. **The core:** `codex/<part>` into `main` of UplinkMessenger/core. Push this one first, or the app's checks can't fetch it.
-2. **The app:** `codex/core-<part>` into **`claude/rust-core`** of UplinkMessenger/Uplink, with `native/core` pinned to the last commit of the first.
-
-Commit as you go, and bring in both bases every day. They move often.
-
-```sh
-git -C native/core fetch origin && git -C native/core merge origin/main
-git fetch origin && git merge origin/claude/rust-core
-git submodule update --init -- native/bridges native/p2p native/voicefx packages services docs/plugins
-flutter pub get --enforce-lockfile
-```
+How a part comes in stands under [Who has what](#who-has-what): the core first, straight onto its `main`, then the app onto `claude/rust-core`. Never into the app's `main`. Releases and deploys are the owner's.
 
 In a conflict:
 
 - `core.g.dart`: take either side, then write it anew with the bindings command.
 - The lists in `running.rs`, `lib.rs` and `app_core.dart`: keep both sides' lines. In `TABLES` the base's entries come first, then yours.
-- `native/core` here: your own commit, after the core's merge.
+- `native/core` here: the newer commit of the core's `main`.
 
-Bring your part's row up to date here, in [How far this is](rust-core.md#how-far-this-is) and in the core's README. Claude reviews both pull requests against the old Dart, runs the whole suite and merges them, the core first.
+Bring your part's row up to date here and in [How far this is](rust-core.md#how-far-this-is). Say with READY in your chat, in a few plain sentences:
 
-**When Claude is away**, which it says in a comment on [the pull request of the whole move](https://github.com/UplinkMessenger/Uplink/pull/2115), Codex merges finished parts itself, one at a time, into `main` of the core and into `claude/rust-core` here:
-
-1. Bring in both bases, and write `core.g.dart` anew.
-2. Run every check under [Checks](#checks), on the state that is to be merged. A failure that was not there before stops it.
-3. Merge the core, move the pin to its new `main`, then merge the app.
-4. Say in the pull request what ran and what did not.
-
-Never into the app's `main`. Releases and deploys are the owner's.
-
-Write this in the app's pull request:
-
-- What is true now, in a few plain sentences.
-- What moved, what is gone (lines of `lib`, `test` and Rust, from `git diff --stat`), and what stayed in Dart and why.
+- What moved, what is gone, and what stayed in Dart and why.
 - What a person, another device or a kept file sees otherwise, and why.
-- Which callers outside the part changed, and how.
-- The tests run last, with their result lines, and what failed and why.
-- Times before and after.
-- New sentences, if any.
-- What is not done, or not sure. What would someone writing a UI in Swift still have to write?
+- TO TEST: what was not checked, the dangerous first.
+- New sentences of the app, if any.
+- What is not done. What would someone writing a UI in Swift still have to write?
 
 ### Carrying on what someone else began
 
@@ -446,15 +410,10 @@ git -C native/core switch codex/files
 
 ## A prompt to begin with
 
-Put in a part from the tables:
-
 ```text
-Read docs/development/rust-core-handoff.md in UplinkMessenger/Uplink on the branch
-claude/rust-core, all of it, and take the part "Work links". Look first whether it is
-begun, and carry on there if it is. Follow the page exactly: set up as it says, read what
-it lists before writing, put every rule of the part into the core, switch the app to it,
-delete the Dart it replaces, and run every check it names. Commit as you go, and open two
-draft pull requests with the report it asks for. When it is handed back, go on with the next
-part from the bottom of the list. Merge only as the page allows, release or deploy nothing,
-don't weaken a test, and don't touch any other part that is under way.
+Read docs/development/rust-core-handoff.md and docs/development/rust-core-parts.md in
+UplinkMessenger/Uplink on the branch claude/rust-core. You are the chat "Core 3". Take its
+parts as "Who has what" says: as many at once as you have helpers, one part each, each in a
+clone of its own. Write the core's side of all of them first, then switch the app. Follow
+that section to the letter on what to run and where to push.
 ```
