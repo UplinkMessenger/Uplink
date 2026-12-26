@@ -73,8 +73,8 @@ class FilesApi {
       // Signed over what the relay sees: the method, the path with its query, the time and the body's hash.
       final time = DateTime.now().millisecondsSinceEpoch;
       final sha = preparedHash ?? await bodySha(signBody);
-      final words = 'ghost-files v1\n$method\n$path\n$time\n$sha';
-      final sig = await signer.sign(utf8.encode(words));
+      final words = core.fileWords(method: method, path: path, time: time, sha: sha);
+      final sig = await signer.sign(words);
       headers
         ..['x-ghost-key'] = base64Encode(signer.publicKey)
         ..['x-ghost-time'] = '$time'
@@ -113,6 +113,21 @@ class FilesApi {
     final path = _path(rest);
     final headers = await _headers(method, path, signBody: sign ? (body ?? const []) : null, sayHash: sayHash, preparedHash: preparedHash);
     return _json(await _http.send(method, _url(path), headers, body));
+  }
+
+  /// A request from the running file log. Never accumulate more than it asked for.
+  Future<core.FileAnswer> request(core.FileRequest request, {UploadBody? piece}) async {
+    final path = _path(request.path);
+    final body = piece?.bytes ?? request.body;
+    final headers = await _headers(request.method, path,
+        signBody: request.method == 'GET' ? null : body ?? const [], preparedHash: await piece?.checksum, sayHash: piece != null);
+    final answer = await _http.send(request.method, _url(path), headers, body).timeout(Duration(milliseconds: request.wait));
+    final bytes = BytesBuilder(copy: false);
+    await for (final piece in answer.body.timeout(filesIdle)) {
+      if (piece.length > request.most - bytes.length) throw FilesError(0, 'Incomplete files log.');
+      bytes.add(piece);
+    }
+    return (status: answer.status, body: bytes.takeBytes(), pause: null);
   }
 
   /// Makes the space on the relay, or finds it: [owner] (the space owner's public key, hex) may remove anyone's file.

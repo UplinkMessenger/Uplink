@@ -43,7 +43,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
-import 'package:crypto/crypto.dart' as crypto;
+import 'package:uplink_core/uplink_core.dart' as core;
+import '../app_core.dart';
 import 'package:flutter/foundation.dart';
 
 import '../desktop/profile.dart' show DeskProfile;
@@ -415,13 +416,24 @@ class FolderSyncEngine {
   /// held the window still each time: the state at [state]; the files here ([_walk]) and what was left out; and of the
   /// drive's paths ([listed]) those that can't be written here ([_safe]), and those where there is something the walk
   /// left out.
-  static Future<({SyncKept kept, Map<String, ({int size, int modified})> local, SyncReport walked, Set<String> unsafe, Set<String> taken})> _read(String state, String root, List<String> listed, {required int soon, required int walkMost, required String driveName}) =>
+  static Future<({String? record, Uint8List? journal, Map<String, ({int size, int modified})> local, SyncReport walked, Set<String> taken})> _read(String state, String root, List<String> listed, {required int soon, required int walkMost, required String driveName}) =>
       runAside(() {
         final walked = SyncReport();
         final local = _walk(walked, root, soon: soon, walkMost: walkMost, driveName: driveName);
-        final unsafe = {for (final p in listed) if (!_safe(p)) p};
-        final taken = {for (final p in listed) if (!local.containsKey(p) && !unsafe.contains(p) && FileSystemEntity.typeSync(_at(root, p), followLinks: false) != FileSystemEntityType.notFound) p};
-        return (kept: SyncState.read(state), local: local, walked: walked, unsafe: unsafe, taken: taken);
+        String? record;
+        Uint8List? journal;
+        try {
+          if (File(state).existsSync()) record = File(state).readAsStringSync();
+          if (File('$state.log').existsSync()) journal = File('$state.log').readAsBytesSync();
+        } catch (_) {
+          record = null;
+        }
+        final taken = <String>{};
+        for (final path in listed) {
+          if (!_safe(path) || local.containsKey(path)) continue;
+          if (!_parents(root, path) || FileSystemEntity.typeSync(_at(root, path), followLinks: false) != FileSystemEntityType.notFound) taken.add(path);
+        }
+        return (record: record, journal: journal, local: local, walked: walked, taken: taken);
       });
 
   /// The local files, by path with forward slashes: size and modified time. One changed after [soon] is taken to be still
@@ -496,6 +508,7 @@ class FolderSyncEngine {
 
   /// Makes the folders [path] lies in, refusing where one of them is a link or a file: never written through a link.
   bool _makeParents(String path) {
+    if (FileSystemEntity.typeSync(root, followLinks: false) != FileSystemEntityType.directory) return false;
     final names = path.split('/')..removeLast();
     var at = root;
     for (final n in names) {
@@ -527,11 +540,15 @@ class FolderSyncEngine {
   /// must be no file there.
   Future<({int size, int modified})> _bring(DriveFile f, String to, {({int size, int modified})? replacing}) async {
     final from = await drive.fetch(f);
+    final relative = to.substring(root.length + 1).replaceAll(_sep, '/');
+    if (!_parents(root, relative)) throw const SyncSkip('under a link');
     final part = File('${File(to).parent.path}$_sep$partStart${now().microsecondsSinceEpoch}-${_n++}.part');
+    part.createSync(exclusive: true);
     try {
       await File(from).copy(part.path);
       if (part.lengthSync() != f.size) throw const SyncSkip('didn\'t come down whole');
       if (f.sha.isNotEmpty && (await shaOfFile(part.path)) != f.sha.toLowerCase()) throw const SyncSkip('didn\'t come down whole');
+      if (!_parents(root, relative)) throw const SyncSkip('under a link');
       final there = _stat(to);
       final type = FileSystemEntity.typeSync(to, followLinks: false);
       if (replacing == null ? type != FileSystemEntityType.notFound : (there == null || there.size != replacing.size || there.modified != replacing.modified)) {
@@ -546,49 +563,8 @@ class FolderSyncEngine {
     } finally {
       // Only ever the pass's own temporary file.
       try {
-        if (part.existsSync()) part.deleteSync();
+        if (_parents(root, relative) && part.existsSync()) part.deleteSync();
       } catch (_) {}
-    }
-  }
-
-  /// A name beside [path] not taken: "lease (from My files).pdf", then "(from My files 2)".
-  String? _beside(String path) {
-    final slash = path.lastIndexOf('/');
-    final dir = slash < 0 ? '' : path.substring(0, slash + 1), name = path.substring(slash + 1);
-    final dot = name.lastIndexOf('.');
-    final stem = dot > 0 ? name.substring(0, dot) : name, end = dot > 0 ? name.substring(dot) : '';
-    for (var n = 1; n <= 50; n++) {
-      final mark = n == 1 ? this.mark : '${this.mark.substring(0, this.mark.length - 1)} $n)';
-      final p = '$dir$stem$mark$end';
-      if (holdable('$stem$mark$end') && FileSystemEntity.typeSync(_local(p), followLinks: false) == FileSystemEntityType.notFound) return p;
-    }
-    return null;
-  }
-
-  /// A path in [binName] for [path] not taken: "Trip/plan.md", then "Trip/plan (2).md".
-  String? _binPath(String path) {
-    final slash = path.lastIndexOf('/');
-    final dir = slash < 0 ? '' : path.substring(0, slash + 1), name = path.substring(slash + 1);
-    final dot = name.lastIndexOf('.');
-    final stem = dot > 0 ? name.substring(0, dot) : name, end = dot > 0 ? name.substring(dot) : '';
-    for (var n = 1; n <= 100; n++) {
-      final p = '$binName/$dir$stem${n == 1 ? '' : ' ($n)'}$end';
-      if (FileSystemEntity.typeSync(_local(p), followLinks: false) == FileSystemEntityType.notFound) return p;
-    }
-    return null;
-  }
-
-  /// Moves the local file at [path] into [binName], where it is still exactly [l]. Never deletes it.
-  void _setAside(String path, ({int size, int modified}) l) {
-    final there = _stat(_local(path));
-    if (there == null || there.size != l.size || there.modified != l.modified) throw const SyncSkip('changed while syncing');
-    final to = _binPath(path);
-    if (to == null) throw const SyncSkip('with too many removed copies kept');
-    if (!_makeParents(to)) throw const SyncSkip('under a link');
-    try {
-      File(_local(path)).renameSync(_local(to));
-    } on FileSystemException {
-      throw const SyncSkip('in use');
     }
   }
 
@@ -612,254 +588,182 @@ class FolderSyncEngine {
     final read = await _read(state.file.path, root, [for (final f in listed) f.path], soon: now().subtract(quiet).millisecondsSinceEpoch, walkMost: walkMost, driveName: driveName);
     // Stop syncing, or out of the account, while it was read.
     if (stopped?.call() ?? false) throw const SyncStop('stopped.');
-    state._take(read.kept);
-    // Kept, as the person said: as never synced, so each goes up or comes down again.
-    for (final p in forget) {
-      state.entries.remove(p);
-    }
-    final local = read.local;
+    assert(() {
+      debugNamesCompared += read.local.length;
+      return true;
+    }());
+    final byId = {for (final entry in listed) entry.id: entry};
     r.skipped.addAll(read.walked.skipped);
-    r.capped = read.walked.capped;
-    // A folder in it that couldn't be read: its files look gone, so nothing is removed from the drive this pass.
-    final unread = r.skipped.containsKey('can\'t be read');
-    final lower = {for (final p in local.keys) p.toLowerCase(): p};
-
-    // Each record learns when its drive file was added, where it was kept by a build from before that time was kept.
-    final byId = {for (final f in listed) f.id: f};
-    for (final e in state.entries.entries) {
-      final f = byId[e.value.id];
-      if (f != null && f.path == e.key && e.value.at != f.at) state.entries[e.key] = e.value..at = f.at;
-    }
-
-    // The drive's newest file of each path; a path the folder can't hold, or that differs from another only by
-    // capitals, is left out. So is a copy no newer than the one the sync last had at the path, and not it: one an
-    // older build sent beside it, or one left when the newer was removed ([stale]).
-    final remote = <String, DriveFile>{};
-    final refused = <String>{};
-    final stale = <String>{};
-    for (final f in listed) {
-      if (read.unsafe.contains(f.path)) {
-        if (refused.add(f.path)) r.skip('with a name this computer can\'t hold');
-        continue;
-      }
-      final s = state.entries[f.path];
-      if (s != null && s.at >= 0 && f.id != s.id && f.at <= s.at) {
-        stale.add(f.path);
-        continue;
-      }
-      final had = remote[f.path];
-      if (had == null || f.at > had.at || (f.at == had.at && f.id.compareTo(had.id) > 0)) remote[f.path] = f;
-    }
-    final clash = <String>{};
-    final seen = <String, String>{};
-    final remoteLower = <String>{};
-    for (final p in remote.keys.toList()..sort()) {
-      final l = p.toLowerCase();
-      remoteLower.add(l);
-      final same = lower[l] ?? seen[l];
-      if (same != null && same != p) {
-        clash.add(p);
-        r.skip('with a name that differs only by capitals');
-      } else {
-        seen[l] = p;
-      }
-    }
-
-    // What to do with each path, before anything moves.
-    final paths = {...local.keys, ...remote.keys}.toList()..sort();
-    final todo = <(String, String)>[];
-    // Removed from the folder, with the drive's still the one recorded; and removed from the drive, with the local one
-    // as recorded (its content is checked when it is moved).
-    final goneHere = <String>[], goneThere = <String>[];
-    for (final p in paths) {
-      if (clash.contains(p)) continue;
-      final l = local[p], d = remote[p], s = state.entries[p];
-      if (l != null && d == null) {
-        assert(++debugNamesCompared > 0);
-        // Looked up in a set: this file's name was compared with every one in the drive, millions in one go for a
-        // folder of thousands.
-        if (remoteLower.contains(p.toLowerCase())) continue;
-      }
-      final synced = s != null && s.id.isNotEmpty;
-      final localChanged = l != null && (s == null || s.size != l.size || s.modified != l.modified);
-      final driveChanged = d != null && (s == null || s.id != d.id);
-      if (l != null && d == null) {
-        // Gone from the drive and unchanged here: moved aside here. New here, or changed since: it goes up.
-        if (synced && !localChanged) {
-          goneThere.add(p);
-        } else {
-          todo.add((p, 'up'));
-        }
-      } else if (l == null && d != null) {
-        // Something there the walk left out (still being written, a folder, a link) is left alone.
-        if (read.taken.contains(p)) continue;
-        if (synced && !driveChanged) {
-          // Gone from here and unchanged in the drive: removed there too; never where part of the folder couldn't be
-          // read.
-          if (!unread) goneHere.add(p);
-        } else {
-          // New in the drive, or changed there since it went from here: it comes down. Never onto a folder of the name.
-          todo.add((p, 'down'));
-        }
-      } else if (l != null && d != null) {
-        if (!localChanged && !driveChanged) continue;
-        if (localChanged && !driveChanged) {
-          todo.add((p, 'up'));
-        } else if (!localChanged && driveChanged && s != null && s.sha.isNotEmpty) {
-          todo.add((p, 'replace'));
-        } else {
-          todo.add((p, 'both'));
-        }
-      }
-    }
-    // Too many gone at once (a drive unplugged, a folder moved or emptied): held, and nothing done to them, until the
-    // person says. Those they said yes to go whatever the count.
-    final inStep = state.entries.values.where((e) => e.id.isNotEmpty).length;
-    bool tooMany(int n) => n > holdOver || (n > 3 && n * 2 > inStep);
-    for (final (gone, held) in [(goneHere, r.heldHere), (goneThere, r.heldThere)]) {
-      final asked = [for (final p in gone) if (!allow.contains(p)) p];
-      if (tooMany(asked.length)) {
-        held.addAll(asked);
-        gone.removeWhere((p) => !allow.contains(p));
-      }
-    }
-    todo.addAll([for (final p in goneHere) (p, 'delete there'), for (final p in goneThere) (p, 'remove here')]);
-    // Paths gone from both sides are forgotten; but a record that keeps an older copy in the drive from coming down
-    // stays while that copy is there.
-    state.entries.removeWhere((p, _) => !local.containsKey(p) && !remote.containsKey(p) && !stale.contains(p) && FileSystemEntity.typeSync(_local(p), followLinks: false) == FileSystemEntityType.notFound);
-
-    var free = drive.free;
-    var left = todo.length;
-    progress?.call(left);
-    var moved = 0;
-
-    // The drive's [old] removed now that the newer of its path is up; where it can't be, both stay and the pass goes on.
-    Future<void> replaced(DriveFile old) async {
+    final input = (
+      name: driveName, root: root, record: read.record, journal: read.journal,
+      here: [for (final entry in read.local.entries) (path: entry.key, stamp: entry.value)],
+      there: listed.map(_there).toList(), blocked: read.taken.toList(),
+      unreadable: r.skipped.containsKey("can't be read"), capped: read.walked.capped,
+      largest: drive.maxFile == 0 ? null : drive.maxFile, free: drive.free,
+      allow: allow.toList(), keep: forget.toList(), most: most, hold: holdOver,
+    );
+    await AppCore.use((seat) async {
+      final handle = seat.fileHandle(), running = seat.running;
       try {
-        if (!await drive.delete(old)) r.skip('whose older copy in $driveName isn\'t yours to remove');
-      } on SyncSkip catch (e) {
-        r.skip(e.why);
-      } on SyncStop {
-        r.skip('whose older copy in $driveName couldn\'t be removed yet');
-      }
-    }
-
-    // The drive's file the sync last had at [p] ([oldId]), where a newer one of the path has taken its place and it is
-    // still there (sent beside it by a build from before the replace): removed too, as the sync had it in step.
-    Future<void> retire(String p, String? oldId, String newId) async {
-      final old = oldId == null || oldId.isEmpty || oldId == newId ? null : byId[oldId];
-      if (old != null && old.path == p) await replaced(old);
-    }
-
-    Future<void> up(String p, ({int size, int modified}) l, {String? kept, DriveFile? replaces}) async {
-      if (drive.maxFile > 0 && l.size > drive.maxFile) throw SyncSkip('too big (over ${fileSize(drive.maxFile)})');
-      if (free != null && l.size > free!) throw SyncSkip('with no room left in $driveName');
-      final slash = p.lastIndexOf('/');
-      final folder = slash < 0 ? null : p.substring(0, slash);
-      if (!holdableFolder(folder)) throw SyncSkip('with a name $driveName can\'t hold');
-      final f = await drive.upload(_local(p), folder, p.substring(slash + 1));
-      // The same file as when it was looked at, or it is not recorded and the next pass looks again.
-      final after = _stat(_local(p));
-      if (after == null || after.size != l.size || after.modified != l.modified) throw const SyncSkip('changed while syncing');
-      if (free != null) free = free! - l.size;
-      state.entries[p] = SyncEntry(size: l.size, modified: l.modified, id: f?.id ?? '', sha: (f != null && f.sha.isNotEmpty) ? f.sha.toLowerCase() : await shaOfFile(_local(p)), kept: kept, at: f?.at ?? -1);
-      r.up++;
-      // Only once the newer is known to be there.
-      if (replaces != null && f != null && f.id != replaces.id) {
-        state.save(root);
-        await replaced(replaces);
-      }
-    }
-
-    for (final (p, what) in todo) {
-      if (stopped?.call() ?? false) throw const SyncStop('stopped.');
-      if (moved >= most) {
-        r.capped = true;
-        break;
-      }
-      final l = local[p], d = remote[p], s = state.entries[p];
-      try {
-        switch (what) {
-          case 'up':
-            // Its time changed but not what is in it: in step, with nothing sent.
-            if (d != null && s != null && s.id == d.id && s.sha.isNotEmpty && l!.size == s.size && (await shaOfFile(_local(p))) == s.sha) {
-              state.entries[p] = SyncEntry(size: l.size, modified: l.modified, id: s.id, sha: s.sha, kept: s.kept, at: d.at);
+        var job = await running.folderBegin(handle, input);
+        String? stoppedWhy;
+        while (true) {
+          for (final write in job.writes) {
+            try {
+              _writeRecord(write);
+            } on FileSystemException {
+              if (write.step == core.RecordStep.record) rethrow;
+              final whole = await running.folderWhole(handle);
+              if (whole == null) rethrow;
+              _writeRecord(whole);
               break;
             }
-            // Changed here, with the drive's the one recorded: the newer replaces it.
-            await up(p, l!, replaces: d != null && s != null && s.id == d.id ? d : null);
-            moved++;
-          case 'down':
-            if (!_makeParents(p)) throw const SyncSkip('under a link');
-            final got = await _bring(d!, _local(p));
-            state.entries[p] = SyncEntry(size: got.size, modified: got.modified, id: d.id, sha: d.sha.isNotEmpty ? d.sha.toLowerCase() : await shaOfFile(_local(p)), at: d.at);
-            r.down++;
-            moved++;
-            await retire(p, s?.id, d.id);
-          case 'replace':
-            // The local file is replaced only where its content is the one recorded; else both are kept.
-            if ((await shaOfFile(_local(p))) != s!.sha) continue both;
-            final got = await _bring(d!, _local(p), replacing: l);
-            state.entries[p] = SyncEntry(size: got.size, modified: got.modified, id: d.id, sha: d.sha.isNotEmpty ? d.sha.toLowerCase() : await shaOfFile(_local(p)), at: d.at);
-            r.down++;
-            moved++;
-            await retire(p, s.id, d.id);
-          both:
-          case 'both':
-            // The same content on both sides is in step, with nothing moved.
-            if (l!.size == d!.size && d.sha.isNotEmpty && (await shaOfFile(_local(p))) == d.sha.toLowerCase()) {
-              state.entries[p] = SyncEntry(size: l.size, modified: l.modified, id: d.id, sha: d.sha.toLowerCase(), at: d.at);
-              break;
+          }
+          if (job.report case final report?) {
+            r..up = report.up..down = report.down..both = report.both..deletedThere = report.removedThere..removedHere = report.removedHere..capped = report.capped;
+            r.heldHere.addAll(report.heldHere);
+            r.heldThere.addAll(report.heldThere);
+            if (report.stopped) r.stopped = stoppedWhy ?? 'stopped.';
+            for (final why in report.skipped) {
+              r.skip(_why(why));
             }
-            // Both are kept: the drive's beside the local one (once), and the local one goes up as the newest.
-            final wasSynced = s != null && s.id.isNotEmpty, oldId = s?.id;
-            if (s?.kept != d.id) {
-              final beside = _beside(p);
-              if (beside == null) throw const SyncSkip('with too many copies beside it');
-              await _bring(d, _local(beside));
-              state.entries[p] = (s ?? SyncEntry())..kept = d.id;
-              state.save(root);
-              r.both++;
-              r.down++;
-            }
-            // Where the path was in step before, the drive's (kept beside here, and up from there next pass) is
-            // replaced; one the sync never had is left in the drive.
-            await up(p, l, kept: d.id, replaces: wasSynced ? d : null);
-            moved++;
-            if (wasSynced) await retire(p, oldId, d.id);
-          case 'delete there':
-            if (await drive.delete(d!)) {
-              // Remembered as removed, so an older copy of it in the drive never comes down.
-              state.entries[p] = SyncEntry(at: math.max(d.at, s?.at ?? -1));
-              r.deletedThere++;
+            progress?.call(0);
+            return;
+          }
+          progress?.call(job.left);
+          var step = job.step;
+          core.LocalStamp? stamp;
+          String? sha;
+          core.DriveEntry? found;
+          var removed = false;
+          core.FolderFault? fault;
+          try {
+            if (stopped?.call() ?? false) {
+              step = core.FolderStep.over;
             } else {
-              // Not this device's to remove (someone else's, in a space): as never synced, so it comes down again.
-              state.entries.remove(p);
-              r.skip('that aren\'t yours to remove from $driveName, so they come back');
+              final path = job.path;
+              switch (step) {
+                case core.FolderStep.hash:
+                  _check(path);
+                  sha = await shaOfFile(_local(path));
+                case core.FolderStep.send:
+                  _check(path);
+                  final slash = path.lastIndexOf('/');
+                  final folder = slash < 0 ? null : path.substring(0, slash);
+                  if (!holdableFolder(folder)) throw SyncSkip("with a name $driveName can't hold");
+                  final sent = await drive.upload(_local(path), folder, path.substring(slash + 1));
+                  _check(path);
+                  if (sent != null) found = _there(sent);
+                  sha = sent != null && sent.sha.isNotEmpty ? sent.sha.toLowerCase() : await shaOfFile(_local(path));
+                  stamp = _stat(_local(path));
+                case core.FolderStep.bring:
+                  final file = byId[job.id]!;
+                  final to = job.over == null ? _free(job.to) : job.to.single;
+                  if (to == null) {
+                    fault = core.FolderFault.taken;
+                  } else {
+                    if (!_makeParents(to)) throw const SyncSkip('under a link');
+                    stamp = await _bring(file, _local(to), replacing: job.over);
+                    sha = file.sha.isNotEmpty ? file.sha.toLowerCase() : await shaOfFile(_local(to));
+                  }
+                case core.FolderStep.remove:
+                  removed = await drive.delete(byId[job.id]!);
+                case core.FolderStep.aside:
+                  final to = _free(job.to);
+                  if (to == null) {
+                    fault = core.FolderFault.taken;
+                  } else {
+                    if (!_makeParents(to)) throw const SyncSkip('under a link');
+                    _check(path);
+                    if (_stat(_local(path)) != job.over || FileSystemEntity.typeSync(_local(to), followLinks: false) != FileSystemEntityType.notFound) {
+                      throw const SyncSkip('changed while syncing');
+                    }
+                    try {
+                      File(_local(path)).renameSync(_local(to));
+                    } on FileSystemException {
+                      throw const SyncSkip('in use');
+                    }
+                  }
+                case core.FolderStep.over:
+                  break;
+              }
             }
-            moved++;
-          case 'remove here':
-            // Its content is checked first: changed without its size or time showing it, it goes up instead.
-            if (s!.sha.isEmpty || (await shaOfFile(_local(p))) != s.sha) {
-              await up(p, l!);
-              moved++;
-              break;
-            }
-            _setAside(p, l!);
-            state.entries[p] = SyncEntry(at: s.at);
-            r.removedHere++;
-            moved++;
+          } on SyncSkip catch (e) {
+            r.skip(e.why);
+            fault = core.FolderFault.skip;
+          } on FileSystemException {
+            r.skip("can't be read or written");
+            fault = core.FolderFault.skip;
+          } on SyncStop catch (e) {
+            stoppedWhy = e.why;
+            fault = core.FolderFault.stop;
+          }
+          final next = await running.folderNext(handle, (step: step, stamp: stamp, sha: sha, found: found, removed: removed, fault: fault));
+          if (next == null) throw const SyncStop('stopped.');
+          job = next;
         }
-        state.save(root);
-      } on SyncSkip catch (e) {
-        r.skip(e.why);
-      } on FileSystemException {
-        r.skip('can\'t be read or written');
+      } finally {
+        await running.folderEnd(handle);
       }
-      progress?.call(--left);
-    }
-    state.end(root);
+    });
   }
+
+  static core.DriveEntry _there(DriveFile f) => (path: f.path, id: f.id, size: f.size, sha: f.sha, at: f.at);
+
+  void _writeRecord(core.RecordWrite write) {
+    switch (write.step) {
+      case core.RecordStep.record:
+        state.file.parent.createSync(recursive: true);
+        final tmp = File('${state.file.path}.tmp')..writeAsStringSync(write.text, flush: true);
+        tmp.renameSync(state.file.path);
+        try {
+          if (state.journal.existsSync()) state.journal.deleteSync();
+        } on FileSystemException {
+          // The old mark no longer matches.
+        }
+      case core.RecordStep.journal:
+      case core.RecordStep.more:
+        state.journal.writeAsStringSync(write.text, mode: write.step == core.RecordStep.more ? FileMode.append : FileMode.write, flush: true);
+    }
+  }
+
+  void _check(String path) {
+    if (!_parents(root, path) || _stat(_local(path)) == null) throw const SyncSkip('changed while syncing');
+  }
+
+  static bool _parents(String root, String path) {
+    var at = root;
+    if (FileSystemEntity.typeSync(at, followLinks: false) != FileSystemEntityType.directory) return false;
+    for (final name in path.split('/')..removeLast()) {
+      at = '$at$_sep$name';
+      final type = FileSystemEntity.typeSync(at, followLinks: false);
+      if (type == FileSystemEntityType.notFound) return true;
+      if (type != FileSystemEntityType.directory) return false;
+    }
+    return true;
+  }
+
+  String? _free(List<String> paths) {
+    for (final path in paths) {
+      if (!_parents(root, path)) throw const SyncSkip('under a link');
+      if (FileSystemEntity.typeSync(_local(path), followLinks: false) == FileSystemEntityType.notFound) return path;
+    }
+    return null;
+  }
+
+  String _why(String reason) => switch (reason) {
+    'Capitals' => 'with a name that differs only by capitals',
+    'NameThere' => "with a name this computer can't hold",
+    'TooBig' => 'too big (over ${fileSize(drive.maxFile)})',
+    'NoRoom' => 'with no room left in $driveName',
+    'Changed' => 'changed while syncing',
+    'TooManyCopies' => 'with too many copies beside it',
+    'TooManyRemoved' => 'with too many removed copies kept',
+    'OlderNotYours' => "whose older copy in $driveName isn't yours to remove",
+    'OlderNotRemoved' => "whose older copy in $driveName couldn't be removed yet",
+    'NotYours' => "that aren't yours to remove from $driveName, so they come back",
+    _ => "can't be read or written",
+  };
 }
 
 /// The app's drive behind [SyncDrive]: My files in the files store, or a Files space in it ([name] says which).
@@ -1383,7 +1287,7 @@ class FolderSync extends ChangeNotifier {
         return _say('Stopped: $driveName can\'t be reached right now.');
       }
       if (drive == null) return _say(space == null ? 'Stopped: sign in to your Uplink account on this computer.' : 'Stopped: this space isn\'t on this computer any more.');
-      final key = crypto.sha256.convert(utf8.encode('${drive.id}\n$root')).toString().substring(0, 32);
+      final key = core.folderRecord(drive.id, root);
       // What the person said is for this pass alone; anything gone since is asked again.
       final allow = {..._allow}, forget = {..._forget};
       final engine = FolderSyncEngine(

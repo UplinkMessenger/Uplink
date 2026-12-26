@@ -164,12 +164,14 @@ class Circles extends ChangeNotifier {
   bool _cleared = false;
 
   /// The core, told of all that it is to know before it is asked anything.
-  core.Core get _core {
+  AppCore get seat {
     final seat = _seat ??= AppCore();
     if (_part == null) _begin(seat);
     _signIn(seat.running);
-    return seat.running;
+    return seat;
   }
+
+  core.Core get _core => seat.running;
 
   void _begin(AppCore seat) {
     seat.circles = this;

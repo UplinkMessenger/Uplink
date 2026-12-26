@@ -1,0 +1,286 @@
+part of 'files_store.dart';
+
+/// Files and their sealed pieces stay with the device. The queue and the order of work live in the core.
+class UploadQueue {
+  UploadQueue(this.store, this.seat) {
+    running.add(
+      _part = core.CorePart(
+        begin: (_) {
+          final restart = _queue != 0;
+          if (restart) {
+            seat.releaseUploads(_queue);
+            _pieces.clear();
+            for (final t in _items.values) {
+              t._handle = null;
+            }
+            _items.clear();
+          }
+          _queue = seat.takeUploads(this);
+          // On recovery, let the spaces register their books before the first look.
+          if (restart) {
+            scheduleMicrotask(_add);
+          } else {
+            _add();
+          }
+        },
+      ),
+    );
+  }
+
+  final FilesStore store;
+  final AppCore seat;
+  late final core.CorePart _part;
+  core.Core get running => seat.running;
+  int _queue = 0;
+  bool _ended = false;
+  final _items = <int, Transfer>{};
+  final _pieces = <int, UploadBody>{};
+  Future<void> _writes = Future.value();
+
+  Future<void> end() async {
+    _ended = true;
+    running.remove(_part);
+    seat.releaseUploads(_queue);
+    _pieces.clear();
+    for (final item in _items.values) {
+      final done = item._chatDone;
+      if (done != null && !done.isCompleted) done.completeError(FilesError(-1, 'Stopped.'));
+    }
+    _items.clear();
+    await running.uploadEnd(_queue);
+    await _writes;
+  }
+
+  void _add() {
+    if (_ended) return;
+    final files = <core.UploadInput>[];
+    for (final t in store.transfers) {
+      if (!t.up || t._cancel || t.state == TransferState.done || t._handle != null) continue;
+      final space = store.of(t.space);
+      if (store._signerOf(t.space) == null) {
+        t._wait('Waiting for the relay');
+        continue;
+      }
+      space._connect();
+      final handle = t._handle = seat.fileHandle();
+      _items[handle] = t;
+      final author = t.chat ? t.chatName ?? '' : store._myName();
+      files.add((handle: handle, space: space._handle, record: jsonEncode(t._toJson()), chat: t.chat, author: author));
+    }
+    if (files.isNotEmpty) unawaited(running.uploadAdd(queue: _queue, files: files, chunks: store.piece));
+  }
+
+  Future<void> leave(Iterable<String> seeds) async {
+    for (final seed in seeds) {
+      await running.uploadLeave(_queue, seed);
+    }
+    await _writes;
+  }
+
+  Future<void> cancel(Transfer t) async {
+    if (t._handle case final id?) await running.uploadCancel(_queue, id);
+    await _writes;
+  }
+
+  void retry(Transfer t) {
+    if (t._handle case final id?) {
+      unawaited(running.uploadRetry(_queue, id));
+    } else {
+      _add();
+    }
+  }
+
+  void back() {
+    _add();
+    unawaited(running.uploadBack(_queue));
+  }
+
+  void show(List<core.UploadView> changed, List<int> gone) {
+    var notify = gone.isNotEmpty;
+    for (final handle in gone) {
+      final item = _items.remove(handle);
+      if (item != null) store.transfers.remove(item);
+    }
+    for (final row in changed) {
+      final item = _items[row.handle];
+      if (item == null || item._cancel) continue;
+      final next = TransferState.values[row.state.index];
+      notify |= next != item.state || item.blob != row.blob;
+      item
+        ..state = next
+        ..retryable = row.retryable
+        ..error = next == TransferState.waiting && (store._spaces[item.space.seed]?.waitingForKey ?? false) ? 'Waiting for keys…' : row.error
+        ..done = row.done
+        ..tries = row.tries
+        ..blob = row.blob;
+      if (next != TransferState.running) item.status = null;
+      if (next == TransferState.failed) {
+        final done = item._chatDone;
+        if (done != null && !done.isCompleted) {
+          done.completeError(FilesError(row.retryable ? 0 : HttpStatus.requestEntityTooLarge, row.error ?? "It didn't go up."));
+        }
+      }
+    }
+    if (notify) {
+      store.notifyListeners();
+    } else {
+      store._moved();
+    }
+  }
+
+  void look(int handle) {
+    final t = _items[handle];
+    if (t == null || t._cancel) return;
+    int? size, modified;
+    if (t.source case final source?) {
+      size = source.size;
+      modified = source.modified;
+    } else if (t.path case final path?) {
+      final stat = File(path).statSync();
+      if (stat.type == FileSystemEntityType.file) {
+        size = stat.size;
+        modified = stat.modified.millisecondsSinceEpoch;
+      }
+    }
+    t.modified = modified;
+    unawaited(running.uploadLooked(queue: _queue, handle: handle, size: size, modified: modified));
+  }
+
+  Future<void> hash(int handle, bool check) async {
+    final t = _items[handle], queue = _queue;
+    if (t == null || t._cancel) return;
+    final status = check ? 'Checking it before going on' : 'Getting it ready';
+    t.status = status;
+    store.notifyListeners();
+    String? sha;
+    try {
+      var said = -1;
+      sha = await store._shaOf(
+        t,
+        t.size < (store.browser ? 8 << 20 : 64 << 20)
+            ? null
+            : (read) {
+                final pct = (read * 100 ~/ t.size).clamp(0, 99);
+                if (pct == said || _ended || t._cancel) return;
+                said = pct;
+                t.status = '$status · $pct%';
+                store._moved();
+              },
+      );
+    } catch (_) {}
+    if (_ended || queue != _queue || t._cancel) return;
+    t.status = null;
+    if (!check) t.sha = sha;
+    await running.uploadHashed(queue: queue, handle: handle, sha: sha);
+  }
+
+  Future<void> draw(int handle) async {
+    final t = _items[handle], queue = _queue;
+    if (t == null || t._cancel) return;
+    core.SmallPicture? made;
+    try {
+      final kind = FileKind.of(t.name, t.mime);
+      if (store.thumbnails && (kind != FileKind.image || t.size <= LocalThumbs.largest)) {
+        if (t.path case final path?) {
+          made = await FilesStore.thumbnailOfFile(path, kind, most: t.thumbMost);
+        } else if (kind == FileKind.image && t.source != null) {
+          made = await FilesStore.thumbnailOf(await t.source!.read(0, t.size), most: t.thumbMost);
+        }
+      }
+    } catch (_) {}
+    if (_ended || queue != _queue || t._cancel) return;
+    t.thumb = made?.png;
+    t.width = made?.width ?? 0;
+    t.height = made?.height ?? 0;
+    await running.uploadDrawn(queue: queue, handle: handle, png: t.thumb, width: t.width, height: t.height);
+  }
+
+  void keep(int number, String text) {
+    final queue = _queue;
+    _writes = _writes.then((_) async {
+      if (queue != _queue) return;
+      var written = store.browser;
+      if (!written) {
+        try {
+          final dir = store._data()..createSync(recursive: true);
+          final tmp = File('${dir.path}/queue.json.tmp');
+          await tmp.writeAsString(text, flush: true);
+          await tmp.rename('${dir.path}/queue.json');
+          written = true;
+        } on FileSystemException {
+          written = false;
+        }
+      }
+      if (!_ended && queue == _queue) await running.uploadKept(queue: queue, number: number, written: written);
+    });
+  }
+
+  Future<void> seal(core.UploadPiece piece) async {
+    final t = _items[piece.handle], queue = _queue;
+    if (t == null || t._cancel) return;
+    t.fileKey = piece.key;
+    t.prefix = piece.prefix;
+    t.blob = piece.blob;
+    String? sha;
+    var length = 0;
+    try {
+      final whole = (key: piece.key, prefix: piece.prefix, id: piece.blob, size: piece.size, chunk: FileSeal.chunk);
+      final UploadBody body;
+      if (t.path case final path?) {
+        final sealed = await core.sealPiece(file: whole, path: path, first: piece.first, count: piece.count);
+        if (sealed == null) throw const FileSystemException('The file changed while it was going up.');
+        body = UploadBody(sealed.bytes, sealed.sha);
+      } else {
+        final from = piece.first * FileSeal.chunk;
+        final count = math.min(piece.size - from, piece.count * FileSeal.chunk);
+        final plain = await t.source!.read(from, count);
+        if (plain.length != count) throw const FileSystemException('The file changed while it was going up.');
+        body = UploadBody(await core.sealChunks(file: whole, first: piece.first, plain: plain));
+      }
+      final send = body.skipping(piece.skip);
+      final hash = await send.checksum;
+      if (_ended || queue != _queue || t._cancel) return;
+      sha = hash;
+      length = send.bytes.length;
+      _pieces[piece.number] = UploadBody(send.bytes, hash);
+    } catch (_) {}
+    if (!_ended && queue == _queue) await running.uploadSealed(queue: queue, number: piece.number, sha: sha, length: length);
+  }
+
+  void forget(int number) => _pieces.remove(number);
+
+  Future<void> send(FilesSpace? space, int number, core.FileRequest request, int? piece) async {
+    final queue = _queue;
+    core.FileAnswer answer;
+    try {
+      final body = _pieces[piece];
+      if (piece != null && body == null) throw const core.CoreRefusal('Stopped.');
+      answer = await space!.request(request, piece: body);
+    } catch (_) {
+      answer = (status: 0, body: Uint8List(0), pause: null);
+    }
+    if (!_ended && queue == _queue) await running.uploadAnswered(queue: queue, number: number, answer: answer);
+  }
+
+  Future<void> up(int handle, String file, String author, int at) async {
+    final t = _items[handle], queue = _queue;
+    if (t == null || t._cancel) return;
+    final f = SpaceFile.fromJson({...jsonDecode(file) as Map, 'u': author}, by: store._meOf(t.space) ?? '', at: at, verified: true);
+    if (f == null) {
+      t._chatDone?.completeError(FilesError(0, 'Invalid file.'));
+      return;
+    }
+    await store._keepLocal(t, f);
+    if (_ended || queue != _queue || t._cancel) return;
+    if (t.chat) {
+      t._chatFile = f;
+      final done = t._chatDone;
+      if (done != null && !done.isCompleted) done.complete(f);
+    } else if (!Drive.isDrive(t.space)) {
+      store._announce?.call(t.space, '${f.byName.isEmpty ? 'Someone' : f.byName} added ${f.name} (${fileSize(f.size)})');
+    }
+    store.notifyListeners();
+  }
+
+  void release(String path) => FilesStore._deleteQuietly(path);
+}

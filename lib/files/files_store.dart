@@ -1,4 +1,5 @@
 import '../app/app_seen.dart';
+import '../app_core.dart';
 import 'video_frame.dart';
 import '../circles/circles.dart' show Circles, CirclePerm;
 import '../circles/circle_keys.dart' show CircleKeys;
@@ -47,6 +48,9 @@ export 'files_api.dart' show FilesError, FilesInfo, FilesPart;
 export 'files_model.dart';
 export 'file_source.dart' show FileSource, BytesSource;
 export 'file_sink.dart' show HeldFiles;
+
+part 'uploads_host.dart';
+part 'downloads_host.dart';
 
 /// A Files space's files on this device: the list each space's log makes, files going up and coming down with their
 /// progress, and what is kept between runs.
@@ -201,42 +205,9 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   set circleKeys(CircleKeys? k) => _circleKeys = k;
   CircleKeys? _circleKeys;
 
-  /// [op] sealed for [c]'s log: in a circle's Files space under the circle's newest key (purpose `files`), as its chat
-  /// is (D10): each file's own key and its small picture travel in its entry, so someone put out, who still holds the
-  /// seed, opens neither the entries written after nor the files. Otherwise, and in a circle whose key this device holds
-  /// none of, with the space's files key alone, as before (FileOp.seal). Where a newer key of the circle is known than this device
-  /// holds, nothing is sealed under an older one someone put out may hold: it asks for the key and throws as a relay
-  /// out of reach does, so an upload waits and is tried again by itself.
-  Uint8List _sealEntry(VoiceChannel c, Uint8List key, Map<String, Object?> op) {
-    final circle = c.circle, k = circleKeys;
-    if (circle == null || k == null || c.blend) return FileOp.seal(key, op);
-    final sealed = k.seal(circle, key, 'files', utf8.encode(jsonEncode(op)));
-    if (sealed != null) return sealed;
-    k.missing(circle);
-    throw FilesError(0, 'Waiting for keys…'.t);
-  }
+  AppCore? _alone;
+  AppCore get _fileSeat => circleKeys?.seat ?? (_alone ??= AppCore());
 
-  /// An entry of [c]'s log opened (D10): in a circle's Files space under whichever of the circle's keys it was sealed
-  /// with, old ones too (a file from before a new key stays readable), or the old way with the files key alone.
-  /// [waiting] where it was sealed under a key of the circle this device doesn't hold yet and a newer key is known
-  /// than it holds (named in the circle's signed manifest): the log is read no further until the key comes. An entry
-  /// under a key no signed manifest names is skipped as one that doesn't open, so nobody holding the seed can stop
-  /// the log with one. [clear] where the browser has opened it already ([_openPage]).
-  ({Map<String, Object?>? op, bool waiting}) _openEntry(VoiceChannel c, Uint8List key, List<int> sealed, [Uint8List? clear]) {
-    final circle = c.circle, k = circleKeys;
-    if (clear != null) return (op: FileOp.read(clear), waiting: false);
-    if (circle == null || k == null || c.blend) return (op: FileOp.open(key, sealed), waiting: false);
-    final o = k.open(circle, key, 'files', sealed);
-    return (op: FileOp.read(o.clear), waiting: o.clear == null && o.unknown && k.lacking(circle));
-  }
-
-  /// What is in each of [sealed], a page of [c]'s log, opened together. Only what opens under the keys held now;
-  /// null for the rest, which [_openEntry] is asked of in its turn: it alone says that one waits for a key.
-  Future<List<Uint8List?>> _openPage(VoiceChannel c, Uint8List key, List<Uint8List> sealed) async {
-    final circle = c.circle, k = circleKeys;
-    if (circle != null && k != null && !c.blend) return k.openAll(circle, key, 'files', sealed);
-    return core.unsealAll([for (final s in sealed) NetCrypto.boxOf(key, s)]);
-  }
   String? _meOf(VoiceChannel c) => Drive.signerOf(c)?.id ?? _me();
 
   /// [c]'s rules: its roster's, but for an account's drive, which has no room and no roster: every device of the
@@ -270,7 +241,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
     while (_believed.length >= _believedMost) {
       _believed.remove(_believed.keys.first);
     }
-    return _believed[key] = r.trustedFor(owner);
+    return _believed[key] = core.filesTrusted(jsonEncode(r.toJson()), owner);
   }
 
   /// [c]'s roster as this device holds it, where it is signed and believed for [c]'s owner; null for a roster no one has
@@ -302,42 +273,12 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   /// knows better than a roster at that revision someone puts in the log.
   @visibleForTesting
   static bool chained(Roster r, Roster? last, Roster? mine) {
-    final by = r.by;
-    if (by == null) return false;
-    if (by == r.ownerId) return true;
-    if (mine != null && r.version <= mine.version) {
-      if (r.version == mine.version) return r.sig == mine.sig || listEquals(r.signed, mine.signed);
-      return mine.canManage(by);
-    }
-    bool after(Roster? p) => p != null && r.version <= p.version + 1 && p.canManage(by);
-    return after(last) || after(mine);
+    return core.filesFollows(roster: jsonEncode(r.toJson()), last: last == null ? null : jsonEncode(last.toJson()), held: mine == null ? null : jsonEncode(mine.toJson()));
   }
 
   /// [r] as the relay checks it (services/relay/lib/files_roster.dart): the bytes its author signed, and the signature. Sent only
   /// with the delete of someone else's file that needs it.
   static Map<String, Object?> _proof(Roster r) => {'r': base64Encode(r.signed), 's': r.sig};
-
-  /// What an owner's or admin's device tells the relay of [r] as it opens a space (services/relay/lib/files.dart's `rv`): its
-  /// revision, the hash of its signed bytes, who its admins are, and (from an admin) the owner's grant making them one;
-  /// signed with the rest of the request. Null where this device doesn't sign rosters.
-  ///
-  /// Not the roster itself: every member's id and
-  /// role, the bans and mutes went to the relay on every open before, tied to the space and its uploaders, while it
-  /// needs the whole roster only to judge a moderator's delete, which sends it then.
-  Map<String, Object?>? _statement(VoiceChannel c, Roster r) {
-    final me = _me();
-    if (me == null || !r.canManage(me)) return null;
-    final admins = [for (final e in r.assigned.entries) if (e.value == Role.admin) e.key]..sort();
-    return {
-      'v': r.version,
-      'h': NetCrypto.hex(NetCrypto.sha256(r.signed)),
-      'ad': admins,
-      if (!r.isOwner(me)) 'g': r.adminGrants[me],
-    };
-  }
-
-  /// The largest roster put in a log (an entry is at most 32 KB sealed on the relay).
-  static const _rosterMost = 24 * 1024;
 
   /// What this person is called beside a file they add: the name a hangout room has for them, else the profile's.
   static String _myNameOf() {
@@ -448,12 +389,21 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
       s._dispose();
     }
     _spaces.clear();
+    final alone = _alone;
+    _alone = null;
+    final uploads = _uploads;
+    _uploads = null;
+    final closing = <Future<void>>[];
     for (final t in transfers) {
+      if (t._download case final host?) closing.add(host.stop());
       t._cancel = true;
     }
     transfers.clear();
     _started = false;
     notifyListeners();
+    await Future.wait(closing);
+    await uploads?.end();
+    if (alone != null) await alone.end();
     await Future.wait([stopped, for (final s in gone) s._settled]);
   }
 
@@ -505,7 +455,9 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
       _left.add(seed);
     }
     final stopped = [for (final t in transfers) if (drives.contains(t.space.seed)) t];
+    final closing = <Future<void>>[];
     for (final t in stopped) {
+      if (t._download case final host?) closing.add(host.stop(discard: true));
       t._cancel = true;
       transfers.remove(t);
       if (t.up) {
@@ -536,8 +488,8 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
     notifyListeners();
     // The queue on disk: as it is now where it was read this run, and otherwise with every drive's uploads taken out
     // (no account is signed in, so none of them is anyone's here).
-    if (_started) {
-      if (stopped.isNotEmpty) await _saveQueue();
+    if (_uploads != null) {
+      if (stopped.isNotEmpty) await _uploads?.leave(drives);
     } else if (!browser) {
       try {
         final f = File('${_data().path}/queue.json');
@@ -559,7 +511,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
         }
       } catch (_) {}
     }
-    await Future.wait([for (final s in gone) s._settled]);
+    await Future.wait([...closing, for (final s in gone) s._settled]);
   }
 
   /// Picks up what was going up when the app last closed.
@@ -602,11 +554,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
       final due = DateTime.now().difference(s._tried) > const Duration(seconds: 10);
       if (s._waiting || (due && s.error != null && s.error!.offline)) unawaited(s.refresh());
     }
-    final waiting = transfers.where((t) => t.up && t.state == TransferState.waiting).toList();
-    for (final t in waiting) {
-      t.state = TransferState.queued;
-    }
-    if (waiting.isNotEmpty) _pump();
+    if (transfers.any((t) => t.up && t.state == TransferState.waiting)) _uploads?.back();
   }
 
   /// When the account's drive was last looked at this run ([_keepDrive]), and whether that is done with for the run.
@@ -658,18 +606,6 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
       // Only how far it has got: every file is where it was ([cachedSeen]).
       super.notifyListeners();
     });
-  }
-
-  /// Keeps the uploads still to finish in queue.json, written aside and renamed so it is never half written. A chat's
-  /// files are left out: their messages ask again.
-  Future<void> _saveQueue() async {
-    if (browser) return;
-    try {
-      final d = _data()..createSync(recursive: true);
-      final tmp = File('${d.path}/queue.json.tmp');
-      await tmp.writeAsString(jsonEncode([for (final t in transfers) if (t.up && !t.chat && t.state != TransferState.done) t._toJson()]));
-      await tmp.rename('${d.path}/queue.json');
-    } catch (_) {}
   }
 
   final Map<String, FilesApi> _apis = {};
@@ -773,81 +709,12 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
       return false;
     }
     try {
-      await s._ensure(api);
-      final seq = await _append(c, api, s, op);
-      await s._catchUp(seq);
-      _ping(c, seq);
+      await s._append(op);
       return true;
     } on FilesError catch (e) {
       s.error = e;
       notifyListeners();
       return false;
-    }
-  }
-
-  /// Adds [op] to [c]'s log, signed ([FileOp.sign]) for its place: right after the last entry this device has read,
-  /// naming that entry's bytes, under the roster revision it holds. Where the log has moved on meanwhile (someone else
-  /// wrote), it is read again and the entry signed again for its new place. Where this device holds a newer roster
-  /// than the log does, the roster goes in first, so every device can judge the entry by the roster it was written
-  /// under (FilesList.read). With no [op], only the roster.
-  ///
-  /// The revision signed is the one the log has once the roster is in: where the roster couldn't go in (too big for
-  /// an entry, refused), the entry says the older
-  /// revision the log holds, never one no reader can see.
-  Future<int> _append(VoiceChannel c, FilesApi api, FilesSpace s, Map<String, Object?>? op) async {
-    final signer = _signerOf(c);
-    if (signer == null) throw FilesError(0, 'Not connected to the relay yet.');
-    final key = FileSeal.filesKey(c.seed), room = FileSeal.filesRoom(c.seed);
-    final roster = _trusted(c);
-    // Signed for one place and sent for that very one: the list may be read on while it is signed (Safari gives way
-    // meanwhile, as a phone's keystore does), and nobody believes an entry that is in another place than it says.
-    Future<int> add(Map<String, Object?> o, int rv) async {
-      final at = s.seq, last = s._log.lastOrNull;
-      final ph = last != null && last.seq == at ? last.sh ?? '' : '';
-      final signed = await FileOp.sign(o, space: room, prev: at, prevHash: ph, rv: rv, publicKey: signer.publicKey, sign: (words) => signer.sign(Uint8List.fromList(words)));
-      return api.append(_sealEntry(c, key, signed), after: at);
-    }
-
-    var wrote = 0;
-    for (var tries = 0;; tries++) {
-      try {
-        if (roster != null && roster.version > s._list.rosterVersion && roster.version != s._rosterRefused) {
-          final rj = roster.toJson();
-          if (utf8.encode(jsonEncode(rj)).length <= _rosterMost) {
-            try {
-              wrote = await add(FileOp.roster(rj), roster.version);
-              await s._catchUp(wrote);
-            } on FilesError catch (e) {
-              // Only a log that moved on, or a relay out of reach, is tried again; a roster the relay won't take (too
-              // big, the list full) is left out until this device holds a newer one, rather than tried again first
-              // on every write, and the entry says the revision the log has.
-              if (e.status == HttpStatus.conflict || e.offline || e.status >= 500 && e.status != HttpStatus.insufficientStorage) rethrow;
-              s._rosterRefused = roster.version;
-            }
-          } else {
-            s._rosterRefused = roster.version;
-          }
-        }
-        if (op == null) return wrote;
-        final rv = math.min(roster?.version ?? 0, s._list.rosterVersion);
-        return await add(op, rv);
-      } on FilesError catch (e) {
-        // The relay's list started again (swept after ninety days unused, or the box's data lost) while this device
-        // kept its own: what it kept is let go, or every write would be sent after an entry the relay no longer has.
-        if (e.status == HttpStatus.conflict && e.seq != null && e.seq! < s.seq) s._startOver();
-        // No such space any more (the box's data lost while the app ran): opened again, which reads the new list from
-        // its start, and the entry tried again there, once.
-        if (e.status == HttpStatus.notFound && tries == 0) {
-          s._ensured = false;
-          await s.refresh();
-          if (s.error != null) throw s.error!;
-          continue;
-        }
-        if (e.status != HttpStatus.conflict || tries >= 16) rethrow;
-        // Others writing at the same moment: a short wait of its own length each, so they don't meet again.
-        if (tries > 0) await Future<void>.delayed(Duration(milliseconds: math.Random().nextInt(40 * (tries + 1))));
-        await s.refresh();
-      }
     }
   }
 
@@ -887,9 +754,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
       await s.refresh();
       if (s.error != null) return;
       if (roster.version > s._list.rosterVersion) {
-        final seq = await _append(c, api, s, null);
-        await s._catchUp(seq);
-        if (seq > 0) _ping(c, seq);
+        await s._append(null);
       }
     } on FilesError catch (_) {
       // Tried again on the next write or opening.
@@ -987,13 +852,6 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
     if (!canChange(c, f)) return false;
     final ok = await _write(c, FileOp.delete(f.id));
     if (!ok) return false;
-    final me = _meOf(c);
-    final roster = me == f.by || me == _ownerId(c) ? null : _trusted(c);
-    if (me == f.by || me == _ownerId(c) || roster != null) {
-      try {
-        await _api(c)?.deleteBlob(f.id, roster: roster == null ? null : _proof(roster));
-      } catch (_) {}
-    }
     _forgetCached(f);
     return true;
   }
@@ -1069,7 +927,6 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
       ));
     }
     notifyListeners();
-    unawaited(_saveQueue());
     _pump();
   }
 
@@ -1101,325 +958,13 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
     return shaOfFile(t.path!, told: told);
   }
 
-  bool _pumping = false;
+  UploadQueue? _uploads;
 
-  /// Sends the queued uploads one after another; only one pump runs at a time. Those left waiting for the relay are
-  /// queued again after five seconds, then longer each try, up to a minute.
   void _pump() {
-    if (_pumping) return;
-    _pumping = true;
-    unawaited(() async {
-      try {
-        while (true) {
-          // Waiting ones are tried again by the timer below, not at once.
-          final t = transfers.where((t) => t.up && t.state == TransferState.queued && !t._cancel).firstOrNull;
-          if (t == null) break;
-          await _runUpload(t);
-        }
-      } finally {
-        _pumping = false;
-      }
-      // What waits for the relay is tried again in a while.
-      final waiting = transfers.where((t) => t.up && t.state == TransferState.waiting && !t._held).toList();
-      if (waiting.isNotEmpty) {
-        for (final t in waiting) {
-          t._held = true;
-        }
-        Timer(Duration(seconds: math.min(60, 5 * (1 << math.min(4, waiting.first.tries - 1)))), () {
-          for (final t in waiting) {
-            t._held = false;
-            if (t.state == TransferState.waiting && !t._cancel) t.state = TransferState.queued;
-          }
-          _pump();
-        });
-      }
-    }());
-  }
-
-  /// Sends one upload: hashes the file, seals it piece by piece onto the relay from where the relay says it got to,
-  /// then adds it to the space's log (a chat's file goes in no log). Sets [t]'s state as it goes and never throws.
-  Future<void> _runUpload(Transfer t) async {
-    final c = t.space;
-    final api = _api(c);
-    if (api == null) {
-      t._wait('Waiting for the relay');
-      notifyListeners();
-      return;
-    }
-    final src = t.source;
-    final file = src == null ? File(t.path!) : null;
-    if (file != null && !file.existsSync()) {
-      t._fail('The file isn\'t there any more.');
-      await _settle(t);
-      return;
-    }
-    t.state = TransferState.running;
-    t.error = null;
-    notifyListeners();
-    final s = of(c);
-    try {
-      await s._ensure(api);
-      // Failures no retry can mend say so (no Try again): a file over the limit, and a space without the room for it.
-      // The limit is said per file, so it does not read as the space's own room (the storage bar shows that).
-      if (s.info != null && s.info!.maxFile > 0 && FileSeal.sealedSize(t.size) > s.info!.maxFile) {
-        t._fail('Too big: files can be up to ${fileSize(s.info!.maxFile)} each.', retryable: false);
-        await _settle(t);
-        return;
-      }
-      if (t.blob == null && s.info != null && s.info!.quota > 0 && s.info!.used + FileSeal.sealedSize(t.size) > s.info!.quota) {
-        t._fail('Not enough room left in this space.', retryable: false);
-        await _settle(t);
-        return;
-      }
-      // The same file as when it was sealed before, or nothing is sent: a chunk sealed again under its nonce must say
-      // the same words, or the key would be given away.
-      final modified = file == null ? src!.modified : file.lastModifiedSync().millisecondsSinceEpoch;
-      if (t.sha != null && (t.modified != modified || (file == null ? src!.size : file.lengthSync()) != t.size)) {
-        t._fail('The file changed while it was going up. Add it again.');
-        await _settle(t);
-        return;
-      }
-      t.modified = modified;
-      if (t.sha == null) {
-        t.status = 'Getting it ready';
-        notifyListeners();
-        final path = t.path;
-        // The whole file is read once for its checksum before any of it goes: said in hundredths, so a big one is
-        // seen to be moving (in a browser, from 8 MB: it reads more slowly there).
-        var said = -1;
-        t.sha = await _shaOf(t, t.size < (browser ? 8 << 20 : 64 << 20) ? null : (read) {
-          final pct = t.size <= 0 ? 0 : (read * 100 ~/ t.size).clamp(0, 99);
-          if (pct == said) return;
-          said = pct;
-          t.status = 'Getting it ready · $pct%';
-          _moved(); // Its own row draws it, and nothing else.
-        });
-        t.fileKey ??= NetCrypto.randomBytes(32);
-        t.prefix ??= NetCrypto.randomBytes(8);
-        // Its small picture, for everyone's list and grid: a picture's own (a GIF's first frame), or a video's frame from
-        // its first minute (lib/files/video_frame.dart).
-        final kind = FileKind.of(t.name, t.mime);
-        if (thumbnails && kind == FileKind.image && t.size <= LocalThumbs.largest) {
-          final made = src != null ? await thumbnailOf(await src.read(0, t.size), most: t.thumbMost) : await thumbnailOfFile(path!, kind, most: t.thumbMost);
-          t.thumb = made?.png;
-          t.width = made?.width ?? 0;
-          t.height = made?.height ?? 0;
-        } else if (thumbnails && kind == FileKind.video && path != null) {
-          // A video's frame takes a player to open it: made while the file goes up, and waited for only at the end
-          // (videoFrame gives up after frameLimit), so the upload never stands waiting on it.
-          _videoThumbs[t] = thumbnailOfFile(path, kind, most: t.thumbMost);
-        }
-        await _saveQueue();
-      }
-      final sealed = FileSeal.sealedSize(t.size);
-      var have = 0;
-      if (t.blob != null) {
-        try {
-          final st = await api.state(t.blob!);
-          have = st.done ? sealed : st.have;
-        } on FilesError catch (e) {
-          // Let go of by the relay (a day unfinished): started again.
-          if (e.status != HttpStatus.notFound) rethrow;
-          t.blob = null;
-        }
-      }
-      t.blob ??= await api.newBlob(sealed);
-      _untold = true;
-      await _saveQueue();
-      // Picking up part way on a file this app doesn't hold its own copy of (a computer's own file, where it lies): the
-      // chunks still to go are sealed under the same key and nonces as before, so they must be the same words. A file
-      // changed in place keeps its length and, on some disks, its time; only its hash tells. Changed, it is not sent on
-      // (sealing other words under a nonce already used would give the key away).
-      // A big file's check takes minutes (a film: tens of gigabytes), so it says how far it has got, and the bar shows
-      // what the relay already has, rather than the upload looking stopped after the app opens again.
-      Future<bool> unchanged() async {
-        if (t.owned) return true;
-        var said = -1;
-        final sha = await _shaOf(t, t.size < 64 << 20 ? null : (read) {
-          final pct = t.size <= 0 ? 0 : (read * 100 ~/ t.size).clamp(0, 99);
-          if (pct == said) return;
-          said = pct;
-          t.status = 'Checking it before going on · $pct%';
-          _moved(); // Its own row draws it, and nothing else.
-        });
-        t.status = null;
-        return sha == t.sha;
-      }
-
-      if (have > 0) {
-        t.done = math.min(t.size, (have / sealed * t.size).round());
-        if (t.size >= 64 << 20) t.status = 'Checking it before going on';
-        notifyListeners();
-      }
-      if (have > 0 && !await unchanged()) {
-        t._fail('The file changed while it was going up. Add it again.', retryable: false);
-        await _settle(t);
-        return;
-      }
-      t.status = null;
-      const step = FileSeal.chunk + FileSeal.tag;
-      final total = FileSeal.chunks(t.size);
-      // Each piece is read, sealed and given its checksum by the core.
-      Future<UploadBody> sealPiece(int first) async {
-        final count = math.min(piece, total - first);
-        final whole = (key: t.fileKey!, prefix: t.prefix!, id: t.blob!, size: t.size, chunk: FileSeal.chunk);
-        if (file == null) {
-          // A browser's, which the core can't read for itself.
-          final from = first * FileSeal.chunk;
-          final length = math.min(t.size - from, count * FileSeal.chunk);
-          final plain = await src!.read(from, length);
-          if (plain.length != length) throw const FileSystemException('The file changed while it was going up.');
-          return UploadBody(await core.sealChunks(file: whole, first: first, plain: plain));
-        }
-        final core.SealedPiece? sealed;
-        try {
-          sealed = await core.sealPiece(file: whole, path: file.path, first: first, count: count);
-        } on core.CoreRefusal catch (refusal) {
-          throw FileSystemException(refusal.why, file.path);
-        }
-        if (sealed == null) throw const FileSystemException('The file changed while it was going up.');
-        return UploadBody(sealed.bytes, sealed.sha);
-      }
-
-      // The next piece is sealed while this one goes up, so
-      // sealing and sending overlap rather than take turns.
-      Future<UploadBody>? ahead;
-      var aheadFirst = -1;
-      try {
-        while (have < sealed) {
-          if (t._cancel) break;
-          final first = have ~/ step;
-          final UploadBody sealedRun;
-          if (ahead != null && aheadFirst == first) {
-            sealedRun = await ahead;
-          } else {
-            ahead?.ignore();
-            sealedRun = await sealPiece(first);
-          }
-          ahead = null;
-          final next = first + math.min<int>(piece, total - first);
-          if (next < total) {
-            aheadFirst = next;
-            ahead = sealPiece(next);
-          }
-          // Where the relay has part of a chunk (a restart in the middle of a write), the rest of it: sealing the same
-          // chunk again under the same nonce gives the same bytes, so what was there joins up with what follows.
-          final skip = have - first * step;
-          final pieceToSend = sealedRun.skipping(skip);
-          try {
-            have = await api.putPrepared(t.blob!, have, pieceToSend);
-          } on FilesError catch (e) {
-            if (e.status == HttpStatus.conflict && e.have != null) {
-              // Told to go back (the relay kept less than was sent): what is sealed again must be what was.
-              if (e.have! < have && !await unchanged()) throw const FileSystemException('The file changed while it was going up. Add it again.');
-              have = e.have!;
-              continue;
-            }
-            rethrow;
-          }
-          t.done = math.min(t.size, (have / sealed * t.size).round());
-          _moved();
-        }
-      } finally {
-        ahead?.ignore();
-      }
-      if (t._cancel) return;
-      await api.done(t.blob!);
-      final videoThumb = _videoThumbs.remove(t);
-      if (videoThumb != null) t.thumb = (await videoThumb)?.png ?? t.thumb;
-      // Stopped meanwhile (a video's frame can take a while): it goes in no list.
-      if (t._cancel) return;
-      final me = _signerOf(c)!.id;
-      final f = SpaceFile(
-        id: t.blob!,
-        name: t.name,
-        size: t.size,
-        mime: t.mime,
-        sha: t.sha!,
-        key: t.fileKey!,
-        prefix: t.prefix!,
-        by: me,
-        byName: t.chat ? (t.chatName ?? '') : _myName(),
-        at: DateTime.now().millisecondsSinceEpoch,
-        folder: t.folder,
-        thumb: t.thumb,
-        width: t.width,
-        height: t.height,
-      );
-      if (t.chat) {
-        // A chat's file: up, and nothing more here. It goes in no list (no `add` in the log, no word in the chat): the
-        // message that carries it is what says it is there ([uploadForChat]).
-        await _keepLocal(t, f);
-        t.state = TransferState.done;
-        t.done = t.size;
-        t._chatFile = f;
-        final done = t._chatDone;
-        if (done != null && !done.isCompleted) done.complete(f);
-        await _settle(t);
-        return;
-      }
-      final seq = await _append(c, api, s, FileOp.add(f));
-      // This device has the file already: kept as if it had come down, so it opens at once.
-      await _keepLocal(t, f);
-      // Listed before it is called done: whoever watches the upload finds the file in the list once it is.
-      await s._catchUp(seq);
-      t.state = TransferState.done;
-      t.done = t.size;
-      _ping(c, seq);
-      if (!Drive.isDrive(c)) _announce?.call(c, '${f.byName.isEmpty ? 'Someone' : f.byName} added ${f.name} (${fileSize(f.size)})');
-      await _settle(t);
-    } on FilesError catch (e) {
-      // The space gone from the relay meanwhile: opened again on the next try, which comes by itself.
-      final gone = e.status == HttpStatus.notFound && e.message == 'No such space.';
-      if (gone) s._ensured = false;
-      if (e.offline || e.status >= 500 && e.status != HttpStatus.insufficientStorage || gone) {
-        t._wait(e.message);
-      } else if (e.status == HttpStatus.requestEntityTooLarge) {
-        t._fail(s.info != null && s.info!.maxFile > 0 ? 'Too big: files can be up to ${fileSize(s.info!.maxFile)} each.' : 'Too big for this space.', retryable: false);
-        await _settle(t);
-      } else if (e.status == HttpStatus.insufficientStorage && e.message.contains('This space')) {
-        t._fail('Not enough room left in this space.', retryable: false);
-        await _settle(t);
-      } else {
-        t._fail(e.message);
-        await _settle(t);
-      }
-      notifyListeners();
-    } on FileSystemException catch (e) {
-      t._fail(e.message.isEmpty ? 'The file couldn\'t be read.' : e.message);
-      await _settle(t);
-    } catch (e) {
-      // Stopped, its connections closed under it ([leaveDrives]): nothing to say, and the uploads behind it go on.
-      if (t._cancel) return;
-      if (src != null) {
-        // A browser's file that can't be read any more (moved, deleted or changed since it was picked: NotReadableError).
-        t._fail('The file couldn\'t be read. Add it again.');
-      } else {
-        // Anything else, such as an answer from the relay this app can't read: said, with Try again, or it would stand
-        // as going up for good and the message waiting on it would never be told.
-        debugPrint('An upload stopped: ${e.runtimeType}');
-        t._fail('It didn\'t go up. Try again.');
-      }
-      await _settle(t);
-    }
-  }
-
-  /// A finished or failed upload: off the queue on disk, and (done) off the list a moment later.
-  Future<void> _settle(Transfer t) async {
-    await _saveQueue();
-    // A chat's file that stopped: its message is told why, and asks again to try again ([uploadForChat]).
-    final waiting = t._chatDone;
-    if (t.chat && t.state == TransferState.failed && waiting != null && !waiting.isCompleted) {
-      waiting.future.ignore();
-      waiting.completeError(FilesError(t.retryable ? 0 : HttpStatus.requestEntityTooLarge, t.error ?? 'It didn\'t go up.'));
-    }
-    notifyListeners();
-    if (t.state == TransferState.done) {
-      if (t.owned) _deleteQuietly(t.path!);
-      Timer(const Duration(seconds: 3), () {
-        transfers.remove(t);
-        notifyListeners();
-      });
+    if (_uploads case final queue?) {
+      queue._add();
+    } else {
+      _uploads = UploadQueue(this, _fileSeat);
     }
   }
 
@@ -1451,13 +996,9 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
         waiting.future.ignore();
         waiting.completeError(FilesError(-1, 'Stopped.'));
       }
-      await _saveQueue();
-      if (t.blob != null) {
-        try {
-          await _api(t.space)?.deleteBlob(t.blob!);
-        } catch (_) {}
-      }
-      if (t.owned) _deleteQuietly(t.path!);
+      await _uploads?.cancel(t);
+    } else if (t._download case final host?) {
+      await host.stop(discard: true);
     } else {
       final f = t.file;
       // A browser's part is in memory, let go as its download sees it was stopped.
@@ -1474,7 +1015,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
     t.error = null;
     t.tries = 0;
     notifyListeners();
-    _pump();
+    _uploads?.retry(t);
   }
 
   // --- a space's chat --------------------------------------------------------------------------------------------------
@@ -1524,7 +1065,11 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
       f.waiting = null;
     }, onError: (_) => watch(failed: true)).whenComplete(() => removeListener(watch));
     notifyListeners();
-    _pump();
+    if (t._handle == null) {
+      _pump();
+    } else {
+      _uploads?.retry(t);
+    }
     return done.future;
   }
 
@@ -1667,228 +1212,18 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
       }, onError: (Object e) => _endDownload(t, error: e is FilesError ? e : FilesError(0, '$e'))).whenComplete(streaming.close));
       return t._done!.future;
     }
-    unawaited(browser ? _runHeldDownload(t) : _runDownload(t));
+    final api = _api(c);
+    if (api == null) {
+      _endDownload(t, error: FilesError(0, 'Not connected to the relay yet.'));
+    } else {
+      t._download = DownloadHost(this, _fileSeat, t, api);
+    }
     return t._done!.future;
-  }
-
-  /// Brings [t]'s file down into its part file, going on from the last whole chunk there and opening the chunks as
-  /// they come; then checks its SHA-256 and moves it to [cachedPath].
-  Future<void> _runDownload(Transfer t) async {
-    final c = t.space;
-    final f = t.file!;
-    final api = _api(c);
-    if (api == null) {
-      _endDownload(t, error: FilesError(0, 'Not connected to the relay yet.'));
-      return;
-    }
-    final part = File(_partPath(f));
-    RandomAccessFile? out;
-    try {
-      await part.parent.create(recursive: true);
-      out = await part.open(mode: FileMode.append);
-      final chunks = FileSeal.chunks(f.size, chunkSize: f.chunk);
-      // What came before: whole chunks only.
-      var whole = (await out.length()) ~/ f.chunk;
-      if (whole >= chunks) whole = chunks - 1;
-      await out.truncate(whole * f.chunk);
-      await out.setPosition(whole * f.chunk);
-      t.done = whole * f.chunk;
-      t.state = TransferState.running;
-      _moved();
-      // GMFB-116 (tintin: "Download speed seems to be way too slow"): read as lots of 16 chunks (4 MB), a few at once
-      // by Range, each opened on a core of its own while the others are still coming, and written in order. The bar
-      // moves as the bytes come, not as each lot is written.
-      final step = f.chunk + FileSeal.tag;
-      final lots = <(int, int)>[for (var i = whole; i < chunks; i += 16) (i, math.min(16, chunks - i))];
-      final ways = math.min(lots.length, downloadWays());
-      final ahead = ways * 2;
-      final base = whole * f.chunk;
-      final got = List<int>.filled(lots.length, 0);
-      var gotAll = 0;
-      final opened = <int, Uint8List>{};
-      var next = 0, written = 0;
-      Object? failure;
-      Completer<void>? room;
-      Future<void>? writing;
-      void freeRoom() {
-        room?.complete();
-        room = null;
-      }
-
-      Future<void> drain() async {
-        while (failure == null && opened.containsKey(written)) {
-          await out!.writeFrom(opened.remove(written)!);
-          written++;
-          freeRoom();
-        }
-      }
-
-      void write() {
-        writing ??= drain().catchError((Object e) {
-          failure ??= e;
-          freeRoom();
-        }).whenComplete(() => writing = null);
-      }
-
-      Future<void> way() async {
-        try {
-          while (failure == null && !t._cancel && next < lots.length) {
-            if (next - written >= ahead) {
-              await (room ??= Completer<void>()).future;
-              continue;
-            }
-            final k = next++;
-            final (first, count) = lots[k];
-            opened[k] = await _downloadLot(api, f, t, first, count, (n) {
-              gotAll += n - got[k];
-              got[k] = n;
-              t.done = math.min(f.size - 1, math.max(t.done, base + gotAll * f.chunk ~/ step));
-              _moved();
-            });
-            write();
-          }
-        } catch (e) {
-          failure ??= e;
-          freeRoom();
-        }
-      }
-
-      await Future.wait([for (var w = 0; w < ways; w++) way()]);
-      while (writing != null) {
-        await writing;
-      }
-      if (failure != null) throw failure!;
-      if (t._cancel) throw FilesError(-1, 'Stopped.');
-      if (written < lots.length) throw FilesError(-2, 'The file came down short.');
-      await out.flush();
-      await out.close();
-      out = null;
-      if (f.sha.isNotEmpty) {
-        final path = part.path;
-        final sha = await shaOfFile(path);
-        if (sha != f.sha) {
-          _deleteQuietly(part.path);
-          throw FilesError(-2, 'The file came down different from what was added.');
-        }
-      }
-      final at = File(cachedPath(f));
-      await at.parent.create(recursive: true);
-      await part.rename(at.path);
-      // Marked as come from the internet, as a browser's download is, so the system's own checks (Gatekeeper, the
-      // Windows SmartScreen) still look at it if it is opened from its folder.
-      await markFromInternet(at.path);
-      t.state = TransferState.done;
-      t.done = f.size;
-      _endDownload(t, path: at.path);
-    } catch (e) {
-      try {
-        await out?.close();
-      } catch (_) {}
-      _endDownload(t, error: e is FilesError ? e : FilesError(0, '$e'));
-    }
-  }
-
-  /// The lot of [count] chunks of [f] from [first]: read by Range, a cut connection tried again twice, and opened
-  /// aside. [got] is told how many of its bytes have come.
-  Future<Uint8List> _downloadLot(FilesApi api, SpaceFile f, Transfer t, int first, int count, void Function(int got) got) async {
-    final last = first + count - 1;
-    final start = FileSeal.sealedOffset(first, chunkSize: f.chunk);
-    final need = FileSeal.sealedOffset(last, chunkSize: f.chunk) + FileSeal.plainLength(last, f.size, chunkSize: f.chunk) + FileSeal.tag - start;
-    Uint8List sealed;
-    for (var tries = 0;; tries++) {
-      try {
-        final b = BytesBuilder(copy: false);
-        await for (final piece in await api.read(f.id, start: start, end: start + need - 1)) {
-          if (t._cancel) throw FilesError(-1, 'Stopped.');
-          b.add(piece);
-          got(math.min(b.length, need));
-          // A relay that sent more than was asked for: what's after is not this lot's.
-          if (b.length >= need) break;
-        }
-        if (b.length < need) throw FilesError(0, 'The file came down short.');
-        final all = b.takeBytes();
-        sealed = all.length == need ? all : Uint8List.sublistView(all, 0, need);
-        break;
-      } on FilesError catch (e) {
-        if (!e.offline || tries >= 2 || t._cancel) rethrow;
-      } catch (e) {
-        if (tries >= 2 || t._cancel) rethrow;
-      }
-      got(0);
-      await Future<void>.delayed(Duration(milliseconds: 400 * (tries + 1)));
-    }
-    final plain = await core.openChunks(file: f.sealed, first: first, sealed: sealed);
-    if (plain == null) throw FilesError(-2, 'The file didn\'t open: it was changed on the way, or isn\'t whole.');
-    return plain;
-  }
-
-  /// A browser's download (docs/network/open-network.md, part 6): read from the relay as it streams, opened [16] chunks at a
-  /// time by the core, each handed to the tab as it opens ([HeldFiles]) and hashed as it goes, then
-  /// checked against its SHA-256 as the app checks its part file. Held for the tab's life under the address [fetch]
-  /// gives; nothing is kept once the tab closes. Stopped, nothing is held. A cut connection is read again from the
-  /// last whole lot, twice, as a stream's is (lib/files/file_stream.dart).
-  Future<void> _runHeldDownload(Transfer t) async {
-    final c = t.space;
-    final f = t.file!;
-    final api = _api(c);
-    if (api == null) {
-      _endDownload(t, error: FilesError(0, 'Not connected to the relay yet.'));
-      return;
-    }
-    final out = HeldFiles.sink();
-    final hash = FileDigestSink();
-    try {
-      final chunks = FileSeal.chunks(f.size, chunkSize: f.chunk);
-      final step = f.chunk + FileSeal.tag;
-      final lastLen = FileSeal.plainLength(chunks - 1, f.size, chunkSize: f.chunk) + FileSeal.tag;
-      int lotOf(int i) => math.min(16, chunks - i);
-      int bytesOf(int i) => lotOf(i) == chunks - i ? (lotOf(i) - 1) * step + lastLen : lotOf(i) * step;
-      t.state = TransferState.running;
-      _moved();
-      var index = 0;
-      for (var tries = 0; index < chunks; tries++) {
-        final buffer = BytesBuilder(copy: false);
-        try {
-          final stream = await api.read(f.id, start: FileSeal.sealedOffset(index, chunkSize: f.chunk));
-          await for (final piece in stream) {
-            if (t._cancel) throw FilesError(-1, 'Stopped.');
-            buffer.add(piece);
-            while (index < chunks && buffer.length >= bytesOf(index)) {
-              final need = bytesOf(index), lot = lotOf(index), first = index;
-              final bytes = buffer.takeBytes();
-              buffer.add(Uint8List.sublistView(bytes, need));
-              final plain = await core.openChunks(file: f.sealed, first: first, sealed: Uint8List.sublistView(bytes, 0, need));
-              if (plain == null) throw FilesError(-2, 'The file didn\'t open: it was changed on the way, or isn\'t whole.');
-              if (t._cancel) throw FilesError(-1, 'Stopped.');
-              out.add(plain);
-              hash.add(plain);
-              index += lot;
-              t.done = math.min(f.size, t.done + plain.length);
-              _moved();
-            }
-          }
-          if (index < chunks) throw FilesError(0, 'The file came down short.');
-        } on FilesError catch (e) {
-          // Only the relay out of reach is tried again, from the last whole lot; a refusal or a lot that didn't open is not.
-          if (!e.offline || tries >= 2 || t._cancel) rethrow;
-          await Future<void>.delayed(Duration(milliseconds: 400 * (tries + 1)));
-        }
-      }
-      if (f.sha.isNotEmpty && hash.hex() != f.sha) throw FilesError(-2, 'The file came down different from what was added.');
-      final url = out.finish(f.mime);
-      _held[f.id] = url;
-      t.state = TransferState.done;
-      t.done = f.size;
-      _endDownload(t, path: url);
-    } catch (e) {
-      out.abort();
-      _endDownload(t, error: e is FilesError ? e : FilesError(0, '$e'));
-    }
   }
 
   /// Takes a download off the lists and tells whoever waits on [fetch]: [path] where it came, else [error].
   void _endDownload(Transfer t, {String? path, FilesError? error}) {
-    _downloads.remove(t.file?.id);
+    if (_downloads[t.file?.id] == t) _downloads.remove(t.file?.id);
     transfers.remove(t);
     notifyListeners();
     final done = t._done!;
@@ -1911,7 +1246,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   }
 
   /// Videos' small pictures being made while they go up, by their upload.
-  final Map<Object, Future<core.SmallPicture?>> _videoThumbs = {};
+
 
   /// A small PNG of the picture or video at [path] ([kind] says which), no more than 160 across and 18 KB: what the list
   /// and grid show of it. A video's is a frame from its first minute.
@@ -1972,7 +1307,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
 /// How many lots a download reads and opens at once: as uploads seal, two in a call and four at most otherwise, and
 /// never more than the cores spare. Two at least, so reading goes on while a lot is opened.
 @visibleForTesting
-int downloadWays() => math.max(2, math.min(Voice.instance.session != null ? 2 : 4, PlatformInfo.numberOfProcessors - 1));
+int downloadWays() => core.fileReaders(Voice.instance.session != null, PlatformInfo.numberOfProcessors);
 
 /// What the roster of a space's chat room says of its files (lib/voice/roles.dart): adding needs Add files; renaming,
 /// moving and removing someone else's needs Manage files and a higher role, or being the owner. A space from before
@@ -1982,14 +1317,10 @@ class RosterRules implements FilesRules {
   final Roster roster;
 
   @override
-  bool mayAdd(String by) => !roster.hasOwner ? !roster.banned.contains(by) : roster.can(by, Perm.uploadFiles);
+  bool mayAdd(String by) => core.filesPermits(roster: jsonEncode(roster.toJson()), by: by);
 
   @override
-  bool mayChange(String by, SpaceFile file) {
-    if (roster.banned.contains(by)) return false;
-    if (by == file.by || roster.isOwner(by)) return true;
-    return roster.hasOwner && roster.can(by, Perm.manageFiles) && roster.outranks(by, file.by);
-  }
+  bool mayChange(String by, SpaceFile file) => core.filesPermits(roster: jsonEncode(roster.toJson()), by: by, adder: file.by);
 
   @override
   bool mayFolder(String by) => mayAdd(by);
@@ -2027,17 +1358,11 @@ class FilesSpace {
   PacedTimer? _poller;
   StreamSubscription<Object?>? _sub;
 
-  /// The space was made or found on the relay this run ([_ensure]); set back when the relay says it has no such space.
-  bool _ensured = false;
-
   /// The reading under way, so two [refresh]es at once are one.
   Future<void>? _refreshing;
 
   /// Read while there was no relay to read from: read again as soon as there is.
   bool _waiting = false;
-
-  /// A roster revision the relay wouldn't take into the log ([FilesStore._append]): not tried again first on every write.
-  int _rosterRefused = -1;
 
   /// The last entry read when this device first heard the relay say it takes `?after=` (FilesInfo.cas): a signed entry
   /// after it out of its place was moved by the relay (FilesList.read). Kept.
@@ -2145,62 +1470,122 @@ class FilesSpace {
     _replayed = revision;
   }
 
-  /// The relay's list has started again, behind what this device kept (swept after ninety days unused, or its data
-  /// lost): what was kept is let go and the list read from its start. Before, a newer app went on sending each write
-  /// after an entry the relay no longer had, and was
-  /// refused for good; 0.9.2, which says no place, wasn't.
-  void _startOver() {
-    _log = const [];
-    seq = 0;
-    _strictAfter = null;
-    _rosterRefused = -1;
-    _reread();
-    _store._untold = true;
-    _save();
+  AppCore? _seat;
+  int _handle = 0, _next = 0;
+  core.CorePart? _part;
+  StreamSubscription<core.FileChanges>? _feed;
+  final _pending = <int, Completer<FilesError?>>{};
+  String? _shownRoster;
+  late Future<bool> _begun;
+
+
+  String? _roster() {
+    final rules = _store._rulesOf(channel);
+    return rules is RosterRules ? jsonEncode(rules.roster.toJson()) : null;
   }
 
-  /// The roster revision last told to the relay ([_ensure]).
-  int _toldRv = -1;
-
-  /// Makes or finds the space on the relay and tells it the roster revision this device holds. Throws where the relay
-  /// names another owner for it.
-  Future<void> _ensure(FilesApi api) async {
-    final roster = _store._trusted(channel);
-    final rv = roster?.version ?? 0;
-    // Once, and again whenever this device holds a newer roster than it told the relay of: the relay keeps the newest
-    // it has believed and refuses an older one, so a demoted moderator's old roster is refused (files_roster.dart).
-    if (_ensured && rv <= _toldRv) return;
-    final said = roster == null ? null : _store._statement(channel, roster);
-    // The circle the space is in, by its room's hash (the relay takes it only from the space's owner): the relay counts
-    // the room the circle's own relays give it (docs/network/circle-relays.md, section 5). Not for a blend, whose files are no
-    // one circle's.
-    final seed = channel.circle;
-    final circle = seed == null || channel.blend ? null : Circles.instance.bySeed(seed);
-    final circleRoom = circle == null ? null : NetCrypto.hex(NetCrypto.sha256(utf8.encode(circle.room)));
-    FilesInfo got;
-    try {
-      got = await api.ensure(owner: channel.owner, rv: said, circle: circleRoom);
-    } on FilesError catch (e) {
-      // A relay from before rosters takes at most 4 KB here, and may say so by closing the connection rather than with
-      // a 413: asked again without it.
-      if (said == null || !(e.status == HttpStatus.requestEntityTooLarge || e.offline)) rethrow;
-      got = await api.ensure(owner: channel.owner, circle: circleRoom);
+  void _begin(core.Core running) {
+    _stopTasks();
+    final signer = _store._signerOf(channel);
+    if (signer == null) {
+      _begun = Future.value(false);
+      return;
     }
-    info = got;
-    _store._untold = true;
-    // The relay names the owner only from the owner's own request; one that names someone else is not this space's.
-    final held = info?.owner ?? '';
-    if (held.isNotEmpty && channel.owner.isNotEmpty && held != channel.owner) throw FilesError(HttpStatus.forbidden, 'This space\'s files are held by someone else.');
-    if (got.seq < seq) _startOver();
-    _ensured = true;
-    _toldRv = rv;
+    final group = channel.blend ? null : channel.circle;
+    final circle = group == null ? null : Circles.instance.bySeed(group);
+    final roomHash = circle == null ? null : NetCrypto.hex(NetCrypto.sha256(utf8.encode(circle.room)));
+    _shownRoster = _roster();
+    _begun = running.filesBegin(space: _handle, room: (
+      seed: channel.seed, owner: channel.owner, key: signer.publicKey,
+      own: Drive.isDrive(channel), roster: _shownRoster, circle: group, roomHash: roomHash,
+    ), held: _kept ? jsonEncode({'log': [for (final entry in _log) entry.toJson()], 'sa': ?_strictAfter, 'info': ?info?.toJson()}) : '');
   }
 
-  /// Reads what the log has after [seq], and what the relay says of the space.
+  void _stopTasks() {
+    for (final waiting in _pending.values) {
+      waiting.complete(FilesError(0, 'Stopped.'));
+    }
+    _pending.clear();
+  }
+
+  void _connect() {
+    if (_seat == null) {
+      final seat = _seat = _store._fileSeat;
+      _handle = seat.takeFiles(this);
+      seat.running.add(_part = core.CorePart(begin: _begin));
+      _feed = seat.running.filesShown(_handle).listen(_take);
+    }
+  }
+
+  Future<void> _task(Future<Object?> Function(core.Core, int) turn) async {
+    if (_gone || _store._signerOf(channel) == null) throw FilesError(0, 'Not connected to the relay yet.');
+    _connect();
+    final running = _seat!.running;
+    if (!await _begun || _gone) throw FilesError(0, 'Stopped.');
+    final roster = _roster();
+    if (roster != _shownRoster) {
+      _shownRoster = roster;
+      await running.filesRoster(space: _handle, owner: channel.owner, roster: roster);
+    }
+    if (_gone) throw FilesError(0, 'Stopped.');
+    final task = ++_next, waiting = _pending[task] = Completer<FilesError?>();
+    try {
+      if (await turn(running, task) == false) throw FilesError(0, 'Incomplete files log.');
+      final failure = await waiting.future;
+      if (failure != null) throw failure;
+    } finally {
+      _pending.remove(task);
+    }
+  }
+
+  void _take(core.FileChanges it) {
+    if (_gone) return;
+    // The first feed echoes what was loaded from disk synchronously.
+    if (it.after == 0 && _log.isNotEmpty && it.entries.length == _log.length && !it.keep) return;
+    if (it.entries.isNotEmpty || it.after != seq) {
+      _log = [..._log.take(it.after), for (final text in it.entries) ?LoggedOp.fromJson(jsonDecode(text))];
+    }
+    seq = _log.length;
+    _strictAfter = it.strict;
+    if (it.info case final text?) info = FilesInfo.from(jsonDecode(text) as Map<String, dynamic>);
+    _list = _list.changed(it, _log);
+    _waitKey(it.locked);
+    if (it.keep) {
+      _kept = true;
+      _save();
+    }
+  }
+
+  Future<core.FileAnswer> request(core.FileRequest request, {UploadBody? piece}) async {
+    final api = _store._api(channel);
+    if (_gone || api == null) throw const core.CoreRefusal('Stopped.');
+    return api.request(request, piece: piece);
+  }
+
+  Future<Uint8List> sign(Uint8List words) {
+    final signer = _store._signerOf(channel);
+    if (_gone || signer == null || _store.left(channel)) throw const core.CoreRefusal('Stopped.');
+    return signer.sign(words);
+  }
+
+  void done(int task, core.FileFailure? failure) {
+    final waiting = _pending.remove(task);
+    if (waiting == null) return;
+    final status = failure?.status ?? 0;
+    final message = failure?.message ?? '';
+    waiting.complete(failure == null ? null : FilesError(status, message.isNotEmpty ? message : status == 0 ? 'Not connected to the relay yet.' : 'The files server said $status.'));
+  }
+
+  void tell(int seq) => _store._ping(channel, seq);
+  void locked() => _waitKey(true);
+
+  Future<void> _append(Map<String, Object?>? op) async {
+    await _task((running, task) => running.filesWrite(space: _handle, task: task, entry: op == null ? null : jsonEncode(op)));
+    _store._changed();
+  }
+
   Future<void> refresh() => _refreshing ??= _refresh().whenComplete(() => _refreshing = null);
 
-  // A notification arriving after the current request was sent can
-  // describe a newer log. All waiters share the follow-up read.
   Future<void> _catchUp(int? target) async {
     final pending = _refreshing;
     if (pending != null) await pending;
@@ -2209,10 +1594,7 @@ class FilesSpace {
 
   Future<void> _refresh() async {
     _tried = DateTime.now();
-    final api = _store._api(channel);
-    if (api == null) {
-      // Before the relay is connected (the app just opened): the list kept is shown as it is, and it is read again as
-      // the relay comes (FilesStore._voiceChanged). Only a space never read says why it is empty.
+    if (_store._api(channel) == null) {
       error = _kept ? null : FilesError(0, 'Not connected to the relay yet.');
       _waiting = true;
       _reread();
@@ -2223,108 +1605,17 @@ class FilesSpace {
     _waiting = false;
     _store._changed();
     try {
-      final oldLog = _log, oldStrict = _strictAfter, oldInfo = info;
-      for (var tries = 0;; tries++) {
-        try {
-          await _read(api);
-          break;
-        } on FilesError catch (e) {
-          // No such space any more (swept as unused while the app ran): opened again, once.
-          if (e.status != HttpStatus.notFound || tries > 0) rethrow;
-          _ensured = false;
-        }
-      }
+      await _task((running, task) => running.filesRead(_handle, task));
       error = null;
-      _reread();
-      if (!_kept || oldLog != _log || oldStrict != _strictAfter || jsonEncode(oldInfo?.toJson()) != jsonEncode(info?.toJson())) {
-        _save();
-      }
       _kept = true;
     } on FilesError catch (e) {
       error = e;
-      _reread();
     } finally {
       loading = false;
       _store._changed();
     }
   }
 
-  /// Reads the log's pages after [seq], opens and checks each entry, and asks the relay how much the space holds.
-  Future<void> _read(FilesApi api) async {
-    await _ensure(api);
-    final key = FileSeal.filesKey(channel.seed);
-    var cursor = seq;
-    var base = _log;
-    FilesInfo? metadata;
-    var fresh = <LoggedOp>[];
-    var more = true;
-    var waiting = false;
-    while (more && !waiting) {
-      final before = cursor;
-      final page = await api.log(after: cursor);
-      if (page.seq < cursor) {
-        // Behind what this device kept: the relay's list started again.
-        _startOver();
-        base = _log;
-        cursor = 0;
-        fresh = [];
-        continue;
-      }
-      // What is new of it: a relay from before `?after=` hands over the whole log each time.
-      final ops = [for (final o in page.ops) if ((o['s'] as num) > cursor) o], sealed = [for (final o in ops) _sealedOf(o)];
-      final clear = _store.browser ? await _store._openPage(channel, key, sealed) : null;
-      for (final (i, o) in ops.indexed) {
-        final s = (o['s'] as num).toInt();
-        if (s <= cursor) continue;
-        if (s != cursor + 1) throw FilesError(0, 'Incomplete files log.');
-        // Under a key of the circle not here yet (D10): read no further, so nothing after it is taken out of order,
-        // and read again from here once the key comes.
-        final opened = _store._openEntry(channel, key, sealed[i], clear?[i]);
-        if (opened.waiting) {
-          waiting = true;
-          break;
-        }
-        fresh.add(LoggedOp(
-          seq: s,
-          by: '${o['by']}',
-          at: (o['at'] as num?)?.toInt() ?? 0,
-          op: opened.op,
-          relayRv: (o['rv'] as num?)?.toInt(),
-          sh: FileOp.sealedHash(sealed[i]),
-          cas: o['c'] == 1,
-        ));
-        cursor = s;
-      }
-      metadata = page.info;
-      more = page.more;
-      if (more && !waiting && cursor == before) throw FilesError(0, 'Incomplete files log.');
-    }
-    _waitKey(waiting);
-    // Each entry's signature, author and place checked as it comes (FileOp.check).
-    final room = FileSeal.filesRoom(channel.seed);
-    fresh = await checkAll(fresh, room);
-    // Older relays return metadata separately. Publish the cursor only
-    // when every page and its verified operations are ready.
-    final got = metadata ?? await api.info();
-    if (!identical(base, _log)) throw FilesError(0, 'Files log changed during refresh.');
-    if (fresh.isNotEmpty) _log = [..._log, ...fresh];
-    seq = cursor;
-    info = got;
-    // Heard for the first time that this relay takes `?after=`: from here on, a signed entry out of its place was moved.
-    if (info!.cas && _strictAfter == null) _strictAfter = seq;
-  }
-
-  /// An entry of the log as the relay hands it over, sealed; empty where it is none.
-  static Uint8List _sealedOf(Map<String, dynamic> o) {
-    try {
-      return base64Decode(o['o'] as String);
-    } catch (_) {
-      return Uint8List(0);
-    }
-  }
-
-  /// Whether the log is read no further just now for a key of the circle this device doesn't hold yet (D10); the
-  /// list kept is shown meanwhile, and the log read on from there once the key comes.
   bool get waitingForKey => _keySub != null;
   StreamSubscription<String>? _keySub;
 
@@ -2364,6 +1655,13 @@ class FilesSpace {
   /// next ([FilesStore.wipe]: signed out with everything deleted), and the log was written back into it a moment after.
   void _dispose() {
     _gone = true;
+    _stopTasks();
+    _feed?.cancel();
+    if (_seat case final seat?) {
+      seat.running.remove(_part!);
+      seat.releaseFiles(_handle);
+      seat.running.filesEnd(_handle).ignore();
+    }
     _poller?.cancel();
     _sub?.cancel();
     _keySub?.cancel();
@@ -2470,11 +1768,11 @@ class Transfer {
   /// Stopped by the person ([FilesStore.cancel]): whatever is running for it gives up at its next step.
   bool _cancel = false;
 
-  /// A timer is already set to try it again ([FilesStore._pump]).
-  bool _held = false;
+  int? _handle;
 
   /// A download's path once it has come, for whoever waits on [FilesStore.fetch].
   Completer<String>? _done;
+  DownloadHost? _download;
 
   double get progress => size <= 0 ? (state == TransferState.done ? 1 : 0) : (done / size).clamp(0.0, 1.0);
 

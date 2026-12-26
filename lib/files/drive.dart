@@ -1,4 +1,6 @@
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart' show Uint8List, visibleForTesting;
+
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../me/me.dart';
 import 'package:uplink_crypto/crypto.dart';
@@ -33,14 +35,11 @@ class Drive {
   static const name = 'My files';
 
   /// The drive's seed (64 hex digits) for the account whose devices share [mineKey].
-  static String seedOf(List<int> mineKey) => NetCrypto.hex(NetCrypto.derive(mineKey, 'my files seed'));
+  static String seedOf(List<int> mineKey) => core.ownFilesSeed(Uint8List.fromList(mineKey));
 
   /// How many key pairs were made ([keysOf]), for a test that counts them; only where asserts run.
   @visibleForTesting
   static int pairs = 0;
-
-  /// P-256's order (FIPS 186-4).
-  static final _order = BigInt.parse('ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551', radix: 16);
 
   /// The key pair every device of the account writes to the drive of [seed] with. A private key is a number from 1 to
   /// one under the curve's order: the 32 bytes made from the seed are brought into that range, never refused.
@@ -49,9 +48,7 @@ class Drive {
       pairs++;
       return true;
     }());
-    final raw = BigInt.parse(NetCrypto.hex(NetCrypto.derive(NetCrypto.unhex(seed), 'my files signer')), radix: 16);
-    final d = raw % (_order - BigInt.one) + BigInt.one;
-    return NetKeys.fromScalar(NetCrypto.unhex(d.toRadixString(16).padLeft(64, '0')));
+    return NetKeys.fromScalar(core.ownFilesKey(seed)!);
   }
 
   /// The drive as a Files space, for the account whose devices share [mineKey]: owned by the key its seed makes.

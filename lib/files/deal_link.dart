@@ -19,8 +19,9 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data' show BytesBuilder;
 
-import 'package:crypto/crypto.dart' as crypto;
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/foundation.dart';
 
 import 'package:uplink_crypto/crypto.dart' show NetCrypto;
@@ -105,23 +106,11 @@ class DealView {
 
   /// One record as the relay keeps it, opened with the link's [key]; null where it doesn't open.
   static DealView? open(List<int> key, Map j) {
-    final plain = j['v'] is String ? dealOpen(key, j['v'] as String, view: true) : null;
-    if (plain == null) return null;
-    try {
-      final m = jsonDecode(utf8.decode(plain)) as Map;
-      final f = (m['f'] as num?)?.toInt();
-      return DealView(at: DateTime.fromMillisecondsSinceEpoch((j['at'] as num).toInt()), name: '${m['n'] ?? ''}'.trim(), email: '${m['e'] ?? ''}'.trim(), file: f == null || f < 0 ? null : f, browser: _browser('${m['ua'] ?? ''}'));
-    } catch (_) {
-      return null;
-    }
+    final opened = core.dealVisit(jsonEncode(j), Uint8List.fromList(key));
+    return opened == null ? null : _from(opened);
   }
 
-  /// A browser's long name made short: "Safari on iPhone".
-  static String _browser(String ua) {
-    final what = ua.contains('Edg/') ? 'Edge' : ua.contains('Firefox/') ? 'Firefox' : ua.contains('Chrome/') ? 'Chrome' : ua.contains('Safari/') ? 'Safari' : '';
-    final on = ua.contains('iPhone') ? 'iPhone' : ua.contains('iPad') ? 'iPad' : ua.contains('Android') ? 'Android' : ua.contains('Mac OS X') ? 'Mac' : ua.contains('Windows') ? 'Windows' : ua.contains('Linux') ? 'Linux' : '';
-    return [if (what.isNotEmpty) what, if (on.isNotEmpty) 'on $on'].join(' ');
-  }
+  static DealView _from(core.LinkVisit v) => DealView(at: DateTime.fromMillisecondsSinceEpoch(v.at), name: v.name, email: v.email, file: v.file, browser: v.browser);
 
   /// Who, in words: their name and email, or "Someone" where the link didn't ask.
   String get who => [if (name.isNotEmpty) name, if (email.isNotEmpty) email].join(' · ').ifEmptyThen('Someone');
@@ -157,7 +146,7 @@ class DealLink {
 }
 
 /// The link for [id] and [key] on the relay at [host] ('' for satellite.im's).
-String dealUrl(String id, List<int> key, String host) => '$siteUrl/d/#$id.${base64Url.encode(key).replaceAll('=', '')}${host.isEmpty ? '' : '@$host'}';
+String dealUrl(String id, List<int> key, String host) => core.dealUrl(id: id, key: Uint8List.fromList(key), host: host);
 
 /// The relay's links routes for [filesBase] (`https://satellite.im/files` → `https://satellite.im/share`).
 Uri dealBase(Uri filesBase) {
@@ -202,8 +191,8 @@ class DealRooms extends ChangeNotifier {
 
   Future<Map<String, String>> _signed(NetSigner signer, String method, String path, List<int> body, {String? token}) async {
     final time = _now().millisecondsSinceEpoch;
-    final words = 'ghost-files v1\n$method\n$path\n$time\n${crypto.sha256.convert(body)}';
-    final sig = await signer.sign(utf8.encode(words));
+    final words = core.fileWords(method: method, path: path, time: time, sha: NetCrypto.hex(await core.sha256Large(Uint8List.fromList(body))));
+    final sig = await signer.sign(words);
     return {
       'x-ghost-key': base64Encode(signer.publicKey),
       'x-ghost-time': '$time',
@@ -213,11 +202,16 @@ class DealRooms extends ChangeNotifier {
     };
   }
 
-  Future<Map<String, dynamic>> _call(Uri base, NetSigner signer, String method, String rest, {Object? json, String? token}) async {
-    final body = json == null ? const <int>[] : utf8.encode(jsonEncode(json));
-    final url = base.replace(path: '${base.path}$rest');
-    final res = await _client.send(method, url, await _signed(signer, method, url.path, body, token: token), json == null ? null : body);
-    final text = await res.body.transform(utf8.decoder).join();
+  Future<Map<String, dynamic>> _call(Uri base, NetSigner signer, core.FileRequest request, {String? token}) async {
+    final url = base.replace(path: '${base.path}${request.path}');
+    final headers = await _signed(signer, request.method, url.path, request.body ?? const [], token: token);
+    final res = await _client.send(request.method, url, headers, request.body).timeout(Duration(milliseconds: request.wait));
+    final bytes = BytesBuilder(copy: false);
+    await for (final piece in res.body.timeout(filesIdle)) {
+      if (piece.length > request.most - bytes.length) throw FilesError(0, 'The relay sent too much data.');
+      bytes.add(piece);
+    }
+    final text = utf8.decode(bytes.takeBytes());
     Map<String, dynamic> m;
     try {
       m = (jsonDecode(text) as Map).cast<String, dynamic>();
@@ -241,12 +235,13 @@ class DealRooms extends ChangeNotifier {
     final key = NetCrypto.randomBytes(32);
     final expires = life.length == null ? 0 : _now().add(life.length!).millisecondsSinceEpoch;
     final base = dealBase(filesBase);
-    final m = await _call(base, signer, 'POST', '', token: token, json: {
-      'space': space,
-      'blobs': [for (final f in manifest.files) f.id],
-      'manifest': dealSeal(key, utf8.encode(jsonEncode(manifest.toJson()))),
-      'expires': expires,
-    });
+    final request = core.dealMake(
+      room: space, key: key, end: expires, title: manifest.title, from: manifest.from,
+      files: [for (final file in manifest.files) jsonEncode(file.withoutThumb().toJson())],
+      watermark: manifest.watermark, downloads: manifest.downloads,
+    );
+    if (request == null) throw FilesError(-2, 'Invalid file.');
+    final m = await _call(base, signer, request, token: token);
     final id = m['id'] as String;
     final keys = await _loadKeys();
     keys[id] = base64Encode(key);
@@ -265,33 +260,16 @@ class DealRooms extends ChangeNotifier {
   /// Reads this device's links from the relay: those it has a key for.
   Future<List<DealLink>> refresh({required Uri filesBase, required NetSigner signer}) async {
     final base = dealBase(filesBase);
-    final m = await _call(base, signer, 'GET', '');
-    final keys = await _loadKeys();
-    final out = <DealLink>[];
-    for (final s in (m['shares'] as List? ?? const [])) {
-      if (s is! Map || s['id'] is! String) continue;
-      final k = keys[s['id']];
-      if (k == null) continue;
-      final key = base64Decode(k);
-      final plain = s['manifest'] is String ? dealOpen(key, s['manifest'] as String) : null;
-      final said = plain == null ? null : DealManifest.read(jsonDecode(utf8.decode(plain)) as Map);
-      final e = (s['expires'] as num?)?.toInt() ?? 0, last = (s['last'] as num?)?.toInt();
-      out.add(DealLink(
-        id: s['id'] as String,
-        key: key,
-        host: dealHost(base),
-        created: DateTime.fromMillisecondsSinceEpoch((s['created'] as num?)?.toInt() ?? 0),
-        expires: e == 0 ? null : DateTime.fromMillisecondsSinceEpoch(e),
-        revoked: s['revoked'] == true,
-        views: (s['views'] as num?)?.toInt() ?? 0,
-        last: last == null ? null : DateTime.fromMillisecondsSinceEpoch(last),
-        title: said?.title ?? '',
-        files: said?.files ?? const [],
-        watermark: said?.watermark ?? false,
-        downloads: said?.downloads ?? false,
-        gone: s['gone'] is String ? s['gone'] as String : null,
-      ));
-    }
+    final m = await _call(base, signer, core.dealList());
+    final rows = await core.dealLinks(jsonEncode(m), jsonEncode(await _loadKeys()));
+    DateTime? date(int? when) => when == null ? null : DateTime.fromMillisecondsSinceEpoch(when);
+    final out = [
+      for (final row in rows) DealLink(
+        id: row.id, key: row.key, host: dealHost(base), created: date(row.created)!, expires: date(row.expires),
+        revoked: row.revoked, views: row.views, last: date(row.last), title: row.title, files: row.files,
+        watermark: row.watermark, downloads: row.downloads, gone: row.gone,
+      ),
+    ];
     _links = out;
     notifyListeners();
     return out;
@@ -299,23 +277,20 @@ class DealRooms extends ChangeNotifier {
 
   /// Who opened [link], newest first.
   Future<List<DealView>> views(DealLink link, {required Uri filesBase, required NetSigner signer}) async {
-    final m = await _call(dealBase(filesBase), signer, 'GET', '/${link.id}/views');
-    final out = [for (final v in (m['views'] as List? ?? const [])) if (v is Map) ?DealView.open(link.key, v)];
-    return out.reversed.toList();
+    final m = await _call(dealBase(filesBase), signer, core.dealLooks(link.id));
+    return (await core.dealViews(jsonEncode(m), link.key)).map(DealView._from).toList();
   }
 
   /// Turns [link] off ([on] false) or back on; with [life], gives it a new end, counted from now.
   Future<void> change(DealLink link, {required Uri filesBase, required NetSigner signer, bool? on, DealLife? life}) async {
-    await _call(dealBase(filesBase), signer, 'PATCH', '/${link.id}', json: {
-      'revoked': ?(on == null ? null : !on),
-      if (life != null) 'expires': life.length == null ? 0 : _now().add(life.length!).millisecondsSinceEpoch,
-    });
+    final end = life == null ? null : life.length == null ? 0 : _now().add(life.length!).millisecondsSinceEpoch;
+    await _call(dealBase(filesBase), signer, core.dealChange(id: link.id, on: on, end: end));
     await refresh(filesBase: filesBase, signer: signer);
   }
 
   /// Removes [link] from the relay and its key from this device.
   Future<void> remove(DealLink link, {required Uri filesBase, required NetSigner signer}) async {
-    await _call(dealBase(filesBase), signer, 'DELETE', '/${link.id}');
+    await _call(dealBase(filesBase), signer, core.dealRemove(link.id));
     (await _loadKeys()).remove(link.id);
     await _keep();
     _links = [...?_links?.where((l) => l.id != link.id)];

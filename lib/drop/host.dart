@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import '../account/account.dart';
 import '../app_lock/app_lock.dart';
+import '../app_core.dart';
 import '../app_state.dart';
 import '../friends/buddies.dart';
 import '../friends/friends.dart';
@@ -120,6 +121,7 @@ class Transfers extends ChangeNotifier {
     final permit = grant(pin);
     if (permit == null || !permit()) return null;
     return _wires[pin] = TransferWire(
+      seat: AppCore.of(app),
       account: me!,
       device: Account.instance.device,
       location: pin,

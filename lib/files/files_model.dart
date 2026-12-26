@@ -186,14 +186,7 @@ class SpaceFile {
   /// show as "invoiceexe.pdf", zero-width spaces), no trailing dots or spaces, not a name of only dots (which would
   /// be the folder itself or the one above it), not one of Windows' device names (CON, NUL, COM1...); at most 200
   /// characters. A name with nothing left is "file".
-  static String cleanName(String name) {
-    var n = name.replaceAll(RegExp(r'[\p{Cc}\p{Cf}]', unicode: true), '').replaceAll(RegExp(r'[/\\:<>"|?*]'), '_').trim();
-    n = n.replaceAll(RegExp(r'[. ]+$'), '');
-    if (n.isEmpty || RegExp(r'^\.+$').hasMatch(n)) return 'file';
-    final base = (n.contains('.') ? n.substring(0, n.indexOf('.')) : n).toUpperCase();
-    if (RegExp(r'^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])$').hasMatch(base)) n = '_$n';
-    return n.length > 200 ? n.substring(0, 200) : n;
-  }
+  static String cleanName(String name) => core.fileCleanName(name);
 
   /// A folder's path, or null for the space's top: its names from the top down joined with slashes ("Trip/Day 2"),
   /// each one cleaned as a file's name is ([cleanName]) and cut to 80 characters, with no empty names and none of only
@@ -201,15 +194,7 @@ class SpaceFile {
   /// is a path of one name, as it was; 0.9.6 and older, which took the slashes out ("Trip_Day 2"), list a nested
   /// folder's files in a folder
   /// of that name.
-  static String? cleanFolder(Object? folder) {
-    if (folder is! String) return null;
-    final names = [
-      for (final part in folder.split('/'))
-        if (part.trim().isNotEmpty && !RegExp(r'^[. ]+$').hasMatch(part.trim())) cleanName(part),
-    ];
-    if (names.isEmpty) return null;
-    return [for (final n in names.take(maxDepth)) n.length > 80 ? n.substring(0, 80) : n].join('/');
-  }
+  static String? cleanFolder(Object? folder) => folder is String ? core.fileCleanFolder(folder) : null;
 
   /// How deep folders go.
   static const maxDepth = 8;
@@ -388,28 +373,20 @@ class _Read {
 Future<List<LoggedOp>> checkAll(List<LoggedOp> log, String space) async {
   final out = <LoggedOp>[];
   while (out.length < log.length) {
-    final lot = <({OpTrust trust, _Seal? seal})>[];
-    for (var bytes = 0; lot.length < _lotEntries && bytes < _lotBytes && out.length + lot.length < log.length;) {
-      final e = log[out.length + lot.length], c = FileOp._sealOf(e.op, space: space, by: e.by);
-      lot.add(c);
-      bytes += c.seal?.job.message.length ?? 0;
+    final lot = <core.FileOpCheck>[];
+    var bytes = 0;
+    while (lot.length < 256 && bytes < 512 << 10 && out.length + lot.length < log.length) {
+      final e = log[out.length + lot.length];
+      final entry = jsonEncode(e.op);
+      lot.add((entry: entry, seq: e.seq, by: e.by));
+      bytes += entry.length;
     }
-    final holds = await core.verifyAll([for (final c in lot) ?c.seal?.job]);
-    var n = 0;
-    for (final c in lot) {
-      final e = log[out.length];
-      out.add(e._believed(c.seal == null ? (trust: c.trust, rv: null) : FileOp._placed(c.seal!, holds[n++], e.seq)));
+    for (final result in await core.fileBeliefs(space, lot)) {
+      out.add(log[out.length]._believed((trust: OpTrust.values[result.trust], rv: result.revision)));
     }
   }
   return out;
 }
-
-/// How much is checked in one go: so many entries, or so many bytes of what they say.
-const _lotEntries = 256, _lotBytes = 512 << 10;
-
-/// An entry's signature, left to check, with what it says of its place and of the roster its author held: these count for
-/// nothing until it holds ([FileOp._placed]).
-typedef _Seal = ({core.Signed job, int pr, int rv});
 
 /// The operations a space's log holds, each sealed with the files key: a file added (`add`), renamed (`ren`), moved to
 /// a folder (`mv`), removed (`del`), and a folder made (`dir`), let go (`rmdir`) or renamed or moved with all it holds
@@ -457,67 +434,20 @@ class FileOp {
   /// `pr` alone is a number the relay hands out, so a relay could have shown different devices different entries
   /// before it, or put one in ahead of it and numbered the rest again; `ph` ties the entry to the very bytes before it.
   static Future<Map<String, Object?>> sign(Map<String, Object?> op, {required String space, required int prev, String prevHash = '', required int rv, required Uint8List publicKey, required Future<Uint8List> Function(List<int>) sign}) async {
-    final unsigned = {...op, 'g': {'sp': space, 'pr': prev, 'rv': rv, 'k': NetCrypto.hex(publicKey), 'ph': prevHash}}..remove('gs');
-    final sig = await sign(utf8.encode('$signedWords${canonical(unsigned)}'));
-    return {...unsigned, 'gs': base64Encode(sig)};
+    final job = core.fileOpWords(entry: jsonEncode({...op}..remove('gs')), room: space, after: prev, hash: prevHash, revision: rv, key: publicKey);
+    final sig = await sign(job.words);
+    return {...jsonDecode(job.unsigned) as Map<String, Object?>, 'gs': base64Encode(sig)};
   }
 
   /// How far [op], at [seq] in the log of the space the relay calls [space] and written by [by] as the relay says, is
   /// believed, and the roster revision it says it was written under.
   static ({OpTrust trust, int? rv}) check(Map<String, Object?> op, {required String space, required int seq, required String by}) {
-    final (:trust, :seal) = _sealOf(op, space: space, by: by);
-    if (seal == null) return (trust: trust, rv: null);
-    final j = seal.job;
-    return _placed(seal, NetCrypto.verify(j.by, j.message, j.signature), seq);
-  }
-
-  /// [check] but for the arithmetic: the signature left to check; or, where there is none to, how far [op] is believed.
-  static ({OpTrust trust, _Seal? seal}) _sealOf(Map<String, Object?>? op, {required String space, required String by}) {
-    const bad = (trust: OpTrust.bad, seal: null);
-    final g = op?['g'], gs = op?['gs'];
-    if (g == null && gs == null) return (trust: OpTrust.unsigned, seal: null);
-    if (g is! Map || gs is! String) return bad;
-    final k = g['k'], sp = g['sp'], pr = g['pr'], rv = g['rv'], ph = g['ph'];
-    if (k is! String || !RegExp(r'^0[23][0-9a-f]{64}$').hasMatch(k) || sp != space || pr is! int || rv is! int || pr < 0 || rv < 0) return bad;
-    if (ph != null && (ph is! String || !(ph.isEmpty || RegExp(r'^[0-9a-f]{32}$').hasMatch(ph)))) return bad;
-    final key = NetCrypto.unhex(k);
-    // The relay's word on who wrote it must be the key that signed it: a relay can't put another name on it.
-    if (NetCrypto.idOf(key) != by) return bad;
-    Uint8List sig;
-    try {
-      sig = base64Decode(gs);
-    } catch (_) {
-      return bad;
-    }
-    // Only the one way of writing it: base64Decode takes the URL-safe letters too, so the same signature written
-    // another way would have looked like another entry to a reader looking for one played again.
-    if (sig.length != 64 || base64Encode(sig) != gs) return bad;
-    final unsigned = {...op!}..remove('gs');
-    return (trust: OpTrust.bad, seal: (job: (by: key, message: utf8.encode('$signedWords${canonical(unsigned)}'), signature: sig), pr: pr, rv: rv));
-  }
-
-  /// The rest of [check], for an entry at [seq] whose signature [holds] or doesn't.
-  static ({OpTrust trust, int? rv}) _placed(_Seal seal, bool holds, int seq) {
-    if (!holds) return (trust: OpTrust.bad, rv: null);
-    // Its place: right after what its author read. Later is a relay from before `?after=` (or one that moved it):
-    // believed no further than an unsigned entry. Earlier than its author could have written it, never.
-    if (seq == seal.pr + 1) return (trust: OpTrust.signed, rv: seal.rv);
-    return (trust: seq > seal.pr + 1 ? OpTrust.moved : OpTrust.bad, rv: seal.rv);
+    final result = core.fileBelief(space, (entry: jsonEncode(op), seq: seq, by: by));
+    return (trust: OpTrust.values[result.trust], rv: result.revision);
   }
 
   /// What names a sealed entry for the one after it (`g.ph`): the first 16 bytes of its SHA-256, in hex.
   static String sealedHash(List<int> sealed) => NetCrypto.hex(NetCrypto.sha256(sealed).sublist(0, 16));
-
-  /// [value] as JSON with every map's keys in order, so the bytes signed are the bytes checked whatever order a map
-  /// was read back in.
-  static String canonical(Object? value) {
-    if (value is Map) {
-      final keys = [for (final k in value.keys) '$k']..sort();
-      return '{${[for (final k in keys) '${jsonEncode(k)}:${canonical(value[k])}'].join(',')}}';
-    }
-    if (value is List) return '[${[for (final v in value) canonical(v)].join(',')}]';
-    return jsonEncode(value);
-  }
 
   /// [op] sealed with the space's files key, as the relay keeps it; and one opened again, null where the key is not
   /// the one or what is inside isn't an entry.
@@ -586,6 +516,21 @@ class _Both implements FilesRules {
 /// A space's files as its log says, read in order under [rules].
 class FilesList {
   FilesList._(this.files, this.folders, this.rosterVersion);
+
+  /// Apply one batch. Moving a file retains its thumbnail and all its other bytes.
+  FilesList changed(core.FileChanges change, List<LoggedOp> log) {
+    final next = change.after == 0 ? <String, SpaceFile>{} : {...files};
+    for (final id in change.removed) {
+      next.remove(id);
+    }
+    for (final row in change.rows) {
+      final added = log[row.entry];
+      final file = next[row.id] ?? added._read.whole(added);
+      if (file != null) next[row.id] = file.copyWith(name: row.name, folder: row.folder, clearFolder: row.folder == null);
+    }
+    final paths = (change.after == 0 ? <String>{} : {...folders})..removeAll(change.lost)..addAll(change.folders);
+    return FilesList._(next, paths, change.revision);
+  }
 
   /// By id, in the order they were added.
   final Map<String, SpaceFile> files;
