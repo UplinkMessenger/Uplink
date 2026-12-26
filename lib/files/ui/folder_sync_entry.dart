@@ -83,7 +83,7 @@ Future<void> chooseSyncFolder(BuildContext context, FolderSync sync, {Future<Str
     }
   }
 
-  final rules = 'New, changed and removed files go both ways. A changed file replaces the older one in {name}. A file removed from {name} is moved into the hidden folder {folder} on this computer, never deleted. When many go at once, you are asked first.'.tf({'name': sync.driveName, 'folder': FolderSyncEngine.binName});
+  final rules = 'New, changed and removed files go both ways. A changed file replaces the older one in {name}. A file removed from {name} is moved into the hidden folder {folder} on this computer, never deleted. When many would be removed at once, you are asked first.'.tf({'name': sync.driveName, 'folder': FolderSyncEngine.binName});
   return showPanel<void>(
     context,
     (dialog) => FileDialog(
