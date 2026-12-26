@@ -14,6 +14,7 @@ import 'package:ghost_messaging/standalone/chats.dart';
 import 'package:ghost_messaging/topics/followed_topics.dart';
 import 'package:uplink_core/uplink_core.dart' show ChatLine;
 
+import '../support/chat_words.dart';
 import '../support/shared_record.dart';
 
 class _Device {

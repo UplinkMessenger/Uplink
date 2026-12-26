@@ -8,6 +8,8 @@ import 'package:ghost_messaging/desktop/review_sync.dart';
 import 'package:ghost_messaging/standalone/chats.dart';
 import 'package:ghost_messaging/standalone/standalone.dart';
 
+import '../support/chat_words.dart';
+
 void main() {
   late Directory root, profile, spaces;
   late File state, discord;

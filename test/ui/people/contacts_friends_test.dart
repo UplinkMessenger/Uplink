@@ -46,7 +46,7 @@ void main() {
       Friends.instance = Friends(FakePort('+15551239999')
         ..stand('+15551230002', friend: 'yes')
         ..stand('+15551230003', friend: 'yes'));
-      await Friends.instance.refresh();
+      await Friends.instance.start();
       await _show(tester);
 
       expect(find.text('Friends'), findsOneWidget, reason: 'the chip');
@@ -73,7 +73,7 @@ void main() {
 
     testWidgets('with no friends and no network linked there is nothing to filter by', (tester) async {
       Friends.instance = Friends(FakePort('+15551239999'));
-      await Friends.instance.refresh();
+      await Friends.instance.start();
       await _show(tester);
       expect(find.text('Friends'), findsNothing);
       expect(find.text('All'), findsNothing);

@@ -34,6 +34,7 @@ import 'package:ghost_messaging/ui/shell/shell.dart';
 import 'package:ghost_messaging/ui/chat/thread.dart';
 import 'package:ghost_messaging/ui/calls/watched.dart' show DrawnFor;
 
+import '../support/chat_words.dart';
 import '../support/list_harness.dart';
 import '../support/profile_actions.dart';
 
@@ -606,7 +607,7 @@ void main() {
         sees('a message comes', come, keyOf(5000));
         late int id;
         await event('ours is kept, on its way', () async => id = byName ? await own!.chats.textOut('@maya', 'On my way', at: _at(408).millisecondsSinceEpoch) : texts!.adds('On my way', _at(408), mine: true));
-        Future<void> state(String to) async => byName ? await own!.chats.textState(id, to) : texts!.becomes(id, {'state': to});
+        Future<void> state(String to) async => byName ? await own!.chats.textState(id, ChatState.values.byName(to)) : texts!.becomes(id, {'state': to});
         for (final (to, said) in const [('sent', 'Sent'), ('delivered', 'Delivered')]) {
           final c = await event('ours is $to', () => state(to));
           sees('ours is $to', c, keyOf(id));
@@ -617,7 +618,7 @@ void main() {
           if (!byName) return false;
           id = await own!.chats.textOut(address, words, at: _now());
           await Future<void>.delayed(const Duration(milliseconds: 120));
-          await own.chats.textState(id, 'sent');
+          await own.chats.textState(id, ChatState.sent);
           return true;
         };
         await writes(tester, 'Written in the box');
@@ -727,13 +728,13 @@ void main() {
       await page.happens('another comes a minute after', () => chats.textIn('@maya', 'Hello again', later(1)), shows: ['"Hello again"'], most: 1);
       theirs = chats[thread]!.last!.id;
       await page.happens('ours is kept, on its way', () async => id = await chats.textOut('@maya', 'On my way', at: later(8)), shows: ['"On my way"', 'label: "Sending"'], most: 1);
-      await page.happens('it is sent', () => chats.textState(id, 'sent'), shows: ['label: "Sent"'], hides: ['label: "Sending"'], most: 1);
-      await page.happens('it is delivered', () => chats.textState(id, 'delivered'), shows: ['label: "Delivered"'], hides: ['label: "Sent"'], most: 1);
+      await page.happens('it is sent', () => chats.textState(id, ChatState.sent), shows: ['label: "Sent"'], hides: ['label: "Sending"'], most: 1);
+      await page.happens('it is delivered', () => chats.textState(id, ChatState.delivered), shows: ['label: "Delivered"'], hides: ['label: "Sent"'], most: 1);
       page.times();
       await page.happens('she reacts to it', () => chats.textIn('@maya', 'Loved “On my way”', later(1)), shows: ['"❤️"'], most: 1);
       await page.happens('she takes it back', () => chats.textIn('@maya', 'Removed a heart from “On my way”', later(1)), hides: ['"❤️"', 'Loved'], most: 1);
-      await page.happens('we react to hers', () => chats.textOut('@maya', 'Liked “Hello again”', at: later(1), state: 'sent'), shows: ['"👍"'], most: 1);
-      await page.happens('one of ours does not go', () async => chats.textState(lost = await chats.textOut('@maya', 'This is lost', at: later(8)), 'failed'), shows: ['"Not sent. Tap to try again."'], most: 1);
+      await page.happens('we react to hers', () => chats.textOut('@maya', 'Liked “Hello again”', at: later(1), state: ChatState.sent), shows: ['"👍"'], most: 1);
+      await page.happens('one of ours does not go', () async => chats.textState(lost = await chats.textOut('@maya', 'This is lost', at: later(8)), ChatState.failed), shows: ['"Not sent. Tap to try again."'], most: 1);
       await page.happens('what can be done from here is less', () {
         own.caps = const {};
         Sms.instance.changes.add(-1);
@@ -764,7 +765,7 @@ void main() {
       friends.sends = (address, words) async {
         id = await chats.textOut(address, words, at: _now());
         await Future<void>.delayed(const Duration(milliseconds: 120));
-        await chats.textState(id, 'sent');
+        await chats.textState(id, ChatState.sent);
         return true;
       };
       await writes(tester, 'Written in the box');
@@ -921,10 +922,10 @@ void main() {
       var clock = _at(39);
       int later(int minutes) => (clock = clock.add(Duration(minutes: minutes))).millisecondsSinceEpoch;
       void paid(String id, String from, String to, int n) => tips.madeHere(StardustTipPaid(id: id, from: from, to: to, n: n, m: tipHashInChat(_myId, _friendId, id)));
-      await chats.textOut('@maya', 'On my way', at: later(8), state: 'sent');
+      await chats.textOut('@maya', 'On my way', at: later(8), state: ChatState.sent);
       await chats.textIn('@maya', 'See you there', later(8));
       paid(one, _myId, _friendId, 25);
-      await page.happens('we tip hers', () => chats.textOut('@maya', 'Tipped ✦25 to “See you there” · tip $one', at: later(1), state: 'sent'), shows: ['"25"'], hides: ['Tipped'], most: 0);
+      await page.happens('we tip hers', () => chats.textOut('@maya', 'Tipped ✦25 to “See you there” · tip $one', at: later(1), state: ChatState.sent), shows: ['"25"'], hides: ['Tipped'], most: 0);
       await page.happens('she tips ours', () => chats.textIn('@maya', 'Tipped ✦5 to “On my way” · tip $other', later(1)), hides: ['Tipped', '"5"'], most: 0);
       await page.happens('and the relay says it was paid', () => paid(other, _friendId, _myId, 5), shows: ['"5"', '"25"']);
       page.ends();

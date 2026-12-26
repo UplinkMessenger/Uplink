@@ -43,6 +43,8 @@ import 'package:ghost_messaging/web/settings.dart';
 import 'package:ghost_messaging/web/store.dart';
 import 'package:glacier/glacier.dart';
 
+import '../support/chat_words.dart';
+
 /// Uplink in a web page (lib/web), as far as it can be held without a browser:
 /// what the page keeps and how, being the one tab, where its hub is, what it says in the app's place, and what the
 /// screens leave out and call themselves there. The page itself in real browser engines is tool/web/e2e.mjs.
@@ -107,7 +109,7 @@ void main() {
       await c.invokeMethod('setPref', {'key': 'theme', 'value': 'dark'});
       // A circle's seed kept by the circles beside their list, and a message: in the JSON, which is sealed too.
       await c.invokeMethod('setPref', {'key': 'circles_joined_at', 'value': '{"${'5e' * 32}":1}'});
-      await c.invokeMethod('netTextIn', {'address': '@sam', 'body': 'a canary nobody else wrote', 'at': 1000});
+      await c.chats.textIn('@sam', 'a canary nobody else wrote', 1000);
       await c.flushed();
       expect(profile.store.plain, isEmpty);
       const names = [WebStandaloneStore.stateName, WebStandaloneStore.identityName, WebStandaloneStore.historyName, 'chats:heads', 'chats:rows-0'];
@@ -153,7 +155,7 @@ void main() {
       // Some of the conversations the same.
       final chats = MemoryBrowserProfile();
       final talking = await page(chats);
-      await talking.invokeMethod('netTextIn', {'address': '@sam', 'body': 'before', 'at': 1000});
+      await talking.chats.textIn('@sam', 'before', 1000);
       await talking.flushed();
       chats.store.sealed['chats:rows-0'] = 'changed';
       await expectLater(page(chats), throwsA(isA<StoreLost>()));
@@ -178,7 +180,7 @@ void main() {
     test('wiped, nothing is kept and nothing more is written; the page is told why for the welcome', () async {
       final profile = MemoryBrowserProfile();
       final c = await page(profile);
-      await c.invokeMethod('netTextIn', {'address': '@sam', 'body': 'before', 'at': 1000});
+      await c.chats.textIn('@sam', 'before', 1000);
       await c.invokeMethod('secretKeep', {'name': 'circle_keys', 'value': 'keys'});
       await c.flushed();
       await c.invokeMethod('wipeHere', {'note': 'signed-out'});
@@ -186,7 +188,7 @@ void main() {
       expect(profile.store.sealed, isEmpty);
       expect(c.endNote, 'signed-out');
       // Whatever is asked after is let go: the routes may still be finishing.
-      await c.invokeMethod('netTextIn', {'address': '@sam', 'body': 'after', 'at': 2000});
+      await c.chats.textIn('@sam', 'after', 2000);
       await c.invokeMethod('secretKeep', {'name': 'circle_keys', 'value': 'again'});
       await c.invokeMethod('identityImport', {'scalar': NetKeys.generate().scalar});
       await c.flushed();
@@ -234,13 +236,13 @@ void main() {
     await c.load();
     Sms.calls = c;
     try {
-      await c.invokeMethod('netTextIn', {'address': '@sam', 'body': 'heard before handing over', 'at': 1000});
+      await c.chats.textIn('@sam', 'heard before handing over', 1000);
       await letGo();
       expect(c.closed, isTrue);
       final kept = {...profile.store.sealed};
       expect(utf8.decode((await profile.store.readAll('chats:rows'))['chats:rows-0']!), contains('heard before handing over'));
       // A message heard after (the routes were stopped first, so none should be) is never written over the other tab's.
-      await c.invokeMethod('netTextIn', {'address': '@sam', 'body': 'heard after', 'at': 2000});
+      await c.chats.textIn('@sam', 'heard after', 2000);
       await c.flushed();
       expect(profile.store.sealed, kept);
       expect(profile.store.closed, isTrue);
@@ -447,7 +449,7 @@ void main() {
       final profile = MemoryBrowserProfile();
       final c = StandaloneCalls.on(WebStandaloneStore(profile.store));
       await c.load();
-      await c.invokeMethod('netTextIn', {'address': '@sam', 'body': 'kept', 'at': 1000});
+      await c.chats.textIn('@sam', 'kept', 1000);
       await c.flushed();
       final kept = {...profile.store.sealed};
       profile.store.failReads = true;

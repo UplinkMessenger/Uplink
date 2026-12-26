@@ -1299,14 +1299,10 @@ class Sms {
   /// Says where being friends with [address] stands, on their encryption record.
   Future<void> friendSet(String address, String state) => _calls.invokeMethod('friendSet', {'address': address, 'state': state});
 
-  /// Keeps [body], on its way to [address] by the routes, with the phone's messages; its row, for [netTextState].
-  /// [mid]: the message's own name (its envelope's id), the same on every device of the account: one kept under a name
-  /// already here is kept once, and its row is the one it has (lib/standalone/chats.dart textOut).
-  /// [state]: where a row newly kept starts ('sent' for a copy of what another device of the account sent, which is
-  /// not this device's to send); one kept already stays as it stands, so a copy that comes again takes no "delivered"
-  /// back.
-  Future<int> netTextOut(String address, String body, {int? at, String? mid, String? state}) async =>
-      ((await _calls.invokeMethod('netTextOut', {'address': address, 'body': body, 'at': ?at, 'mid': ?mid, 'state': ?state})) as num).toInt();
+  /// Keeps [body], on its way to the number [address] by the routes, with the phone's messages; its row, for
+  /// [netTextState].
+  Future<int> netTextOut(String address, String body, {int? at, String? mid}) async =>
+      ((await _calls.invokeMethod('netTextOut', {'address': address, 'body': body, 'at': ?at, 'mid': ?mid})) as num).toInt();
 
   /// What became of a row from [netTextOut]: 'sent', 'delivered' or 'failed'.
   Future<void> netTextState(int id, String state) => _calls.invokeMethod('netTextState', {'id': id, 'state': state});
@@ -1314,43 +1310,9 @@ class Sms {
   /// Takes a row from [netTextOut] back: no route could take it, and it goes as a text instead.
   Future<void> netTextDrop(int id) => _calls.invokeMethod('netTextDrop', {'id': id});
 
-  /// Keeps [body], which came from [address] by the routes, as a text that arrived is kept, and says so as one is.
-  /// [fresh] false: a copy another device of the account passed on, unread only where the account has not read that
-  /// far (lib/standalone/chats.dart textIn). [mid]: the message's own name, as for [netTextOut]. The time it is kept at
-  /// here (news is never kept at or before what has been read), which its copy for the account's other devices says so
-  /// every device holds it at the same moment; null where the store doesn't say (the phone's own, for a number).
-  Future<int?> netTextIn(String address, String body, int at, {bool fresh = true, String? mid, String? score}) async {
-    final kept = await _calls.invokeMethod('netTextIn', {'address': address, 'body': body, 'at': at, 'fresh': fresh, 'mid': ?mid, 'score': ?score});
-    return kept is num ? kept.toInt() : null;
-  }
-
-  /// What each conversation with a friend by username is read up to on this device: `{address: read up to}`, one
-  /// never read not among them. Null where this device keeps no such marks.
-  Future<Map<String, int>?> netReadMarks() async {
-    final raw = await _calls.invokeMethod('netReadMarks');
-    if (raw is! Map) return null;
-    return {
-      for (final e in raw.entries)
-        if (e.value is num) '${e.key}': (e.value as num).toInt(),
-    };
-  }
-
-  /// Another device of the account has read the conversation with [address] up to [at]: true where that moved the
-  /// mark here.
-  Future<bool> netReadKeep(String address, int at) async => (await _calls.invokeMethod('netReadKeep', {'address': address, 'at': at})) == true;
-
-  /// The conversations with friends by username kept here, for another device of the account (GMFB-53;
-  /// lib/standalone/chats.dart history): `{a: address, r: [[words, when, 1 where ours, the message's own name or '',
-  /// when this device kept it], …]}` each. [since] and [before]: only what this device kept at or after [since] and
-  /// before [before], whenever it was written (a device catching up, Friends.sinceAsk).
-  Future<List<Map>> netHistory({int? since, int? before}) async =>
-      ((await _calls.invokeMethod('netHistory', {'since': ?since, 'before': ?before})) as List? ?? const []).cast<Map>();
-
-  /// Messages of [address]'s conversation another device of the account held, kept here once each: how many were new.
-  /// Each of [rows] is `[words, when, 1 where ours]`, with the message's own name after where the other device had one.
-  /// [readAt], where the device that held them said what it has read the conversation up to.
-  Future<int> netHistoryKeep(String address, List<List<Object>> rows, {int? readAt}) async =>
-      ((await _calls.invokeMethod('netHistoryKeep', {'address': address, 'rows': rows, 'readAt': ?readAt})) as num?)?.toInt() ?? 0;
+  /// Keeps [body], which came from the number [address] by the routes, as a text that arrived is kept, and says so as one is.
+  Future<void> netTextIn(String address, String body, int at, {String? mid, String? score}) =>
+      _calls.invokeMethod('netTextIn', {'address': address, 'body': body, 'at': at, 'mid': ?mid, 'score': ?score});
 
   /// Data texts (android NetSms.kt): whether this phone can send them, and one sent to [address] carrying [bytes].
   Future<bool> netSmsAvailable() async => await _calls.invokeMethod<bool>('netSmsAvailable') ?? false;

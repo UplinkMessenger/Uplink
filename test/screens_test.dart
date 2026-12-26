@@ -1345,7 +1345,7 @@ void main() {
       expect(made.amAdmin, isTrue);
       // Its conversation: its name, how many are in it, the line that says it was made, and words alone to write.
       mine.threads[made.id] = 2;
-      await groups.refresh();
+      await mine.readAgain();
       await _shoot(tester, sheet, ThreadScreen(key: ValueKey('group-$dark'), thread: 2, people: const [jordan, sam]), '15-groups-thread', dark: dark);
       expect(find.text('Weekend crew'), findsOneWidget);
       expect(find.text('3 members'), findsOneWidget);
@@ -1419,15 +1419,18 @@ void main() {
     for (final dark in [false, true]) {
       // No relay server is known to answer (a phone that has never reached one: once one has answered, friends
       // stay offered): the conversation offers encryption as it always did, and no friend.
-      Friends.instance = Friends(port);
       _mayaFriend = '';
       port.up = false;
+      final friends = Friends.instance = Friends(port);
+      await friends.start();
       await _shoot(tester, sheet, ThreadScreen(key: ValueKey('none-$dark'), thread: 1, people: maya), '13-friends-none', dark: dark);
       expect(find.text('Add friend'), findsNothing);
       expect(find.text('Turn on'), findsOneWidget);
       // One answers: Add friend
       // stands where the offer of encryption stood.
-      port.up = true;
+      port
+        ..up = true
+        ..bump();
       await _shoot(tester, sheet, ThreadScreen(key: ValueKey('offer-$dark'), thread: 1, people: maya), '13-friends-offer', dark: dark);
       expect(find.text('Add friend'), findsOneWidget);
       expect(find.text('Turn on'), findsNothing);
@@ -1465,6 +1468,7 @@ void main() {
       await _settle(tester);
       expect(_mayaFriend, '');
       expect(find.text('Add friend'), findsOneWidget);
+      await friends.shutdown();
     }
   });
 

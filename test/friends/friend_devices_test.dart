@@ -76,7 +76,7 @@ void main() {
       port.book[maya.address] = E2eState(address: maya.address, state: 'on', friend: 'yes', id: mayaId, safety: safety);
       final friends = Friends(port);
       Friends.instance = friends;
-      await friends.refresh();
+      await friends.start();
     }
 
     /// Maya wrote from her phone, and two days later from [devices].
@@ -128,7 +128,7 @@ void main() {
       await tester.runAsync(() async {
         final friends = Friends(FakePort('@matt')..twin = FakePort('@matt'));
         Friends.instance = friends;
-        await friends.refresh();
+        await friends.start();
       });
       await tester.runAsync(noted);
       final sheet = await loadSheet(tester);

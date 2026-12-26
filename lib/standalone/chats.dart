@@ -10,6 +10,7 @@ import '../chat/dm_reply.dart';
 import '../chat/notes_to_self.dart';
 import '../friends/buddies.dart';
 import '../friends/friends.dart';
+import '../me/me.dart' show Me;
 import '../sms.dart';
 import 'friend_directory.dart';
 
@@ -19,19 +20,16 @@ import 'friend_directory.dart';
 /// The core keeps them and has every rule of theirs (native/core/src/chats). Here is what the app's calls ask of it, in
 /// the shapes a phone answers in, and the list as it is now, so that what only looks at it need not wait.
 ///
-/// Each friend is a conversation addressed `@username` ([FriendDirectory.addressOf]). [Friends] carries what is written by
-/// the routes as it does for a phone-number friend, and keeps it here. Ids are made from [base] up, so a phone's own
-/// conversations and rows, numbered from 1, never meet them.
+/// Each friend is a conversation addressed `@username` ([FriendDirectory.addressOf]). What is written goes and comes by the
+/// routes ([Friends], in the same core). Ids are made from [base] up, so a phone's own conversations and rows, numbered
+/// from 1, never meet them.
 class UsernameChats {
-  /// [onRead] is told when a conversation is read on this device, with what it is now read up to: the account's other
-  /// devices are told in turn (Friends.noteRead). Never for a mark that came from one of them.
-  UsernameChats({this.base = 0, required List<Buddy> Function() buddies, void Function(String address, int at)? onRead, bool photos = false, this.notes})
-    : friends = FriendDirectory(buddies, photos: photos) {
-    seat.onRead = onRead;
-  }
+  UsernameChats({this.base = 0, required List<Buddy> Function() buddies, bool photos = false, this.notes, AppCore? seat})
+    : friends = FriendDirectory(buddies, photos: photos),
+      seat = seat ?? AppCore();
 
   /// The core they are in, with what else this device keeps there.
-  final seat = AppCore();
+  final AppCore seat;
 
   /// The app's own, once its conversations are read: what the account's devices are told of is in this one.
   static UsernameChats? app;
@@ -70,7 +68,7 @@ class UsernameChats {
     Uint8List? record,
     Future<void> Function()? unreadable,
   }) async {
-    await close();
+    if (_part != null) await close();
     _byId.clear();
     _rev = 0;
     _open = -1;
@@ -101,6 +99,7 @@ class UsernameChats {
     if (!read) await unreadable?.call();
     // Asked after the list was, so that is here once this is done.
     await _chats.chatsNotes(_notesTold = notes?.call() ?? false);
+    if (notes != null) Me.instance.addListener(_told);
   }
 
   static const _marksName = 'chat_marks';
@@ -108,6 +107,7 @@ class UsernameChats {
   /// Lets go of what is open.
   Future<void> close() async {
     _isOpen = false;
+    Me.instance.removeListener(_told);
     unawaited(_watch?.cancel());
     _watch = null;
     if (_part case final part?) {
@@ -236,26 +236,6 @@ class UsernameChats {
   /// What the friend wrote that nobody has read yet: how many, and the newest [most] of them, the oldest first.
   Future<core.ChatUnread> unread(int thread, int most) => _chats.chatUnread(thread, most);
 
-  /// Something a friend wrote ([core.Turns.chatIn]). Where [fresh], it comes from the friend; else it is a copy another
-  /// device of the account passed on.
-  Future<core.ChatKept> textIn(String address, String body, int at, {bool fresh = true, String? mid}) =>
-      _chats.chatIn(address: address, body: body, at: at, fresh: fresh, mid: mid);
-
-  /// Something the person wrote; the row it is. [at]: when, for one written on another device of the account, whose
-  /// [state] it then has.
-  Future<int> textOut(String address, String body, {int? at, String? mid, String? state}) =>
-      _chats.chatOut(address: address, body: body, at: at, mid: mid, state: _state(state));
-
-  /// What became of a message of the person's: `sent`, `delivered` or `failed`.
-  Future<void> textState(int id, String state) async {
-    if (_state(state) case final state?) await _chats.chatState(id, state);
-  }
-
-  static core.ChatState? _state(String? name) => core.ChatState.values.asNameMap()[name];
-
-  /// Takes back a message still on its way.
-  Future<void> dropRow(int id) => _chats.chatTakeBack(id);
-
   /// Takes a message away, whatever became of it. Whether it was here.
   Future<bool> deleteRow(int id) => _chats.chatDeleteRow(id);
 
@@ -295,52 +275,6 @@ class UsernameChats {
 
   /// The conversation is read on this device, up to its newest message.
   Future<void> markRead(int thread) => _chats.chatRead(thread);
-
-  /// What each conversation is read up to: for this account's other devices (Friends.readKind, and with what a device
-  /// catching up is handed). One never read is not among them.
-  Map<String, int> readMarks() => {
-    for (final chat in all)
-      if (FriendDirectory.isUsername(chat.address) && chat.readAt > 0) chat.address: chat.readAt,
-  };
-
-  /// Another device of the account has read the conversation with [address] up to [at]. True where anything changed.
-  Future<bool> readUpTo(String address, int at) => _chats.chatReadUpTo(address, at);
-
-  // --- a new device's history (GMFB-53), and what a device catching up is handed ---------------------------------------
-
-  /// What is held here for another device of the account, as `netHistory` answers: each conversation's address (`a`) and
-  /// its rows (`r`), a row `[words, when, 1 where ours, the message's own name or '', when this device kept it]`. What
-  /// [pastRows] reads back. With neither time (a new device's history), each conversation's newest [Friends.historyMost];
-  /// with either (a device catching up), everything kept in that time.
-  Future<List<Map<String, Object?>>> historyAnswer({int? keptSince, int? keptBefore}) async {
-    await _told();
-    final most = keptSince == null && keptBefore == null ? Friends.historyMost : null;
-    return [
-      for (final chat in await _chats.chatsHistory(most: most, since: keptSince, before: keptBefore))
-        {
-          'a': chat.address,
-          'r': [
-            for (final row in chat.rows) <Object>[row.body, row.at, row.out ? 1 : 0, row.mid, row.kept],
-          ],
-        },
-    ];
-  }
-
-  /// The messages in lists such as [historyAnswer]'s. Anything else in [j] is passed over, and a name left out where a
-  /// device said none.
-  static List<core.PastRow> pastRows(Object? j) => [
-    if (j is List)
-      for (final row in j)
-        if (row case [final String body, final num at, final out, ...final rest])
-          (body: body, at: at.toInt(), out: out == 1 || out == true, mid: rest.firstOrNull is String ? rest.first as String : '', kept: 0),
-  ];
-
-  /// Keeps what another device of the account holds of a conversation, each message in its place and none twice. How many
-  /// were new.
-  Future<int> keepHistory(String address, List<core.PastRow> rows, {int? readAt}) async {
-    await _told();
-    return _chats.chatKeepHistory(address: address, rows: rows, readAt: readAt);
-  }
 
   // --- what the person said of a conversation ------------------------------------------------------------------------
 

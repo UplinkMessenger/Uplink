@@ -44,8 +44,7 @@ class DeskTexts implements SmsCalls, CapableCalls, OwnNetworkCalls {
     'archive', 'archivedCount', 'blockedNumbers', 'buddiesKeep', 'buddiesKept', 'callNote', 'contact', //
     'conversation', 'conversations', 'conversationsPage', 'deleteMessage', 'deleteThread', 'deleteThreads', 'deskList',
     'draft', 'friendSet', 'groups', 'identityExport', 'identityImport', 'identityForget', 'markRead', 'messages',
-    'netHistory', 'netHistoryKeep', 'netIdentity', 'netPeers', 'netReadKeep', 'netReadMarks', 'netSign',
-    'netSmsAvailable', 'netSmsDrain', 'netTextDrop', 'netTextIn', 'netTextOut', 'netTextState', 'openLink', 'ownNumber',
+    'netIdentity', 'netPeers', 'netSign', 'netSmsAvailable', 'netSmsDrain', 'openLink', 'ownNumber',
     'people', 'photo', 'pickImages', 'prefs', 'restartApp', 'searchContacts', 'secretKeep', 'secretRead', 'send',
     'setDraft', 'setOpenThread', 'setPref', 'status', 'threadFlag', 'threadFor', 'voiceCancel', 'voiceFinish',
     'voiceLength', 'voiceLevel', 'voiceStart', 'wipeHere',

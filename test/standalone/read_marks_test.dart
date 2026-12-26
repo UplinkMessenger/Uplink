@@ -1,5 +1,5 @@
 // A conversation has a read mark that only moves forward (ChatLine.readAt). Every device of the account is told when it
-// moves (Friends.readKind), and one coming back is told every mark (test/friends/read_sync_test.dart). Here: the marks
+// moves (Own.read), and one coming back is told every mark (test/friends/read_sync_test.dart). Here: the marks
 // themselves, as the conversations keep them.
 import 'dart:convert';
 import 'dart:io';
@@ -9,7 +9,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/standalone/chats.dart';
-import 'package:uplink_core/uplink_core.dart' show ChatLine, PastRow;
+import 'package:uplink_core/uplink_core.dart';
+
+import '../support/chat_words.dart';
 
 Buddy friend(String username) => Buddy.fromJson({'u': username, 'i': 'id-$username', 'k': base64Encode(List.filled(65, 4)), 's': 'yes'})!;
 
@@ -32,9 +34,20 @@ void main() {
   /// build from before had, [old], and are there for [again] where they are [kept].
   Future<Device> device({bool kept = false, Map<String, Object?> old = const {}}) async {
     final told = <({String address, int at})>[];
-    final chats = UsernameChats(buddies: () => friends, onRead: (a, at) => told.add((address: a, at: at)));
+    final chats = UsernameChats(buddies: () => friends);
     addTearDown(chats.close);
     await chats.open(file: kept ? '${folder.path}/chats.db' : null, record: utf8.encode(jsonEncode(old)));
+    // No route is up, so what the others are to be told is kept until one is.
+    final said = <String, Object?>{};
+    chats.seat.running.add(CorePart(
+      kept: {'read_out': ''},
+      keep: (_, value) {
+        for (final MapEntry(key: address, value: at) in (jsonDecode(value) as Map<String, Object?>).entries) {
+          if (said[address] != at) told.add((address: address, at: (said[address] = at)! as int));
+        }
+      },
+      begin: (core) => core.friendsBegin(false, (up: false, relay: '', device: null)).ignore(),
+    ));
     return (chats: chats, told: told);
   }
 

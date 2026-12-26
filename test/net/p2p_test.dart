@@ -1463,7 +1463,7 @@ void main() {
       expect([desk.p2p.ownDevices, desk.p2p.friendsDevices], [1, 0]);
       expect(desk.p2p.carrier.reaches(desk.mine), isTrue);
       await w.relayGone();
-      // As Friends sends a copy of a conversation to the account's other devices (lib/friends/friends.dart, copyKind).
+      // As Friends sends a copy of a conversation to the account's other devices (Own.copy; native/core/src/friends/copies.rs).
       final copy = Envelope(kind: 'mine', body: {'a': '@sam', 't': 'see you at 7', 'i': 'abcd', 'at': 1, 'o': true});
       final d = await desk.board.send(desk.mine, copy, only: const {'hub', 'p2p'});
       expect([d.via, d.acked], ['p2p', true]);

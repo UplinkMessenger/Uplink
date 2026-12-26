@@ -13,6 +13,7 @@ import 'package:ghost_messaging/standalone/store_files.dart';
 import 'package:ghost_messaging/web/browser.dart' show MemoryBrowserStore;
 import 'package:ghost_messaging/web/store.dart';
 
+import '../support/chat_words.dart';
 import '../support/version_before.dart';
 
 /// What a computer keeps beside its record (lib/standalone/bookkeeping.dart), in both of its stores: only the app's own

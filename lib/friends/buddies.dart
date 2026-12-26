@@ -186,7 +186,7 @@ abstract class BuddiesSigner {
 }
 
 /// What a [BuddiesPort] adds where the account has other devices of its own (GMFB-33): a sealed envelope to them, by
-/// the way a message's copy goes (lib/friends/friends.dart, Friends.copyKind). What they send comes in [BuddiesPort.received]
+/// the way a message's copy goes (native/core/src/friends/copies.rs). What they send comes in [BuddiesPort.received]
 /// under this account's own name. A port without it tells no other device anything, as every port did before.
 abstract class BuddiesMine {
   /// Sends [envelope] to this account's other devices; false where nothing took it. [keep] false for an asking made as

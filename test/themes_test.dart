@@ -548,7 +548,7 @@ void _twoFriends() {
   Friends.instance = Friends(FakePort('+15551239999')
     ..stand('+15551230002', friend: 'yes')
     ..stand('+15551230003', friend: 'yes'));
-  unawaited(Friends.instance.refresh());
+  unawaited(Friends.instance.start());
 }
 
 void _noFriends() => Friends.instance = null;

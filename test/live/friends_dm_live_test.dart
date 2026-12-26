@@ -54,7 +54,7 @@ void main() {
     final two = await write(b, a, 'hello from London');
     expect(a.said('@${b.username}'), [('hello from Sydney', true), ('hello from London', false)]);
     expect(b.said('@${a.username}'), [('hello from Sydney', false), ('hello from London', true)]);
-    expect([a.friends.unanswered, b.friends.unanswered], [0, 0], reason: 'nothing left to send again');
+    expect([a.unanswered, b.unanswered], [0, 0], reason: 'nothing left to send again');
     expect([one.there, two.there], everyElement(lessThan(10000)), reason: 'each across the world in under ten seconds');
   }, skip: unlessLive, timeout: _three);
 
@@ -211,7 +211,7 @@ void main() {
     expect(await a.friends.sendText('@${b.username}', 'written while you were closed'), isTrue, reason: a.friends.lastRefusal);
     final t0 = DateTime.now();
     b = await LiveFriend.reopen(b, relay('ams'));
-    await until(() => b.said('@${a.username}').contains(('written while you were closed', false)), () => 'never came on Amsterdam: ${b.said('@${a.username}')}; Toronto still sends it again: ${a.friends.unanswered}', within: const Duration(minutes: 4));
+    await until(() => b.said('@${a.username}').contains(('written while you were closed', false)), () => 'never came on Amsterdam: ${b.said('@${a.username}')}; Toronto still sends it again: ${a.unanswered}', within: const Duration(minutes: 4));
     print('opened elsewhere: there ${DateTime.now().difference(t0).inMilliseconds} ms after it opened on ams');
     await until(() => a.rows('@${b.username}').every((r) => r.state == 'delivered'), () => 'never marked delivered: ${[for (final r in a.rows('@${b.username}')) r.state]}');
     expect(b.said('@${a.username}'), [('first', false), ('written while you were closed', false)]);
@@ -234,7 +234,7 @@ void main() {
     await a.friends.sendTyping('@${b.username}', false);
     await until(() => !Typing.instance.inChat(chat).contains(a.id), () => 'typing never stopped in Singapore');
     // Nothing of it is kept: no row, and nothing to send again.
-    expect([b.said('@${a.username}'), a.friends.unanswered], [isEmpty, 0]);
+    expect([b.said('@${a.username}'), a.unanswered], [isEmpty, 0]);
   }, skip: unlessLive, timeout: _three);
 
   test('twenty in a row each way at once (Tokyo, Santiago): every one once, in the order written, all delivered', () async {
@@ -252,7 +252,7 @@ void main() {
     bool all(LiveFriend x, LiveFriend from) => x.said('@${from.username}').where((s) => !s.$2).length == 20;
     await until(() => all(a, b) && all(b, a), () => 'Tokyo has ${a.said('@${b.username}').where((s) => !s.$2).length}, Santiago ${b.said('@${a.username}').where((s) => !s.$2).length}', within: const Duration(seconds: 90));
     print('40 messages crossed in ${DateTime.now().difference(t0).inMilliseconds} ms');
-    await until(() => a.friends.unanswered == 0 && b.friends.unanswered == 0, () => 'unanswered: ${a.friends.unanswered} / ${b.friends.unanswered}', within: const Duration(seconds: 90));
+    await until(() => a.unanswered == 0 && b.unanswered == 0, () => 'unanswered: ${a.unanswered} / ${b.unanswered}', within: const Duration(seconds: 90));
     print('and all delivered in ${DateTime.now().difference(t0).inMilliseconds} ms');
     expect([for (final s in b.said('@${a.username}')) if (!s.$2) s.$1], [for (var i = 0; i < 20; i++) 'nrt $i']);
     expect([for (final s in a.said('@${b.username}')) if (!s.$2) s.$1], [for (var i = 0; i < 20; i++) 'scl $i']);

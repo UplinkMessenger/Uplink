@@ -25,6 +25,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 import 'package:ghost_messaging/web/browser.dart' show MemoryBrowserStore;
 import 'package:ghost_messaging/web/store.dart';
 
+import '../support/chat_words.dart';
 import '../support/fake_friends.dart';
 import '../support/list_harness.dart';
 import '../support/version_before.dart';
@@ -65,17 +66,6 @@ class _Phone implements SmsCalls {
 final _bees = jsonEncode([
   {'u': 'bee', 'i': 'b' * 32, 'k': 'x', 'n': 'Bee', 'b': '', 's': 'yes', 'a': 0},
 ]);
-
-/// Friends' port with the other phone's stand-in, which keeps a friend's words in the app's own store as the real one
-/// does (lib/friends/friends.dart).
-class _Port extends FakePort {
-  _Port(super.me);
-  @override
-  Future<int?> storeIn(String address, String words, int at, {bool fresh = true, String? id, String? score}) async {
-    await super.storeIn(address, words, at, fresh: fresh, id: id, score: score);
-    return Sms.instance.netTextIn(address, words, at, fresh: fresh, mid: id, score: score);
-  }
-}
 
 class _NoRoute implements VoiceRoute {
   _NoRoute(this.me);
@@ -153,12 +143,12 @@ void main() {
   }
 
   /// The app over [calls], with a friend, Bee, and another device of the account's that answers.
-  Future<({AppState app, _Port port})> device(StandaloneCalls calls) async {
+  Future<({AppState app, FakePort port})> device(StandaloneCalls calls) async {
     final before = Sms.calls;
     Sms.calls = calls;
     final app = AppState();
     await app.load();
-    final port = _Port('@matt')..twin = FakePort('@matt');
+    final port = FakePort('@matt', chats: calls.chats)..twin = FakePort('@matt');
     port
       ..other = (FakePort('@bee')..other = port)
       ..stand('@bee', friend: 'yes');
@@ -361,7 +351,7 @@ void main() {
     for (final MapEntry(key: who, value: (start, writes)) in devices.entries) {
       test(who, () async {
         final (calls, chats) = await start();
-        await calls.invokeMethod<void>('netTextIn', {'address': '@bee', 'body': 'hi', 'at': 9000});
+        await chats.textIn('@bee', 'hi', 9000);
         final thread = await chats.threadWith('@bee');
         Future<void> flushed() async => calls is StandaloneCalls ? calls.flushed() : null;
         await flushed();

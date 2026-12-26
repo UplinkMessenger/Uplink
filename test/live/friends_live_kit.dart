@@ -18,6 +18,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/friends/friends.dart';
@@ -224,7 +225,7 @@ class LiveFriend implements PeerBook, BuddiesPort, BuddiesAcross, BuddiesSigner,
     // In the app's order (lib/friends/people.dart): friends by username first, which has the hub dialled, each friend watched
     // on it for their presence; the routes; then Friends, which hears what came before it listened (_AppPort's early).
     buddies = Buddies(this);
-    this.chats = UsernameChats(buddies: () => buddies.all, onRead: (address, at) => friends.noteRead(address, at));
+    this.chats = UsernameChats(buddies: () => buddies.all);
     await this.chats.open(record: chats);
     for (final chat in this.chats.all) {
       await _readRows(chat.id);
@@ -248,6 +249,9 @@ class LiveFriend implements PeerBook, BuddiesPort, BuddiesAcross, BuddiesSigner,
   }
 
   void _bumpIt() => _bump.value++;
+
+  /// How many of its messages the other app has not said that it has.
+  int get unanswered => switch (app.choice('friends_out', '')) { '' => 0, final out => (jsonDecode(out) as List).length };
 
   /// Claims [username] on the network (what Settings › Me does: Me.claimUsername).
   Future<void> claimName() async {
@@ -463,7 +467,7 @@ class LiveFriend implements PeerBook, BuddiesPort, BuddiesAcross, BuddiesSigner,
 
 /// What Friends stands on for a [LiveFriend] (lib/friends/friends.dart _AppPort, as a computer or an iPhone has it:
 /// friends by username alone): its real routes, and its conversations kept in the app's own store for them.
-class LivePort implements FriendsPort {
+class LivePort extends Fake implements FriendsPort {
   LivePort(this.f) {
     // What the routes bring before Friends listens is kept for it, as the app's own port keeps it (_AppPort's early):
     // the routes have answered that it arrived.
@@ -487,6 +491,9 @@ class LivePort implements FriendsPort {
   }
 
   @override
+  AppCore get seat => f.chats.seat;
+
+  @override
   Peer? peer(String id) => f.byId(id);
 
   @override
@@ -507,14 +514,13 @@ class LivePort implements FriendsPort {
   bool get numbers => false;
 
   @override
-  bool knows(String id) => f.buddies.byId(id) != null;
+  List<String> get listed => [for (final b in f.buddies.all) b.id];
+  @override
+  List<String> get blocked => const [];
   @override
   Future<void> setFriend(String address, String state) async {}
   @override
   Future<void> offerKeys(String address) async {}
-
-  @override
-  Future<int> storeOut(String address, String words, {int? at, String? id, String? state}) async => f.chats.textOut(address, words, at: at, mid: id, state: state);
 
   @override
   Future<Delivery> sendMine(Envelope envelope, {bool hubOnly = false, String? room, bool relay = true}) async {
@@ -528,18 +534,6 @@ class LivePort implements FriendsPort {
   @override
   bool isMine(Peer peer) => peer.id == f.id && peer.key != null;
 
-  @override
-  Future<List<Held>> history({int? keptSince, int? keptBefore}) async => Friends.heldIn(await f.chats.historyAnswer(keptSince: keptSince, keptBefore: keptBefore));
-
-  @override
-  Future<int> keepHistory(String address, List<PastRow> rows, {int? readAt, List<String?>? ids}) =>
-      f.chats.keepHistory(address, UsernameChats.pastRows(Friends.rowsOf(rows, ids)), readAt: readAt);
-
-  @override
-  Future<Map<String, int>?> readMarks() async => f.chats.readMarks();
-  @override
-  Future<bool> keepRead(String address, int at) async => f.chats.readUpTo(address, at);
-
   /// Each device of the account is listed by its name on the hub, which is its number here.
   @override
   ({String device, String name})? get thisDevice => f.mine == null ? null : (device: f.device, name: 'Device ${f.device.substring(0, 6)}');
@@ -547,13 +541,6 @@ class LivePort implements FriendsPort {
   Future<String?> vouch(String device, String hub) async => device == hub ? 'Device ${device.substring(0, device.length < 6 ? device.length : 6)}' : null;
   @override
   Future<List<String>?> listedDevices() async => null;
-
-  @override
-  Future<void> rowState(int id, String state) async => f.chats.textState(id, state);
-  @override
-  Future<void> dropRow(int id) async => f.chats.dropRow(id);
-  @override
-  Future<int?> storeIn(String address, String words, int at, {bool fresh = true, String? id, String? score}) async => (await f.chats.textIn(address, words, at, fresh: fresh, mid: id)).at;
 
   @override
   Listenable get changed => f._bump;

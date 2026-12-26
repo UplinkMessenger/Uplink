@@ -1652,7 +1652,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
       // holds a lost or stolen device may have copied them, and only starting over changes them (lib/account/recovery.dart).
       _gap(context),
       const SettingsCallout(key: ValueKey('devices-lost'), child: Tr('Lost or stolen, or a device you don\'t trust? Removing it is not enough: whoever has it may have copied your keys. Also start over with new keys, under Settings › Security.')),
-      // The last time this device handed its conversations to another of the account (GMFB-53; Friends.historyKind):
+      // The last time this device handed its conversations to another of the account (GMFB-53; Friends.historySent):
       // said here, so a handover the person didn't make is seen, and the device it went to can be removed above.
       if (Account.instance.store.choice('history_note', '').isNotEmpty) ...[
         _gap(context),

@@ -7,7 +7,6 @@ import 'package:flutter/foundation.dart';
 import '../me/call_sign.dart';
 import '../me/me.dart' show Me;
 import '../friends/buddies.dart';
-import '../friends/friends.dart' show Friends;
 import '../sms.dart';
 import 'chat_notice.dart';
 import 'chats.dart';
@@ -39,7 +38,10 @@ class OverlayCalls extends UsernameOverlay implements PhoneSide {
 /// what the one built on this keeps itself.
 abstract class UsernameOverlay implements SmsCalls {
   UsernameOverlay(this.inner, this.file) {
-    chats = UsernameChats(base: base, buddies: () => _buddies, onRead: (address, at) => Friends.ifStarted?.noteRead(address, at), notes: () => Me.instance.username != null);
+    chats = UsernameChats(base: base, buddies: () => _buddies, notes: () => Me.instance.username != null);
+    chats.seat
+      ..onNotice = notices.soon
+      ..onNoticeGone = (thread) => unawaited(dropNotice(thread).catchError((_) {}));
   }
 
   // 2^40, written out: `1 << 40` is 0 in a browser, where a shift keeps 32 bits (test/source_guards_test.dart).
@@ -178,45 +180,8 @@ abstract class UsernameOverlay implements SmsCalls {
         keepBuddies((a['json'] as String?) ?? '[]');
         return _pass;
 
-      // What friends write: each under its own name where one is said (`mid`), so one that is here already is kept
-      // once (UsernameChats.textOut).
-      case 'netTextOut' when _isName(a['address']):
-        return chats.textOut(a['address'] as String, '${a['body']}', at: (a['at'] as num?)?.toInt(), mid: a['mid'] as String?, state: a['state'] as String?);
       case 'callNote' when _isName(a['address']):
         await chats.callNote(a['address'] as String, '${a['body']}', (a['at'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch, out: a['out'] == true);
-        return null;
-      // A new device's history (GMFB-53): the conversations with friends by username are kept here, not by Android.
-      // For a device catching up, only what was kept here `since` a time and `before` another, where the call says
-      // them.
-      case 'netHistory':
-        return chats.historyAnswer(keptSince: (a['since'] as num?)?.toInt(), keptBefore: (a['before'] as num?)?.toInt());
-      case 'netHistoryKeep' when _isName(a['address']):
-        return chats.keepHistory(a['address'] as String, UsernameChats.pastRows(a['rows']), readAt: (a['readAt'] as num?)?.toInt());
-      // Read marks, to and from this account's other devices (Friends.readKind): these conversations' alone, and
-      // answered here whoever is asked about, so nothing of them goes on to a store that has no such call.
-      case 'netReadMarks':
-        return chats.readMarks();
-      case 'netReadKeep':
-        final address = a['address'], moved = address is String && _isName(address) && await chats.readUpTo(address, (a['at'] as num?)?.toInt() ?? 0);
-        // Read on another device: its notification here goes, as it does when it is read here.
-        if (moved) {
-          if (chats.withAddress(address) case final chat? when !chat.unread) unawaited(dropNotice(chat.id).catchError((_) {}));
-        }
-        return moved;
-      case 'netTextIn' when _isName(a['address']):
-        final address = a['address'] as String, body = '${a['body']}';
-        final kept = await chats.textIn(address, body, (a['at'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch, fresh: a['fresh'] != false, mid: a['mid'] as String?);
-        // Android's notifications see only its own store: told of this one (android Notifier.chat). Not of a copy
-        // the account has read already on another device, nor of one that is here already (its copy, or the friend's
-        // app sending it again): the person was told when it came, and the conversation may still be unread.
-        if (kept.tell) notices.soon(kept.thread, body, score: a['score']);
-        // When it is kept at here, for its copy to say (lib/sms.dart netTextIn).
-        return kept.at;
-      case 'netTextState' when ourRow:
-        await chats.textState(row, '${a['state']}');
-        return null;
-      case 'netTextDrop' when ourRow:
-        await chats.dropRow(row);
         return null;
       case 'deleteMessage' when ourRow:
         await chats.deleteRow(row);

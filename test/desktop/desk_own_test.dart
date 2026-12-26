@@ -7,12 +7,16 @@ import 'package:ghost_messaging/desktop/link/link.dart';
 import 'package:ghost_messaging/desktop/own_calls.dart';
 import 'package:ghost_messaging/desktop/remote.dart';
 import 'package:ghost_messaging/desktop/store.dart';
+import 'package:ghost_messaging/friends/friends.dart';
 import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/standalone/chat_notice.dart';
 import 'package:ghost_messaging/standalone/chats.dart';
 import 'package:ghost_messaging/standalone/overlay.dart';
 
+import '../support/chat_words.dart';
+import '../support/fake_friends.dart';
 import '../support/version_before.dart';
 
 /// A computer paired with a phone, with friends and circles of its own (lib/desktop/own_calls.dart): the phone's
@@ -95,7 +99,7 @@ void main() {
     expect(await wordsWith(own.chats, '@kevin'), ['Hello']);
     final thread = (await own.invokeMethod<int>('threadFor', {'addresses': ['@kevin']}))!;
     expect(thread, greaterThanOrEqualTo(UsernameOverlay.base));
-    await own.invokeMethod('netTextIn', {'address': '@kevin', 'body': 'You there?', 'at': 5});
+    await own.chats.textIn('@kevin', 'You there?', 5);
     final page = (await own.invokeMethod<Map>('conversationsPage', {'offset': 0, 'limit': 50}))!;
     final items = page['items'] as List;
     expect(items.length, 2, reason: 'the phone\'s conversation, and Kevin\'s kept here');
@@ -160,7 +164,12 @@ void main() {
     final phone = _Phone(root);
     final own = DeskOwnCalls(phone, dir, keychain: false);
     await own.load();
-    await own.invokeMethod('netTextIn', {'address': '@kevin', 'body': 'You there?', 'at': 5});
+    final port = FakePort('@matt', chats: own.chats)..stand('@kevin', friend: 'yes');
+    final friends = Friends(port);
+    addTearDown(friends.shutdown);
+    await friends.start();
+    port.arriveAgain('@kevin', Envelope(kind: 'text', body: {'t': 'You there?'}));
+    await pumpEventQueue();
     final thread = (await own.invokeMethod<int>('threadFor', {'addresses': ['@kevin']}))!;
     expect(said.single['thread'], thread);
     expect(said.single['who'], 'Kevin');

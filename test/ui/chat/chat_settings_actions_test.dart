@@ -50,7 +50,7 @@ class _Directory extends ProfileFriends {
 class _Managed extends ChatGroup {
   _Managed() : super(44);
   final names = <String>[];
-  Completer<void>? save;
+  Completer<void>? saving;
   bool refuse = false;
   late Group current = Group(
     id: group.id,
@@ -68,7 +68,7 @@ class _Managed extends ChatGroup {
   @override
   Future<void> rename(String id, String name) async {
     names.add(name);
-    if (save != null) await save!.future;
+    if (saving != null) await saving!.future;
     if (refuse) throw StateError('offline');
     current = Group(id: id, name: name, v: current.v + 1, thread: 44, members: current.members);
     notifyListeners();
@@ -162,7 +162,7 @@ void main() {
   });
 
   testWidgets('submitting a shared name and losing focus while saving makes a single group update', (tester) async {
-    final group = _Managed()..save = Completer<void>();
+    final group = _Managed()..saving = Completer<void>();
     await show(tester, number);
     final input = find.byType(EditableText);
     await tester.enterText(input, '  Friday films  ');
@@ -170,7 +170,7 @@ void main() {
     await settle(tester);
     FocusManager.instance.primaryFocus?.unfocus();
     await settle(tester);
-    group.save!.complete();
+    group.saving!.complete();
     await settle(tester);
     expect(group.names, ['Friday films']);
     expect(tester.widget<EditableText>(input).controller.text, 'Friday films');

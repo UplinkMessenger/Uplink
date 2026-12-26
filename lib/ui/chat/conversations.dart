@@ -1888,7 +1888,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     // An account with neither its recovery words backed up nor a password (lib/ui/account/secure_reminder.dart): reminded
     // here when it is due.
     final wordsDue = !widget.archived && _query.isEmpty && !_selecting && _section == null && secureReminderDue(app);
-    // The conversations another device handed over were cut short (Friends.historyKind's `e: 2`): said once, here.
+    // The conversations another device handed over were cut short: said once, here.
     final partDue = !widget.archived && _query.isEmpty && !_selecting && _section == null && app.flag('history_partial', fallback: false);
     // The conversation open in the pane, and whether that is beside the list: its row is marked for it there.
     final open = AppShell.threadOf(context);

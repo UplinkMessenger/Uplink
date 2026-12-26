@@ -1,7 +1,7 @@
 import 'dart:async';
 
-/// Which devices are this account's own, for what its devices hand each other alone: a history ([Friends.historyAsk])
-/// and a catching up ([Friends.sinceAsk]).
+/// Which devices are this account's own, for what its devices hand each other alone: a history and a catching up
+/// (native/core/src/friends).
 ///
 /// A device signed in to the account is on the account's list, and the relay vouches for it there by its number and its
 /// name on the hub together (Account.vouchesFor, GMFB-53). A computer paired with a phone is not: it took on the phone's

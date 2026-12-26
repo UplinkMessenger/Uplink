@@ -40,6 +40,7 @@ import 'package:ghost_messaging/ui/network/relay_pill.dart';
 import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
+import 'support/chat_words.dart';
 import 'support/hub_pair.dart';
 import 'support/list_harness.dart';
 import 'support/relay_actions.dart';

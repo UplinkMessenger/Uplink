@@ -10,12 +10,13 @@ import 'package:uplink_crypto/packet.dart';
 
 import 'app_state.dart';
 import 'friends/buddies.dart';
+import 'friends/friends_host.dart';
 import 'net/net.dart';
 import 'net/own_room.dart';
 import 'sms.dart';
 import 'standalone/chats.dart';
 
-class AppCore with PeopleHost {
+class AppCore with PeopleHost, FriendsHost {
   /// A test may give it a clock and timers of its own.
   AppCore({Net? network, DateTime Function()? now, Timer Function(Duration, void Function())? timer}) : _given = network, _now = now, _timer = timer;
 
@@ -32,6 +33,7 @@ class AppCore with PeopleHost {
   Net get _network => _given ?? Net.instance;
 
   /// The core itself, which each part of the app adds what it keeps to.
+  @override
   late final running = Core(this, now: _now ?? DateTime.now, timer: _timer ?? _timersOf(Zone.current));
   final DateTime Function()? _now;
   final Timer Function(Duration, void Function())? _timer;
@@ -83,15 +85,6 @@ class AppCore with PeopleHost {
           unawaited(core.railHeard(at: at, order: order, ask: body['ask'] == 1));
       }
     });
-  }
-
-  /// Tells the account's other devices what the person has read here.
-  void Function(String address, int at)? onRead;
-
-  @override
-  Future<bool> noteRead(String address, int at) async {
-    onRead?.call(address, at);
-    return onRead != null;
   }
 
   /// Not on a computer that follows its phone, which has no network of the account's. What is not kept goes by the

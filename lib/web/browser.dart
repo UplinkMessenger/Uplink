@@ -315,22 +315,23 @@ class MemoryBrowserStore extends BrowserStore {
     reads.add(name);
     if (failReads) throw StateError('the browser\'s store: busy');
     final kept = sealed[name];
-    if (kept == null) return null;
+    return kept == null ? null : utf8.decode(_opened(name, kept));
+  }
+
+  Uint8List _opened(String name, String kept) {
     if (!kept.startsWith('sealed:')) {
       onLost?.call(name);
       throw BrowserStoreLost(name);
     }
-    return utf8.decode(_opened(kept));
+    return Uint8List.fromList([...kept.substring(7).codeUnits.reversed]);
   }
-
-  static Uint8List _opened(String kept) => Uint8List.fromList([...kept.substring(7).codeUnits.reversed]);
 
   @override
   Future<Map<String, Uint8List>> readAll(String start) async {
     if (failReads) throw StateError('the browser\'s store: busy');
     return {
       for (final MapEntry(:key, :value) in sealed.entries)
-        if (key.startsWith(start)) key: _opened(value),
+        if (key.startsWith(start)) key: _opened(key, value),
     };
   }
 

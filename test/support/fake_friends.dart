@@ -1,7 +1,13 @@
 import 'dart:async';
+import 'dart:convert';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
+import 'package:ghost_messaging/app_core.dart';
+import 'package:ghost_messaging/friends/buddies.dart' show Buddy;
 import 'package:ghost_messaging/friends/friends.dart';
+import 'package:ghost_messaging/standalone/chats.dart';
+import 'package:uplink_core/uplink_core.dart' hide PastRow;
 import 'package:uplink_routes/carrier.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show HubCarrier;
 import 'package:ghost_messaging/net/own_room.dart' show OwnRoom;
@@ -11,12 +17,27 @@ import 'package:ghost_messaging/sms.dart';
 
 // A stand-in for what Friends stands on (lib/friends/friends.dart, FriendsPort): the routes and the phone of one
 // install, with what it sends handed to another's. For test/friends/friends_test.dart and the screens' pictures.
+//
+// The core and the conversations with friends by username are the real ones, a device's own. What the tests look at of
+// them here is what the device shows.
 
 /// What was sent: to the address the peer was held under ([to]) and to whom by name ([id]).
 typedef Sent = ({String to, String id, Envelope envelope, bool metered, bool sealed, Set<String>? only});
 
+/// A message a conversation has: its words, when it was written, and whether it is the person's own.
+typedef PastRow = ({String t, int at, bool o});
+
+/// What the devices of an account say to one another, by the kinds of envelope: a copy of a message; what has been read; a new
+/// device's asking for the past, the past, and that it had all of it; and a device's asking for what it missed, for the rest
+/// of a long answer, and the end of one.
+abstract final class Own {
+  static const copy = 'mine', read = 'mine-read';
+  static const historyAsk = 'mine-ask', past = 'mine-past', historyGot = 'mine-got';
+  static const since = 'mine-since', more = 'mine-more', end = 'mine-end';
+}
+
 class FakePort implements FriendsPort {
-  FakePort(this.me);
+  FakePort(this.me, {UsernameChats? chats}) : _kept = chats;
 
   /// This phone's number.
   final String me;
@@ -32,7 +53,9 @@ class FakePort implements FriendsPort {
   /// The installs in this device's list of friends by username, whatever each stands at.
   final buddies = <String>{};
   @override
-  bool knows(String id) => buddies.contains(id);
+  List<String> get listed => buddies.toList();
+  @override
+  List<String> blocked = [];
 
   /// The relay server's route is up; the other phone is connected to it; it takes what it is given.
   bool up = true;
@@ -52,13 +75,8 @@ class FakePort implements FriendsPort {
   void bump() => _changed.value++;
 
   final sent = <Sent>[];
-
-  /// When each row kept from a copy was written (GMFB-21).
-  final keptAt = <int, int>{};
   final held = <Envelope>[];
-  final rows = <int, ({String address, String words, String state})>{};
   final dropped = <int>[];
-  final came = <({String address, String words})>[];
   final keysSent = <String>[];
   final _in = StreamController<Received>.broadcast();
   final _acks = StreamController<String>.broadcast();
@@ -70,16 +88,21 @@ class FakePort implements FriendsPort {
 
   void stand(String address, {String state = 'on', String friend = '', bool hasGhost = true}) {
     book[address] = E2eState(address: address, state: state, friend: friend, hasGhost: hasGhost, id: idAt(address));
+    if (_open) chats.directoryChanged();
     _changed.value++;
   }
 
-  /// The routes reach whoever encryption is on with, by the name of their key, under the address of their record.
+  /// The address the routes hold an install under, where that is not its record's.
+  final heldUnder = <String, String>{};
+
+  /// The routes reach whoever encryption is on with, by the name of their key, under the address of their record; and on
+  /// Android a member of a group ([arriveFrom]).
   @override
   Peer? peer(String id) {
     for (final s in book.values) {
-      if (s.on && s.id == id) return Peer(id: id, key: Uint8List(32), address: s.address);
+      if (s.on && s.id == id) return Peer(id: id, key: Uint8List(32), address: heldUnder[id] ?? s.address);
     }
-    return null;
+    return heldUnder.containsKey(id) ? Peer(id: id, key: Uint8List(32), address: heldUnder[id]) : null;
   }
 
   @override
@@ -196,87 +219,160 @@ class FakePort implements FriendsPort {
   @override
   Future<List<String>?> listedDevices() async => listing;
 
-  /// The conversations with friends by username this device holds (GMFB-53), and what another device's history added.
+  // --- the conversations --------------------------------------------------------------------------------------------
+
+  /// What the conversations with friends by username held before this device's app was opened; when it kept a message of
+  /// them, where that is not when it was written (one that reached it late), by its conversation's address and its words;
+  /// and up to when each has been read.
   final pastHeld = <String, List<PastRow>>{};
-  final pastKept = <String, List<PastRow>>{};
-
-  /// When this device kept a message of [pastHeld], where that is not when it was written (one that reached it late):
-  /// by its conversation's address and its words.
   final pastHeldLate = <String, int>{};
+  final pastRead = <String, int>{};
 
-  /// The own names of messages of [pastHeld], where a test gives them any: by conversation's address and words.
-  final pastIds = <String, String>{};
+  /// Friends by username beside those of [book] and those there is something of.
+  final _names = <String>{};
+  void knows(Iterable<String> names) {
+    _names.addAll(names);
+    if (_open) chats.directoryChanged();
+  }
 
-  /// How many times the conversations were read for another device ([history]).
-  int historyRead = 0;
+  // The time of the test that made this, wherever the core runs.
+  final _zone = Zone.current;
+  late final chats = _kept ?? UsernameChats(
+    base: 1 << 20,
+    buddies: () => [
+      for (final name in {...book.keys, ...pastHeld.keys, ...?twin?.pastHeld.keys, ..._names})
+        if (name.startsWith('@')) Buddy.fromJson({'u': name.substring(1), 'i': idAt(name), 'k': base64Encode(List.filled(65, 4)), 's': 'yes'})!,
+    ],
+    seat: AppCore(now: () => _zone.run(clock.now), timer: (after, then) => _zone.run(() => Timer(after, then))),
+  );
 
-  /// [keptSince], [keptBefore]: only what this device kept at or after the one and before the other, whenever it was
-  /// written. With neither, every conversation, as a new device is handed them.
+  /// The conversations of an app that is there already.
+  final UsernameChats? _kept;
+
+  StreamSubscription<ChatList>? _shown;
+  bool get _open => _shown != null;
+
+  /// The device's core, with its conversations: the same one for as long as the device is there, however often its app is
+  /// closed and opened.
   @override
-  Future<List<Held>> history({int? keptSince, int? keptBefore}) async {
-    historyRead++;
-    int keptOf(String a, PastRow r) => pastHeldLate['$a|${r.t}'] ?? r.at;
-    final all = <Held>[];
-    for (final e in pastHeld.entries) {
-      final rows = [
-        for (final r in e.value)
-          if ((keptSince == null || keptOf(e.key, r) >= keptSince) && (keptBefore == null || keptOf(e.key, r) < keptBefore)) r,
-      ];
-      if (rows.isEmpty && (keptSince != null || keptBefore != null)) continue;
-      all.add((address: e.key, rows: rows, ids: [for (final r in rows) pastIds['${e.key}|${r.t}']], kept: [for (final r in rows) keptOf(e.key, r)]));
+  AppCore get seat {
+    if (!_open) unawaited(open());
+    return chats.seat;
+  }
+
+  /// Opens the conversations, with what [record] has of them in the form from before the core kept them.
+  Future<void> open({Map<String, Object?>? record}) {
+    unawaited(_shown?.cancel());
+    var opened = Future<void>.value();
+    if (_kept == null) {
+      chats.seat.onNotice = (thread, words, {score}) => told.add((address: chats[thread]!.address, words: words, tune: score as String?));
+      opened = chats.open(record: utf8.encode(jsonEncode(record ?? _record())));
+    }
+    _shown = chats.seat.running.chats().listen(_look);
+    return opened;
+  }
+
+  /// Each conversation's messages, in the order the device shows them, and whether each is the person's own.
+  Future<Map<String, List<(String, bool)>>> said() async => {
+    for (final chat in chats.all)
+      if (chat.last != null) chat.address: [for (final row in (await chats.messages(chat.id, 0)).reversed) (row['body'] as String, row['outgoing'] as bool)],
+  };
+
+  /// The list of conversations as the device shows it: each with its last line, the newest first.
+  Future<List<(String, String)>> sidebar() async => [for (final chat in await chats.sorted()) (chat.address, '${chats.conversation(chat)['snippet']}')];
+
+  Map<String, Object?> _record() {
+    var id = chats.base;
+    return {
+      'threads': [
+        for (final address in {...pastHeld.keys, ...pastRead.keys})
+          {
+            'id': ++id,
+            'a': address,
+            'ra': pastRead[address] ?? 0,
+            'u': pastHeld[address]?.any((r) => !r.o && r.at > (pastRead[address] ?? 0)) ?? false,
+            'rows': [
+              for (final r in pastHeld[address] ?? const <PastRow>[])
+                {'i': ++id, 'b': r.t, 't': r.at, 'o': r.o, 's': r.o ? 'sent' : 'received', 'k': pastHeldLate['$address|${r.t}'] ?? r.at},
+            ],
+          },
+      ],
+      'next': id + 1,
+    };
+  }
+
+  /// Each conversation's rows as they are now, the oldest first, and up to when it has been read.
+  final _rows = <String, List<ChatRow>>{};
+  Map<String, int> readAt = {};
+  final _readHere = <String, int>{};
+
+  Future<void> _look(ChatList list) async {
+    for (final chat in list.chats) {
+      if (chat.readAt > (readAt[chat.address] ?? 0)) {
+        readAt[chat.address] = chat.readAt;
+        if (!list.whole && chat.readAt != _readHere[chat.address]) marksKept.add((address: chat.address, at: chat.readAt));
+      }
+      final rows = await chats.seat.running.chatRows(chat.id, 0);
+      _rows[chat.address] = rows.reversed.toList();
+    }
+  }
+
+  /// What is new since the app was first opened.
+  Iterable<(String, ChatRow)> get _new sync* {
+    for (final MapEntry(key: address, value: rows) in _rows.entries) {
+      for (final r in rows) {
+        if (!(pastHeld[address]?.contains((t: r.body, at: r.at, o: r.out)) ?? false)) yield (address, r);
+      }
+    }
+  }
+
+  Iterable<(String, ChatRow)> _inOrder(bool out) => _new.where((it) => it.$2.out == out).toList()..sort((a, b) => a.$2.id.compareTo(b.$2.id));
+
+  /// What the person wrote on any device, by its row; what came, in the order it did; and all that is new, by the
+  /// conversation and by when it was written.
+  Map<int, ({String address, String words, String state})> get rows => {
+    ..._texts,
+    for (final (address, r) in _inOrder(true)) r.id: (address: address, words: r.body, state: r.state.name),
+  };
+  List<({String address, String words})> get came => [..._textsIn, for (final (address, r) in _inOrder(false)) (address: address, words: r.body)];
+  Map<String, List<PastRow>> get pastKept {
+    final all = <String, List<PastRow>>{};
+    for (final (address, r) in _new) {
+      (all[address] ??= []).add((t: r.body, at: r.at, o: r.out));
     }
     return all;
   }
 
-  @override
-  Future<Map<String, int>?> readMarks() async => keepsMarks ? Map.of(readAt) : null;
+  /// When each message of the person's own was written.
+  List<int> get keptAt => [for (final (_, r) in _inOrder(true)) r.at];
 
-  /// What each conversation is read up to here, as lib/standalone/chats.dart keeps it; [keepsMarks] false for a
-  /// device that keeps none. [marksKept] is every mark another device of the account sent that moved the one here.
-  final Map<String, int> readAt = {};
-  bool keepsMarks = true;
+  /// What the person was told of as it came, and the callsign's score it was told with.
+  final told = <({String address, String words, String? tune})>[];
+
+  /// Whether each of [came] was told, as news is; and the score each was told with.
+  List<bool> get cameFresh => [for (final it in came) told.any((t) => t.words == it.words && t.address == it.address)];
+  List<String?> get cameScores => [for (final it in told) it.tune];
+
+  /// Every mark another device of the account sent that moved the one here.
   final List<({String address, int at})> marksKept = [];
 
-  /// What came with the past messages kept ([keepHistory]): each conversation's mark on the device that held them,
-  /// null where it said none.
-  final Map<String, int?> pastMarks = {};
+  /// Has this device hold [rows] of a conversation from now on, which none of the account's others was given.
+  Future<void> hold(String address, List<PastRow> rows) => seat.running.chatKeepHistory(
+    address: address,
+    rows: [for (final r in rows) (body: r.t, at: r.at, out: r.o, mid: '', kept: 0)],
+  );
 
-  @override
-  Future<bool> keepRead(String address, int at) async {
-    if ((readAt[address] ?? 0) >= at) return false;
-    readAt[address] = at;
-    marksKept.add((address: address, at: at));
-    return true;
-  }
-
-  /// The own names the past messages kept came with ([keepHistory]'s ids), by conversation: one known already is not
-  /// kept again, whatever its time says.
-  final pastKeptIds = <String, Set<String>>{};
-
-  /// The most messages of one handover a device keeps (lib/standalone/chats.dart keepHistory): the rest are dropped,
-  /// with nothing said.
-  static const keepsMost = 300;
-
-  /// How many of the next handovers the store fails to keep (a disk full, a store that can't be written just now).
-  int keepFails = 0;
-
-  @override
-  Future<int> keepHistory(String address, List<PastRow> rows, {int? readAt, List<String?>? ids}) async {
-    if (keepFails > 0) {
-      keepFails--;
-      throw StateError('the store could not be written');
+  /// The person reads the conversation with [address] on this device up to [at].
+  Future<void> read(String address, int at) => readAll({address: at});
+  Future<void> readAll(Map<String, int> marks) async {
+    for (final device in [this, ?twin]) {
+      device.knows(marks.keys);
     }
-    pastMarks[address] = readAt;
-    final kept = pastKept.putIfAbsent(address, () => []);
-    final names = pastKeptIds.putIfAbsent(address, () => {});
-    var added = 0;
-    for (var i = 0; i < rows.length && i < keepsMost; i++) {
-      final id = ids != null && i < ids.length ? ids[i] : null;
-      if (kept.contains(rows[i]) || (id != null && !names.add(id))) continue;
-      kept.add(rows[i]);
-      added++;
+    _readHere.addAll(marks);
+    for (final MapEntry(key: address, value: at) in marks.entries) {
+      await seat.running.chatReadUpTo(address, at);
+      unawaited(seat.running.friendsRead(address, at));
     }
-    return added;
   }
 
   @override
@@ -310,8 +406,10 @@ class FakePort implements FriendsPort {
   /// [envelope] arrives sealed by the install named [id], which the routes hold under [address]: on Android, a member of
   /// a group under whatever its admin wrote.
   /// [device]: the device of this account the hub says sent it (one's own name only). [via]: the route it came by.
-  void arriveFrom(String id, String address, Envelope envelope, {String? device, String via = 'hub'}) =>
-      _in.add(Received(Peer(id: id, key: Uint8List(32), address: address), envelope, via, arrived: device == null ? null : Arrived(via, Uint8List(0), device: device)));
+  void arriveFrom(String id, String address, Envelope envelope, {String? device, String via = 'hub'}) {
+    if (id != 'mine') heldUnder.putIfAbsent(id, () => address);
+    _in.add(Received(Peer(id: id, key: Uint8List(32), address: address), envelope, via, arrived: device == null ? null : Arrived(via, Uint8List(0), device: device)));
+  }
 
   /// The other phone's app opens: what the relay server kept is handed over, and each is answered.
   void otherBack() {
@@ -327,6 +425,7 @@ class FakePort implements FriendsPort {
   Stream<Received> get received => _in.stream;
   @override
   Stream<String> get acked => _acks.stream;
+
   /// How many times the records were read.
   int statesRead = 0;
 
@@ -355,44 +454,29 @@ class FakePort implements FriendsPort {
     book[address] = E2eState(address: address, state: s?.state == 'pending' ? 'on' : 'offered', friend: s?.friend ?? '', hasGhost: true, id: s?.id ?? idAt(address));
   }
 
-  /// The row each message kept under its own name has ([storeOut]'s id).
-  final rowOf = <String, int>{};
+  /// What the phone keeps of friends by number: what goes, by its row, and what came.
+  final _texts = <int, ({String address, String words, String state})>{};
+  final _textsIn = <({String address, String words})>[];
 
   @override
-  Future<int> storeOut(String address, String words, {int? at, String? id, String? state}) async {
-    // Kept under that name already: the row it has, as it stands.
-    final had = id == null ? null : rowOf[id];
-    if (had != null && rows.containsKey(had)) return had;
-    final row = rows.length + 1;
-    rows[row] = (address: address, words: words, state: state ?? 'sending');
-    if (at != null) keptAt[row] = at;
-    if (id != null) rowOf[id] = row;
+  Future<int> storeOut(String address, String words, {int? at, String? id}) async {
+    final row = _texts.length + 1;
+    _texts[row] = (address: address, words: words, state: 'sending');
     return row;
   }
 
   @override
-  Future<void> rowState(int id, String state) async => rows[id] = (address: rows[id]!.address, words: rows[id]!.words, state: state);
+  Future<void> rowState(int id, String state) async => _texts[id] = (address: _texts[id]!.address, words: _texts[id]!.words, state: state);
   @override
   Future<void> dropRow(int id) async {
-    rows.remove(id);
+    _texts.remove(id);
     dropped.add(id);
   }
 
-  /// The own names of what came ([storeIn]'s id): one kept already is not kept again.
-  final cameIds = <String>{};
-
+  /// The phone keeps a text as often as it is told to, whatever its name (android Friends.storeIn).
   @override
-  Future<int?> storeIn(String address, String words, int at, {bool fresh = true, String? id, String? score}) async {
-    if (id != null && !cameIds.add(id)) return null;
-    came.add((address: address, words: words));
-    cameFresh.add(fresh);
-    cameScores.add(score);
-    return at;
-  }
+  Future<void> storeIn(String address, String words, int at, {String? id, String? score}) async => _textsIn.add((address: address, words: words));
 
-  /// Whether each of [came] was said to be news (from the friend) or a copy passed on by a device of the account.
-  final List<bool> cameFresh = [];
-  final List<String?> cameScores = [];
   @override
   Listenable get changed => _changed;
   @override

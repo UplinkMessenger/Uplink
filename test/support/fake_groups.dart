@@ -1,13 +1,21 @@
 import 'dart:async';
+import 'dart:convert';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_test/flutter_test.dart' show Fake;
+import 'package:ghost_messaging/app_core.dart';
+import 'package:ghost_messaging/friends/friends.dart';
 import 'package:ghost_messaging/friends/groups.dart';
-import 'package:uplink_routes/carrier.dart';
-import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/net/switchboard.dart';
+import 'package:ghost_messaging/sms.dart' show E2eState;
+import 'package:uplink_core/uplink_core.dart' show Turns;
+import 'package:uplink_crypto/packet.dart';
+import 'package:uplink_routes/carrier.dart';
 
 // Stand-ins for what Groups stands on (lib/friends/groups.dart, GroupsPort): several phones in one [World], each
-// with its own records and conversation, and what one sends handed to the one it is for.
+// with its own records and conversation, and what one sends handed to the one it is for. A phone's friends are started
+// in its core as it is first asked for.
 
 /// The phones there are, by the names of their keys.
 class World {
@@ -16,6 +24,53 @@ class World {
 
 class _Routes extends ChangeNotifier {
   void say() => notifyListeners();
+}
+
+/// What a phone's friends stand on: the routes of [phone], and a record for each friend.
+class _FriendsPort extends Fake implements FriendsPort {
+  _FriendsPort(this.phone);
+  final FakeGroupsPort phone;
+
+  @override
+  AppCore get seat => phone._core;
+  @override
+  bool get numbers => true;
+  @override
+  List<String> get listed => const [];
+  @override
+  List<String> get blocked => const [];
+  @override
+  String get relay => 'wss://relay.test/hub';
+  @override
+  ({String device, String name})? get thisDevice => null;
+  @override
+  bool isMine(Peer peer) => false;
+
+  @override
+  Peer? peer(String id) => phone.peer(id);
+  @override
+  bool get internet => phone.up;
+  @override
+  Listenable get changed => phone._routes;
+  @override
+  Stream<Received> get received => phone._in.stream;
+  @override
+  Stream<String> get acked => const Stream.empty();
+  @override
+  bool waitingAtRelay(String id) => false;
+
+  @override
+  Future<Delivery> send(Peer peer, Envelope envelope, {bool metered = false, bool sealed = true, Set<String>? only}) async {
+    if (envelope.kind != 'wake') return phone.send(peer, envelope);
+    phone.woken.add(peer.id);
+    return Delivery(envelope.id, via: 'sms', handed: Handed.passed);
+  }
+
+  @override
+  Future<List<E2eState>> states() async => [
+    for (final number in phone.friends)
+      if (phone._phoneAt(number) case final other?) E2eState(address: number, state: 'on', friend: 'yes', hasGhost: true, id: other.me),
+  ];
 }
 
 class FakeGroupsPort implements GroupsPort {
@@ -34,6 +89,26 @@ class FakeGroupsPort implements GroupsPort {
 
   /// The numbers of this phone's friends (encryption on, and friends).
   final Set<String> friends = {};
+  void befriend(String number) {
+    friends.add(number);
+    routesChanged();
+  }
+
+  /// How far this phone's clock is ahead.
+  Duration ahead = Duration.zero;
+  final _zone = Zone.current;
+  late final _core = AppCore(now: () => _zone.run(clock.now).add(ahead), timer: (after, then) => _zone.run(() => Timer(after, then)));
+  Friends? _friends;
+  @override
+  AppCore get seat {
+    if (_friends == null) unawaited((_friends = Friends(_FriendsPort(this))).start());
+    return _core;
+  }
+
+  Future<void> close() async => _friends?.shutdown();
+
+  /// The phone's records are read again.
+  Future<void> readAgain() => seat.running.groupsBegin();
 
   /// The address the routes hold another phone under here, by its name, where it is not that phone's own number: on
   /// Android, a member of a group is held under whatever the group's admin wrote for them.
@@ -50,9 +125,8 @@ class FakeGroupsPort implements GroupsPort {
 
   /// What is owed to members as this phone last kept it, and the routes changing (a test says when).
   String? keptOwed;
+  int get owedCount => (jsonDecode(keptOwed ?? '[]') as List).length;
   final _routes = _Routes();
-  @override
-  Listenable get changed => _routes;
 
   /// The routes changed, as when one comes up or a link to someone's device is made.
   void routesChanged() => _routes.say();
@@ -84,13 +158,8 @@ class FakeGroupsPort implements GroupsPort {
     return records.values.any((r) => r['gone'] != true && (r['members'] as List).any((m) => (m as Map)['i'] == id));
   }
 
-  @override
   Peer? peer(String id) => _reaches(id) ? Peer(id: id, key: Uint8List(32), address: _addressOf(id)) : null;
 
-  @override
-  bool get internet => up;
-
-  @override
   Future<Delivery> send(Peer peer, Envelope envelope) async {
     sent.add((to: peer.id, envelope: envelope));
     if (!up) return Delivery(envelope.id, tried: const ['hub: not up']);
@@ -119,22 +188,6 @@ class FakeGroupsPort implements GroupsPort {
     _held.clear();
   }
 
-  @override
-  Stream<Received> get received => _in.stream;
-  /// A friend by the name of their key: the phone so named is one whose number is a friend's here (its record's key).
-  @override
-  bool isFriend(String id) => friends.contains(world.phones[id]?.number);
-
-  /// A friend's own number, as their record has it; nobody else's is known here but by a group.
-  @override
-  String? addressOf(String id) {
-    final number = world.phones[id]?.number;
-    return friends.contains(number) ? number : null;
-  }
-
-  @override
-  void wake(Peer peer) => woken.add(peer.id);
-
   Group _view(Map<String, dynamic> r) => Group.from({
         ...r,
         'thread': threads[r['id']] ?? 100 + records.keys.toList().indexOf(r['id'] as String),
@@ -162,7 +215,7 @@ class FakeGroupsPort implements GroupsPort {
   @override
   Future<Map<String, dynamic>> member(String address) async {
     final other = _phoneAt(address);
-    if (other == null || !friends.contains(address)) throw StateError('No key is here for $address');
+    if (other == null || !friends.contains(address)) throw Exception('No key is here for $address');
     return {'i': other.me, 'k': other.key, 'a': address};
   }
 

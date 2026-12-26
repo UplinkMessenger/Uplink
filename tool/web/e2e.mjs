@@ -1062,7 +1062,7 @@ async function run(engine) {
       await elsewhere.sees(`${sam.username}, Uplink`, { within: 30000 });
       await elsewhere.shot(`${engine}-Maya-15-signed-in`);
       // Her conversation with Sam, said before this browser existed: her other browser, still open, hands it over
-      // (GMFB-53: "none of my messages appear in the sidebar"; Friends.historyAsk). In the list, and opened, both ways.
+      // (GMFB-53: "none of my messages appear in the sidebar"; native/core/src/friends/history.rs). In the list, and opened, both ways.
       await elsewhere.press('Home', { role: 'button' });
       await elsewhere.press(sam.username, { within: 60000 });
       await elsewhere.sees(hello, { within: 30000 });

@@ -1,60 +1,50 @@
 //
-// The two halves of what keeps an account's devices in step, run together: lib/friends/friends.dart, which sends the
-// copies and asks and answers a catching up, on lib/standalone/chats.dart, which keeps the conversations. Each was
+// The two halves of what keeps an account's devices in step, run together: native/core/src/friends, which sends the
+// copies and asks and answers a catching up, and native/core/src/chats, which keeps the conversations. Each was
 // tested against a stand-in for the other (test/friends/dm_sync_devices_test.dart for the first), and what one took
 // for granted of the other showed in neither: an answer to a catching up is cut into rounds by when each
 // message was kept, and the store handed over a conversation's newest three hundred by when they were written, so a
 // round said it reached past messages it never held.
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/friends/friends.dart';
 import 'package:uplink_crypto/packet.dart';
 
+import '../support/chat_words.dart';
 import '../support/fake_friends.dart';
-import '../support/store_port.dart';
+import '../support/given_time.dart';
 
 /// Waits for [done], and fails where it never comes: a test that waited in vain would otherwise go on to look at
 /// whatever is there.
-Future<void> until(FutureOr<bool> Function() done, String what, {int tries = 500}) async {
-  for (var i = 0; i < tries && !await done(); i++) {
-    await Future<void>.delayed(const Duration(milliseconds: 20));
+Future<void> until(FutureOr<bool> Function() done, String what) async {
+  for (var i = 0; i < 6000 && !await done(); i++) {
+    await Future<void>.delayed(const Duration(milliseconds: 100));
   }
   expect(await done(), isTrue, reason: 'never came: $what');
 }
 
 Future<void> settle([int ms = 300]) => Future<void>.delayed(Duration(milliseconds: ms));
 
-typedef World = ({StorePort phone, StorePort mac, Friends onPhone, Friends onMac, AppState phoneApp, AppState macApp});
+typedef World = ({FakePort phone, FakePort mac, Friends onPhone, Friends onMac, AppState phoneApp, AppState macApp});
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() {
-    Friends.historyPace = Duration.zero;
-    Friends.sinceSettle = Duration.zero;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (_) async => null);
-  });
-  tearDown(() {
-    Friends.sinceEvery = const Duration(minutes: 10);
-    Friends.sinceAnswerEvery = const Duration(minutes: 2);
   });
 
   final now = DateTime.now().millisecondsSinceEpoch;
   const minute = 60 * 1000, hour = 60 * minute;
 
-  Buddy friend(String username) => Buddy.fromJson({'u': username, 'i': FakePort.idAt('@$username'), 'k': base64Encode(List.filled(65, 4)), 's': 'yes'})!;
-
   /// The phone and the Mac of one account, friends with [names], each keeping its conversations in a store of its own.
   /// Neither is started: a test fills the stores first, then opens them ([open]).
   Future<World> world([List<String> names = const ['ben']]) async {
-    final friends = [for (final n in names) friend(n)];
-    final phone = StorePort('@matt', friends), mac = StorePort('@matt', friends), ben = FakePort('@ben');
+    final phone = FakePort('@matt'), mac = FakePort('@matt'), ben = FakePort('@ben');
     for (final p in [phone, mac]) {
-      await p.chats.open();
+      await p.open();
       p.other = ben;
       for (final n in names) {
         p.stand('@$n', friend: 'yes');
@@ -80,11 +70,11 @@ void main() {
   }
 
   /// How many messages with Ben a device holds.
-  Future<int> lines(StorePort p) async => (await p.said())['@ben']?.length ?? 0;
+  Future<int> lines(FakePort p) async => (await p.said())['@ben']?.length ?? 0;
 
-  int ends(StorePort p) => p.mineSent.where((e) => e.kind == Friends.sinceEnd).length;
+  int ends(FakePort p) => p.mineSent.where((e) => e.kind == Own.end).length;
 
-  test('a long conversation the computer never had: every message of it, once, though it is far more than a device takes of one handover', () async {
+  timedTest('a long conversation the computer never had: every message of it, once, though it is far more than a device takes of one handover', () async {
     final w = await world();
     // Two days of talk on the phone, none of which the Mac has: eight hundred lines, kept as they came.
     for (var i = 0; i < 800; i++) {
@@ -92,7 +82,7 @@ void main() {
       if (i.isEven) {
         await w.phone.chats.textIn('@ben', 'ben says $i', at, fresh: false, mid: 'f$i');
       } else {
-        await w.phone.chats.textOut('@ben', 'matt says $i', at: at, mid: 'e$i', state: 'sent');
+        await w.phone.chats.textOut('@ben', 'matt says $i', at: at, mid: 'e$i', state: ChatState.sent);
       }
     }
     await open(w);
@@ -108,10 +98,10 @@ void main() {
 
   // Found in review, 2026-12-07: a round took them newest kept first, and the computer kept the three the other way
   // round, its list ending on another line.
-  test('messages of one time come to the computer in the order the phone shows them, and its list ends on the same line', () async {
+  timedTest('messages of one time come to the computer in the order the phone shows them, and its list ends on the same line', () async {
     final w = await world();
     final at = now - hour;
-    await w.phone.chats.textOut('@ben', 'see you there', at: at - minute, mid: 'e0', state: 'sent');
+    await w.phone.chats.textOut('@ben', 'see you there', at: at - minute, mid: 'e0', state: ChatState.sent);
     // A friend whose clock is behind: three of Ben's messages kept at one time, in the order they came.
     for (final (i, words) in ['wait', 'what?', 'ok'].indexed) {
       await w.phone.chats.textIn('@ben', words, at, fresh: false, mid: 'f$i');
@@ -123,7 +113,7 @@ void main() {
     expect(await w.mac.sidebar(), await w.phone.sidebar());
   });
 
-  test('fifty conversations going at once, a month of them: every message reaches the computer, and the lists match one to one', () async {
+  timedTest('fifty conversations going at once, a month of them: every message reaches the computer, and the lists match one to one', () async {
     final names = [for (var i = 0; i < 50; i++) 'friend$i'];
     final w = await world(names);
     // Twelve messages in each, the conversations taking turns: newest first, every message is in another conversation
@@ -136,7 +126,7 @@ void main() {
         if (k.isEven) {
           await w.phone.chats.textIn('@${names[i]}', 'hello $k from ${names[i]}', at, fresh: false, mid: 'f$i-$k');
         } else {
-          await w.phone.chats.textOut('@${names[i]}', 'hello back $k', at: at, mid: 'e$i-$k', state: 'sent');
+          await w.phone.chats.textOut('@${names[i]}', 'hello back $k', at: at, mid: 'e$i-$k', state: ChatState.sent);
         }
       }
     }
@@ -146,15 +136,15 @@ void main() {
     expect(await w.mac.sidebar(), await w.phone.sidebar(), reason: 'the same conversations, each with the same last line, in the same order');
   });
 
-  test('two devices that each held part of a conversation before messages had names end with all of it, once', () async {
+  timedTest('two devices that each held part of a conversation before messages had names end with all of it, once', () async {
     final w = await world();
     /// Opens [p]'s conversations with one in them, with Ben, as builds from before kept it: no names, and no time kept.
-    Future<void> keptBefore(StorePort p, List<List<Object>> rows) {
+    Future<void> keptBefore(FakePort p, List<List<Object>> rows) {
       final thread = {
         'id': 3, 'a': '@ben', 'ra': 1, //
         'rows': [for (final (i, [words, at, out]) in rows.indexed) {'i': i + 1, 'b': words, 't': at, 'o': out, 's': out == true ? 'sent' : 'received'}],
       };
-      return p.chats.open(record: utf8.encode(jsonEncode({'threads': [thread]})));
+      return p.open(record: {'threads': [thread]});
     }
 
     final t0 = now - 5 * hour;
@@ -186,9 +176,7 @@ void main() {
     expect(await w.mac.sidebar(), await w.phone.sidebar());
   });
 
-  test('what is said while the computer is closed, and what its copies bring too, is on both once it is back', () async {
-    // A device is answered again at once here: the app spaces its answers to one device two minutes apart.
-    Friends.sinceAnswerEvery = Duration.zero;
+  timedTest('what is said while the computer is closed, and what its copies bring too, is on both once it is back', () async {
     final w = await world();
     await open(w);
     await until(() => w.macApp.choice('since_by', '').isNotEmpty && w.phoneApp.choice('since_by', '').isNotEmpty, 'each in step with the other');

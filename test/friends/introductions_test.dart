@@ -122,8 +122,9 @@ void main() {
     await pumpEventQueue();
     read(from, t.a);
     read(to, t.c);
-    await sender.refresh();
-    await receiver.refresh();
+    from.bump();
+    to.bump();
+    await Future<void>.delayed(const Duration(milliseconds: 200));
     expect(await sender.sendText('@casey', 'Want to play Sunday?'), isTrue);
     final packet = from.sent.singleWhere((s) => s.envelope.kind == 'text');
     expect(packet.id, t.c.id);

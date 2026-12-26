@@ -1745,6 +1745,7 @@ class AppAccountProfiles implements AccountProfiles, AccountTakesIn, AccountLeav
     for (final k in ['since_last', 'since_by', 'since_asks', 'since_done', 'copies_out', 'read_out']) {
       store.set(k, '');
     }
+    await Friends.ifStarted?.forget();
     // The devices not on the account's list it noticed, and the linked computer it was told of (lib/account/strangers.dart).
     for (final k in ['acct_strangers', 'linked_hubs']) {
       store.set(k, '');

@@ -2,12 +2,16 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/friends/friends.dart';
 import 'package:ghost_messaging/me/call_sign.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/standalone/chat_notice.dart';
 import 'package:ghost_messaging/standalone/overlay.dart';
 import 'package:uplink_core/uplink_core.dart' show ChatLine;
+import 'package:uplink_crypto/packet.dart';
 
+import '../support/chat_words.dart';
+import '../support/fake_friends.dart';
 import '../support/version_before.dart';
 
 /// The phone's own channel, as a test holds it: a texts conversation (id 7) and a contact, and every call it is asked.
@@ -62,29 +66,38 @@ void main() {
   late Directory root;
   late _Phone phone;
   late OverlayCalls calls;
+  late FakePort port;
+  late Friends friends;
 
   File file() => File('${root.path}/chats.json');
 
-  /// The calls of an app that starts with what is kept in [file].
-  Future<OverlayCalls> opened() async {
-    final calls = OverlayCalls(phone, file());
+  /// The app starts with what is kept in [file].
+  Future<void> open() async {
+    calls = OverlayCalls(phone, file());
     await calls.load();
-    return calls;
+    port = FakePort('@matt', chats: calls.chats)..stand('@bee', friend: 'yes');
+    friends = Friends(port);
+    await friends.start();
+  }
+
+  Future<void> close() async {
+    await calls.flushed();
+    await friends.shutdown();
+    await calls.chats.close();
   }
 
   /// The app is ended and started again.
   Future<void> again() async {
-    await calls.flushed();
-    await calls.chats.close();
-    calls = await opened();
+    await close();
+    await open();
   }
 
   /// The conversation with Bee.
   ChatLine bee() => calls.chats.withAddress('@bee')!;
 
   /// What Bee writes comes, and the phone has been told what to say of it.
-  Future<void> comes(String body, int at) async {
-    await calls.invokeMethod('netTextIn', {'address': '@bee', 'body': body, 'at': at});
+  Future<void> comes(String body, int at, {String? id, String? tune}) async {
+    port.arriveAgain('@bee', Envelope(id: id, kind: 'text', at: at, body: {'t': body, 'cs': ?tune}));
     await pumpEventQueue();
   }
 
@@ -97,13 +110,12 @@ void main() {
   setUp(() async {
     root = Directory.systemTemp.createTempSync('overlay');
     phone = _Phone();
-    calls = await opened();
+    await open();
     // A notification is said as its message comes, not a moment after (a run of them said once has its own test).
     ChatNotice.after = Duration.zero;
   });
   tearDown(() async {
-    await calls.flushed();
-    await calls.chats.close();
+    await close();
     root.deleteSync(recursive: true);
     ChatNotice.resetTiming();
     UsernameOverlay.replyEvery = const Duration(seconds: 1);
@@ -112,13 +124,10 @@ void main() {
   test('Android receives the callsign WAV once, rendered locally for an unread DM', () async {
     final sign = CallSign('orbit-222');
     final wav = await sign.render();
-    final message = {'address': '@bee', 'body': 'hi', 'at': 9000, 'mid': 'm1', 'score': sign.score};
-    await calls.invokeMethod('netTextIn', message);
-    await calls.invokeMethod('netTextIn', message);
-    await pumpEventQueue();
+    await comes('hi', 9000, id: 'm1', tune: sign.score);
+    await comes('hi', 9000, id: 'm1', tune: sign.score);
     expect(phone.notices.single['callsign'], wav);
-    await calls.invokeMethod('netTextIn', {...message, 'mid': 'm2', 'score': '08990'});
-    await pumpEventQueue();
+    await comes('hi', 9000, id: 'm2', tune: '08990');
     expect(phone.notices.last.containsKey('callsign'), isFalse);
   });
 
@@ -136,7 +145,6 @@ void main() {
 
   test('a friend by username\'s words are kept here, and the list is the phone\'s with them', () async {
     await comes('hi from an iPhone', 9000);
-    expect(phone.asked, isNot(contains('netTextIn')), reason: 'Android has no room for someone with no number');
     final page = (await calls.invokeMethod<Map>('conversationsPage', {'limit': 30, 'offset': 0, 'pinned': true}))!;
     final items = [for (final c in page['items'] as List) Conversation.from(c as Map)];
     expect(items.map((c) => c.people.single.address), containsAll(['+15551234567', '@bee']));
@@ -172,9 +180,6 @@ void main() {
   });
 
   test('sending, where things stand, contacts: friends by username added to the phone\'s', () async {
-    final row = (await calls.invokeMethod<int>('netTextOut', {'address': '@bee', 'body': 'going'}))!;
-    await calls.invokeMethod('netTextState', {'id': row, 'state': 'delivered'});
-    expect(phone.asked, isNot(contains('netTextState')));
     // A phone row's state is the phone's.
     await calls.invokeMethod('netTextState', {'id': 3, 'state': 'sent'});
     expect(phone.asked, contains('netTextState'));
@@ -257,8 +262,7 @@ void main() {
     Future<List<Object?>> said() => wordsWith(calls.chats, '@bee');
 
     setUp(() async {
-      await calls.flushed();
-      await calls.chats.close();
+      await close();
       root.deleteSync(recursive: true);
       root.createSync();
       file().writeAsStringSync(jsonEncode({
@@ -267,7 +271,7 @@ void main() {
           {'id': OverlayCalls.base + 5, 'a': '@bee', 'm': 500, 'u': true, 'ra': 1000, 'ar': false, 'p': true, 'mu': false, 'd': 'half', 'rows': [row(1, 'one', out: true), row(2, 'two')]},
         ],
       }));
-      calls = await opened();
+      await open();
     });
 
     test('is taken in once, and what is gone since stays gone', () async {
@@ -347,7 +351,7 @@ void main() {
     ]);
     expect(phone.notices.last['unread'], 1);
     // An answer reads what came before it, and is never a line itself; a muted conversation says nothing.
-    await calls.invokeMethod('netTextOut', {'address': '@bee', 'body': 'ok', 'at': 9950});
+    await calls.chats.textOut('@bee', 'ok', at: 9950);
     await comes('good', 9990);
     expect([for (final l in phone.notices.last['lines'] as List) (l as Map)['body']], ['good']);
     final said = phone.notices.length;
@@ -383,7 +387,7 @@ void main() {
   test('a run of a friend\'s messages is one notification, said a moment after the last', () async {
     ChatNotice.after = const Duration(milliseconds: 150);
     for (var i = 1; i <= 5; i++) {
-      await calls.invokeMethod('netTextIn', {'address': '@bee', 'body': 'line $i', 'at': 9000 + i});
+      await comes('line $i', 9000 + i);
     }
     expect(phone.notices, isEmpty, reason: 'waiting for another');
     await Future<void>.delayed(const Duration(milliseconds: 500));
@@ -392,7 +396,7 @@ void main() {
     expect(phone.notices.single['body'], 'line 5');
     expect(phone.notices.single['unread'], 5);
     // Read while it waited (on another of the account's devices, or opened): nothing to say.
-    await calls.invokeMethod('netTextIn', {'address': '@bee', 'body': 'line 6', 'at': 9010});
+    await comes('line 6', 9010);
     await calls.invokeMethod('markRead', {'thread': bee().id});
     await Future<void>.delayed(const Duration(milliseconds: 400));
     expect(phone.notices, hasLength(1));
@@ -403,7 +407,7 @@ void main() {
     ChatNotice.most = const Duration(milliseconds: 400);
     // One every 60 ms for most of a second: each comes before the last one's moment is up.
     for (var i = 1; i <= 15; i++) {
-      await calls.invokeMethod('netTextIn', {'address': '@bee', 'body': 'line $i', 'at': 9000 + i});
+      await comes('line $i', 9000 + i);
       await Future<void>.delayed(const Duration(milliseconds: 60));
     }
     expect(phone.notices, isNotEmpty, reason: 'the first did not wait for the fifteenth');
@@ -461,7 +465,7 @@ void main() {
   });
 
   test('where the conversations with friends can\'t be opened the texts go on, nothing is taken in, and they are opened later', () async {
-    await calls.invokeMethod('netTextIn', {'address': '@bee', 'body': 'kept', 'at': 1000});
+    await calls.chats.textIn('@bee', 'kept', 1000);
     await calls.chats.close();
     // A folder is in the place of their database.
     final path = '${root.path}/chats.db', away = File(path).renameSync('${root.path}/away'), block = Directory(path)..createSync();
@@ -470,12 +474,12 @@ void main() {
     expect([await again.load(), again.chats.isOpen], [false, false]);
     final page = (await again.invokeMethod<Map>('conversationsPage', {'archived': false, 'after': null, 'limit': 20}))!;
     expect([for (final row in page['items'] as List) row['id']], [7]);
-    await expectLater(again.invokeMethod('netTextIn', {'address': '@bee', 'body': 'later', 'at': 2000}), throwsA(anything), reason: 'its sender tries again');
+    await expectLater(again.chats.textIn('@bee', 'later', 2000), throwsA(anything), reason: 'its sender tries again');
 
     block.deleteSync();
     away.renameSync(path);
     expect([await again.load(), again.chats.isOpen], [true, true]);
-    await again.invokeMethod('netTextIn', {'address': '@bee', 'body': 'later', 'at': 2000});
+    await again.chats.textIn('@bee', 'later', 2000);
     expect(await wordsWith(again.chats, '@bee'), ['kept', 'later']);
   });
 }

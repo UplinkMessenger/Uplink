@@ -5,6 +5,8 @@ import 'package:ghost_messaging/desktop/desk_texts.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/standalone/standalone.dart';
 
+import '../support/chat_words.dart';
+
 /// The phone's side of the link, as a computer sees it: one conversation of texts, and every call it is asked kept.
 class _Phone implements SmsCalls, CapableCalls {
   final asked = <String>[];

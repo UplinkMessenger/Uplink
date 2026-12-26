@@ -496,10 +496,10 @@ class Net extends ChangeNotifier implements PeerBook {
 
   /// Who else holds what was sent and is unanswered, to send it again where a friend's device says it never came
   /// (Friends' list: lib/friends/friends.dart); kept here, so a check made later is given them too.
-  final List<Envelope? Function(String peer, String id)> _holders = [];
+  final List<FutureOr<Envelope?> Function(String peer, String id)> _holders = [];
 
   /// Adds one of them, once; the check running now is given it too.
-  void addHolder(Envelope? Function(String peer, String id) holder) {
+  void addHolder(FutureOr<Envelope?> Function(String peer, String id) holder) {
     if (_holders.contains(holder)) return;
     _holders.add(holder);
     _check?.holders.add(holder);
@@ -736,7 +736,7 @@ class Net extends ChangeNotifier implements PeerBook {
   @override
   Peer? byId(String id) => id == this.id && _mineKey != null ? Peer(id: id, key: _mineKey) : _peers[id];
 
-  /// The key this account's devices seal copies to each other with (GMFB-21; Friends.copyKind), once read.
+  /// The key this account's devices seal copies to each other with (GMFB-21), once read.
   Uint8List? _mineKey;
 
   /// Counted up each time the key is forgotten or read again: a read that began before is not kept ([mine]).

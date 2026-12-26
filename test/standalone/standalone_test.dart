@@ -4,9 +4,14 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:uplink_crypto/crypto.dart';
+import 'package:ghost_messaging/friends/friends.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/standalone/chat_notice.dart';
 import 'package:ghost_messaging/standalone/standalone.dart';
+import 'package:uplink_crypto/packet.dart';
+
+import '../support/chat_words.dart';
+import '../support/fake_friends.dart';
 
 /// An iPhone of its own (lib/standalone): who
 /// it is, the friends it reaches and the key each pair seals with, and the conversations it keeps.
@@ -63,10 +68,10 @@ void main() {
 
   test('a friend\'s words, kept and shown as a conversation, newest first; pinned ones come too', () async {
     final a = await install('a');
-    await a.invokeMethod('netTextIn', {'address': '@bee', 'body': 'first', 'at': 1000});
-    await a.invokeMethod('netTextIn', {'address': '@bee', 'body': 'second', 'at': 2000});
-    final out = await a.invokeMethod<int>('netTextOut', {'address': '@cee', 'body': 'to cee'});
-    await a.invokeMethod('netTextState', {'id': out, 'state': 'delivered'});
+    await a.chats.textIn('@bee', 'first', 1000);
+    await a.chats.textIn('@bee', 'second', 2000);
+    final out = await a.chats.textOut('@cee', 'to cee');
+    await a.chats.textState(out, ChatState.delivered);
     final page = Map<String, Object?>.from((await a.invokeMethod<Map>('conversationsPage', {'limit': 1, 'offset': 0, 'pinned': true}))!);
     final items = [for (final c in page['items'] as List) Conversation.from(c as Map)];
     expect(items.single.people.single.address, '@cee', reason: 'the newest');
@@ -103,9 +108,23 @@ void main() {
     });
     final a = await install('a'), b = await install('b');
     await a.invokeMethod('buddiesKeep', {'json': jsonEncode([{...buddy('bee', (await b.invokeMethod<Map>('netIdentity'))!, 'yes'), 'n': 'Bee'}])});
-    // A message comes, and is said if it is to be.
+    final port = FakePort('@matt', chats: a.chats)..stand('@bee', friend: 'yes');
+    final friends = Friends(port);
+    addTearDown(friends.shutdown);
+    await friends.start();
+    // A message comes, from Bee or as a copy from another device of the account, and is said if it is to be.
     Future<void> hear(String body, int at, {bool fresh = true}) async {
-      await a.invokeMethod('netTextIn', {'address': '@bee', 'body': body, 'at': at, 'fresh': fresh});
+      if (fresh) {
+        port.arriveAgain('@bee', Envelope(kind: 'text', at: at, body: {'t': body}));
+      } else {
+        port.arriveFrom('mine', '', Envelope(kind: Own.copy, body: {'a': '@bee', 't': body, 'i': 'copy-$at', 'at': at, 'o': false}));
+      }
+      await pumpEventQueue();
+    }
+
+    /// Another device of the account has read it up to then.
+    Future<void> readThere(int at) async {
+      port.arriveFrom('mine', '', Envelope(kind: Own.read, body: {'r': {'@bee': at}}));
       await pumpEventQueue();
     }
 
@@ -125,9 +144,9 @@ void main() {
     await hear('third', 3000);
     await hear('fourth', 4000);
     expect([for (final l in said.last['lines'] as List) (l as Map)['body']], ['third', 'fourth'], reason: 'what was read is not said again');
-    await a.invokeMethod('netReadKeep', {'address': '@bee', 'at': 3000});
+    await readThere(3000);
     expect(gone, [bee], reason: 'the newest is still unread');
-    await a.invokeMethod('netReadKeep', {'address': '@bee', 'at': 4000});
+    await readThere(4000);
     expect(gone, [bee, bee]);
 
     // A muted conversation says nothing, nor does a copy of what the account has read already, nor the conversation
@@ -149,7 +168,7 @@ void main() {
     ChatNotice.after = Duration.zero;
     addTearDown(ChatNotice.resetTiming);
     final a = await install('a');
-    await a.invokeMethod('netTextIn', {'address': '@bee', 'body': 'first', 'at': 1000});
+    await a.chats.textIn('@bee', 'first', 1000);
     final bee = (await a.invokeMethod<int>('threadFor', {'addresses': ['@bee']}))!;
     expect(Conversation.from((await a.invokeMethod<Map>('conversation', {'thread': bee}))!).unread, isTrue);
     await a.invokeMethod('markRead', {'thread': bee});
@@ -161,7 +180,7 @@ void main() {
   test('wiped: the conversations, who it is and every secret gone; a note kept for the welcome; nothing written after', () async {
     final a = await install('a');
     final before = (await a.invokeMethod<Map>('netIdentity'))!['id'];
-    await a.invokeMethod('netTextIn', {'address': '@bee', 'body': 'a canary nobody else wrote', 'at': 1000});
+    await a.chats.textIn('@bee', 'a canary nobody else wrote', 1000);
     await a.invokeMethod('setPref', {'key': 'circles_joined_at', 'value': '{"${'5e' * 32}":1}'});
     await a.invokeMethod('secretKeep', {'name': 'account_words', 'value': 'twelve words'});
     await a.invokeMethod('secretKeep', {'name': 'circle_keys', 'value': 'keys'});
@@ -176,7 +195,7 @@ void main() {
       'prefs': {StandaloneCalls.noteKey: 'removed'},
     });
     // Nothing asked after it is written: the app is about to start again.
-    await a.invokeMethod('netTextIn', {'address': '@bee', 'body': 'after', 'at': 2000});
+    await a.chats.textIn('@bee', 'after', 2000);
     await a.invokeMethod('secretKeep', {'name': 'circle_keys', 'value': 'again'});
     await a.flushed();
     expect(File('${dir.path}/secret-circle_keys.key').existsSync(), isFalse);
@@ -206,7 +225,7 @@ void main() {
 
   test('what was read and makes no sense is kept aside, and the app starts without writing over it', () async {
     final a = await install('a');
-    await a.invokeMethod('netTextIn', {'address': '@bee', 'body': 'kept', 'at': 1000});
+    await a.chats.textIn('@bee', 'kept', 1000);
     await a.flushed();
     final dir = Directory('${root.path}/a');
     File('${dir.path}/standalone.json').writeAsStringSync('{"prefs": {"theme": "da');

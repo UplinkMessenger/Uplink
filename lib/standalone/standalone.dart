@@ -11,7 +11,6 @@ import 'package:uplink_crypto/aside.dart';
 import '../desktop/desk_voice.dart';
 import '../desktop/platform.dart';
 import '../friends/buddies.dart';
-import '../friends/friends.dart' show Friends;
 import 'package:uplink_crypto/crypto.dart';
 import '../sms.dart';
 import 'bookkeeping.dart';
@@ -46,7 +45,10 @@ class StandaloneCalls implements SmsCalls {
 
   /// Kept wherever [store] keeps things: a browser's own store (lib/web), which has no folder.
   StandaloneCalls.on(this.store, {SmsCalls? updates}) : _updates = updates {
-    chats = UsernameChats(buddies: () => _buddyList, onRead: (address, at) => Friends.ifStarted?.noteRead(address, at), photos: true, notes: () => Me.instance.username != null);
+    chats = UsernameChats(buddies: () => _buddyList, photos: true, notes: () => Me.instance.username != null);
+    chats.seat
+      ..onNotice = notices.soon
+      ..onNoticeGone = (thread) => ChatNotice.offComputer?.call(thread);
   }
 
   /// Where the JSON, the identity's key and the secrets are kept (store.dart).
@@ -529,47 +531,9 @@ class StandaloneCalls implements SmsCalls {
       case 'friendSet':
         return null;
 
-      // What friends write, kept here ([Friends] by the routes): each under its own name where one is said (`mid`), so
-      // one that is here already is kept once, and what came says when it is kept at (UsernameChats.textIn). `state`:
-      // where a copy of what another device of the account sent starts (UsernameChats.textOut).
-      case 'netTextOut':
-        return chats.textOut('${a['address']}', '${a['body']}', at: (a['at'] as num?)?.toInt(), mid: a['mid'] as String?, state: a['state'] as String?);
-      case 'netTextState':
-        await chats.textState((a['id'] as num).toInt(), '${a['state']}');
-        return null;
-      case 'netTextDrop':
-        await chats.dropRow((a['id'] as num).toInt());
-        return null;
       case 'callNote':
         await chats.callNote('${a['address']}', '${a['body']}', (a['at'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch, out: a['out'] == true);
         return null;
-      case 'netTextIn':
-        final body = '${a['body']}';
-        final kept = await chats.textIn('${a['address']}', body, (a['at'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch, fresh: a['fresh'] != false, mid: a['mid'] as String?);
-        // Said by the computer's own notifications, where it has them ([notices]). Not of a copy the account has
-        // read already on another device, nor in a conversation that is muted or open in front of the person; nor of
-        // one that is here already (its copy, or the friend's app sending it again): the person was told when it came.
-        if (kept.tell) notices.soon(kept.thread, body, score: a['score']);
-        // When it is kept at here, for its copy to say (lib/sms.dart netTextIn).
-        return kept.at;
-
-      // Read marks, to and from this account's other devices (Friends.readKind).
-      case 'netReadMarks':
-        return chats.readMarks();
-      case 'netReadKeep':
-        final address = '${a['address']}', moved = await chats.readUpTo(address, (a['at'] as num?)?.toInt() ?? 0);
-        // Read on another device: its notification here goes, as it does when it is read here.
-        if (moved) {
-          if (chats.withAddress(address) case final chat? when !chat.unread) ChatNotice.offComputer?.call(chat.id);
-        }
-        return moved;
-
-      // A new device's history (GMFB-53): what is held here for it, and what another device held, taken. For a device
-      // catching up, only what was kept here `since` a time and `before` another, where the call says them.
-      case 'netHistory':
-        return chats.historyAnswer(keptSince: (a['since'] as num?)?.toInt(), keptBefore: (a['before'] as num?)?.toInt());
-      case 'netHistoryKeep':
-        return chats.keepHistory('${a['address']}', UsernameChats.pastRows(a['rows']), readAt: (a['readAt'] as num?)?.toInt());
 
       // The list and a conversation.
       case 'conversations':

@@ -45,6 +45,7 @@ import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/space_history.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
+import '../support/chat_words.dart';
 import '../support/list_harness.dart';
 import '../support/relay_app.dart';
 import '../support/relay_net.dart';
@@ -623,7 +624,7 @@ void main() {
 
       await tester.runAsync(() => Buddies.instance.join(jsonEncode([maya(_pictureA).toJson()])));
       await _drawn(tester);
-      await tester.runAsync(() => own.invokeMethod<Object>('netTextIn', {'address': '@maya', 'body': 'See you at eight', 'at': DateTime.now().millisecondsSinceEpoch - 60000, 'fresh': false}));
+      await tester.runAsync(() => own.chats.textIn('@maya', 'See you at eight', DateTime.now().millisecondsSinceEpoch - 60000, fresh: false));
       await pumpScreen(tester, await loadSheet(tester), const ConversationsScreen(), state);
       expect(find.text('See you at eight'), findsOneWidget);
       expect(_faceOf(tester, '@maya'), _pictureA);

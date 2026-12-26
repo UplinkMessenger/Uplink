@@ -905,7 +905,7 @@ class LedgerCheck extends ChangeNotifier {
   static const roundAfter = Duration(days: 1);
 
   /// Extra holders of what was sent and is unanswered, beside the switchboard's own ([Switchboard.held]): Friends' list.
-  final List<Envelope? Function(String peer, String id)> holders = [];
+  final List<FutureOr<Envelope?> Function(String peer, String id)> holders = [];
 
   /// How many `ldg` messages were refused for being too big or too many.
   int refused = 0;
@@ -1063,7 +1063,7 @@ class LedgerCheck extends ChangeNotifier {
       case 'sum':
         _sum(r, account, nodeId, e.body);
       case 'dif':
-        _dif(r, account, e.body);
+        _quietly(_dif(r, account, e.body));
     }
   }
 
@@ -1201,7 +1201,7 @@ class LedgerCheck extends ChangeNotifier {
 
   /// Answers a `dif`: what [account]'s device says never came, that this device did send it and still holds, is sent
   /// again on the stream that asked.
-  void _dif(Received r, String account, Map<String, dynamic> body) {
+  Future<void> _dif(Received r, String account, Map<String, dynamic> body) async {
     final want = body['want'];
     if (want is! List || want.length > mostWant || !want.every(_id) || !_mayHave(_difs, account, difsAnHour)) {
       refused++;
@@ -1215,7 +1215,7 @@ class LedgerCheck extends ChangeNotifier {
       for (final hold in holders) {
         if (e != null) break;
         try {
-          e = hold(account, id);
+          e = await hold(account, id);
         } catch (_) {}
       }
       if (e == null || e.id != id) continue;
@@ -1225,13 +1225,11 @@ class LedgerCheck extends ChangeNotifier {
     if (again.isEmpty) return;
     final peer = r.peer, arrived = r.arrived;
     // One after another, on the stream that asked: never through the relay, never by a dial.
-    _quietly(() async {
-      for (final e in again) {
-        try {
-          await board.send(peer, e, answering: arrived);
-        } catch (_) {}
-      }
-    }());
+    for (final e in again) {
+      try {
+        await board.send(peer, e, answering: arrived);
+      } catch (_) {}
+    }
   }
 
   // --- checking ------------------------------------------------------------------------------------------------------

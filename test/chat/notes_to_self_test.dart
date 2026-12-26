@@ -8,6 +8,7 @@ import 'package:ghost_messaging/friends/friends.dart';
 import 'package:ghost_messaging/chat/notes_to_self.dart';
 import 'package:ghost_messaging/standalone/chats.dart';
 
+import '../support/chat_words.dart';
 import '../support/fake_friends.dart';
 
 Future<void> until(bool Function() done) async {
@@ -19,8 +20,6 @@ Future<void> until(bool Function() done) async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() {
-    Friends.historyPace = Duration.zero;
-    Friends.sinceSettle = Duration.zero;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (_) async => null);
   });
 

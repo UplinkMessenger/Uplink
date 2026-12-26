@@ -9,6 +9,7 @@ import 'package:ghost_messaging/web/browser.dart' show MemoryBrowserStore;
 import 'package:ghost_messaging/web/store.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
 
+import '../support/chat_words.dart';
 import '../support/version_before.dart';
 
 /// How a device of its own keeps its conversations (lib/standalone/standalone.dart): the core has them, and beside the
@@ -110,7 +111,7 @@ void main() {
       final place = find(), calls = await start(place), chats = calls.chats;
       await calls.invokeMethod<void>('setPref', {'key': 'theme', 'value': 'dark'});
       await chats.textIn('@bee', 'hello', 1000, mid: 'a');
-      await chats.textOut('@bee', 'hi', at: 2000, mid: 'b', state: 'sent');
+      await chats.textOut('@bee', 'hi', at: 2000, mid: 'b', state: ChatState.sent);
       await chats.keepOldForm(after: Duration.zero);
       // The version before will not find this one, and gives its number to one of its own.
       await chats.textIn('@bee', 'one more', 3000, mid: 'c');
@@ -168,7 +169,7 @@ void main() {
 
   test('eighty messages heard at once are all kept', () async {
     final calls = await start(folder), words = [for (var i = 0; i < 80; i++) 'incoming $i'];
-    await Future.wait([for (final (i, body) in words.indexed) calls.invokeMethod('netTextIn', {'address': '@bee', 'body': body, 'at': 1000 + i})]);
+    await Future.wait([for (final (i, body) in words.indexed) calls.chats.textIn('@bee', body, 1000 + i)]);
     await calls.chats.close();
     expect(await wordsWith((await start(folder)).chats, '@bee'), words);
   });
@@ -221,7 +222,7 @@ void main() {
     core.debugCoreInline = false;
     addTearDown(() => core.debugCoreInline = true);
     final calls = await start(browser);
-    final coming = calls.invokeMethod('netTextIn', {'address': '@bee', 'body': 'just now', 'at': 1000});
+    final coming = calls.chats.textIn('@bee', 'just now', 1000);
     await calls.flushed();
     calls.close();
     await coming;

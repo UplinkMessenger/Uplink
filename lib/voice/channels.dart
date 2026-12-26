@@ -503,7 +503,7 @@ class Voice extends ChangeNotifier {
 
   /// While an answer is taken in that came after turns gone by: the first of them. What was said since in a space the
   /// answer is the first to tell of is news here ([_listenAll]), as if the phone had been asked then; read up to now, it
-  /// would never be notified, and be read on the phone too as that next caught up (Friends.readKind).
+  /// would never be notified, and be read on the phone too as that next caught up (Friends.noteRead).
   DateTime? _newsFrom;
 
   /// On a computer: asks the phone for its channels now, and from here on every eight seconds where that is due ([_turn]).
@@ -814,7 +814,7 @@ class Voice extends ChangeNotifier {
       if (c.hasVoice) route.look(c.room, c.token);
     }
     _listenAll();
-    // Spaces' read marks, from and for this account's other devices (Friends.readKind).
+    // Spaces' read marks, from and for this account's other devices (Friends.noteRead).
     Friends.spaceRead = readUpTo;
     Friends.spaceMarks = () => readMarks;
     notifyListeners();
@@ -981,7 +981,7 @@ class Voice extends ChangeNotifier {
   }
 
   /// [c]'s chat is read to its newest message, its threads' replies with it ([_newestAt]), and this account's other
-  /// devices are told (Friends.readKind): a space read on the phone was unread on the computer until it was opened
+  /// devices are told (Friends.noteRead): a space read on the phone was unread on the computer until it was opened
   /// there too.
   void markRead(VoiceChannel c) {
     final at = _newestAt(c) ?? DateTime.now().millisecondsSinceEpoch;
