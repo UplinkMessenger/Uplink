@@ -5,7 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'dart:io' show Directory, File;
 
 import '../app_state.dart';
-import '../core/core.dart' as core;
+import 'package:uplink_core/uplink_core.dart' as core;
 import '../app/finding.dart';
 import '../files/files_store.dart';
 import '../files/received_file.dart';

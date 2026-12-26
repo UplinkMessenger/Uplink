@@ -8,7 +8,7 @@ import 'dart:convert';
 import 'dart:io';
 import '../platform_info.dart';
 import 'package:uplink_crypto/aside.dart';
-import '../core/core.dart' as core;
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;

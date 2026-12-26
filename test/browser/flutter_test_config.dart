@@ -1,7 +1,7 @@
 // The native runner's file-based image comparator cannot run in a browser.
 import 'dart:async';
 
-import 'package:ghost_messaging/core/core.dart' as core;
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:ghost_messaging/net/net.dart' show Net;
 import 'package:ghost_messaging/wallet/chains.dart' show OwnChain;
 

@@ -9,7 +9,7 @@ import 'package:flutter/foundation.dart';
 
 import 'package:uplink_crypto/crypto.dart';
 import 'package:uplink_crypto/file_seal.dart';
-import '../core/core.dart' as core;
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'file_sink.dart' show heldType;
 import 'files_api.dart';
 import 'files_model.dart';

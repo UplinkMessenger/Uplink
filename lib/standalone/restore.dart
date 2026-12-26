@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import '../core/core.dart' as core;
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'chats.dart';
 import 'history_codec.dart';
 

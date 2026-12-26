@@ -14,7 +14,7 @@ import 'package:flutter/widgets.dart' show StringCharacters;
 import '../ai/qwen.dart';
 import '../ai/summary_sync.dart';
 import '../app_state.dart';
-import '../core/core.dart' as core;
+import 'package:uplink_core/uplink_core.dart' as core;
 import '../ai/local_ai.dart';
 import '../perf/profile.dart';
 import '../ai/summaries.dart';

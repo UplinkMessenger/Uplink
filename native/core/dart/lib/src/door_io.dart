@@ -1,5 +1,5 @@
-// The way into the core where it is a library of the app's own: native/core/src/door.rs, built by hook/build.dart.
-@DefaultAsset('package:ghost_messaging/core/door_io.dart')
+// The way into the core where it is a library of the app's own: src/door.rs of the crate, built by hook/build.dart.
+@DefaultAsset('package:uplink_core/src/door_io.dart')
 library;
 
 import 'dart:async';

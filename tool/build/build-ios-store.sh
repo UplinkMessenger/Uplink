@@ -21,7 +21,7 @@ export BYPASS_PERMISSION_LOCATION_ALWAYS=1
 store=--dart-define=GHOST_STORE=appstore
 # Release builds use the same optional project key as the other platforms. Never echo its value.
 device_id=${2:-}
-# The core is built for the phone or the Simulator by hook/build.dart, with the Rust it names.
+# The core is built for the phone or the Simulator by native/core/dart/hook/build.dart, with the Rust it names.
 case "$want" in
   ipa|device) (cd "$root/native/core" && rustup target add aarch64-apple-ios) ;;
   sim|sim-local) (cd "$root/native/core" && rustup target add aarch64-apple-ios-sim x86_64-apple-ios) ;;

@@ -1,6 +1,6 @@
 // Written by `make core` from native/core. Change it there.
 // ignore_for_file: type=lint
-part of 'core.dart';
+part of '../uplink_core.dart';
 
 const _contract = 0xedb9e10e;
 

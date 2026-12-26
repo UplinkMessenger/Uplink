@@ -8,7 +8,7 @@ import 'package:flutter/services.dart' show FontLoader;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/core/core.dart' as core;
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent;
 import 'package:ghost_messaging/ui/calls/recording_float.dart';
 import 'package:ghost_messaging/ui/calls/recording_ui.dart' show RecordingBanner, RecordingStudio, RecordingsScreen, TranscriptScreen;

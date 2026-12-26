@@ -1,5 +1,5 @@
-// Builds the core (native/core) for `flutter run`, tests and packaged apps alike. Flutter bundles, signs and finds the
-// library; lib/core/door_io.dart calls it. A browser's is built by tool/build/build-core-web.mjs instead.
+// Builds the core for `flutter run`, tests and packaged apps alike. Flutter bundles, signs and finds the library;
+// lib/src/door_io.dart calls it. A browser's is built by the app's tool/build/build-core-web.mjs instead.
 import 'dart:io';
 
 import 'package:code_assets/code_assets.dart';
@@ -25,7 +25,7 @@ Future<void> main(List<String> args) => build(args, (input, output) async {
     OS.android => '$cpu-linux-android',
     _ => throw UnsupportedError('The core is not built for: $os'),
   };
-  final crate = input.packageRoot.resolve('native/core/');
+  final crate = input.packageRoot.resolve('../');
   for (final file in ['Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml']) {
     output.dependencies.add(crate.resolve(file));
   }
@@ -59,7 +59,7 @@ Future<void> main(List<String> args) => build(args, (input, output) async {
   output.assets.code.add(
     CodeAsset(
       package: input.packageName,
-      name: 'core/door_io.dart',
+      name: 'src/door_io.dart',
       file: out.resolve('$target/release/$library'),
       linkMode: DynamicLoadingBundled(),
     ),

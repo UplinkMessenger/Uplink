@@ -26,7 +26,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 
 import 'package:uplink_crypto/aside.dart';
-import '../core/core.dart' as core;
+import 'package:uplink_core/uplink_core.dart' as core;
 import '../platform_info.dart';
 import 'openai.dart';
 import 'claude_browser.dart' show ClaudeBrowsing;

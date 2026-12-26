@@ -1,7 +1,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 
-import '../core/core.dart' as core;
+import 'package:uplink_core/uplink_core.dart' as core;
 
 /// The SHA-256 of the file at [path], in hex, read off the screen's thread. A large one takes a while, and says how far
 /// it has read as it goes ([told]).

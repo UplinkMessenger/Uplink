@@ -1,5 +1,5 @@
-/// Uplink's core, as the app asks it: each function of core.g.dart is answered in Rust, by native/core. A browser
-/// has it as WebAssembly. Import it `as core`.
+/// Uplink's core, as an app asks it: each function here is answered in Rust. A browser has the core as WebAssembly.
+/// Import it `as core`.
 ///
 /// One that gives a `Future` is worked out on a thread of the core's own, and may touch files. Several asked at once
 /// may be answered in any order. The rest are answered at once, on the thread that asked, and are short.
@@ -9,12 +9,12 @@ library;
 
 import 'dart:typed_data';
 
-import 'bytes.dart';
-import 'door.dart';
+import 'src/bytes.dart';
+import 'src/door.dart';
 
-export 'bytes.dart' show CoreFault, CoreRefusal, debugCoreInline;
+export 'src/bytes.dart' show CoreFault, CoreRefusal, debugCoreInline;
 
-part 'core.g.dart';
+part 'src/core.g.dart';
 
 final _door = Door(_contract);
 

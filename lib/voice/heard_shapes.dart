@@ -10,7 +10,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-import '../core/core.dart' as core;
+import 'package:uplink_core/uplink_core.dart' as core;
 import '../files/media_inside.dart';
 import 'recording_playback.dart' show RecordingPlayback;
 import 'voice_shape.dart';

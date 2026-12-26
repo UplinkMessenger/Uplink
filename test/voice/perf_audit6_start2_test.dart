@@ -41,7 +41,7 @@ import '../support/open_space_fakes.dart';
 //   start, on a device with no plugin from the Marketplace too (lib/plugins/pack/installed.dart). Now only a device with
 //   one waits, and a computer asks for the answer while it looks for its update.
 // - start23: on Windows and Linux each linked network's helper went through Dart's own SHA-256 before every start of it
-//   (lib/inbox/helper_store.dart). Now through the core (lib/core).
+//   (lib/inbox/helper_store.dart). Now through the core (native/core).
 // - start24: the Mac's and the iPhone's loops that read a file piece by piece kept every piece until they were done.
 //   What that held, and holds, is measured by tool/perf/read_memory.sh, which runs them.
 //

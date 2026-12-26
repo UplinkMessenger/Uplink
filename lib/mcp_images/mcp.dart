@@ -8,7 +8,7 @@ import 'dart:ui' as ui;
 import 'package:http/http.dart' as http;
 
 import 'provider.dart';
-import '../core/core.dart' as core;
+import 'package:uplink_core/uplink_core.dart' as core;
 
 enum McpImageKind {
   reaction(

@@ -42,7 +42,7 @@ import 'package:uplink_plugin_sdk/plugin_icon.dart';
 import '../../circles/circles.dart';
 import '../../app/command_search.dart';
 import '../../app/finding.dart';
-import '../../core/core.dart' as core;
+import 'package:uplink_core/uplink_core.dart' as core;
 import '../../files/drive.dart';
 import '../../files/files_store.dart';
 import '../../friends/buddies.dart';

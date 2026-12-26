@@ -29,7 +29,7 @@ test:
 web:
 	node tool/build/build-web.mjs $(ARGS)
 
-# The Rust core (native/core): lib/core/core.g.dart written again from it, and its own tests.
+# The Rust core (native/core): its Dart side written again (dart/lib/src/core.g.dart), and its own tests.
 .PHONY: core
 core:
 	cd native/core && cargo run --quiet --bin bindings && cargo test --quiet

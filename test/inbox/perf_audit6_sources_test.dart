@@ -15,7 +15,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/app/command_search.dart';
 import 'package:ghost_messaging/app/finding.dart';
-import 'package:ghost_messaging/core/core.dart' as core;
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:ghost_messaging/files/drive.dart';
 import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/friends/buddies.dart';

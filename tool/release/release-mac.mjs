@@ -196,7 +196,7 @@ say('> Building the Flutter app');
 run('flutter', ['build', 'macos', '--release', `--build-name=${versionName}`, `--build-number=${versionCode}`, '--dart-define=GHOST_BUILD=' + versionCode, ...telegram.args, ...clientArgs], { cwd: ROOT });
 const built = join(ROOT, 'build/macos/Build/Products/Release', APP);
 if (!existsSync(join(built, 'Contents/Info.plist'))) fail(`No app at ${built}.`);
-if (!existsSync(join(built, 'Contents/Frameworks/uplink_core.framework/uplink_core'))) fail('The app is without the core (hook/build.dart).');
+if (!existsSync(join(built, 'Contents/Frameworks/uplink_core.framework/uplink_core'))) fail('The app is without the core (native/core/dart/hook/build.dart).');
 
 // A copy is signed, never the build's own output: a second run starts from the same bytes.
 rmSync(OUT, { recursive: true, force: true });

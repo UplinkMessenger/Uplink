@@ -2,9 +2,9 @@
 /// answer, and in what order, is the core's to say (native/core/src/search); which they are stays here.
 library;
 
-import '../core/core.dart' as core;
+import 'package:uplink_core/uplink_core.dart' as core;
 
-export '../core/core.dart' show Matching;
+export 'package:uplink_core/uplink_core.dart' show Matching;
 
 /// The words of what was typed.
 List<String> wordsOf(String typed) => [

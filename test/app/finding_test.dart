@@ -2,7 +2,7 @@
 // (native/core/src/search): here, that they come back as the rows they are, and that only the latest answer does.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app/finding.dart';
-import 'package:ghost_messaging/core/core.dart' as core;
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:glacier/glacier.dart' show CommandDescriptor, matchCommands;
 import 'package:ghost_messaging/ui/command_palette/command_palette.dart';
 

@@ -261,7 +261,7 @@ const out = join(ROOT, 'build/release');
 mkdirSync(out, { recursive: true });
 copyFileSync(built, join(out, APK));
 const contents = capture('unzip', ['-Z1', built]).split('\n');
-if (!contents.includes('lib/arm64-v8a/libuplink_core.so')) fail('The APK is without the core (hook/build.dart).');
+if (!contents.includes('lib/arm64-v8a/libuplink_core.so')) fail('The APK is without the core (native/core/dart/hook/build.dart).');
 for (const h of helpers) if (contents.some((f) => f.endsWith('/' + h.file))) fail(`The APK carries ${h.name}'s helper, which it is to fetch.`);
 const apkChunks = writeChunkMap(join(out, APK), out);
 const info = {

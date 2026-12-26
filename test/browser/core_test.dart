@@ -1,4 +1,4 @@
-// The core as a browser has it: a copy in the page and another in a worker (lib/core/door_web.dart). What each call
+// The core as a browser has it: a copy in the page and another in a worker (native/core/dart/lib/src/door_web.dart). What each call
 // answers is for native/core's own tests and the app's; here is that both ways in work, and mend after a fault.
 @TestOn('browser')
 library;
@@ -7,7 +7,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/core/core.dart' as core;
+import 'package:uplink_core/uplink_core.dart' as core;
 
 void main() {
   setUpAll(() => core.debugCoreInline = false);

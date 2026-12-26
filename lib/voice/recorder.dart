@@ -27,7 +27,7 @@ import 'dart:convert';
 import 'dart:io';
 import '../analytics/analytics.dart';
 import '../platform_info.dart';
-import '../core/core.dart' as core;
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';

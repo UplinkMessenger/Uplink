@@ -5,7 +5,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/core/core.dart' as core;
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:ghost_messaging/desktop/update_chunks.dart';
 import 'package:ghost_messaging/desktop/updates.dart';
 import 'package:ghost_messaging/files/file_digest.dart';

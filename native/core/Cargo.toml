@@ -1,5 +1,5 @@
 # Uplink's core: everything the app does that is not drawing, on its way into one library with one way in.
-# hook/build.dart builds it whenever Flutter builds the app or runs its tests; lib/core/ calls it.
+# dart/hook/build.dart builds it whenever Flutter builds the app or runs its tests; dart/lib calls it.
 # docs/development/rust-core.md says what is here, what comes next, and how to add a call.
 [package]
 name = "uplink-app-core"

@@ -4,7 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show immutable, kIsWeb;
 
-import '../core/core.dart' as core;
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_crypto/crypto.dart' show NetCrypto;
 import 'package:uplink_crypto/file_seal_async.dart';
 import '../net/hub_carrier.dart' show NetSigner;

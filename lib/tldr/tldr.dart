@@ -11,7 +11,7 @@ import '../ai/tldr_cache.dart';
 import '../app_state.dart';
 import '../circles/circle.dart' show Circle;
 import '../circles/circles.dart' show Circles;
-import '../core/core.dart' as core;
+import 'package:uplink_core/uplink_core.dart' as core;
 import '../friends/buddies.dart' show Buddies;
 import '../inbox/account_helper.dart';
 import '../inbox/inbox.dart';

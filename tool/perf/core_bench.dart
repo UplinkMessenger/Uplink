@@ -8,7 +8,7 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
-import 'package:ghost_messaging/core/core.dart' as core;
+import 'package:uplink_core/uplink_core.dart' as core;
 
 const _words = ['harbor', 'invoice', 'lunch', 'train', 'maybe', 'the', 'and', 'tomorrow', 'photos', 'résumé', 'ok', 'really'];
 

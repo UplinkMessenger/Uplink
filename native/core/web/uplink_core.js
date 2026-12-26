@@ -1,4 +1,4 @@
-// The core's own thread in a browser: a second copy of uplink_core.wasm, for what may take its time. lib/core/door_web.dart
+// The core's own thread in a browser: a second copy of uplink_core.wasm, for what may take its time. dart/lib/src/door_web.dart
 // sends it the core once and then what it asks, which is answered in that order.
 let module, core;
 

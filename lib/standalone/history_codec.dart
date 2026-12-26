@@ -4,7 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 
-import '../core/core.dart' as core;
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'chat_row.dart';
 
 /// How many rows are packed into one cold [ChatRowPage].

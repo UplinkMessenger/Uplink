@@ -7,7 +7,7 @@
 /**
  * The files the app always reads before its first frame, named from the build's own folder: the list of fonts, every
  * font on it ([families], the list itself, once the emoji sets are off it), the three stylesheets its look is made from
- * (packages/glacier AccentSheets.load), the list of assets and the core (lib/core/door_web.dart). Not the engine, which the loader asks for by itself, nor
+ * (packages/glacier AccentSheets.load), the list of assets and the core (native/core/dart/lib/src/door_web.dart). Not the engine, which the loader asks for by itself, nor
  * the words of a language, which only the browser's own settings name.
  */
 export const earlyFiles = (families) => ['uplink_core.wasm', ...new Set([

@@ -3,7 +3,7 @@
 // build/shots is left as it is. Without it, nothing changes, but off a Mac (below).
 import 'dart:async';
 
-import 'package:ghost_messaging/core/core.dart' as core;
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:ghost_messaging/net/net.dart' show Net;
 import 'package:ghost_messaging/wallet/chains.dart' show OwnChain;
 

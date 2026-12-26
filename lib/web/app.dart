@@ -10,7 +10,7 @@ import '../appearance/accent.dart';
 import '../account/account.dart';
 import '../app/app_seen.dart';
 import '../app_state.dart';
-import '../core/core.dart' as core;
+import 'package:uplink_core/uplink_core.dart' as core;
 import '../desktop/notices.dart';
 import '../emoji/emoji_sets.dart';
 import '../files/files_store.dart' show FilesStore;

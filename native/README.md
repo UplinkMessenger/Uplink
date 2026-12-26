@@ -4,7 +4,7 @@ Libraries and programs the app uses that aren't written in Dart. The scripts in 
 
 | Folder | What it is | Language |
 | --- | --- | --- |
-| [core](core/) | [Uplink's core](../docs/development/rust-core.md): search, history, pictures, recordings, files and updates so far. Flutter builds it by itself ([hook/build.dart](../hook/build.dart)) | Rust |
+| [core](core/) | [Uplink's core](../docs/development/rust-core.md): search, history, pictures, recordings, files and updates so far. Flutter builds it by itself ([its hook](core/dart/hook/build.dart)) | Rust |
 | [bridges](https://github.com/UplinkMessenger/bridges) | Helper programs that reach other chat networks, one folder each. Most are AGPL-3.0 | Go |
 | [p2p](https://github.com/UplinkMessenger/p2p) | Direct connections, Tor and post-quantum keys | Rust |
 | [link-check](link-check/) | Checks that a link helper connects two devices. Not in the app | Rust |

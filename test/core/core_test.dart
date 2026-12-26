@@ -1,11 +1,11 @@
-// The way between the app and its core (lib/core, native/core/src/door.rs): what is asked arrives as it was, and what
+// The way between the app and its core (native/core: dart/lib/src and src/door.rs): what is asked arrives as it was, and what
 // is answered comes back as it was, at once or from the core's own threads.
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/core/core.dart' as core;
+import 'package:uplink_core/uplink_core.dart' as core;
 
 void main() {
   setUpAll(() => core.debugCoreInline = false);

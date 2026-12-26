@@ -80,5 +80,5 @@ app.*.map.json
 /tool/web/node_modules/
 
 # The core for a browser (tool/build/build-core-web.mjs)
-/web/uplink_core.wasm
+/web/uplink_core.*
 /test/browser/uplink_core.*

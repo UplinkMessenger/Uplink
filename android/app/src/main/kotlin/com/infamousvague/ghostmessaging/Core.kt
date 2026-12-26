@@ -6,7 +6,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /**
- * The core (native/core) for what Android does where no Flutter runs. The same library as lib/core calls, in this app
+ * The core (native/core) for what Android does where no Flutter runs. The same library as Dart calls, in this app
  * since Flutter put it there; what goes in and comes out is written as native/core/src/wire.rs has it.
  */
 object Core {

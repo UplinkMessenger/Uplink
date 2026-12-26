@@ -1,4 +1,4 @@
-import '../core/core.dart' as core;
+import 'package:uplink_core/uplink_core.dart' as core;
 
 /// One message in a conversation.
 class ChatRow {

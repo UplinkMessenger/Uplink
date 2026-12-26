@@ -1,0 +1,15 @@
+# The core from Dart. The app depends on it by path; `flutter run`, tests and packaged apps build the library through its
+# hook. lib/src/core.g.dart is written by the core itself (`make core`).
+name: uplink_core
+description: Uplink's Rust core, asked from Dart.
+version: 0.1.0
+repository: https://github.com/UplinkMessenger/Uplink
+publish_to: none
+
+environment:
+  sdk: ^3.11.0
+
+dependencies:
+  code_assets: ^2.2.0
+  hooks: ^2.2.0
+  web: ^1.1.0
