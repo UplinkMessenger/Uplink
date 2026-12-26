@@ -33,7 +33,7 @@ itself is not the person's choice, and is not told to other devices.
 ## Each device's own
 
 The size of the words, whether Enter sends, notifications, volumes, microphones and cameras, how wide a pane is, a
-picture behind a chat, which AI model is on it, sign-in tokens, wallets, locks, safety numbers compared, and a phone's
+picture behind a chat, which AI model is on it, sign-in tokens (work apps' among them), wallets, locks, safety numbers compared, and a phone's
 own text threads.
 
 ## Not yet

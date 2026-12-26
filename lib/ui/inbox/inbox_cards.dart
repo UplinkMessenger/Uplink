@@ -9,21 +9,39 @@ import '../../claude/claude_network.dart';
 import '../../kit/picture_decode.dart' show fittedPicture, wholeDecodeHeight;
 import '../../kit/settings_type.dart';
 import '../../sms.dart';
+import '../../work/work_from_card.dart';
 import '../common/boned.dart';
 import '../common/common.dart' show ButtonFeedback, MenuTarget, linkMenu, messageWhen;
 import '../chat/skeleton.dart' show SkeletonPicture;
 import '../chat/thread.dart' show LinkedText;
+import '../work/work_embed.dart';
+import '../work/work_prefs.dart';
+import '../work/work_watch.dart' show WorkEntry;
 
-/// An app's cards under its message ([InboxMessage.cards]), each as Slack draws an attachment: the
+/// An app's cards under its message ([InboxMessage.cards]). One about a page, an issue or a build is drawn as that is, in
+/// the person's own look (lib/ui/work), unless they switched that off; any other as Slack draws an attachment: the
 /// app's colour down its leading edge, then who, a title, the words, fields two to a row, a footer with its time, and
 /// buttons that open their address. Nothing on one answers back to the app; that is Slack's own to do.
-List<Widget> inboxCards(BuildContext context, InboxMessage m) => [
-      for (final (i, c) in m.cards.indexed)
-        Padding(
-          padding: EdgeInsets.only(top: i == 0 && m.shownText.isEmpty && m.media.isEmpty ? 0 : context.tokens.space(1)),
-          child: InboxCardView(key: ValueKey('card-${m.id}-$i'), card: c),
-        ),
-    ];
+List<Widget> inboxCards(BuildContext context, InboxMessage m, {VoidCallback? onMenu}) {
+  if (m.cards.isEmpty) return const [];
+  final work = <WorkEntry>[], out = <Widget>[];
+  final redraw = AppState.maybeOf(context)?.flag(WorkPrefs.posts) ?? false;
+  final alone = m.shownText.isEmpty && m.media.isEmpty;
+  int? place;
+  for (final (i, c) in m.cards.indexed) {
+    // The Claude chat's own are its tasks, whatever they link to.
+    final item = !redraw || c is AssistantTaskCard ? null : workFromCard(c, said: m.shownText, at: m.date);
+    if (item == null) {
+      out.add(InboxCardView(key: ValueKey('card-${m.id}-$i'), card: c));
+    } else if (!work.any((e) => e.key == item.link.key)) {
+      place ??= out.length;
+      work.add(WorkEntry(item.link, copy: item, onMenu: onMenu));
+    }
+  }
+  if (work.isNotEmpty) out.insert(place!, WorkEmbeds(key: ValueKey('work-${m.id}'), entries: work));
+  final gap = context.tokens.space(1);
+  return [for (final (i, card) in out.indexed) Padding(padding: EdgeInsets.only(top: i == 0 && alone ? 0 : gap), child: card)];
+}
 
 class InboxCardView extends StatelessWidget {
   const InboxCardView({super.key, required this.card, this.maxWidth = 440});

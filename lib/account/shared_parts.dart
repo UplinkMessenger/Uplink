@@ -37,6 +37,8 @@ import '../ui/tldr/tldr_dashboard.dart' show tldrChoice;
 import '../voice/channels.dart';
 import '../voice/voice.dart';
 import '../voice/space_groups.dart';
+import '../ui/work/work_prefs.dart';
+import '../work/work_link.dart' show WorkService;
 import 'shared_choices.dart';
 
 /// How the app is arranged and set, for [SharedChoices.startApp].
@@ -100,6 +102,10 @@ List<SharedPart> sharedLook(AppState app) => [
     'emoji': _oneOf([for (final s in emojiSets) s.id]),
     'emoji_tone': _oneOf(const ['0', '1', '2', '3', '4', '5']),
     'sticker_pack': _upTo(100),
+    // How links to work apps are drawn and what may be done from one (lib/ui/work/work_prefs.dart). The accounts are each device's own.
+    WorkLook.key: _oneOf([for (final l in WorkLook.values) l.name]),
+    for (final key in const [WorkPrefs.posts, WorkPrefs.edits]) key: _onOff,
+    WorkPrefs.skipped: (v) => v.isEmpty || v.split(',').every((s) => WorkService.named(s) != null),
     Words.key: (v) => v == Words.automatic || Words.languages.containsKey(v),
     SummaryLanguage.key: (v) => v == SummaryLanguage.original || v == SummaryLanguage.appLanguage || Words.languages.containsKey(v),
     'sound_motion': _oneOf([for (final m in SoundMotion.values) m.name]),

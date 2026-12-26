@@ -34,6 +34,8 @@ import '../../appearance/backgrounds.dart';
 import '../../inbox/bluesky.dart';
 import '../../inbox/alerts.dart';
 import '../../claude/claude_network.dart' show ClaudeNetwork;
+import '../../work/work_from_card.dart' show workLinkOf;
+import '../../work/work_link.dart' show WorkLink;
 import '../../inbox/helper_store.dart';
 import '../../inbox/inbox.dart';
 import '../../inbox/workspaces.dart' show InboxWorkspace, WorkspaceFeature, WorkspaceMember, workspacesOf;
@@ -108,6 +110,9 @@ import 'inbox_thread.dart';
 import '../chat/thread_aside.dart';
 import '../settings/settings.dart';
 import '../shell/shell.dart';
+import '../work/work_ledger.dart' show WorkRun;
+import '../work/work_prefs.dart';
+import '../work/work_runs.dart';
 import '../workspace/workspace_screen.dart' show WorkspaceFace;
 import '../workspace/workspace_pages.dart' show WorkspaceProfilePage, WorkspaceButton, openWorkspacePage, workspaceMessageChoices, workspaceChatActions, WorkspaceChatBar, workspaceCanWrite, showWorkspaceChannelMenu;
 import '../../kit/semantic_colors.dart';
@@ -426,6 +431,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
 
   /// Messages going in a puff, each with whether it goes for everyone; deleted once it has gone off.
   final Map<String, bool> _poofing = {};
+  final _workRuns = WorkRuns();
 
   InboxTimeline? _timeline;
 
@@ -831,6 +837,10 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                 _firstNewId = _findFirstNew(list);
               }
               final newAt = flat ? _firstNewId : null;
+              // One post of a bot's after another, drawn as one list where the first of them is (lib/ui/work/work_runs.dart).
+              final runs = flat && _n is! ClaudeNetwork && WorkLook.of(app) == WorkLook.ledger && app.flag(WorkPrefs.posts)
+                  ? _workRuns.of(list, from: newAt, alone: (m) => m.via == 'sms' || _poofing.containsKey(m.id) || threads.lineOf(m.id) != null || _n is AccountHelper && (_n as AccountHelper).childThread(widget.chatId, m.id) != null)
+                  : const <String, WorkPosts>{};
               // Which person here is oneself, as the network knows them: the face by one's own lines, and who a mention means.
               final myId = (_n is AccountHelper ? (_n as AccountHelper).selfFor(widget.chatId) : null) ?? (flat ? list.where((m) => m.mine && m.senderId.isNotEmpty).firstOrNull?.senderId ?? '' : '');
               final (mineBg, mineInk) = myBubble(t, app);
@@ -895,6 +905,9 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                   itemBuilder: (context, i) {
                     if (i >= list.length) return SkeletonChat(label: 'Loading earlier messages…', most: 3, shrink: true, group: flat, row: bone);
                     final m = list[i];
+                    final run = runs[m.rowId];
+                    // Its line is in the list the first of its run draws.
+                    if (run != null && run.first.$1.rowId != m.rowId) return SizedBox.shrink(key: ValueKey(('inbox-row', m.rowId)));
                     final asLine = flat && m.via != 'sms';
                     final older = i + 1 < list.length ? list[i + 1] : null;
                     final newer = i > 0 ? list[i - 1] : null;
@@ -925,6 +938,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                       newDay,
                       m.id == newAt,
                       focused, poofing, childThread,
+                      if (run != null) ...[_focusMessage, for (final (post, _) in run) InboxSaid(post)],
                       if (asLine) ...[newRun, myId, if (newRun) ...inboxRunOf(_n, widget.chatId, m, myId)]
                       else ...[firstOfRun, lastOfRun, mineBg, mineInk, if (lastOfRun) messageWhen(m.date)],
                       if (thread != null) ...[
@@ -970,6 +984,8 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                           padding: EdgeInsets.symmetric(horizontal: t.space(6), vertical: t.space(1) + 2),
                           child: Text(m.text, textAlign: TextAlign.center, style: pageText(t, t.fontSize('xs'), weight: 'medium', color: t.color('app-ink-3'))),
                         )
+                      else if (run != null)
+                        WorkRun(key: ValueKey('run-${m.rowId}'), entries: workEntriesOf(run, menu: _messageMenu, focused: _focusMessage))
                       else ...[
                       ColoredBox(color: focused ? t.color('app-accent').withValues(alpha: .12) : const Color(0x00000000), child: Poof(
                         key: ValueKey('poof-${m.rowId}'),
@@ -1081,7 +1097,7 @@ extension on _InboxChatScreenState {
                 translation: shown,
                 media: _inboxMedia(_n, m, c.ink),
                 // An app's cards (Slack's alerts), then a card for each link.
-                under: [...inboxCards(context, m), ..._linkCards(context, m)],
+                under: [...inboxCards(context, m, onMenu: () => _messageMenu(m)), ..._linkCards(context, m, onMenu: () => _messageMenu(m))],
                 status: failed ? 'Not sent' : (lastOfRun ? messageWhen(m.date) : null),
                 failed: failed,
                 faded: m.state == 'sending',
@@ -1196,11 +1212,16 @@ void showInboxMessageMenu(
 }
 
 /// Slack can supply previews that a public link fetch cannot reproduce.
-List<Widget> _linkCards(BuildContext context, InboxMessage message) => linkCardsUnder(
-  context,
-  message.shownText,
-  skip: (url) => message.cards.any((card) => card.source == url || card.link == url || card.images.any((image) => image.url == url)),
-);
+List<Widget> _linkCards(BuildContext context, InboxMessage message, {VoidCallback? onMenu}) {
+  // A page or an issue its card is about is that card's to draw, however either writes the address.
+  final work = {for (final card in message.cards) ?workLinkOf(card)?.key};
+  return linkCardsUnder(
+    context,
+    message.shownText,
+    skip: (url) => message.cards.any((card) => card.source == url || card.link == url || card.images.any((image) => image.url == url)) || work.isNotEmpty && work.contains(WorkLink.parse(url)?.key),
+    onMenu: onMenu,
+  );
+}
 
 /// The facts a plugin that shows a message's words otherwise is asked by (the Translate plugin,
 /// lib/plugins/translate.dart): none for the person's own, or one still going.
@@ -1337,7 +1358,7 @@ class InboxSaid {
 
   /// Whether something for it is asked for as its line is built, so that one is built at each event as ever: a picture
   /// still to come, and so asked for again where it failed ([InboxMediaView], [InboxSticker]), or what GitHub says of a
-  /// link, asked for again once that is old (lib/ui/inbox/github_card.dart).
+  /// link, asked for again once that is old (lib/ui/work/work_watch.dart).
   bool get _asks =>
       m.text.contains(_github) ||
       m.media.any((x) => switch (x.kind) {
@@ -1472,9 +1493,9 @@ class InboxLine extends StatelessWidget {
       else if (edited != null)
         Text.rich(TextSpan(children: [edited]), style: style),
       // An app's cards (Slack's alerts: lib/ui/inbox/inbox_cards.dart).
-      ...inboxCards(context, m),
+      ...inboxCards(context, m, onMenu: onMenu),
       // A card for each link, while Link previews is on.
-      ..._linkCards(context, m),
+      ..._linkCards(context, m, onMenu: onMenu),
     ]);
   }
 }

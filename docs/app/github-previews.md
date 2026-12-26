@@ -2,7 +2,7 @@
 
 Add GitHub under **Settings › Plugins › Discover** or use **Install** above a pasted GitHub repository link. The suggestion requires no network access. Closing it dismisses it on this device. GitHub is an optional bundled Flutter plugin for the native apps.
 
-Public cards work immediately. For private repositories, sign in through your browser. You don’t need to create a personal access token.
+A link is drawn as a line or a card, as chosen in **Settings › Work apps** ([Work apps](work-apps.md)). Public cards work immediately. For private repositories, sign in through your browser. You don’t need to create a personal access token.
 
 1. Open **Settings › GitHub › GitHub accounts** and choose **Sign in with GitHub**. Uplink copies a one-time code and opens [GitHub’s device page](https://github.com/login/device).
 2. Choose the GitHub account you want, paste the code and approve **Uplink Link Previews**. Only enter a code from a sign-in you started yourself. Return to Uplink and check that your username appears.

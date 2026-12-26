@@ -73,6 +73,7 @@ import '../calls/voice_pane.dart';
 import '../network/vpn_page.dart';
 import '../wallet/wallet_screen.dart' show WalletScreen, walletSummary;
 import '../shell/whats_new.dart' show showWhatsNew;
+import '../work/work_settings.dart' show workAppsPane, workAppsSummary;
 
 export 'settings_model.dart' show appVersion, oldModelsKept;
 export 'settings_notifications.dart' show bubblesKey, bubbleSettingHint, bubbleSettingWords, reachSection;
@@ -152,6 +153,7 @@ List<SettingsSection> settingsSectionsOn(SettingsWhere here) {
     if (storageIds.any(each.containsKey))
       folder('storage', 'Storage', Lucide.trash2, 'system', storageIds),
     folder('devices', StoreBuild.on ? 'Devices' : 'Devices & chat apps', Lucide.link, 'system', ['computers', 'phone', 'account-sessions', 'rcs', 'gmessages', 'connections', 'agents', 'keyboard']),
+    ?each.remove('work-apps'),
     folder('network', StoreBuild.on ? 'Routes' : 'Routes & VPN', Lucide.route, 'system', ['routes-switches', 'vpn', 'host-relay'], inline: {'routes-switches'}),
     folder('about-app', 'General', Lucide.slidersHorizontal, 'system', ['language', 'shortcuts', 'kept', 'updates', 'mac-updates', 'about', 'mac-about', 'browser-about', 'developer']),
   ]);
@@ -215,6 +217,16 @@ List<SettingsSection> _sectionsEach() => [
       id: 'rcs', label: 'Phone messaging', icon: _icon(Lucide.messageSquare), hue: 'graphite', group: 'system',
       where: SettingsWhere.phone, page: _rcs,
     ),
+  // Notion, Sentry, Vercel and the rest: how a link to one is drawn, and who it is opened as (lib/ui/work/work_settings.dart).
+  SettingsSection(
+    id: 'work-apps',
+    label: 'Work apps',
+    icon: _icon(Lucide.squareKanban),
+    hue: 'graphite',
+    group: 'system',
+    summary: (m) => workAppsSummary(m.app),
+    page: (context, m) => workAppsPane(context),
+  ),
   // The app's language, a section of its own, now that there are twenty.
   SettingsSection(
     id: 'language',

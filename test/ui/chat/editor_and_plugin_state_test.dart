@@ -10,7 +10,10 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/notion/notion.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/ui/chat/markdown_field.dart';
-import 'package:ghost_messaging/ui/inbox/notion_card.dart';
+import 'package:ghost_messaging/ui/work/work_card.dart';
+import 'package:ghost_messaging/ui/work/work_source.dart';
+import 'package:ghost_messaging/ui/work/work_watch.dart';
+import 'package:ghost_messaging/work/work_link.dart';
 
 import '../../support/list_harness.dart';
 
@@ -24,13 +27,10 @@ class _Reader extends Fake implements Notion {
   Future<NotionCard> card(NotionLink link, {bool fresh = false}) => pending.future;
 }
 
+const _at = 'https://www.notion.so/original-11111111222233334444555555555555?v=1';
+Widget _card(Notion reader) => WorkCard(entry: WorkEntry(WorkLink.parse(_at)!, from: CircleWork(reader, null)));
+
 void main() {
-  const link = NotionLink(
-    id: '11111111-2222-3333-4444-555555555555',
-    url: 'https://www.notion.so/original',
-    board: true,
-  );
-  const board = ValueKey('notion-card');
   late ListPhone phone;
   setUp(() {
     phone = ListPhone([])..install();
@@ -99,7 +99,7 @@ void main() {
           Center(
             child: ValueListenableBuilder<Notion>(
               valueListenable: current,
-              builder: (_, reader, _) => NotionLinkCard(reader: reader, link: link),
+              builder: (_, reader, _) => _card(reader),
             ),
           ),
           AppState(),
@@ -134,7 +134,7 @@ void main() {
       'pink': 0xffd6579b,
       'brown': 0xff9a6b4f,
     };
-    const url = 'https://www.notion.so/board';
+    const url = 'https://www.notion.so/Roadmap-22222222333344445555666666666666';
     final opened = <String>[];
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async {
       if (call.method != 'openLink') return null;
@@ -159,21 +159,22 @@ void main() {
       t,
       await loadSheet(t),
       Center(
-        child: NotionLinkCard(reader: reader, link: link, maxWidth: 1140),
+        child: _card(reader),
       ),
       AppState(),
       size: const Size(1210, 740),
     );
     expect(find.text('36 pages'), findsOneWidget);
     for (final entry in colours.entries) {
-      final column = find.byKey(ValueKey('notion-column-${entry.key}'));
+      final column = find.byKey(ValueKey('work-column-${entry.key}'));
       final chip = find.descendant(
         of: column,
         matching: find.byWidgetPredicate(
           (w) =>
               w is Container &&
               w.decoration is BoxDecoration &&
-              (w.decoration as BoxDecoration).shape == BoxShape.circle,
+              (w.decoration as BoxDecoration).shape == BoxShape.circle &&
+              (w.decoration as BoxDecoration).color != null,
         ),
       );
       final box = t.widget<Container>(chip).decoration! as BoxDecoration;
@@ -182,7 +183,7 @@ void main() {
       expect(find.text('${entry.key} 5'), findsNothing);
     }
     expect(find.text('and 2 more'), findsNWidgets(6));
-    await t.tap(find.byKey(board));
+    await t.tap(find.byKey(const ValueKey('work-card-open')));
     await settle(t);
     expect(opened, [url]);
   });

@@ -8,14 +8,18 @@ import 'package:ghost_messaging/plugins/notion.dart';
 import 'package:ghost_messaging/plugins/pack/format.dart';
 import 'package:ghost_messaging/plugins/plugin.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
-import 'package:ghost_messaging/ui/inbox/notion_card.dart';
+import 'package:ghost_messaging/ui/chat/link_cards.dart';
+import 'package:ghost_messaging/ui/work/work_card.dart';
+import 'package:ghost_messaging/ui/work/work_embed.dart';
+import 'package:ghost_messaging/ui/work/work_ledger.dart';
+import 'package:ghost_messaging/ui/work/work_source.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
 import '../support/list_harness.dart';
 
 // Matt, 2026-11-25: "add a notion integration to ghost messaging through a plugin that allows sharing notion boards
 // and stuff with auto expansions in circles and only requires the circle to have the plugin configured".
-// lib/plugins/notion.dart, lib/ui/inbox/notion_card.dart. Run with --update-goldens, the pictures are build/notion/*.png.
+// lib/plugins/notion.dart, lib/ui/work/work_source.dart. Run with --update-goldens, the pictures are build/notion/*.png.
 
 const _token = 'ntn_1234567890abcdefghijABCDEFGHIJ';
 const _board = 'https://www.notion.so/acme/11111111222233334444555555555555?v=1';
@@ -98,14 +102,14 @@ void main() {
   });
 
   group('under a message', () {
-    Future<void> show(WidgetTester tester, Circle c, String text) async {
+    Future<void> show(WidgetTester tester, Circle c, String text, {String look = 'card'}) async {
       Circles.instance.join(c);
       final sheet = await loadSheet(tester);
       await pumpScreen(
         tester,
         sheet,
-        Builder(builder: (context) => ListView(padding: const EdgeInsets.all(16), children: [Text(text), ...notionCardsUnder(context, c.channels.first, text)])),
-        AppState(),
+        Builder(builder: (context) => ListView(padding: const EdgeInsets.all(16), children: [Text(text), ...linkCardsUnder(context, text, work: (link) => circleNotion(context, c.channels.first, link))])),
+        AppState()..set('work_look', look),
         size: const Size(520, 640),
         platform: 'desktop',
       );
@@ -114,21 +118,34 @@ void main() {
 
     testWidgets('a board link opens out as its columns, and a page link as its title and what it says', (tester) async {
       await show(tester, _circle('5', on: true, token: _token), 'the board $_board and the page $_page');
-      expect(find.byKey(const ValueKey('notion-card')), findsNWidgets(2));
+      expect(find.byType(WorkCard), findsNWidgets(2));
       expect(find.text('Launch board'), findsOneWidget);
       expect(find.text('3 pages'), findsOneWidget);
-      expect(find.byKey(const ValueKey('notion-column-In progress')), findsOneWidget);
-      expect(find.byKey(const ValueKey('notion-column-Done')), findsOneWidget);
+      expect(find.byKey(const ValueKey('work-column-In progress')), findsOneWidget);
+      expect(find.byKey(const ValueKey('work-column-Done')), findsOneWidget);
       expect(find.text('Try it on the Fold'), findsOneWidget);
       expect(find.text('Three widgets, each at several sizes.'), findsOneWidget);
       if (autoUpdateGoldenFiles) await expectLater(find.byType(WidgetsApp), matchesGoldenFile('../build/notion/cards.png'));
     });
 
-    testWidgets('nothing where the circle has no Notion, and nothing for other links', (tester) async {
+    testWidgets('in the Ledger both are lines of one list, and the board opens in place', (tester) async {
+      await show(tester, _circle('5', on: true, token: _token), 'the board $_board and the page $_page', look: 'ledger');
+      expect(find.byType(WorkLedger), findsOneWidget);
+      expect(find.text('3 pages'), findsOneWidget);
+      expect(find.text('Try it on the Fold'), findsNothing);
+      await tester.tap(find.text('Launch board'));
+      await settle(tester);
+      expect(find.text('Try it on the Fold'), findsOneWidget);
+    });
+
+    testWidgets('nobody is asked where the circle has no Notion, and nothing is drawn for other links', (tester) async {
+      ListPhone([]).install();
       await show(tester, _circle('6'), 'the board $_board');
-      expect(find.byKey(const ValueKey('notion-card')), findsNothing);
+      expect(find.byType(WorkCard), findsNothing);
+      // The person may still connect one of their own.
+      expect(find.byType(WorkOffer), findsOneWidget);
       await show(tester, _circle('7', on: true, token: _token), 'see https://example.com/aaaaaaaabbbbccccddddeeeeeeeeeeee');
-      expect(find.byKey(const ValueKey('notion-card')), findsNothing);
+      expect(find.byType(WorkEmbeds), findsNothing);
     });
 
     testWidgets('a page the integration was not shared says so, and a refused token says that', (tester) async {

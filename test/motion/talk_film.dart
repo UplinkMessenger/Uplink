@@ -18,7 +18,10 @@ import 'package:ghost_messaging/ui/common/messages.dart' show NewMessagesDivider
 import 'package:ghost_messaging/ui/common/skeleton.dart' show SkeletonPicture;
 import 'package:ghost_messaging/ui/inbox/inbox_ui.dart';
 import 'package:ghost_messaging/ui/motion/motion.dart';
-import 'package:ghost_messaging/ui/inbox/notion_card.dart';
+import 'package:ghost_messaging/ui/work/work_card.dart';
+import 'package:ghost_messaging/ui/work/work_source.dart';
+import 'package:ghost_messaging/ui/work/work_watch.dart';
+import 'package:ghost_messaging/work/work_link.dart';
 import 'package:ghost_messaging/ui/chat/schedule_ui.dart';
 import 'package:ghost_messaging/ui/calls/hangout_screen.dart' show SpaceComposer;
 import 'package:ghost_messaging/ui/calls/voice.dart';
@@ -213,11 +216,11 @@ void main() {
 
   film('link-card', 'A link becomes its page', (f) async {
     final reader = _Reader();
-    final link = const NotionLink(id: '1429989f-e8ac-4eff-bc8f-57f56486db54', url: 'https://www.notion.so/Launch');
+    final link = WorkLink.parse('https://www.notion.so/Launch-1429989fe8ac4effbc8f57f56486db54')!;
     await f.open(size: const Size(560, 340), screen: Stage(child: (context) => Center(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text('The plan for Thursday is here.', style: pageText(context.tokens, 15, color: context.tokens.color('app-ink'))),
       const SizedBox(height: 8),
-      SizedBox(width: 420, child: NotionLinkCard(reader: reader, link: link)),
+      SizedBox(width: 420, child: WorkCard(entry: WorkEntry(link, from: CircleWork(reader, null)))),
     ]))));
     f.hideHand();
     await f.shoot('link-card', const Rect.fromLTWH(50, 60, 460, 230), () async {

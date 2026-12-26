@@ -20,6 +20,7 @@ Features as people use them, and how each is built.
 | [Follow this topic](app/follow-this-topic.md) | Being told when a subject comes up again |
 | [Friends](app/friends.md) | Adding friends and what they see |
 | [GitHub previews](app/github-previews.md) | Cards for GitHub links |
+| [Work apps](app/work-apps.md) | Notion, Sentry, Vercel, Expo, Linear and Figma in a chat |
 | [Groups](app/groups.md) | Chats with several friends |
 | [Loading states](app/loading-states.md) | What to draw while something loads |
 | [Me](app/me.md) | Your profile, and friends joining |
