@@ -163,8 +163,8 @@ class CircleKeys {
   static const boxBytesPerMessage = 50000;
 
   /// The most member devices a new key is boxed post-quantum for: past it, every box is P-256 alone, as before. At
-  /// 2,000 that is about 3.4 MB in some 70 messages the relay keeps in the circle's room; at 10,000 it would be some 350,
-  /// more than the room keeps.
+  /// 2,000 that is about 3.4 MB in some 70 messages the relay keeps in the circle's room; at 10,000 it would be some 17
+  /// MB in 350, half of what a room may hold (32 MB), for one key.
   static const pqBoxesMost = 2000;
 
   Uint8List get inboxKey => _inbox.public;
@@ -570,7 +570,7 @@ class CircleKeys {
     _learned[c.seed] = clock();
     _madeHere.add('${c.seed}:${header.name}');
     unawaited(_save());
-    // Post-quantum only up to [pqBoxesMost] devices (the relay's room).
+    // Post-quantum only up to [pqBoxesMost] devices, for the relay's room.
     final inboxes = [for (final i in to) if (!(i.id == signer.id && i.device == device)) i];
     final pq = inboxes.length <= pqBoxesMost;
     final boxes = await core.boxAll(circle: c.key, key: key, inboxes: [for (final i in inboxes) _inboxFor(c.seed, header, i, pq: pq)]);

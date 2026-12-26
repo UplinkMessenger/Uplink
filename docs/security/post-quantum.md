@@ -113,8 +113,9 @@ them. So that is what changes:
   change, so nobody loses access. Its key is then open to someone who recorded that box and later breaks P-256: one
   such device in a circle is enough for that epoch's key, as one build from before is for a friend's messages.
 - **Large circles:** past 2,000 member devices (`CircleKeys.pqBoxesMost`) every box is P-256 alone. At 10,000 the
-  post-quantum boxes would be some 17 MB in 350 messages, more than the relay keeps of a room. Below it, a new key
-  each week now stops at 1,000 devices, not 2,000 (`renewEveryFor`; docs/security/forward-secrecy.md, "A new key each week").
+  post-quantum boxes would be some 17 MB in 350 messages, half of what the relay keeps of a room (32 MB), for one key.
+  Below it, a new key each week now stops at 1,000 devices, not 2,000 (`renewEveryFor`;
+  docs/security/forward-secrecy.md, "A new key each week").
 
 **What else in "spaces" was looked at:**
 

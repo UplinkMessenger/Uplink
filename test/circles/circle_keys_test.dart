@@ -618,7 +618,7 @@ void main() {
         expect(said.first['t'], 'rk');
         expect(said.skip(1).every((m) => m['t'] == 'kb'), isTrue);
         expect([for (final m in said) ...(m['x'] as List)], hasLength(1000));
-        // Past [pqBoxesMost], none is post-quantum: the relay's room couldn't keep them.
+        // Past [pqBoxesMost], none is post-quantum: they would take too much of the relay's room.
         final one = kemKey();
         final many = [for (var i = 0; i <= CircleKeys.pqBoxesMost; i++) CircleInbox(id: NetCrypto.hex(NetCrypto.randomBytes(16)), device: NetCrypto.hex(NetCrypto.randomBytes(16)), key: NetKeys.generate().public, kem: one)];
         final big = (await mine.keys!.rotate(c, KeysSigner(owner), many))!;
