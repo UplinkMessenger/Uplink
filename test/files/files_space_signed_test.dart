@@ -41,11 +41,6 @@ void main() {
     return r.signedBy(maya.id, maya.publicKey, maya.sign);
   }
 
-  BelievedRoster? logged(Object? j, BelievedRoster? previous) {
-    final r = Roster.fromJson(j);
-    return r != null && r.trustedFor(owner) ? (version: r.version, rules: RosterRules(r), held: r) : null;
-  }
-
   /// [sig] (r then s) as its twin, r and n - s, which checks out as well.
   Uint8List twin(Uint8List sig) {
     final n = BigInt.parse('ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551', radix: 16);
@@ -161,19 +156,19 @@ void main() {
         at(7, sam.id, await signed(sam, FileOp.delete(f2.id), prev: 6, rv: 1)), // claims the old roster: v2 is in the log
       ];
       // Read today, with Sam demoted: the delete he made as a moderator stands; the one after does not.
-      final today = FilesList.read(log, RosterRules(v2), rosters: logged, rulesVersion: 2);
+      final today = FilesList.read(log, RosterRules(v2));
       expect(today.files.keys, [f2.id, f3.id]);
       expect(today.rosterVersion, 2);
       // Without v2 in the log, the relay's word that it had believed v2 when the entry came does the same.
       final noV2 = [...log.take(5), at(6, sam.id, await signed(sam, FileOp.delete(f3.id), prev: 5, rv: 1), relayRv: 2)];
-      expect(FilesList.read(noV2, RosterRules(v2), rosters: logged, rulesVersion: 2).files.keys, [f2.id, f3.id]);
+      expect(FilesList.read(noV2, RosterRules(v2)).files.keys, [f2.id, f3.id]);
       // 0.9.2's unsigned entries, from people who never signed: today's roles decide, as they always did.
       final oldWay = [at(1, theo.id, FileOp.add(f1)), at(2, theo.id, FileOp.add(f2)), at(3, sam.id, FileOp.delete(f1.id))];
-      expect(FilesList.read(oldWay, RosterRules(v1), rosters: logged, rulesVersion: 1).files.keys, [f2.id], reason: 'a moderator today');
-      expect(FilesList.read(oldWay, RosterRules(v2), rosters: logged, rulesVersion: 2).files.keys, [f1.id, f2.id], reason: 'a member today');
+      expect(FilesList.read(oldWay, RosterRules(v1)).files.keys, [f2.id], reason: 'a moderator today');
+      expect(FilesList.read(oldWay, RosterRules(v2)).files.keys, [f1.id, f2.id], reason: 'a member today');
       // And once Theo signs, an unsigned entry in his name is not his.
       final afterSigning = [...log.take(4), at(5, theo.id, FileOp.delete(f3.id))];
-      expect(FilesList.read(afterSigning, RosterRules(v2), rosters: logged, rulesVersion: 2).files.keys, [f1.id, f2.id, f3.id]);
+      expect(FilesList.read(afterSigning, RosterRules(v2)).files.keys, [f1.id, f2.id, f3.id]);
     });
 
     test('a revision no roster has shown yet: only what both the newest shown and today\'s allow', () async {
@@ -189,7 +184,7 @@ void main() {
         // Under version 2, shown: a moderator's delete.
         at(6, sam.id, await signed(sam, FileOp.delete(g.id), prev: 5, rv: 2)),
       ];
-      expect(FilesList.read(log, RosterRules(v2), rosters: logged, rulesVersion: 2).files.keys, [f.id]);
+      expect(FilesList.read(log, RosterRules(v2)).files.keys, [f.id]);
     });
 
     test('a roster in the log is believed only signed by the owner, and only newer than the last', () async {
@@ -200,7 +195,7 @@ void main() {
         at(1, maya.id, await signed(maya, FileOp.roster(v2.toJson()), prev: 0, rv: 2)),
         at(2, sam.id, await signed(sam, FileOp.roster(forged.toJson()), prev: 1, rv: 3)),
         at(3, theo.id, await signed(theo, FileOp.add(f), prev: 2, rv: 2)),
-      ], RosterRules(await rosterAt(1)), rosters: logged, rulesVersion: 1);
+      ], RosterRules(await rosterAt(1)));
       expect(list.rosterVersion, 2);
       expect(list.files.keys, [f.id]);
     });

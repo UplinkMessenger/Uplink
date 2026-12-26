@@ -88,6 +88,7 @@ class DownloadHost {
 
   Future<void> _read(core.DownloadJob job) async {
     var status = 0;
+    int? pause;
     try {
       final bytes = BytesBuilder(copy: false);
       final stream = await api.read(file.id, start: job.start, end: job.start + job.length - 1).timeout(Duration(milliseconds: job.wait));
@@ -114,8 +115,9 @@ class DownloadHost {
       }
     } on FilesError catch (e) {
       status = e.status;
+      pause = e.pause;
     } catch (_) {}
-    if (!_ended) await running.downloadCame(handle: handle, number: job.number, status: status);
+    if (!_ended) await running.downloadCame(handle: handle, number: job.number, status: status, pause: pause);
   }
 
   Future<void> _close() async {

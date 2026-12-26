@@ -61,7 +61,8 @@ class FetchFilesHttp implements FilesHttp {
       },
     );
     _open.add(out);
-    return (status: got.status, body: out.stream);
+    final wait = FilesWait.of(got);
+    return (status: got.status, body: wait == null ? out.stream : FilesWait(out.stream, wait));
   }
 
   /// What went wrong, in a few words: the first line of it.

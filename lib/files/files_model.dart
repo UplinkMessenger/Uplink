@@ -1,10 +1,10 @@
 import 'dart:convert';
-import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
 import 'package:uplink_crypto/crypto.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
+import '../voice/roles.dart' show Roster;
 import 'file_kinds.dart';
 
 /// One file in a Files space, as its description says (sealed in the space's log with the space's files key): what it
@@ -311,47 +311,10 @@ class LoggedOp {
   }
 }
 
-/// What an entry says, read the first time a list is ([FilesList.read]) and kept with the entry: a space's whole log is
-/// read again at every new entry, and each time every file it ever had was made anew, and its small picture with it,
-/// which to the image cache was another picture then, decoded again wherever it showed. An entry never changes
-/// ([LoggedOp.checked] makes another, with nothing read yet), and only what follows from it alone is here: whatever the
-/// rest of the log or anyone's role has a say in is worked out at each reading.
+/// A small picture stays with its entry only while the file is shown.
 class _Read {
-  bool _done = false;
-
-  /// The name its signature goes by among those seen: its key and the signature's r. Null where none can be read.
-  String? signature;
-
-  /// An `add`'s file, null where it makes none; and whether it is without its small picture, let go of since no list
-  /// shows it ([letGo]).
   SpaceFile? file;
   bool bare = false;
-
-  /// A `ren`'s name, cleaned; and the folders an entry about one names (`d`, and `mvdir`'s `to`).
-  String name = '';
-  String? folder, to;
-
-  /// Reads [e], the first time it is asked.
-  void of(LoggedOp e) {
-    if (_done) return;
-    _done = true;
-    final op = e.op!;
-    if (e.trust == OpTrust.signed || e.trust == OpTrust.moved) {
-      try {
-        final sig = base64Decode(op['gs'] as String);
-        signature = '${(op['g'] as Map)['k']}:${NetCrypto.hex(sig.sublist(0, 32))}';
-      } catch (_) {}
-    }
-    switch (op['t']) {
-      case 'add':
-        whole(e);
-      case 'ren':
-        name = op['n'] is String ? SpaceFile.cleanName(op['n'] as String) : '';
-      case 'mv' || 'dir' || 'rmdir' || 'mvdir':
-        folder = SpaceFile.cleanFolder(op['d']);
-        to = SpaceFile.cleanFolder(op['to']);
-    }
-  }
 
   /// The file [e] adds, read with its small picture.
   SpaceFile? whole(LoggedOp e) {
@@ -466,56 +429,35 @@ class FileOp {
   }
 }
 
-/// Who may do what to a space's files, as its roles say (lib/voice/roles.dart), asked of each entry as the log is read:
-/// every device reads the same log under the same roster and arrives at the same list.
-abstract class FilesRules {
-  /// Whether [by] may add files.
-  bool mayAdd(String by);
+/// The room's roster or, for a room without one, its owner.
+sealed class FilesRules {
+  const FilesRules();
 
-  /// Whether [by] may rename, move or remove [file]: their own, or anyone's with Manage files and a higher role, or
-  /// the owner.
-  bool mayChange(String by, SpaceFile file);
+  String? get ownerId => null;
+  Roster? get roster => null;
+  String? get encoded => roster == null ? null : jsonEncode(roster!.toJson());
 
-  /// Whether [by] may make or remove folders.
-  bool mayFolder(String by);
+  bool mayAdd(String by) => core.filesPermits(id: ownerId, roster: encoded, by: by);
+  bool mayChange(String by, SpaceFile file) => core.filesPermits(id: ownerId, roster: encoded, by: by, adder: file.by);
+  bool mayFolder(String by) => mayAdd(by);
 }
 
-/// Everyone may add and change their own; the owner may change anything (a space whose roster has not come yet).
-class OwnerRules implements FilesRules {
+class OwnerRules extends FilesRules {
   const OwnerRules(this.ownerId);
+  @override
   final String? ownerId;
-  @override
-  bool mayAdd(String by) => true;
-  @override
-  bool mayChange(String by, SpaceFile file) => by == file.by || (ownerId != null && by == ownerId);
-  @override
-  bool mayFolder(String by) => true;
 }
 
-/// A roster believed from a log's `roster` entry: its revision, its rules, and the roster itself, which the next one
-/// in the log is judged against.
-typedef BelievedRoster = ({int version, FilesRules rules, Object? held});
-
-/// The roster a log's `roster` entry carries, where it is one to believe for the space after [previous] (the last one
-/// believed from the log; null for the first): its revision and its rules.
-typedef LoggedRoster = BelievedRoster? Function(Object? roster, BelievedRoster? previous);
-
-/// Both [a] and [b]: an entry signed under a roster revision no one had shown yet is let do only what the newest roster
-/// shown and today's both allow.
-class _Both implements FilesRules {
-  const _Both(this.a, this.b);
-  final FilesRules a, b;
+class RosterRules extends FilesRules {
+  const RosterRules(this.roster);
   @override
-  bool mayAdd(String by) => a.mayAdd(by) && b.mayAdd(by);
-  @override
-  bool mayChange(String by, SpaceFile file) => a.mayChange(by, file) && b.mayChange(by, file);
-  @override
-  bool mayFolder(String by) => a.mayFolder(by) && b.mayFolder(by);
+  final Roster roster;
 }
 
 /// A space's files as its log says, read in order under [rules].
 class FilesList {
   FilesList._(this.files, this.folders, this.rosterVersion);
+  FilesList.empty() : this._(const {}, const {}, 0);
 
   /// Apply one batch. Moving a file retains its thumbnail and all its other bytes.
   FilesList changed(core.FileChanges change, List<LoggedOp> log) {
@@ -528,6 +470,11 @@ class FilesList {
       final read = added._read;
       final file = read.bare ? read.whole(added) : read.file ?? read.whole(added);
       if (file != null) next[row.id] = file.copyWith(name: row.name, folder: row.folder, clearFolder: row.folder == null);
+    }
+    if (change.after == 0 || change.removed.isNotEmpty) {
+      for (final entry in log) {
+        entry._read.letGo(next);
+      }
     }
     final paths = (change.after == 0 ? <String>{} : {...folders})..removeAll(change.lost)..addAll(change.folders);
     return FilesList._(next, paths, change.revision);
@@ -550,168 +497,20 @@ class FilesList {
   /// The folders inside [path], at any depth (not [path] itself).
   Iterable<String> foldersUnder(String path) => folders.where((f) => f != path && SpaceFile.inFolder(f, path));
 
-  /// [path] and every folder it is in, kept in [folders].
-  static void _keep(Set<String> folders, String? path) {
-    if (path != null) folders.addAll(SpaceFile.folderLine(path));
-  }
-
-  /// The newest roster revision the log holds (0 for none): a device writing under a newer one puts it in first.
+  /// The newest roster revision the log holds.
   final int rosterVersion;
 
-  /// Reads [log] in order. [rules] are the space's roles as this device has them now, revision [rulesVersion].
-  ///
-  /// Each signed entry ([OpTrust.signed]) is judged by the roles at the newest revision shown before it: the newest
-  /// roster put in the log before it ([rosters] reads those), or the one the relay had believed when the entry came
-  /// ([LoggedOp.relayRv]), whichever is newer. So a ban or a demotion later doesn't undo what someone could do then, a
-  /// demoted moderator signing under the roster from before can't get by on it once the newer one is shown, and a
-  /// promotion doesn't make good what they couldn't. The revision its author says they held is a claim, not a fact:
-  /// one newer than any shown (a revision
-  /// that doesn't exist yet, which a promotion later would make good) is let do only what both the newest shown and
-  /// today's rules allow. Where a revision isn't known here, today's rules.
-  ///
-  /// Unsigned entries (0.9.2's) are judged as they always were, by today's rules; but an unsigned one in the name of
-  /// someone who had already read past it when they signed an entry is not theirs (a newer app never writes one), and
-  /// is skipped. A signed entry seen a second time (played again) is skipped, as is a [OpTrust.bad] one, one whose
-  /// `ph` doesn't name the bytes before it, and a [OpTrust.moved] one where the relay says it takes `?after=`
-  /// ([LoggedOp.cas]) or after [strictAfter] (where this device first heard the relay say so): an honest relay of that
-  /// kind never moves an entry.
-  static FilesList read(Iterable<LoggedOp> log, FilesRules rules, {LoggedRoster? rosters, int? rulesVersion, int? strictAfter}) {
-    final files = <String, SpaceFile>{};
-    final folders = <String>{};
-    // Every id ever added: a file is added once. A deleted one can't be posted again (by anyone, with its key copied
-    // from the first add) to bring back what was taken out.
-    final seen = <String>{};
-    final byVersion = <int, FilesRules>{?rulesVersion: rules};
-    var floor = 0;
-    BelievedRoster? last;
-    // Where each signer had read to when they first signed: an unsigned entry in their name after that is not theirs.
-    // Gathered first, so it holds however the relay ordered things.
-    final readTo = <String, int>{};
-    for (final e in log) {
-      final g = e.op?['g'];
-      if ((e.trust == OpTrust.signed || e.trust == OpTrust.moved) && g is Map && g['pr'] is int) {
-        final pr = g['pr'] as int;
-        if (pr < (readTo[e.by] ?? pr + 1)) readTo[e.by] = pr;
-      }
-    }
-    final hashes = <int, String>{};
-    // Signatures seen, by key and the signature's r: r comes from the signer's one-time number, so the same signed
-    // entry however its signature is written (its twin s, the other base64 letters) is one, and two entries never share
-    // one.
-    final signatures = <String>{};
-    final bare = <LoggedOp>[];
-    for (final e in log) {
-      if (e.sh != null) hashes[e.seq] = e.sh!;
-      final op = e.op;
-      if (op == null) continue;
-      var judge = rules;
-      switch (e.trust) {
-        case OpTrust.bad:
-          continue;
-        case OpTrust.unsigned:
-        case OpTrust.unchecked:
-          final to = readTo[e.by];
-          if (to != null && e.seq > to) continue;
-        case OpTrust.moved:
-          if (e.cas || (strictAfter != null && e.seq > strictAfter)) continue;
-          if (!_firstSeen(e, signatures, hashes)) continue;
-        case OpTrust.signed:
-          if (!_firstSeen(e, signatures, hashes)) continue;
-          final shown = math.max(floor, e.relayRv ?? 0);
-          final at = byVersion[shown] ?? rules;
-          judge = (e.rv ?? 0) > shown ? _Both(at, rules) : at;
-      }
-      final said = e._read..of(e);
-      switch (op['t']) {
-        case 'roster':
-          // Its revision first, before any signature is checked: one no newer than what is believed already is passed
-          // over, so a log flooded with copies of a roster costs nothing to read.
-          final r0 = op['r'];
-          final v0 = r0 is Map ? r0['v'] : null;
-          if (v0 is! int || v0 <= floor) break;
-          final r = rosters?.call(r0, last);
-          if (r != null && r.version > floor) {
-            floor = r.version;
-            // The first roster believed at a revision stands (this device's own, where it holds that one).
-            byVersion.putIfAbsent(r.version, () => r.rules);
-            last = r;
-          }
-        case 'add':
-          final f = said.file;
-          if (f != null && seen.add(f.id) && judge.mayAdd(e.by)) {
-            files[f.id] = f;
-            _keep(folders, f.folder);
-            if (said.bare) bare.add(e);
-          }
-        case 'ren':
-          final f = files[op['id']];
-          if (f != null && said.name.isNotEmpty && judge.mayChange(e.by, f)) files[f.id] = f.copyWith(name: said.name);
-        case 'mv':
-          final f = files[op['id']];
-          if (f != null && judge.mayChange(e.by, f)) {
-            final d = said.folder;
-            files[f.id] = f.copyWith(folder: d, clearFolder: d == null);
-            _keep(folders, d);
-          }
-        case 'del':
-          final f = files[op['id']];
-          if (f != null && judge.mayChange(e.by, f)) files.remove(f.id);
-        case 'dir':
-          final d = said.folder;
-          if (d != null && judge.mayFolder(e.by)) _keep(folders, d);
-        case 'rmdir':
-          final d = said.folder;
-          // Only a folder with no file in it (at any depth) goes, with the empty folders inside it: a file never leaves
-          // the list because its folder went.
-          if (d != null && judge.mayFolder(e.by) && !files.values.any((f) => SpaceFile.inFolder(f.folder, d))) folders.removeWhere((x) => SpaceFile.inFolder(x, d));
-        case 'mvdir':
-          final from = said.folder, to = said.to;
-          // A `to` that cleans to nothing is no place; none at all empties the folder into the one it is in.
-          if (from == null || (op['to'] != null && to == null) || (to != null && SpaceFile.inFolder(to, from)) || !judge.mayFolder(e.by)) break;
-          final inside = [for (final f in files.values) if (SpaceFile.inFolder(f.folder, from)) f];
-          final subs = [for (final x in folders) if (SpaceFile.inFolder(x, from)) x];
-          if (subs.isEmpty || inside.any((f) => !judge.mayChange(e.by, f))) break;
-          final parent = SpaceFile.folderParent(from);
-          // Where a path inside it goes: under `to` in its place, or (no `to`) into the folder it was in.
-          String? moved(String p) {
-            final rest = p == from ? '' : p.substring(from.length + 1);
-            final base = to ?? parent;
-            if (rest.isEmpty) return base;
-            return base == null ? rest : '$base/$rest';
-          }
-
-          if (subs.any((p) => SpaceFile.folderNames(moved(p)).length > SpaceFile.maxDepth)) break;
-          for (final f in inside) {
-            final d = moved(f.folder!);
-            files[f.id] = f.copyWith(folder: d, clearFolder: d == null);
-          }
-          folders.removeAll(subs);
-          for (final p in subs) {
-            _keep(folders, moved(p));
-          }
-      }
-    }
-    // Listed after all (a deletion that no longer holds, as someone's role has changed): with its small picture again.
-    for (final e in bare) {
-      final f = files[e._read.file!.id];
-      if (f != null) files[f.id] = f._withThumb(e._read.whole(e)!.thumb);
-    }
-    for (final e in log) {
-      e._read.letGo(files);
-    }
-    return FilesList._(files, folders, floor);
-  }
-
-  /// Whether signed [e] is seen here for the first time and names the bytes before it truly (where they are known).
-  static bool _firstSeen(LoggedOp e, Set<String> signatures, Map<int, String> hashes) {
-    final g = e.op!['g'] as Map;
-    final ph = g['ph'];
-    if (ph is String && ph.isNotEmpty) {
-      final before = hashes[g['pr']];
-      if (before != null && before != ph) return false;
-    }
-    final name = (e._read..of(e)).signature;
-    return name != null && signatures.add(name);
+  /// Show an already opened log under today's roster, including while offline.
+  static FilesList read(List<LoggedOp> log, FilesRules rules, {String? owner, int? strictAfter}) {
+    if (log.isEmpty) return FilesList.empty();
+    final change = core.filesReplay(
+      entries: [for (final entry in log) jsonEncode(entry.toJson())],
+      owner: owner ?? rules.roster?.owner ?? '',
+      id: rules.ownerId,
+      roster: rules.encoded,
+      strict: strictAfter,
+    );
+    return FilesList.empty().changed(change!, log);
   }
 
   /// The plain size of every file listed, in bytes.

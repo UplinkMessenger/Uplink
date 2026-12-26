@@ -3,12 +3,14 @@
 library;
 
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_crypto/account_crypto.dart';
 import 'package:ghost_messaging/files/drive.dart';
 import 'package:ghost_messaging/files/files_http.dart';
@@ -665,12 +667,12 @@ void main() {
   });
 
   group('the record, and the journal beside it', () {
-    late SyncState state;
+    late _Journal state;
     late File journal;
     SyncEntry entry(int n) => SyncEntry(size: n, modified: n * 1000, id: 'f$n', sha: 'sha of $n', at: n);
     Map<String, Object?> of(Map<String, SyncEntry> entries) => {for (final e in entries.entries) e.key: e.value.toJson()};
     // What a pass that begins now would go by.
-    Map<String, Object?> kept() => of(SyncState.read(record.path).entries);
+    Map<String, Object?> kept() => of(_Journal.read(record.path).entries);
 
     /// Each kind of change a pass makes to the entries.
     final changes = <String, void Function(Map<String, SyncEntry>)>{
@@ -686,7 +688,7 @@ void main() {
     };
 
     setUp(() {
-      state = SyncState(record)..load();
+      state = _Journal(record)..load();
       journal = state.journal;
       state.entries.addAll({for (var i = 0; i < 4; i++) '$i.txt': entry(i)});
       state.end(root);
@@ -753,7 +755,7 @@ void main() {
       record.writeAsStringSync(jsonEncode(j..remove('n')));
       expect(kept(), now);
       // Even where that pass has nothing to do.
-      SyncState(record)
+      _Journal(record)
         ..load()
         ..end(root);
       expect(journal.existsSync(), isFalse);
@@ -798,18 +800,126 @@ void main() {
   });
 }
 
-/// The state as it was kept until this audit: the whole record at every save, and once more at the end of every pass.
-class _Whole extends SyncState {
-  _Whole(super.file);
+/// What one path was when the folder and the drive were last in step.
+class SyncEntry {
+  SyncEntry({this.size = -1, this.modified = -1, this.id = '', this.sha = '', this.kept, this.at = -1});
+
+  /// The local file's size and modified time (ms), and the drive's file id and SHA-256 of that content.
+  int size, modified;
+  String id, sha;
+
+  /// When the drive's file was added ([DriveFile.at]); -1 where not known. An entry with no [id] and a time is a path
+  /// removed by the sync: a copy of it in the drive no newer is one left from before, never brought down.
+  int at;
+
+  /// A drive file already written beside this path as a second copy, so it is not written again.
+  String? kept;
+
+  Map<String, Object?> toJson() => {'z': size, 'm': modified, 'id': id, 'h': sha, 'k': ?kept, if (at >= 0) 'a': at};
+  static SyncEntry? fromJson(Object? j) {
+    if (j is! Map) return null;
+    return SyncEntry(size: (j['z'] as num?)?.toInt() ?? -1, modified: (j['m'] as num?)?.toInt() ?? -1, id: '${j['id'] ?? ''}', sha: '${j['h'] ?? ''}', kept: j['k'] as String?, at: (j['a'] as num?)?.toInt() ?? -1);
+  }
+}
+
+/// A state's entries, which keep the paths changed since the last save, since [_Journal.save] writes those alone: every
+/// change is made through here, one to an entry in place by setting it again.
+class _Entries extends MapBase<String, SyncEntry> {
+  _Entries(this._all);
+  final Map<String, SyncEntry> _all;
+  final Set<String> changed = {};
+
   @override
-  void save(String root) {
-    file.parent.createSync(recursive: true);
-    final tmp = File('${file.path}.tmp')..writeAsStringSync(jsonEncode({'v': 1, 'root': root, 'files': {for (final e in entries.entries) e.key: e.value.toJson()}}), flush: true);
-    tmp.renameSync(file.path);
+  Iterable<String> get keys => _all.keys;
+  @override
+  SyncEntry? operator [](Object? path) => _all[path];
+  @override
+  void operator []=(String path, SyncEntry e) {
+    _all[path] = e;
+    changed.add(path);
   }
 
   @override
-  void end(String root) => save(root);
+  SyncEntry? remove(Object? path) {
+    final had = _all.remove(path);
+    if (had != null) changed.add('$path');
+    return had;
+  }
+
+  @override
+  void clear() {
+    changed.addAll(_all.keys);
+    _all.clear();
+  }
+}
+
+/// A fixture that asks for changes by hand, including changes no live pass makes.
+class _Journal extends SyncState {
+  _Journal(super.file);
+
+  final _Entries entries = _Entries({});
+  String? _mark;
+  bool _begun = false, _due = true;
+
+  static ({Map<String, SyncEntry> entries, String? mark, bool due}) read(String path) {
+    final file = File(path), journal = File('$path.log');
+    final text = file.existsSync() ? file.readAsStringSync() : null;
+    final bytes = journal.existsSync() ? journal.readAsBytesSync() : null;
+    final found = jsonDecode(core.folderEntries(text, bytes)) as Map;
+    final mark = text == null || bytes != null ? null : jsonDecode(text)['n'] as String?;
+    return (entries: {for (final e in found.entries) e.key as String: SyncEntry.fromJson(e.value)!}, mark: mark, due: bytes != null || text == null);
+  }
+
+  void load() {
+    final kept = read(file.path);
+    entries._all.addAll(kept.entries);
+    _mark = kept.mark;
+    _due = kept.due;
+  }
+
+  void save(String root) {
+    if (entries.changed.isEmpty) return;
+    if (_mark == null) return _write(root);
+    final line = jsonEncode({for (final p in entries.changed) p: entries[p]?.toJson()});
+    try {
+      write((step: _begun ? core.RecordStep.more : core.RecordStep.journal, text: _begun ? '$line\n' : '$_mark\n$line\n'));
+    } on FileSystemException {
+      _mark = null;
+      return _write(root);
+    }
+    _begun = _due = true;
+    entries.changed.clear();
+  }
+
+  void end(String root) {
+    if (_due || entries.changed.isNotEmpty) _write(root);
+  }
+
+  void _write(String root) {
+    final mark = '${DateTime.now().microsecondsSinceEpoch}-${math.Random().nextInt(1 << 30)}';
+    final text = jsonEncode({'v': 1, 'root': root, 'n': mark, 'files': {for (final e in entries.entries) e.key: e.value.toJson()}});
+    write((step: core.RecordStep.record, text: text));
+    _mark = mark;
+    _begun = _due = false;
+    entries.changed.clear();
+  }
+}
+
+/// The reference writes the entire record in place of every journal line.
+class _Whole extends SyncState {
+  _Whole(super.file);
+
+  @override
+  void write(core.RecordWrite change) {
+    final record = jsonDecode(change.step == core.RecordStep.record ? change.text : file.readAsStringSync()) as Map;
+    final files = record['files'] as Map;
+    if (change.step != core.RecordStep.record) {
+      for (final line in const LineSplitter().convert(change.text).skip(change.step == core.RecordStep.journal ? 1 : 0)) {
+        (jsonDecode(line) as Map).forEach((path, step) => step == null ? files.remove(path) : files[path] = step);
+      }
+    }
+    super.write((step: core.RecordStep.record, text: jsonEncode(record..remove('n'))));
+  }
 }
 
 /// A line to the relay on which each request takes [late] more, or that is [cut].
@@ -960,7 +1070,7 @@ class _Stage {
   /// What the state on the disk says of each path, the time of a file as it is here (another in each run, where it came
   /// down) said so.
   Map<String, Object?> get known {
-    final kept = SyncState.read(record.path).entries;
+    final kept = _Journal.read(record.path).entries;
     return {
       for (final p in kept.keys.toList()..sort())
         p: {...kept[p]!.toJson(), if (_file(p).statSync().modified.millisecondsSinceEpoch == kept[p]!.modified) 'm': 'as here'},

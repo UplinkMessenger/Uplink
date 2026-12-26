@@ -252,15 +252,6 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
     return r != null && _trustedFor(r, c.owner) ? r : null;
   }
 
-  /// What a roster carried in [c]'s log says, where it is believed for [c]'s owner after [previous] (FilesList.read).
-  BelievedRoster? _logged(VoiceChannel c, Object? j, BelievedRoster? previous) {
-    final r = Roster.fromJson(j);
-    if (r == null || !_trustedFor(r, c.owner)) return null;
-    final last = previous?.held;
-    if (!chained(r, last is Roster ? last : null, _trusted(c))) return null;
-    return (version: r.version, rules: RosterRules(r), held: r);
-  }
-
   /// Whether roster [r] (signed and believed for its owner) may follow [last] (the newest believed from the log) when
   /// this device holds [mine].
   ///
@@ -493,18 +484,18 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
       try {
         final f = File('${_data().path}/queue.json');
         if (f.existsSync()) {
-          final was = jsonDecode(await f.readAsString()) as List;
+          final was = core.uploadsRead(await f.readAsString());
           final kept = [
             for (final j in was)
-              if (Transfer._fromJson(j) case final t? when !Drive.isDrive(t.space)) j,
+              if (Transfer._fromRecord(j) case final t? when !Drive.isDrive(t.space)) j,
           ];
           if (kept.length != was.length) {
             for (final j in was) {
-              final t = Transfer._fromJson(j);
+              final t = Transfer._fromRecord(j);
               if (t != null && Drive.isDrive(t.space)) _left.add(t.space.seed);
             }
             final tmp = File('${f.path}.tmp');
-            await tmp.writeAsString(jsonEncode(kept));
+            await tmp.writeAsString(core.uploadsKeep(kept), flush: true);
             await tmp.rename(f.path);
           }
         }
@@ -522,8 +513,8 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
       // A browser keeps no queue: what it was sending stopped with the tab.
       final f = browser ? null : File('${_data().path}/queue.json');
       if (f != null && f.existsSync()) {
-        for (final j in (jsonDecode(await f.readAsString()) as List)) {
-          final t = Transfer._fromJson(j);
+        for (final j in core.uploadsRead(await f.readAsString())) {
+          final t = Transfer._fromRecord(j);
           if (t != null && !transfers.any((x) => x.id == t.id)) transfers.add(t);
         }
       }
@@ -697,9 +688,8 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
 
   // --- the log -----------------------------------------------------------------------------------------------------
 
-  /// Adds [op] to [c]'s log, reads the list again and tells the others. False, with the space's error set, where it
-  /// couldn't.
-  Future<bool> _write(VoiceChannel c, Map<String, Object?> op) async {
+  /// Have the core check the change as a whole, then write its entries in order.
+  Future<bool> _write(VoiceChannel c, core.FileCommand command, String target, [String? value]) async {
     final api = _api(c);
     final s = of(c);
     if (api == null) {
@@ -708,8 +698,14 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
       return false;
     }
     try {
-      await s._append(op);
-      return true;
+      final running = await s._ready();
+      final changes = await running.filesPlan(space: s._handle, command: command, target: target, value: value);
+      for (final change in changes) {
+        final removed = s.files[change.removed];
+        await s._append(change.entry);
+        if (removed != null) _forgetCached(removed);
+      }
+      return changes.isNotEmpty;
     } on FilesError catch (e) {
       s.error = e;
       notifyListeners();
@@ -770,90 +766,36 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
     } catch (_) {}
   }
 
-  /// Renames [f] for everyone. False where the name is empty or the same, or this device may not change the file.
-  Future<bool> rename(VoiceChannel c, SpaceFile f, String name) async {
-    final n = SpaceFile.cleanName(name);
-    if (n.isEmpty || n == f.name || !canChange(c, f)) return false;
-    return _write(c, FileOp.rename(f.id, n));
-  }
+  Future<bool> rename(VoiceChannel c, SpaceFile f, String name) => _write(c, core.FileCommand.rename, f.id, name);
+  Future<bool> move(VoiceChannel c, SpaceFile f, String? folder) => _write(c, core.FileCommand.move, f.id, folder);
+  Future<bool> newFolder(VoiceChannel c, String name, {String? parent}) => _write(c, core.FileCommand.newFolder, name, parent);
 
-  /// Moves [f] into [folder] (null for the top) for everyone.
-  Future<bool> move(VoiceChannel c, SpaceFile f, String? folder) async {
-    final d = SpaceFile.cleanFolder(folder);
-    if (d == f.folder || !canChange(c, f)) return false;
-    return _write(c, FileOp.move(f.id, d));
-  }
-
-  /// Makes the folder [name] in [parent] (null for the top), empty. No deeper than [SpaceFile.maxDepth], and not one
-  /// there already.
-  Future<bool> newFolder(VoiceChannel c, String name, {String? parent}) async {
-    final top = SpaceFile.cleanFolder(parent);
-    final d = SpaceFile.joinFolder(top, name);
-    if (d == null || of(c).folders.contains(d)) return false;
-    if (SpaceFile.folderNames(top).length + SpaceFile.folderNames(SpaceFile.cleanFolder(name)).length > SpaceFile.maxDepth) return false;
-    return _write(c, FileOp.folder(d));
-  }
-
-  /// Why the folder [from] can't be moved to [to] (null: emptied into the folder it is in), in words; null where it can.
-  /// Every device reads a `mvdir` the same way and lets it through only whole (FilesList.read), so what it would refuse
-  /// is refused here first, in words.
+  /// The reason to show before offering to move a folder.
   String? whyNotMoveFolder(VoiceChannel c, String from, String? to) {
-    final s = of(c);
-    if (!canFolder(c)) return 'Your role here can\'t change folders.';
-    if (!s.folders.contains(from)) return 'That folder isn\'t here any more.';
-    if (to != null && SpaceFile.inFolder(to, from)) return 'A folder can\'t go inside itself.';
-    if (to != null && s.folders.contains(to)) return 'There\'s already a folder called ${SpaceFile.folderName(to)} there.';
-    final base = SpaceFile.folderNames(to ?? SpaceFile.folderParent(from)).length;
-    final from0 = SpaceFile.folderNames(from).length;
-    final deepest = [from, ...s._list.foldersUnder(from)].fold(0, (n, p) => math.max(n, SpaceFile.folderNames(p).length - from0));
-    if (base + deepest > SpaceFile.maxDepth) return 'Folders go at most ${SpaceFile.maxDepth} deep.';
-    if (s._list.filesUnder(from).any((f) => !canChange(c, f))) return 'Some of the files in it are someone else\'s, and only they or someone who manages files can move them.';
-    return null;
+    final s = of(c), rules = _rulesOf(c), me = _meOf(c);
+    final why = me == null ? core.FileDenial.role : core.folderDenial(
+      folders: s.folders.toList(),
+      files: [for (final file in s.files.values) if (file.folder case final folder?) (folder: folder, by: file.by)],
+      id: rules.ownerId, roster: rules.encoded, me: me, from: from, to: to,
+    );
+    return switch (why) {
+      core.FileDenial.role => "Your role here can't change folders.",
+      core.FileDenial.gone => "That folder isn't here any more.",
+      core.FileDenial.inside => "A folder can't go inside itself.",
+      core.FileDenial.taken => "There's already a folder called ${SpaceFile.folderName(to!)} there.",
+      core.FileDenial.deep => 'Folders go at most ${SpaceFile.maxDepth} deep.',
+      core.FileDenial.others => "Some of the files in it are someone else's, and only they or someone who manages files can move them.",
+      core.FileDenial.nothing || null => null,
+    };
   }
 
-  /// Moves the folder [from], with all it holds, to [to] (a path; null empties it into the folder it is in). A rename is
-  /// a move to another name in the same folder ([renameFolder]).
-  Future<bool> moveFolder(VoiceChannel c, String from, String? to) async {
-    final d = to == null ? null : SpaceFile.cleanFolder(to);
-    if ((to != null && d == null) || d == from || whyNotMoveFolder(c, from, d) != null) return false;
-    return _write(c, FileOp.moveFolder(from, d));
-  }
+  Future<bool> moveFolder(VoiceChannel c, String from, String? to) => _write(c, core.FileCommand.moveFolder, from, to);
+  Future<bool> renameFolder(VoiceChannel c, String path, String name) => _write(c, core.FileCommand.renameFolder, path, name);
 
-  /// Renames the folder at [path] to [name] (one name, no slash), leaving it in the folder it is in.
-  Future<bool> renameFolder(VoiceChannel c, String path, String name) async {
-    final n = SpaceFile.cleanFolder(name);
-    if (n == null || n.contains('/')) return false;
-    return moveFolder(c, path, SpaceFile.joinFolder(SpaceFile.folderParent(path), n));
-  }
+  Future<bool> removeFolder(VoiceChannel c, String path, {bool deleteFiles = false}) =>
+      _write(c, deleteFiles ? core.FileCommand.deleteFolder : core.FileCommand.removeFolder, path);
 
-  /// Lets the folder at [path] go. One that holds nothing simply goes; what one holds is either moved up into the
-  /// folder it is in ([deleteFiles] false: its files and folders go up a level, kept) or deleted, file by file, for
-  /// everyone ([deleteFiles] true) before it goes.
-  Future<bool> removeFolder(VoiceChannel c, String path, {bool deleteFiles = false}) async {
-    final s = of(c);
-    final inside = s._list.filesUnder(path).toList();
-    final subs = s._list.foldersUnder(path).toList();
-    if (inside.isEmpty && subs.isEmpty) return _write(c, FileOp.unfolder(path));
-    if (!deleteFiles) return moveFolder(c, path, null);
-    if (inside.any((f) => !canChange(c, f))) return false;
-    for (final f in inside) {
-      if (!await delete(c, of(c).files[f.id] ?? f)) return false;
-    }
-    return _write(c, FileOp.unfolder(path));
-  }
-
-  /// Removes [f] from the list, and its sealed blob from the relay: whoever added it and the space's owner by who they
-  /// are; someone with Manage files above the uploader by showing the relay the space's roster, which it checks the
-  /// way every device does (services/relay/lib/files_roster.dart). Before, a moderator's delete only took the file off the
-  /// list, and the blob stayed until the space went
-  /// unused. A relay from before rosters still keeps the blob then (it says no, and that is no matter here).
-  Future<bool> delete(VoiceChannel c, SpaceFile f) async {
-    if (!canChange(c, f)) return false;
-    final ok = await _write(c, FileOp.delete(f.id));
-    if (!ok) return false;
-    _forgetCached(f);
-    return true;
-  }
+  Future<bool> delete(VoiceChannel c, SpaceFile f) => _write(c, core.FileCommand.delete, f.id);
 
   // --- unfinished uploads ------------------------------------------------------------------------------------------
 
@@ -1308,23 +1250,6 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
 @visibleForTesting
 int downloadWays() => core.fileReaders(Voice.instance.session != null, PlatformInfo.numberOfProcessors);
 
-/// What the roster of a space's chat room says of its files (lib/voice/roles.dart): adding needs Add files; renaming,
-/// moving and removing someone else's needs Manage files and a higher role, or being the owner. A space from before
-/// roles (no owner) lets everyone add and change their own.
-class RosterRules implements FilesRules {
-  const RosterRules(this.roster);
-  final Roster roster;
-
-  @override
-  bool mayAdd(String by) => core.filesPermits(roster: jsonEncode(roster.toJson()), by: by);
-
-  @override
-  bool mayChange(String by, SpaceFile file) => core.filesPermits(roster: jsonEncode(roster.toJson()), by: by, adder: file.by);
-
-  @override
-  bool mayFolder(String by) => mayAdd(by);
-}
-
 /// What [FilesStore.changes] tells through.
 class _Changes extends ChangeNotifier {
   void tell() => notifyListeners();
@@ -1339,7 +1264,7 @@ class FilesSpace {
   /// The log's last number this device has read.
   int seq = 0;
   List<LoggedOp> _log = const [];
-  FilesList _list = FilesList.read(const [], const OwnerRules(null));
+  FilesList _list = FilesList.empty();
 
   /// What the relay last said of the space: how much it holds and may.
   FilesInfo? info;
@@ -1391,38 +1316,31 @@ class FilesSpace {
   /// Where this space's log, its last number and the relay's last word are kept between runs.
   File get _file => File('${_store._data().path}/spaces/${FileSeal.filesRoom(channel.seed)}.json');
 
+  core.FileStamp? _stamp;
+
   void _load() {
-    // A browser keeps no list: it is read from the relay as the space opens.
     if (_store.browser) return;
     try {
-      final j = _keptLog.read(_file);
-      if (j == null) return;
-      final room = FileSeal.filesRoom(channel.seed);
-      // What was kept was checked as it came (and says how far it is believed), but for what 0.9.2 kept unchecked.
-      _log = [
-        for (final e in (j['log'] as List? ?? const [])) ?switch (LoggedOp.fromJson(e)) { final o? when o.trust == OpTrust.unchecked => o.checked(room), final o => o },
-      ];
-      // Older clients could persist a cursor beyond a missing page.
-      var prefix = 0;
-      while (prefix < _log.length && _log[prefix].seq == prefix + 1) {
-        prefix++;
-      }
-      if (prefix < _log.length) _log = _log.take(prefix).toList();
-      _keptLog.loaded(_log);
-      seq = prefix;
-      _strictAfter = (j['sa'] as num?)?.toInt();
-      if (j['info'] is Map) info = FilesInfo.from((j['info'] as Map).cast<String, dynamic>());
+      final rules = _store._rulesOf(channel);
+      final saved = KeptLog.read(_file, FileSeal.filesRoom(channel.seed), channel.owner, rules);
+      if (saved == null) return;
+      _stamp = saved.stamp;
       _kept = true;
-      _reread();
-    } catch (_) {}
+      _take(saved.view);
+      _replayed = _revision(rules);
+    } on FileSystemException {
+      // The relay still has the log.
+    } on FormatException {
+      // An unreadable whole is replaced when the relay answers.
+    }
   }
 
-  /// The log is kept by another isolate, soon after it changes (lib/inbox/kept_writer.dart): the whole of it, which
-  /// only grows, was made JSON and written on the thread that draws at each refresh and each packet
-  /// (docs/reports/performance-audit.md, finding 4). Of a long one, what came since the last time alone ([KeptLog]).
+  String _held() => jsonEncode({'log': [for (final entry in _log) entry.toJson()], 'sa': ?_strictAfter, 'info': ?info?.toJson()});
+
+  /// The core gives either the whole or the lines to append. The host can write several at once.
   late final KeptWriter _writer = KeptWriter(
     file: () => _file,
-    snapshot: () => _keptLog.next(_log, seq: seq, strict: _strictAfter, info: info?.toJson()),
+    snapshot: () => _keptLog.take(_held),
     put: KeptLog.put,
     done: (data, written) {
       if (_keptLog.done(data, written)) _save();
@@ -1450,22 +1368,13 @@ class FilesSpace {
 
   Object? _replayed;
 
-  /// Applies each signed entry under the roster it was written under when
-  /// known, and the remaining entries under the current roster.
+  Object _revision(FilesRules rules) => (_log, _strictAfter, channel.owner, rules.ownerId, rules.encoded);
+
   void _reread() {
     final rules = _store._rulesOf(channel);
-    final trusted = _store._trusted(channel);
-    // Custom rules may be mutable. Include changes to built-in rules
-    // even when the revision number did not change.
-    final inputs = switch (rules) {
-      OwnerRules() => (rules.ownerId, null),
-      RosterRules() => (null, jsonEncode(rules.roster.toJson())),
-      _ => null,
-    };
-    final revision = (_log, _strictAfter, channel.owner, inputs, trusted?.sig);
-    if (inputs != null && _replayed == revision) return;
-    _list = FilesList.read(_log, rules, rosters: (j, previous) => _store._logged(channel, j, previous),
-        rulesVersion: trusted?.version ?? 0, strictAfter: _strictAfter);
+    final revision = _revision(rules);
+    if (_replayed == revision) return;
+    _list = FilesList.read(_log, rules, owner: channel.owner, strictAfter: _strictAfter);
     _replayed = revision;
   }
 
@@ -1478,10 +1387,7 @@ class FilesSpace {
   late Future<bool> _begun;
 
 
-  String? _roster() {
-    final rules = _store._rulesOf(channel);
-    return rules is RosterRules ? jsonEncode(rules.roster.toJson()) : null;
-  }
+  String? _roster() => _store._rulesOf(channel).encoded;
 
   void _begin(core.Core running) {
     _stopTasks();
@@ -1497,7 +1403,8 @@ class FilesSpace {
     _begun = running.filesBegin(space: _handle, room: (
       seed: channel.seed, owner: channel.owner, key: signer.publicKey,
       own: Drive.isDrive(channel), roster: _shownRoster, circle: group, roomHash: roomHash,
-    ), held: _kept ? jsonEncode({'log': [for (final entry in _log) entry.toJson()], 'sa': ?_strictAfter, 'info': ?info?.toJson()}) : '');
+    ), held: _kept ? _held() : '', stamp: _stamp);
+    _stamp = null;
   }
 
   void _stopTasks() {
@@ -1516,7 +1423,7 @@ class FilesSpace {
     }
   }
 
-  Future<void> _task(Future<Object?> Function(core.Core, int) turn) async {
+  Future<core.Core> _ready() async {
     if (_gone || _store._signerOf(channel) == null) throw FilesError(0, 'Not connected to the relay yet.');
     _connect();
     final running = _seat!.running;
@@ -1526,6 +1433,12 @@ class FilesSpace {
       _shownRoster = roster;
       await running.filesRoster(space: _handle, owner: channel.owner, roster: roster);
     }
+    if (_gone) throw FilesError(0, 'Stopped.');
+    return running;
+  }
+
+  Future<void> _task(Future<Object?> Function(core.Core, int) turn) async {
+    final running = await _ready();
     if (_gone) throw FilesError(0, 'Stopped.');
     final task = ++_next, waiting = _pending[task] = Completer<FilesError?>();
     try {
@@ -1540,7 +1453,7 @@ class FilesSpace {
   void _take(core.FileChanges it) {
     if (_gone) return;
     // The first feed echoes what was loaded from disk synchronously.
-    if (it.after == 0 && _log.isNotEmpty && it.entries.length == _log.length && !it.keep) return;
+    if (it.after == 0 && _log.isNotEmpty && it.entries.length == _log.length && it.keep == null) return;
     if (it.entries.isNotEmpty || it.after != seq) {
       _log = [..._log.take(it.after), for (final text in it.entries) ?LoggedOp.fromJson(jsonDecode(text))];
     }
@@ -1549,8 +1462,9 @@ class FilesSpace {
     if (it.info case final text?) info = FilesInfo.from(jsonDecode(text) as Map<String, dynamic>);
     _list = _list.changed(it, _log);
     _waitKey(it.locked);
-    if (it.keep) {
+    if (it.keep case final write?) {
       _kept = true;
+      if (!_store.browser) _keptLog.add(write);
       _save();
     }
   }
@@ -1578,8 +1492,8 @@ class FilesSpace {
   void tell(int seq) => _store._ping(channel, seq);
   void locked() => _waitKey(true);
 
-  Future<void> _append(Map<String, Object?>? op) async {
-    await _task((running, task) => running.filesWrite(space: _handle, task: task, entry: op == null ? null : jsonEncode(op)));
+  Future<void> _append(String? op) async {
+    await _task((running, task) => running.filesWrite(space: _handle, task: task, entry: op));
     _store._changed();
   }
 
@@ -1794,48 +1708,32 @@ class Transfer {
     this.retryable = retryable;
   }
 
-  /// As kept in queue.json: the space, the file's path, and its sealing so far (hash, key, nonce prefix, blob), so it
-  /// goes on under the same key where it was.
-  Map<String, Object?> _toJson() => {
-        'c': {...space.toJson(), 'k': space.kind.wire, if (space.circle != null) 'ci': space.circle},
-        'p': path,
-        'n': name,
-        'z': size,
-        'm': mime,
-        if (folder != null) 'd': folder,
-        if (owned) 'own': 1,
-        if (sha != null) 'h': sha,
-        if (fileKey != null) 'k': base64Encode(fileKey!),
-        if (prefix != null) 'x': base64Encode(prefix!),
-        if (blob != null) 'b': blob,
-        if (modified != null) 'mt': modified,
-        if (thumb != null) 'th': base64Encode(thumb!),
-        if (width > 0) 'w': width,
-        if (height > 0) 'ht': height,
-        if (state == TransferState.failed) 'err': error,
-        if (state == TransferState.failed && !retryable) 'nr': 1,
-      };
+  String? _other;
 
-  static Transfer? _fromJson(Object? j) {
-    if (j is! Map) return null;
-    try {
-      final cj = j['c'] as Map;
-      final base = VoiceChannel.fromJson(cj);
-      if (base == null) return null;
-      final c = VoiceChannel(seed: base.seed, name: base.name, owner: base.owner, kind: SpaceKind.files, circle: cj['ci'] as String?);
-      final t = Transfer._up(space: c, path: j['p'] as String, name: j['n'] as String, size: (j['z'] as num).toInt(), mime: j['m'] as String, folder: j['d'] as String?, owned: j['own'] == 1);
-      t.sha = j['h'] as String?;
-      if (j['k'] is String) t.fileKey = base64Decode(j['k'] as String);
-      if (j['x'] is String) t.prefix = base64Decode(j['x'] as String);
-      t.blob = j['b'] as String?;
-      t.modified = (j['mt'] as num?)?.toInt();
-      if (j['th'] is String) t.thumb = base64Decode(j['th'] as String);
-      t.width = (j['w'] as num?)?.toInt() ?? 0;
-      t.height = (j['ht'] as num?)?.toInt() ?? 0;
-      if (j['err'] is String) t._fail(j['err'] as String, retryable: j['nr'] != 1);
-      return t;
-    } catch (_) {
-      return null;
-    }
+  core.UploadRecord _record() => (
+    channel: jsonEncode({...space.toJson(), 'k': space.kind.wire, if (space.circle != null) 'ci': space.circle}),
+    path: path, name: name, size: size, mime: mime, folder: folder, owned: owned,
+    sha: sha, key: fileKey, prefix: prefix, blob: blob, modified: modified,
+    thumb: thumb, width: width, height: height, error: state == TransferState.failed ? error : null,
+    retryable: retryable, other: _other,
+  );
+
+  static Transfer? _fromRecord(core.UploadRecord record) {
+    final channel = jsonDecode(record.channel) as Map;
+    final base = VoiceChannel.fromJson(channel);
+    if (base == null || record.path == null) return null;
+    final c = VoiceChannel(seed: base.seed, name: base.name, owner: base.owner, kind: SpaceKind.files, circle: channel['ci'] as String?);
+    final t = Transfer._up(space: c, path: record.path!, name: record.name, size: record.size, mime: record.mime, folder: record.folder, owned: record.owned)
+      ..sha = record.sha
+      ..fileKey = record.key
+      ..prefix = record.prefix
+      ..blob = record.blob
+      ..modified = record.modified
+      ..thumb = record.thumb
+      ..width = record.width
+      ..height = record.height
+      .._other = record.other;
+    if (record.error case final why?) t._fail(why, retryable: record.retryable);
+    return t;
   }
 }

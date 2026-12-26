@@ -65,7 +65,7 @@ class UploadQueue {
       final handle = t._handle = seat.fileHandle();
       _items[handle] = t;
       final author = t.chat ? t.chatName ?? '' : store._myName();
-      files.add((handle: handle, space: space._handle, record: jsonEncode(t._toJson()), chat: t.chat, author: author));
+      files.add((handle: handle, space: space._handle, record: t._record(), chat: t.chat, author: author));
     }
     if (files.isNotEmpty) unawaited(running.uploadAdd(queue: _queue, files: files, chunks: store.piece));
   }

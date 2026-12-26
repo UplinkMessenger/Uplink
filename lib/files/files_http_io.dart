@@ -15,6 +15,7 @@ class IoFilesHttp implements FilesHttp {
   Future<FilesAnswer> send(String method, Uri url, Map<String, String> headers, List<int>? body) async {
     try {
       final req = await _http.openUrl(method, url);
+      req.followRedirects = false;
       headers.forEach(req.headers.set);
       if (body != null) {
         req.contentLength = body.length;
@@ -32,7 +33,8 @@ class IoFilesHttp implements FilesHttp {
         sink.addError(TimeoutException('Waiting for files data'));
         sink.close();
       });
-      return (status: res.statusCode, body: timed.transform<List<int>>(StreamTransformer.fromHandlers(handleError: (e, st, sink) => sink.addError(_offline(e), st))));
+      final incoming = timed.transform<List<int>>(StreamTransformer.fromHandlers(handleError: (e, st, sink) => sink.addError(_offline(e), st)));
+      return (status: res.statusCode, body: FilesWait.withHeader(incoming, res.headers['retry-after']?.firstOrNull));
     } on SocketException catch (e) {
       throw FilesError(0, 'Can\'t reach the files server (${e.osError?.message ?? e.message}).');
     } on HttpException catch (e) {

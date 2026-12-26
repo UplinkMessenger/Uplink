@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/files/files_api.dart';
 import 'package:ghost_messaging/files/files_http.dart';
+import 'package:ghost_messaging/files/files_http_fetch.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 
 class _Signer implements NetSigner {
@@ -19,6 +20,28 @@ class _Signer implements NetSigner {
 }
 
 void main() {
+  test('a relay can ask each transfer to wait, on a device and in a browser', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) {
+      request.response.statusCode = 429;
+      request.response.headers.set('Retry-After', '7');
+      request.response.write('{}');
+      request.response.close();
+    });
+    final base = Uri.parse('http://127.0.0.1:${server.port}/files');
+    final web = FetchFilesHttp((method, url, headers, body) async =>
+        (status: 429, body: FilesWait.withHeader(Stream.value('{}'.codeUnits), '7')));
+    for (final transport in [IoFilesHttp(), web]) {
+      final api = FilesApi(base: base, space: 'a' * 32, token: 't', signer: _Signer(), http: transport);
+      addTearDown(api.close);
+      final answer = await api.request((method: 'GET', path: '', body: null, wait: 45000, most: 2));
+      expect((answer.status, answer.pause), (429, 7));
+      await expectLater(api.read('b' * 32), throwsA(isA<FilesError>().having((e) => e.pause, 'pause', 7)));
+      await expectLater(api.request((method: 'GET', path: '', body: null, wait: 45000, most: 1)), throwsA(isA<FilesError>()));
+    }
+  });
+
   test('stalled headers and a stalled body release the queue without closing the client', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final http = IoFilesHttp(HttpClient()..maxConnectionsPerHost = 1, const Duration(milliseconds: 250));

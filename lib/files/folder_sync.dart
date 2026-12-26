@@ -38,7 +38,6 @@
 library;
 
 import 'dart:async';
-import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -100,171 +99,26 @@ abstract class SyncDrive {
   Future<bool> delete(DriveFile f);
 }
 
-/// What one path was when the folder and the drive were last in step.
-class SyncEntry {
-  SyncEntry({this.size = -1, this.modified = -1, this.id = '', this.sha = '', this.kept, this.at = -1});
-
-  /// The local file's size and modified time (ms), and the drive's file id and SHA-256 of that content.
-  int size, modified;
-  String id, sha;
-
-  /// When the drive's file was added ([DriveFile.at]); -1 where not known. An entry with no [id] and a time is a path
-  /// removed by the sync: a copy of it in the drive no newer is one left from before, never brought down.
-  int at;
-
-  /// A drive file already written beside this path as a second copy, so it is not written again.
-  String? kept;
-
-  Map<String, Object?> toJson() => {'z': size, 'm': modified, 'id': id, 'h': sha, 'k': ?kept, if (at >= 0) 'a': at};
-  static SyncEntry? fromJson(Object? j) {
-    if (j is! Map) return null;
-    return SyncEntry(size: (j['z'] as num?)?.toInt() ?? -1, modified: (j['m'] as num?)?.toInt() ?? -1, id: '${j['id'] ?? ''}', sha: '${j['h'] ?? ''}', kept: j['k'] as String?, at: (j['a'] as num?)?.toInt() ?? -1);
-  }
-}
-
-/// A state's entries, which keep the paths changed since the last save, since [SyncState.save] writes those alone: every
-/// change is made through here, one to an entry in place by setting it again.
-class _Entries extends MapBase<String, SyncEntry> {
-  _Entries(this._all);
-  final Map<String, SyncEntry> _all;
-  final Set<String> changed = {};
-
-  @override
-  Iterable<String> get keys => _all.keys;
-  @override
-  SyncEntry? operator [](Object? path) => _all[path];
-  @override
-  void operator []=(String path, SyncEntry e) {
-    _all[path] = e;
-    changed.add(path);
-  }
-
-  @override
-  SyncEntry? remove(Object? path) {
-    final had = _all.remove(path);
-    if (had != null) changed.add('$path');
-    return had;
-  }
-
-  @override
-  void clear() {
-    changed.addAll(_all.keys);
-    _all.clear();
-  }
-}
-
-/// What [SyncState.read] found: the entries; the record's mark, where a journal can go on from that record; and whether a
-/// pass is to write the record though it changes nothing (there is no good one, or a journal lies beside it).
-typedef SyncKept = ({Map<String, SyncEntry> entries, String? mark, bool due});
-
-/// The state of one synced folder, in the app's own folder (never inside the synced one): the record ([file]), which is
-/// every path with its entry, and while a pass moves files the [journal] beside it, which is what has changed since the
-/// record was written, a line for each save.
-///
-/// Each save is on the disk before the pass takes its next step, and is there whole or not at all, so wherever the app
-/// stops the state is what one of the saves made it. (Each wrote the whole record until 2026-12-21: 1,001 times, 97 MB,
-/// for a first sync of 1,000 files.) A pass that changed anything ends with the record written whole and no journal
-/// ([end]); the journal of one that was stopped is read with its record by the next.
-///
-/// The record says a mark, a new one each time it is written, and a journal begins with the mark of the record it goes on
-/// from. Beside any other record it says nothing: the record has taken it in already and it couldn't be deleted, or an
-/// older build, which knows of no journal, has written the record since. (To such a build, opened right after a stop, the
-/// files that pass moved are as never synced: the same on both sides, and so in step.)
+/// The two files for a folder. A pass gives the bytes to write before its next operation.
 class SyncState {
   SyncState(this.file);
   final File file;
   File get journal => File('${file.path}.log');
 
-  Map<String, SyncEntry> get entries => _entries;
-  _Entries _entries = _Entries({});
-
-  /// The mark of the record on the disk; null where the next save writes the record itself.
-  String? _mark;
-
-  /// Whether the journal has a line of this pass, and whether the record is to be written at its end.
-  bool _begun = false, _due = true;
-
-  /// What is on the disk for the state at [path], as the last save that reached it left it.
-  static SyncKept read(String path) {
-    try {
-      final file = File(path), journal = File('$path.log');
-      final j = file.existsSync() ? jsonDecode(file.readAsStringSync()) : null;
-      if (j is! Map || j['files'] is! Map) return (entries: {}, mark: null, due: true);
-      final entries = <String, SyncEntry>{};
-      void set(Object? path, Object? kept) {
-        final e = SyncEntry.fromJson(kept);
-        e == null ? entries.remove(path) : entries['$path'] = e;
-      }
-
-      (j['files'] as Map).forEach(set);
-      final mark = j['n'] is String ? j['n'] as String : null;
-      if (!journal.existsSync()) return (entries: entries, mark: mark, due: false);
-      // What a stop cut short has no end of line.
-      final lines = utf8.decode(journal.readAsBytesSync(), allowMalformed: true).split('\n')..removeLast();
-      if (mark != null && lines.firstOrNull == mark) {
-        for (var i = 1; i < lines.length; i++) {
-          final Map changed;
-          try {
-            changed = jsonDecode(lines[i]) as Map;
-          } catch (_) {
-            // Nor is the last whole where the power went as it was written. No stop leaves a bad one before it.
-            if (i == lines.length - 1) break;
-            rethrow;
-          }
-          changed.forEach(set);
+  void write(core.RecordWrite write) {
+    switch (write.step) {
+      case core.RecordStep.record:
+        file.parent.createSync(recursive: true);
+        final tmp = File('${file.path}.tmp')..writeAsStringSync(write.text, flush: true);
+        tmp.renameSync(file.path);
+        try {
+          if (journal.existsSync()) journal.deleteSync();
+        } on FileSystemException {
+          // The old mark no longer matches.
         }
-      }
-      return (entries: entries, mark: null, due: true);
-    } catch (_) {
-      // Unreadable: as a folder never synced, where nothing is replaced and what differs is kept twice.
-      return (entries: {}, mark: null, due: true);
-    }
-  }
-
-  @visibleForTesting
-  void load() => _take(read(file.path));
-
-  void _take(SyncKept kept) {
-    _entries = _Entries(kept.entries);
-    _mark = kept.mark;
-    _due = kept.due;
-    _begun = false;
-  }
-
-  /// What has changed since the last save, on the disk before this returns.
-  void save(String root) {
-    final changed = _entries.changed;
-    if (changed.isEmpty) return;
-    if (_mark == null) return _write(root);
-    final line = jsonEncode({for (final p in changed) p: _entries[p]?.toJson()});
-    try {
-      journal.writeAsStringSync(_begun ? '$line\n' : '$_mark\n$line\n', mode: _begun ? FileMode.append : FileMode.write, flush: true);
-    } on FileSystemException {
-      // No journal to be had, or half a line of it: the record instead.
-      _mark = null;
-      return _write(root);
-    }
-    _begun = _due = true;
-    changed.clear();
-  }
-
-  /// The end of a pass: the record whole again, where anything changed or there was no good one.
-  void end(String root) {
-    if (_due || _entries.changed.isNotEmpty) _write(root);
-  }
-
-  void _write(String root) {
-    file.parent.createSync(recursive: true);
-    final mark = '${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}-${math.Random().nextInt(1 << 30).toRadixString(36)}';
-    final tmp = File('${file.path}.tmp')..writeAsStringSync(jsonEncode({'v': 1, 'root': root, 'n': mark, 'files': {for (final e in _entries._all.entries) e.key: e.value.toJson()}}), flush: true);
-    tmp.renameSync(file.path);
-    _mark = mark;
-    _begun = _due = false;
-    _entries.changed.clear();
-    try {
-      if (journal.existsSync()) journal.deleteSync();
-    } on FileSystemException {
-      // Its mark is no longer the record's.
+      case core.RecordStep.journal:
+      case core.RecordStep.more:
+        journal.writeAsStringSync(write.text, mode: write.step == core.RecordStep.more ? FileMode.append : FileMode.write, flush: true);
     }
   }
 }
@@ -610,12 +464,12 @@ class FolderSyncEngine {
         while (true) {
           for (final write in job.writes) {
             try {
-              _writeRecord(write);
+              state.write(write);
             } on FileSystemException {
               if (write.step == core.RecordStep.record) rethrow;
               final whole = await running.folderWhole(handle);
               if (whole == null) rethrow;
-              _writeRecord(whole);
+              state.write(whole);
               break;
             }
           }
@@ -709,23 +563,6 @@ class FolderSyncEngine {
   }
 
   static core.DriveEntry _there(DriveFile f) => (path: f.path, id: f.id, size: f.size, sha: f.sha, at: f.at);
-
-  void _writeRecord(core.RecordWrite write) {
-    switch (write.step) {
-      case core.RecordStep.record:
-        state.file.parent.createSync(recursive: true);
-        final tmp = File('${state.file.path}.tmp')..writeAsStringSync(write.text, flush: true);
-        tmp.renameSync(state.file.path);
-        try {
-          if (state.journal.existsSync()) state.journal.deleteSync();
-        } on FileSystemException {
-          // The old mark no longer matches.
-        }
-      case core.RecordStep.journal:
-      case core.RecordStep.more:
-        state.journal.writeAsStringSync(write.text, mode: write.step == core.RecordStep.more ? FileMode.append : FileMode.write, flush: true);
-    }
-  }
 
   void _check(String path) {
     if (!_parents(root, path) || _stat(_local(path)) == null) throw const SyncSkip('changed while syncing');

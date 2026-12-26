@@ -22,6 +22,7 @@ import 'package:ghost_messaging/ui/common/skeleton.dart' show SkeletonPicture;
 import 'package:ghost_messaging/files/ui/files_screen.dart';
 import 'package:ghost_messaging/ui/spaces/space_chat_files.dart' show autoFetchMost;
 import 'package:ghost_messaging/voice/voice.dart';
+import 'package:ghost_messaging/voice/roles.dart';
 import 'package:image/image.dart' as img;
 
 import '../support/circle_devices.dart';
@@ -99,22 +100,6 @@ String _said(FilesList l) => jsonEncode([
       l.rosterVersion,
       l.bytes,
     ]);
-
-/// Everyone but [banned] may add and make folders; [mods] may change anyone's.
-class _Rules implements FilesRules {
-  const _Rules({this.mods = const {}, this.banned = const {}});
-  final Set<String> mods, banned;
-  @override
-  bool mayAdd(String by) => !banned.contains(by);
-  @override
-  bool mayChange(String by, SpaceFile file) => !banned.contains(by) && (by == file.by || mods.contains(by));
-  @override
-  bool mayFolder(String by) => !banned.contains(by);
-}
-
-BelievedRoster? _roster(Object? j, BelievedRoster? previous) => j is Map && j['v'] is int
-    ? (version: j['v'] as int, rules: _Rules(mods: {...(j['mods'] as List).cast<String>()}, banned: {...(j['banned'] as List).cast<String>()}), held: null)
-    : null;
 
 /// Signs as [who], with [meanwhile] let through first: Safari's signing gives way to whatever else comes, as a phone's
 /// keystore does.
@@ -517,10 +502,29 @@ void main() {
   });
 
   // The store reads the same entries again at each arrival, under whatever rules hold by then.
-  test('files21, files22: a log read again gives what one read for the first time does, whatever came and whoever may what by then', () {
+  test('files21, files22: a log read again gives what one read for the first time does, whatever came and whoever may what by then', () async {
     final r = Random(21);
     T one<T>(List<T> of) => of[r.nextInt(of.length)];
     const people = ['ann', 'bob', 'cat', 'dan'];
+    final owner = NetCrypto.hex(_maya.publicKey);
+    Future<Roster> signed(int version, List<String> mods, List<String> banned) => Roster(
+      owner: owner, version: version, roles: Role.defaultsFor(SpaceKind.files),
+      assigned: {for (final id in mods) id: Role.moderator}, banned: banned.toSet(),
+    ).signedBy(_maya.id, _maya.publicKey, _maya.sign);
+    final rosters = {
+      for (var v = 1; v <= 3; v++)
+        for (final mod in people)
+          for (final banned in [null, ...people])
+            (v, mod, banned): (await signed(v, [mod], [?banned])).toJson(),
+    };
+    Object roster() {
+      final v = one([1, 2, 3, 'x']), mod = one(people), banned = r.nextInt(3) == 0 ? one(people) : null;
+      return v is int ? rosters[(v, mod, banned)]! : {'v': v};
+    }
+    final revisions = [
+      for (var v = 0; v < 3; v++)
+        <FilesRules>[const OwnerRules(null), const OwnerRules('ann'), RosterRules(await signed(v, ['bob'], [])), RosterRules(await signed(v, ['ann', 'cat'], ['dan']))],
+    ];
     final ids = [for (var i = 0; i < 8; i++) '$i' * 32];
     const names = ['plan.txt', 'CON', '', '..', 'a/b\u202E.png', 'IMG 1.jpg', 'trailing. '];
     const folders = [null, 'A', 'A/B', 'A/B/C', ' ', '../x', 'D/ E ', 'a/b/c/d/e/f/g/h/i/j', 7];
@@ -544,7 +548,7 @@ void main() {
             7 || 8 => {'t': 'del', 'id': id},
             9 => {'t': one(['dir', 'rmdir']), 'd': one(folders)},
             10 || 11 => {'t': 'mvdir', 'd': one(folders), 'to': one(folders)},
-            _ => {'t': 'roster', 'r': {'v': one([1, 2, 3, 'x']), 'mods': [one(people)], 'banned': [if (r.nextInt(3) == 0) one(people)]}},
+            _ => {'t': 'roster', 'r': roster()},
           };
           final trust = one([OpTrust.signed, OpTrust.signed, OpTrust.signed, OpTrust.signed, OpTrust.unsigned, OpTrust.unsigned, OpTrust.moved, OpTrust.bad, OpTrust.unchecked]);
           final signed = trust != OpTrust.unsigned;
@@ -570,9 +574,8 @@ void main() {
             cas: r.nextInt(4) == 0,
           ));
         }
-        final rules = one(<FilesRules>[const OwnerRules(null), const OwnerRules('ann'), const _Rules(mods: {'bob'}), const _Rules(mods: {'ann', 'cat'}, banned: {'dan'})]);
-        final version = r.nextInt(3), strict = one([null, 5, 30]);
-        FilesList read(List<LoggedOp> log) => FilesList.read(log, rules, rosters: _roster, rulesVersion: version, strictAfter: strict);
+        final choice = r.nextInt(4), version = r.nextInt(3), strict = one([null, 5, 30]);
+        FilesList read(List<LoggedOp> log) => FilesList.read(log, revisions[version][choice], owner: owner, strictAfter: strict);
         final again = read(log), first = read([for (final e in log) LoggedOp.fromJson(jsonDecode(jsonEncode(e.toJson())))!]);
         expect(_said(again), _said(first), reason: 'round $round, ${log.length} entries');
         listed += first.files.length;

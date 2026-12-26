@@ -23,7 +23,8 @@ class UploadBody {
 
 /// Why the files server said no: its words, and what it answered (a 409 says where an upload has got to in [have]).
 class FilesError implements Exception {
-  FilesError(this.status, this.message, {this.have, this.seq});
+  FilesError(this.status, this.message, {this.have, this.seq, this.pause});
+  final int? pause;
   final int status;
   final String message;
   final int? have;
@@ -94,26 +95,41 @@ class FilesApi {
   /// The address of [path] (which may carry a query) on the relay.
   Uri _url(String path) => base.replace(path: path.split('?').first, query: path.contains('?') ? path.substring(path.indexOf('?') + 1) : null);
 
+  Future<Uint8List> _bytes(FilesAnswer answer, int most) async {
+    final bytes = BytesBuilder(copy: false);
+    await for (final piece in answer.body.timeout(filesIdle)) {
+      if (piece.length > most - bytes.length) throw FilesError(0, 'Incomplete files log.');
+      bytes.add(piece);
+    }
+    return bytes.takeBytes();
+  }
+
   /// The answer as JSON; a status of 300 or more is thrown as a [FilesError] with the relay's words.
-  Future<Map<String, dynamic>> _json(FilesAnswer res) async {
-    final text = await res.body.transform(utf8.decoder).join();
+  Map<String, dynamic> _json(core.FileAnswer res) {
+    final text = utf8.decode(res.body, allowMalformed: true);
     Map<String, dynamic> m;
     try {
       m = (jsonDecode(text) as Map).cast<String, dynamic>();
     } catch (_) {
       m = {};
     }
-    if (res.status >= 300) throw FilesError(res.status, m['err'] is String ? m['err'] as String : 'The files server said ${res.status}.', have: (m['have'] as num?)?.toInt(), seq: (m['seq'] as num?)?.toInt());
+    if (res.status >= 300) {
+      int? number(String key) => switch (m[key]) {
+        num n when n.isFinite => n.toInt(),
+        _ => null,
+      };
+      throw FilesError(
+        res.status,
+        m['err'] is String ? m['err'] as String : 'The files server said ${res.status}.',
+        pause: res.pause,
+        have: number('have'),
+        seq: number('seq'),
+      );
+    }
     return m;
   }
 
-  /// One request and its JSON answer. Every way of not reaching the server comes out as a [FilesError] of status 0
-  /// (the transport's to say: lib/files/files_http.dart).
-  Future<Map<String, dynamic>> _call(String method, String rest, {List<int>? body, bool sign = false, bool sayHash = false, String? preparedHash}) async {
-    final path = _path(rest);
-    final headers = await _headers(method, path, signBody: sign ? (body ?? const []) : null, sayHash: sayHash, preparedHash: preparedHash);
-    return _json(await _http.send(method, _url(path), headers, body));
-  }
+  Future<Map<String, dynamic>> _call(core.FileRequest ask, {UploadBody? piece}) async => _json(await request(ask, piece: piece));
 
   /// A request from the running file log. Never accumulate more than it asked for.
   Future<core.FileAnswer> request(core.FileRequest request, {UploadBody? piece}) async {
@@ -121,13 +137,12 @@ class FilesApi {
     final body = piece?.bytes ?? request.body;
     final headers = await _headers(request.method, path,
         signBody: request.method == 'GET' ? null : body ?? const [], preparedHash: await piece?.checksum, sayHash: piece != null);
-    final answer = await _http.send(request.method, _url(path), headers, body).timeout(Duration(milliseconds: request.wait));
-    final bytes = BytesBuilder(copy: false);
-    await for (final piece in answer.body.timeout(filesIdle)) {
-      if (piece.length > request.most - bytes.length) throw FilesError(0, 'Incomplete files log.');
-      bytes.add(piece);
+    try {
+      final answer = await _http.send(request.method, _url(path), headers, body).timeout(Duration(milliseconds: request.wait));
+      return (status: answer.status, body: await _bytes(answer, request.most), pause: FilesWait.of(answer));
+    } on TimeoutException {
+      throw FilesError(0, 'Not connected to the relay yet.');
     }
-    return (status: answer.status, body: bytes.takeBytes(), pause: null);
   }
 
   /// Makes the space on the relay, or finds it: [owner] (the space owner's public key, hex) may remove anyone's file.
@@ -136,14 +151,14 @@ class FilesApi {
   /// space's circle's room (services/relay/lib/circle_relays.dart's roomHashOf), lets the relay add the room the circle's own
   /// relays give it to the space's limit and place its files' chunks on them; the relay takes it from the owner only.
   Future<FilesInfo> ensure({String owner = '', Map<String, Object?>? rv, String? circle}) async =>
-      FilesInfo.from(await _call('PUT', '', body: utf8.encode(jsonEncode({'owner': owner, 'rv': ?rv, 'circle': ?circle})), sign: true));
+      FilesInfo.from(await _call(core.filesEnsure(owner: owner, roster: rv == null ? null : jsonEncode(rv), circle: circle)));
 
   /// What the relay says of the space now.
-  Future<FilesInfo> info() async => FilesInfo.from(await _call('GET', ''));
+  Future<FilesInfo> info() async => FilesInfo.from(await _call(core.filesInfo()));
 
   /// The log's entries after [after]: each `{s, by, at, o}` with `o` the sealed operation in base64.
   Future<({List<Map<String, dynamic>> ops, int seq, bool more, FilesInfo? info})> log({int after = 0}) async {
-    final m = await _call('GET', '/log?after=$after&info=1');
+    final m = await _call(core.filesLog(after));
     if (m['ops'] is! List || m['seq'] is! int) throw FilesError(0, 'Incomplete files log.');
     return (
       ops: [for (final o in m['ops'] as List) (o as Map).cast<String, dynamic>()],
@@ -155,15 +170,15 @@ class FilesApi {
 
   /// Adds a sealed operation to the log: its number. With [after] (the last entry this device has read, which the
   /// entry is signed with), it goes right after that one or the relay answers 409 with where the log has got to.
-  Future<int> append(Uint8List sealed, {int? after}) async => ((await _call('POST', after == null ? '/log' : '/log?after=$after', body: sealed, sign: true))['seq'] as num).toInt();
+  Future<int> append(Uint8List sealed, {int? after}) async => ((await _call(core.filesAppend(sealed, after)))['seq'] as num).toInt();
 
   /// Room for a sealed file of [size] bytes: its blob's id. `pre` says every piece of it will say its hash up front
   /// ([put]), so the relay refuses one that doesn't before reading it; a relay from before reads past it.
-  Future<String> newBlob(int size) async => (await _call('POST', '/blobs', body: utf8.encode(jsonEncode({'size': size, 'pre': true})), sign: true))['id'] as String;
+  Future<String> newBlob(int size) async => (await _call(core.filesReserve(size)))['id'] as String;
 
   /// How many sealed bytes of [blob] the relay has, how many it is to be, and whether it was finished ([done]).
   Future<({int have, int size, bool done})> state(String blob) async {
-    final m = await _call('GET', '/blobs/$blob/state');
+    final m = await _call(core.filesState(blob));
     return (have: (m['have'] as num).toInt(), size: (m['size'] as num).toInt(), done: m['done'] == true);
   }
 
@@ -171,41 +186,51 @@ class FilesApi {
   Future<int> put(String blob, int offset, Uint8List bytes) => putPrepared(blob, offset, UploadBody(bytes));
 
   Future<int> putPrepared(String blob, int offset, UploadBody piece) async {
-    final hash = await piece.checksum;
-    final response = await _call('PUT', '/blobs/$blob?offset=$offset',
-        body: piece.bytes, sign: true, sayHash: true, preparedHash: hash);
+    final response = await _call(core.filesPiece(blob: blob, offset: offset, length: piece.bytes.length), piece: piece);
     return (response['have'] as num).toInt();
   }
 
   /// Tells the relay [blob] is all there.
-  Future<void> done(String blob) => _call('POST', '/blobs/$blob/done', sign: true);
+  Future<void> done(String blob) => _call(core.filesFinish(blob));
 
   /// Lets [blob] go on the relay: this device's own, or the owner's; or anyone's, as a moderator or admin, with the
   /// space's [roster] (as for [ensure]) that says so.
-  Future<void> deleteBlob(String blob, {Map<String, Object?>? roster}) => _call('DELETE', '/blobs/$blob', body: roster == null ? null : utf8.encode(jsonEncode({'roster': roster})), sign: true);
+  Future<void> deleteBlob(String blob, {Map<String, Object?>? roster}) => _call(core.filesRemove(blob, roster == null ? null : jsonEncode(roster)));
 
   /// The blob from [start] on (to [end], inclusive, where given), as it streams in. Throws a [FilesError] for a refusal.
   Future<Stream<List<int>>> read(String blob, {int start = 0, int? end}) async {
-    final path = _path('/blobs/$blob');
+    final range = core.filesRange(blob: blob, start: start, end: end);
+    final path = _path(range.path);
     final headers = await _headers('GET', path);
-    if (start > 0 || end != null) headers['range'] = 'bytes=$start-${end ?? ''}';
-    final res = await _http.send('GET', _url(path), headers, null);
-    if (res.status != 200 && res.status != 206) await _json(res);
-    if (start > 0 && res.status == 200) {
-      // A server that ignored the Range: what was had is skipped.
-      var skip = start;
-      return res.body.map((piece) {
-        if (skip <= 0) return piece;
-        if (piece.length <= skip) {
-          skip -= piece.length;
-          return const <int>[];
-        }
-        final rest = piece.sublist(skip);
-        skip = 0;
-        return rest;
-      });
+    if (range.header case final text?) headers['range'] = text;
+    final FilesAnswer res;
+    try {
+      res = await _http.send('GET', _url(path), headers, null).timeout(Duration(milliseconds: range.wait));
+    } on TimeoutException {
+      throw FilesError(0, 'Not connected to the relay yet.');
     }
-    return res.body;
+    if (res.status != 200 && res.status != 206) {
+      _json((status: res.status, body: await _bytes(res, core.filesInfo().most), pause: FilesWait.of(res)));
+      throw FilesError(res.status, 'Incomplete files log.');
+    }
+    return _range(res.body, res.status == 200 ? range.skipIfWhole : 0, range.length);
+  }
+
+  Stream<List<int>> _range(Stream<List<int>> body, int skip, int? left) async* {
+    await for (final piece in body.timeout(filesIdle)) {
+      if (skip >= piece.length) {
+        skip -= piece.length;
+        continue;
+      }
+      final available = piece.length - skip;
+      final n = left != null && left < available ? left : available;
+      if (n > 0) yield skip == 0 && n == piece.length ? piece : piece.sublist(skip, skip + n);
+      skip = 0;
+      if (left != null) {
+        left -= n;
+        if (left <= 0) break;
+      }
+    }
   }
 
   /// Drops its connections at once, whatever is under way on them.
