@@ -7,7 +7,9 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/telegram.dart';
 import 'package:ghost_messaging/inbox/telegram_approval.dart';
+import 'package:ghost_messaging/plugins/plugin_sync.dart';
 
+import '../plugins/plugin_sync_test.dart' show FakeDevice, FakeRelay;
 import 'inbox_telegram_test.dart' show FakeTd;
 
 /// The account's own room: what one device sends, the others that are there hear.
@@ -99,6 +101,14 @@ void main() {
       unawaited(phone.approval.say());
       async.flushMicrotasks();
       expect((phone.telegram.state, phone.switchedOn, mac.approved.length), (InboxState.signedOut, 1, 1));
+
+      // Until the person signs in to it on another device again: the account's list says so, and the phone asks.
+      phone.wasIn = false;
+      phone.approval.read();
+      phone.approval.read();
+      async.flushMicrotasks();
+      expect(room.said.where((m) => m['dir'] == 'who'), hasLength(1));
+      expect(phone.switchedOn, 2);
     });
   });
 
@@ -120,6 +130,28 @@ void main() {
       phoneGoesOn(async, phone);
       expect([...mac.approved, ...pc.approved], ['tg://login?token=phone']);
     });
+  });
+
+  test('signed in to here once since it was last switched on anywhere: until it is switched on, or signed in to, anew', () {
+    final host = FakeDevice(FakeRelay(Uint8List(32))), app = AppState(), was = PluginSync.instance;
+    addTearDown(() => PluginSync.instance = was);
+    final sync = PluginSync.instance = PluginSync(host: host);
+    final port = AppTelegramApprovalPort(app, Telegram(apiId: 1, apiHash: 'h', folder: '/tmp/tg-port', transport: () async => FakeTd()));
+    sync.switched('nettelegram', true);
+    expect(port.wasIn, isFalse);
+    port.nowIn();
+    expect(port.wasIn, isTrue);
+    sync.switched('nettelegram', false);
+    expect(port.wasIn, isTrue);
+    sync.switched('nettelegram', true);
+    expect(port.wasIn, isFalse);
+
+    // Signed in to here by a build that noted no time: that counts for all there was until now.
+    app.set('tg_in_on', '');
+    expect(port.wasIn, isTrue);
+    expect(port.wasIn, isTrue);
+    sync.switched('nettelegram', true);
+    expect(port.wasIn, isFalse);
   });
 
   test('a phone that was not asked to have Telegram, and a computer, are left as they are', () {

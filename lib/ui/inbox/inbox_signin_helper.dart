@@ -24,7 +24,8 @@ import 'sign_in_window.dart';
 import '../../l10n/words.dart';
 import '../../site.dart';
 
-/// Where to get the browser extension that signs these services in across every device automatically.
+/// Where to get the browser extension that signs these services in across every device automatically. Suggested on a
+/// computer alone: it is for a computer's browser.
 const _extensionPage = '$siteUrl/docs/browser-extension/';
 
 /// The services the Uplink keys extension (messaging/extension) captures — the ones it's worth suggesting on this
@@ -74,6 +75,9 @@ String helperWarning(AccountHelper n) =>
 /// Discord's comes with a code to scan instead ([HelperService.byCode], lib/ui/inbox/inbox_signin_code.dart), and the others
 /// with the service's own page in this window where the app can show one ([HelperService.page], lib/ui/inbox/sign_in_page.dart):
 /// those steps are then the other way.
+///
+/// On a phone none of that can be done: it asks for the sign-in to be made in Uplink on the person's computer, and is signed
+/// in with it as it comes (CurlSync), here while it waits. The steps are left for who has no Uplink on a computer.
 class HelperSignInScreen extends StatefulWidget {
   const HelperSignInScreen({super.key, required this.network, this.onOpenPrivate, this.synced});
   final AccountHelper network;
@@ -106,11 +110,35 @@ class _HelperSignInScreenState extends State<HelperSignInScreen> {
   void initState() {
     super.initState();
     if (_s.byCode) _n.addListener(_codeDone);
-    if (_extensionServices.contains(_s.id)) {
-      (widget.synced ?? () => CurlSync.instance.entryOf(_s.id))().then((e) {
+    if (_waits) {
+      _n.addListener(_came);
+      unawaited(CurlSync.instance.pull());
+    }
+    if (_extensionServices.contains(_s.id)) _look();
+  }
+
+  void _look() => (widget.synced ?? () => CurlSync.instance.entryOf(_s.id))().then((e) {
         if (mounted) setState(() => e == null ? _finishing = false : _synced = e);
       }).catchError((_) {});
-    }
+
+  /// On a phone, a sign-in made on the person's computer is what signs this one in. Not Discord's: the session its code
+  /// makes stays on the computer, and a phone has a way of its own ([_codeHere]).
+  late final bool _fromComputer = !_onComputer && !_s.byCode;
+
+  /// And this waits for it: not where it is signed in already and another workspace is to be added, which comes by itself
+  /// as well.
+  late final bool _waits = _fromComputer && _n.state != InboxState.ready;
+
+  /// On a phone: the person has no Uplink on a computer, so the steps are shown.
+  bool _alone = false;
+
+  /// It came while this waited for it: signed in, or only the passcode is missing (X's).
+  void _came() {
+    if (!mounted) return;
+    if (_n.state == InboxState.ready) return _leave();
+    if (!_n.waitsForPasscode || _finishing) return;
+    setState(() => _agreed = _finishing = true);
+    _look();
   }
 
   /// The warning agreed to: only then are the steps shown.
@@ -175,7 +203,10 @@ class _HelperSignInScreenState extends State<HelperSignInScreen> {
     _leave();
   }
 
+  bool _left = false;
   void _leave() {
+    if (_left) return;
+    _left = true;
     toast(context, 'Signed in to ${_s.name}${_n.account == null ? '' : ' as ${_n.account}'}');
     SignInWindow.leave(context);
   }
@@ -185,6 +216,7 @@ class _HelperSignInScreenState extends State<HelperSignInScreen> {
 
   @override
   void dispose() {
+    if (_waits) _n.removeListener(_came);
     if (_s.byCode) {
       _n.removeListener(_codeDone);
       // Not while the tree is being taken down: others listen to the network too.
@@ -333,6 +365,24 @@ class _HelperSignInScreenState extends State<HelperSignInScreen> {
     ];
   }
 
+  /// On a phone, after the warning: to sign in on the computer, while this waits.
+  List<Widget> _onTheComputer() {
+    final who = {'name': _s.name};
+    return [
+      PaneSection(
+        title: _synced == null ? 'Sign in on your computer' : 'Or sign in again on your computer',
+        description: Text((_s.passcode
+                ? 'Open Uplink on your computer, press Connect and sign in to {name} there. This phone then asks only for your {name} Chat passcode. Both have to be signed in to the same Uplink account.'
+                : 'Open Uplink on your computer, press Connect and sign in to {name} there. This phone is then signed in by itself. Both have to be signed in to the same Uplink account.')
+            .tf(who)),
+        children: [
+          if (_waits) SettingRow(key: const ValueKey('helper-waits'), icon: const GhostSpinner(size: 18), label: _n.signingIn ? 'Signing in…' : 'Waiting for your computer…', disabled: true),
+          SettingRow(key: const ValueKey('helper-alone'), icon: _icon(Lucide.globe), label: 'I don\'t have Uplink on a computer', onPress: () => setState(() => _alone = true)),
+        ],
+      ),
+    ];
+  }
+
   /// After the warning: the extension's synced sign-in where there is one (else a suggestion to get the extension),
   /// then the three numbered steps. The step to do next has the darker edge.
   List<Widget> _steps(Tokens t) {
@@ -457,7 +507,8 @@ class _HelperSignInScreenState extends State<HelperSignInScreen> {
       if (_finishing) ...[
         if (_synced != null) Align(alignment: AlignmentDirectional.centerStart, child: button('Sign in another way'.t, () => setState(() => _finishing = false), key: const ValueKey('helper-another-way'))),
       ] else ...[
-      if (_extensionServices.contains(_s.id) && _synced == null) extensionSuggestion(),
+      if (_fromComputer && !_alone) ..._onTheComputer() else ...[
+      if (_onComputer && _extensionServices.contains(_s.id) && _synced == null) extensionSuggestion(),
       if (!_onComputer)
         text('This needs a computer\'s browser (its developer tools). Do steps 1 and 2 on a computer, then get the copied text to this phone (a note or an email to yourself) and paste it in step 3. Or sign in to ${_s.name} from Uplink on the computer itself.'),
       card(1, 'Sign in to ${_s.name} in a private window', [
@@ -501,6 +552,7 @@ class _HelperSignInScreenState extends State<HelperSignInScreen> {
       ], current: _pasted.text.isNotEmpty),
       SizedBox(height: t.space(2)),
       SettingsFootnote(child: Text('What you paste is your sign-in. Your other devices on your Uplink account sign in with it too: it goes to them sealed, and only they can open it. Your messages go between this device and {name} only, never through Uplink\'s servers.'.tf({'name': _s.name}))),
+      ],
       ],
     ];
   }

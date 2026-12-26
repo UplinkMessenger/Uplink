@@ -326,11 +326,16 @@ class PluginSync {
 
   /// Whether the newest line for [id] is on: the person switched it on, here or on another of their devices, by this
   /// device's own list or by [kept], the account's (its blob's `plugins`) as just read. False where nothing is synced.
-  bool saidOn(String id, Object? kept) {
-    if (!enabled) return false;
+  bool saidOn(String id, Object? kept) => saidOnAt(id, kept) > 0;
+
+  /// When they did, by the same line; 0 where [saidOn] is false. [PluginSyncList.seedOn] is no press of a switch: it was
+  /// on before the list began.
+  int saidOnAt(String id, Object? kept) {
+    if (!enabled) return 0;
     _load();
     final here = _list[id], there = PluginSyncList.parse(kept)[id];
-    return (here == null || (there != null && PluginSyncList.wins(there, here)) ? there : here)?.on == true;
+    final line = here == null || (there != null && PluginSyncList.wins(there, here)) ? there : here;
+    return line != null && line.on ? math.max(line.at, 1) : 0;
   }
 
   /// The person switched [id] on or off here (a pack added or removed, a network's switch in Settings › Connections):

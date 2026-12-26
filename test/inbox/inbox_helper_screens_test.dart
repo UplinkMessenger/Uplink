@@ -6,15 +6,18 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:glacier/glacier.dart';
 import 'package:ghost_messaging/inbox/synced_sign_in.dart';
+import 'package:ghost_messaging/app/native_client.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
+import 'package:ghost_messaging/plugins/plugin_sync.dart';
 import 'package:ghost_messaging/ui/inbox/inbox_signin_helper.dart';
 import 'package:ghost_messaging/ui/inbox/inbox_ui.dart';
 import 'package:ghost_messaging/ui/people/me.dart' show NetworkMark;
 import 'package:ghost_messaging/ui/network/network_warning.dart';
 import 'package:ghost_messaging/ui/settings/settings.dart';
 
+import '../plugins/plugin_sync_test.dart' show FakeDevice, FakeRelay;
 import '../support/space_call_harness.dart';
 
 /// Signing in to Messenger, Instagram and LinkedIn (lib/ui/inbox/inbox_signin_helper.dart) and their place in Settings, drawn
@@ -166,6 +169,107 @@ void main() {
     final asked = helper.asked.lastWhere((r) => r['op'] == 'sign_in');
     expect((asked['cookies'] as Map)['token'], 'synced-token');
     await tester.pump(const Duration(seconds: 7)); // the "Signed in" toast goes
+  });
+
+  group('on an Android phone', () {
+    setUp(() => NativeClient.overrideForTest = NativeClient.android);
+    tearDown(() => NativeClient.overrideForTest = null);
+
+    testWidgets('it asks for the sign-in to be made on the computer, never for a browser extension, and leaves once it has come', (tester) async {
+      final h = await SpaceHarness.load(tester);
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async => null);
+      for (final dark in [false, true]) {
+        final helper = _Helper()..answer = (r) => {'linked': true, 'me': '1', 'name': 'Matt'};
+        final n = AccountHelper(slackService, link: () async => helper, folder: '${dir.path}/phone-$dark');
+        await tester.runAsync(() => n.start(AppState()));
+        await h.shoot(tester, HelperSignInScreen(key: UniqueKey(), network: n, synced: () async => null), 'helper-phone-warning', dark: dark);
+        await tester.tap(find.byKey(const ValueKey('helper-agree')));
+        await h.again(tester, 'helper-phone', dark: dark);
+        expect(find.textContaining('press Connect and sign in to Slack there'), findsOneWidget);
+        expect(find.byKey(const ValueKey('helper-waits')), findsOneWidget);
+        expect(find.byKey(const ValueKey('helper-extension')), findsNothing);
+        expect(find.byKey(const ValueKey('helper-pasted')), findsNothing);
+
+        // Who has no Uplink on a computer still has the steps, without the extension.
+        await tester.tap(find.byKey(const ValueKey('helper-alone')));
+        await h.again(tester, 'helper-phone-alone', dark: dark);
+        expect(find.byKey(const ValueKey('helper-extension')), findsNothing);
+        expect(find.byKey(const ValueKey('helper-pasted')), findsOneWidget);
+
+        // Signed in with what the computer made (CurlSync): said once.
+        await tester.runAsync(() => n.signInSynced(const SyncedSignIn({'d': 'xoxd-1', 'token': 'xoxc-1'}, at: 1)));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.textContaining('Signed in to Slack'), findsOneWidget);
+        await tester.pump(const Duration(seconds: 7));
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 1));
+      }
+    });
+
+    testWidgets('Connections says what is on on another device and not here yet; signing in by hand is switching on, for every device', (tester) async {
+      final h = await SpaceHarness.load(tester);
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async => null);
+      final was = PluginSync.instance;
+      addTearDown(() => PluginSync.instance = was);
+      final sync = PluginSync.instance = PluginSync(host: FakeDevice(FakeRelay(Uint8List(32))));
+      final app = AppState()..set('inbox_on_slack', 'off')..set('inbox_on_messenger', 'off');
+      final helper = _Helper()..answer = (r) => {'linked': true, 'me': '1', 'name': 'Matt'};
+      final slack = AccountHelper(slackService, link: () async => helper, folder: '${dir.path}/c-slack'), messenger = AccountHelper(messengerService, link: () async => _Helper(), folder: '${dir.path}/c-messenger');
+      Inbox.instance = Inbox.of([slack, messenger]);
+      addInboxSettings();
+      addTearDown(() => SettingsSources.remove(inboxSettingsSections));
+      for (final n in [slack, messenger]) {
+        n.listStore = app;
+      }
+      sync.switched('netslack', true);
+      await h.shoot(tester, const SettingsSectionScreen('connections'), 'helper-phone-connections');
+      Finder on(String id) => find.descendant(of: find.byKey(ValueKey('connection-$id')), matching: find.text('On your other devices, not on this one yet'));
+      expect(on('slack'), findsOneWidget);
+      expect(on('messenger'), findsNothing);
+
+      // Switched off here, then signed in to here by hand: on again, by a newer line for the other devices to go by.
+      sync.switched('netslack', false);
+      await tester.runAsync(() => slack.start(app));
+      final done = openInboxSignIn(tester.element(find.byKey(const ValueKey('connection-slack'))), slack);
+      await h.again(tester, 'helper-phone-connections-window');
+      await tester.tap(find.byKey(const ValueKey('helper-agree')));
+      await h.again(tester, 'helper-phone-connections-waits');
+      expect(sync.saidOn('netslack', null), isFalse);
+      await tester.runAsync(() => slack.signInSynced(const SyncedSignIn({'d': 'xoxd-1', 'token': 'xoxc-1'}, at: 1)));
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await done;
+      expect(sync.saidOn('netslack', null), isTrue);
+      await tester.pump(const Duration(seconds: 7));
+    });
+
+    testWidgets('X waits the same way, then asks for its passcode alone; a sign-in that is there already is offered first', (tester) async {
+      final h = await SpaceHarness.load(tester);
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async => null);
+      SyncedSignIn? kept;
+      final n = AccountHelper(xService, link: () async => _Helper(), folder: '${dir.path}/phone-x');
+      await tester.runAsync(() => n.start(AppState()));
+      await h.shoot(tester, HelperSignInScreen(network: n, synced: () async => kept), 'helper-phone-x-warning');
+      await tester.tap(find.byKey(const ValueKey('helper-agree')));
+      await h.again(tester, 'helper-phone-x');
+      expect(find.byKey(const ValueKey('helper-waits')), findsOneWidget);
+      expect(find.byKey(const ValueKey('helper-passcode')), findsNothing);
+      kept = const SyncedSignIn({'auth_token': 'a', 'ct0': 'c'}, at: 1);
+      n.waitsForPasscode = true;
+      await h.again(tester, 'helper-phone-x-came');
+      expect(find.byKey(const ValueKey('helper-passcode')), findsOneWidget);
+      expect(find.byKey(const ValueKey('helper-waits')), findsNothing);
+
+      final slack = AccountHelper(slackService, link: () async => _Helper(), folder: '${dir.path}/phone-slack');
+      await tester.runAsync(() => slack.start(AppState()));
+      await h.shoot(tester, HelperSignInScreen(key: UniqueKey(), network: slack, synced: () async => const SyncedSignIn({'d': 'xoxd-1', 'token': 'xoxc-1'}, at: 1)), 'helper-phone-kept-warning');
+      await tester.tap(find.byKey(const ValueKey('helper-agree')));
+      await h.again(tester, 'helper-phone-kept');
+      expect(find.byKey(const ValueKey('helper-synced-sign-in')), findsOneWidget);
+      expect(find.byKey(const ValueKey('helper-waits')), findsOneWidget);
+    });
   });
 
   testWidgets('X, signed in to on another device, asks for its passcode alone, and offers the other ways', (tester) async {

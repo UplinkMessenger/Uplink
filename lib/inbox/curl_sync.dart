@@ -27,7 +27,8 @@ import 'telegram_approval.dart';
 ///
 /// **On a phone** nothing has to be done by hand: a network the person switched on on another device
 /// (PluginSync.saidOn), and that has a sign-in here, is switched on, what it runs on is fetched, and it is signed in
-/// to. One the person switched off is left off. X is made ready and asks for its passcode, which is never kept. A
+/// to. One the person switched off is left off, until they sign in to it somewhere again: the last thing they did
+/// stands. X is made ready and asks for its passcode, which is never kept. A
 /// computer signs in by itself only to what is switched on there, and to Discord.
 ///
 /// One blob per account (keyed by the shared Uplink identity), last writer wins, so whoever writes it reads it first and
@@ -46,11 +47,12 @@ class CurlSync {
     required Me Function() me,
     bool Function(String pluginId)? saidOff,
     bool Function(String pluginId, Object? kept)? saidOn,
+    int Function(String pluginId, Object? kept)? saidOnAt,
     this.phone = false,
   })  : _networks = networks,
         _me = me,
         _saidOff = saidOff ?? ((_) => false),
-        _saidOn = saidOn ?? ((_, _) => false),
+        _saidOnAt = saidOnAt ?? ((id, kept) => saidOn?.call(id, kept) ?? false ? PluginSyncList.seedOn : 0),
         _syncsPlugins = (() => true);
 
   /// A phone, which is signed in to what the account's other devices are without being asked.
@@ -61,8 +63,9 @@ class CurlSync {
   /// Whether the person switched a plugin off, as the plugins' own sync knows it (lib/plugins/plugin_sync.dart).
   bool Function(String pluginId) _saidOff = PluginSync.instance.saidOff;
 
-  /// Whether they switched it on, here or on another device, by what the account keeps of its plugins too.
-  bool Function(String pluginId, Object? kept) _saidOn = PluginSync.instance.saidOn;
+  /// When they switched it on, here or on another device, by what the account keeps of its plugins too; 0 where the last
+  /// they did was not that.
+  int Function(String pluginId, Object? kept) _saidOnAt = PluginSync.instance.saidOnAt;
 
   /// Whether this device takes its plugins from the others at all (Settings › Plugins).
   bool Function() _syncsPlugins = () => PluginSync.instance.enabled;
@@ -91,8 +94,21 @@ class CurlSync {
 
   Timer? _every;
 
-  /// A [pull] is running: another asked for meanwhile is passed over.
-  bool _busy = false;
+  /// A [pull] is running. What came meanwhile is seen to once it is done ([_next]): another [pull] asked for, as the
+  /// person signs in to one network after the other on a computer while this phone still fetches what the first runs
+  /// on, and what a paired computer said ([_ofComputer]).
+  bool _busy = false, _missed = false;
+  Map<String, SyncedSignIn>? _theirs;
+
+  void _next() {
+    _busy = false;
+    final theirs = _theirs, app = this.app;
+    _theirs = null;
+    if (theirs != null && app != null) return unawaited(_ofComputer(app, theirs));
+    if (!_missed) return;
+    _missed = false;
+    unawaited(pull());
+  }
 
   /// What the account keeps: `{v:1, entries:{<serviceId>:{cookies:{name:value}, at:ms, from:'<label>', …}}}`, an entry
   /// as [SyncedSignIn.toJson] writes it. A service signed out of leaves `{gone:ms}` in its entry's place ([unshare]):
@@ -110,12 +126,16 @@ class CurlSync {
   ///   itself, so it cannot open what the account keeps) asks its phone across the link instead, and tells it of its own
   ///   in the same breath ([forComputer]).
   ///
-  /// Safe to call on every reconnect: one runs at a time.
+  /// Safe to call on every reconnect: one runs at a time, and once more after it where it was asked for meanwhile.
   Future<void> pull() async {
     final app = this.app;
     // Never in the App Store build, which has none of the networks these sign-ins are for (lib/store_build.dart): what
     // the account keeps is neither read nor written from there, and is left as it is for the account's other devices.
-    if (app == null || _busy || StoreBuild.on) return;
+    if (app == null || StoreBuild.on) return;
+    if (_busy) {
+      _missed = true;
+      return;
+    }
     _busy = true;
     try {
       // Signed out of here while the relay was away: first, so that nothing of it is read back below.
@@ -139,7 +159,8 @@ class CurlSync {
         }
       }
       for (final e in found.entries) {
-        await _apply(app, e.key, e.value, asked: _saidOn('net${e.key}', kept?['plugins']));
+        final on = _saidOnAt('net${e.key}', kept?['plugins']);
+        await _apply(app, e.key, e.value, asked: on > 0, on: on);
       }
       // Nothing kept yet reads as null, as no account key does: the strict reading before writing tells them apart.
       if (kept == null || kept['v'] == _version) await _push(app, kept ?? const {'v': _version});
@@ -147,7 +168,7 @@ class CurlSync {
     } catch (_) {
       // Whatever went wrong is tried again at the next pull.
     } finally {
-      _busy = false;
+      _next();
     }
   }
 
@@ -311,19 +332,22 @@ class CurlSync {
     };
   }
 
-  /// On the phone: signs in with what its paired computer holds. Passed over while a [pull] is at it: the computer says
-  /// it again as it next asks.
+  /// On the phone: signs in with what its paired computer holds; once a [pull] that is at it is done.
   Future<void> _ofComputer(AppState app, Map<String, SyncedSignIn> theirs) async {
-    if (_busy || StoreBuild.on) return;
+    if (StoreBuild.on) return;
+    if (_busy) {
+      _theirs = {...?_theirs, ...theirs};
+      return;
+    }
     _busy = true;
     try {
       for (final e in theirs.entries) {
-        await _apply(app, e.key, e.value, asked: _syncsPlugins());
+        await _apply(app, e.key, e.value, asked: _syncsPlugins(), on: _saidOnAt('net${e.key}', null));
       }
     } catch (_) {
       // Again as the computer next asks.
     } finally {
-      _busy = false;
+      _next();
     }
   }
 
@@ -364,11 +388,22 @@ class CurlSync {
     // The phone this computer is paired with, at once: it may be the only way there ([pull]).
     if (Sms.remote) unawaited(_ofPhone({serviceId: held.made(at)}));
     try {
-      final kept = await _me().curlKept(strict: true) ?? {'v': _version};
-      if (kept['v'] != _version) return;
-      final entries = Map<String, Object?>.from((kept['entries'] as Map?)?.cast<String, Object?>() ?? const {});
-      entries[serviceId] = held.made(at).toJson(from: Account.instance.profiles.deviceName);
-      await _me().curlKeep({...kept, 'entries': entries}, fromRead: true);
+      // Another writer may come between the reading and the writing (the switch that goes with this sign-in, another
+      // device): read again and written again then, not left for the next [pull], minutes away.
+      for (var again = 0;; again++) {
+        final kept = await _me().curlKept(strict: true) ?? {'v': _version};
+        if (kept['v'] != _version) return;
+        final entries = Map<String, Object?>.from((kept['entries'] as Map?)?.cast<String, Object?>() ?? const {});
+        // Another sign-in was made here meanwhile, which is kept by its own turn.
+        if (again > 0 && app.choice('curl_mine_$serviceId', '') != '$at') return;
+        entries[serviceId] = held.made(at).toJson(from: Account.instance.profiles.deviceName);
+        try {
+          await _me().curlKeep({...kept, 'entries': entries}, fromRead: true);
+          break;
+        } on MeError catch (e) {
+          if (e.code != 'conflict' || again == 3) rethrow;
+        }
+      }
       // Kept in the old one's place: nothing of it is left to remove. Not a sign-out made since.
       _setGone(app, {for (final e in _goneOf(app).entries) if (e.key != serviceId || e.value > at) e.key: e.value});
       app.set('curl_applied_$serviceId', '$at');
@@ -393,8 +428,8 @@ class CurlSync {
 
   /// Signs this device in to [serviceId] with [one], a sign-in the account keeps, unless it is signed in already or this
   /// one was tried before (`curl_applied_<service>` holds the time of the last one applied). [asked]: the person has the
-  /// network on on another device, so a phone switches it on for this.
-  Future<void> _apply(AppState app, String serviceId, SyncedSignIn one, {required bool asked}) async {
+  /// network on on another device, so a phone switches it on for this. [on]: when they switched it on ([_saidOnAt]).
+  Future<void> _apply(AppState app, String serviceId, SyncedSignIn one, {required bool asked, required int on}) async {
     final n = _networks().where((n) => n.id == serviceId).firstOrNull;
     if (n is! AccountHelper) return; // only cookie-login helpers can take cURL entries
     final cookies = one.cookies, at = one.at;
@@ -414,8 +449,10 @@ class CurlSync {
     // Switched off by the person, here or on another of their devices: left off. Not a switch that is off only because
     // the app settled it so: every network a device finds no session of at its first start is settled off
     // (Inbox._startOne), and that was taken for the person's choice, so a computer never signed in with what the phone
-    // had (GMFB-69).
-    if (app.choice('inbox_on_$serviceId', '') == 'off' && (app.choice(Inbox.offByHandKey(serviceId), '') == 'hand' || _saidOff('net$serviceId'))) return;
+    // had (GMFB-69). On a phone, not one they switched on again since, by signing in to it on another device: the switch
+    // here cannot follow by itself (PluginSync leaves off what has to be fetched), and stayed off for good.
+    final again = phone && on > PluginSyncList.seedOn;
+    if (!again && app.choice('inbox_on_$serviceId', '') == 'off' && (app.choice(Inbox.offByHandKey(serviceId), '') == 'hand' || _saidOff('net$serviceId'))) return;
     // These very cookies signed in with here before, and since signed out of: not again, whatever time they carry. Only
     // another sign-in, made somewhere since, is tried. (`curl_tried` alone, from a build that kept nothing else, was
     // set before the sign-in was asked for and stayed whether it worked or not: it is a sign-in that worked only where

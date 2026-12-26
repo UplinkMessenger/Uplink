@@ -16,6 +16,7 @@ import 'package:ghost_messaging/inbox/workspaces.dart';
 import 'package:ghost_messaging/plugins/portable_sync.dart';
 import 'package:ghost_messaging/plugins/pack/pack.dart';
 import 'package:ghost_messaging/plugins/plugin.dart';
+import 'package:ghost_messaging/plugins/plugin_sync.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/me/cosmetics.dart';
 import 'package:ghost_messaging/me/me.dart';
@@ -100,6 +101,24 @@ class _WorkspaceNetwork extends InboxNetwork implements InboxWorkspaces {
   void setSynced(String workspace, bool on) => on ? disabled.remove(workspace) : disabled.add(workspace);
   @override
   void setHidden(String workspace, bool hide) => hide ? hiddenHere.add(workspace) : hiddenHere.remove(workspace);
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// The account's record, with [between] done once between reading it and writing it.
+class _Between implements Me {
+  _Between(this._me, this.between);
+  final Me _me;
+  final Future<void> Function() between;
+  int writes = 0;
+  @override
+  Future<Map<String, Object?>?> curlKept({bool strict = false}) => _me.curlKept(strict: strict);
+  @override
+  Future<void> curlKeep(Map<String, Object?> what, {bool fromRead = false}) async {
+    if (writes++ == 0) await between();
+    await _me.curlKeep(what, fromRead: fromRead);
+  }
+
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -434,7 +453,13 @@ void main() {
     late NetKeys keys;
     setUp(() => keys = NetKeys.generate());
 
-    Future<Me> device() async {
+    // [named]: one of several that are there at once, which the relay tells apart by their names.
+    Future<Me> device([String? named]) async {
+      if (named != null) {
+        final previous = HubCarrier.device;
+        addTearDown(() => HubCarrier.device = previous);
+        HubCarrier.device = named;
+      }
       final hub = HubCarrier(url: 'ws://127.0.0.1:$port/hub', signer: KeysSigner(keys));
       addTearDown(hub.stop);
       await hub.start();
@@ -508,6 +533,70 @@ void main() {
       app.set(Inbox.offByHandKey('slack'), 'hand');
       await sync.pull().timeout(const Duration(seconds: 15));
       expect((slack.enabled, helper.asked), (false, 0), reason: 'switched off on this phone');
+    });
+
+    test('switched off on this phone, it comes back once the person signs in to it on another device again; what was on before the list began brings nothing back', () async {
+      await computer(slackService, 'sessions.json', '[{"team":"T1","token":"xoxc-1","cookies":{"d":"xoxd-1"}}]');
+      for (final (on, back) in [(0, false), (PluginSyncList.seedOn, false), (1700000000000, true)]) {
+        // The switch here says off, by hand, and so does this phone's own list where it hasn't read the account's yet.
+        final (_, slack, helper, app, me) = await phone(slackService);
+        app.set(Inbox.offByHandKey('slack'), 'hand');
+        final sync = CurlSync.forTest(networks: () => [slack], me: () => me, phone: true, saidOnAt: (_, _) => on, saidOff: (_) => true)..app = app;
+        await sync.pull().timeout(const Duration(seconds: 15));
+        expect((slack.enabled, helper.asked), back ? (true, 1) : (false, 0), reason: 'on at $on');
+        expect(app.choice(Inbox.offByHandKey('slack'), ''), back ? '' : 'hand');
+      }
+      // A computer's switch is its own.
+      final (_, slack, helper, app, me) = await phone(slackService);
+      app.set(Inbox.offByHandKey('slack'), 'hand');
+      final sync = CurlSync.forTest(networks: () => [slack], me: () => me, saidOnAt: (_, _) => 1700000000000)..app = app;
+      await sync.pull().timeout(const Duration(seconds: 15));
+      expect((slack.enabled, helper.asked), (false, 0));
+    });
+
+    test('a second network signed in to on the computer while the phone still sets up the first comes right after it', () async {
+      final started = Completer<void>(), goOn = Completer<void>();
+      final slackHelper = _Helper(), metaHelper = _Helper(), state = AppState();
+      final slack = _Fetchable(slackService, link: () async {
+        started.complete();
+        await goOn.future; // what it runs on is still being fetched
+        return slackHelper;
+      }, folder: (Directory('${dir.path}/phone-slack')..createSync()).path);
+      final meta = _Fetchable(instagramService, link: () async => metaHelper, folder: (Directory('${dir.path}/phone-instagram')..createSync()).path);
+      for (final n in [slack, meta]) {
+        n.listStore = state..set('inbox_on_${n.id}', 'off');
+      }
+      final me = await device('phone');
+      HubCarrier.device = 'computer';
+      final sync = CurlSync.forTest(networks: () => [slack, meta], me: () => me, phone: true, saidOn: (_, _) => true)..app = state;
+      await computer(slackService, 'sessions.json', '[{"team":"T1","token":"xoxc-1","cookies":{"d":"xoxd-1"}}]');
+      final first = sync.pull();
+      await started.future.timeout(const Duration(seconds: 10));
+      await computer(instagramService, 'session.json', '{"me":"1","cookies":{"sessionid":"s","csrftoken":"c","ds_user_id":"1","mid":"m","ig_did":"i"}}');
+      await sync.pull(); // told of it, and one is running
+      expect(meta.enabled, isFalse);
+      goOn.complete();
+      await first.timeout(const Duration(seconds: 15));
+      await _until(() => meta.state == InboxState.ready);
+      expect((slack.state, metaHelper.asked), (InboxState.ready, 1));
+    });
+
+    test('a sign-in shared as something else is written to the account\'s record is kept at once, and the other thing with it', () async {
+      final folder = Directory('${dir.path}/computer-slack')..createSync();
+      File('${folder.path}/sessions.json').writeAsStringSync('[{"team":"T1","token":"xoxc-1","cookies":{"d":"xoxd-1"}}]');
+      final n = AccountHelper(slackService, link: () async => _Helper(linked: true), folder: folder.path);
+      final state = AppState();
+      n.listStore = state..set('inbox_on_slack', 'on');
+      await n.start(state);
+      await _until(() => n.state == InboxState.ready);
+      final other = await device('other'), mine = _Between(await device('computer'), () async {
+        await other.curlKeep({...?await other.curlKept(strict: true), 'v': 1, 'words': 'theirs'}, fromRead: true);
+      });
+      final sync = CurlSync.forTest(networks: () => [n], me: () => mine)..app = state;
+      await sync.share('slack', const {'d': 'xoxd-1', 'token': 'xoxc-1'}).timeout(const Duration(seconds: 15));
+      final kept = (await other.curlKept(strict: true))!;
+      expect((mine.writes, kept['words'], (kept['entries'] as Map).keys.join(',')), (2, 'theirs', 'slack'));
+      expect(state.choice('curl_due_slack', ''), '');
     });
 
     test('every workspace of Slack\'s comes, one added later too, and one that was removed here does not come back', () async {

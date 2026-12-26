@@ -20,6 +20,7 @@ import 'package:uplink_crypto/aside.dart';
 import '../invites/invite_seal.dart' show WaitingInvite;
 import '../invites/text_invites.dart';
 import '../inbox/curl_sync.dart';
+import '../inbox/telegram_approval.dart';
 import '../chat/kept_lists.dart';
 import 'package:uplink_routes/carrier.dart';
 import '../net/moves.dart';
@@ -466,7 +467,8 @@ class Me extends ChangeNotifier {
         if (updates.contains(0)) unawaited(KeptLists.instance.pull().catchError((Object _) => false));
         if (updates.contains(1)) {
           unawaited(KeptLists.instance.syncLinks());
-          unawaited(PluginSync.instance.sync());
+          // Telegram may have come to be wanted on this phone by what was switched on.
+          unawaited(PluginSync.instance.sync().then((_) => TelegramApproval.instance?.read()));
           unawaited(CurlSync.instance.pull());
           unawaited(syncOwnWords());
         }
@@ -492,7 +494,7 @@ class Me extends ChangeNotifier {
           KeptLists.instance.syncLinks(),
           KeptLists.instance.pull().then<void>((_) {}),
           CurlSync.instance.pull(),
-          PluginSync.instance.sync(),
+          PluginSync.instance.sync().then((_) => TelegramApproval.instance?.read()),
         ]).then<void>((_) {}, onError: (Object error) {
           debugPrint('Account sync will retry on reconnect: $error');
         });

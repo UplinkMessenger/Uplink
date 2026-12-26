@@ -99,6 +99,7 @@ import '../chat/flat_line.dart';
 import '../chat/thread.dart' show LinkedText;
 import '../people/me.dart' show NetworkMark;
 import '../../inbox/account_helper.dart';
+import '../../inbox/curl_sync.dart';
 import '../../plugins/workspace_access.dart';
 import '../workspace/workspace_tools.dart';
 import 'inbox_signin_helper.dart';
@@ -2201,10 +2202,14 @@ List<Widget> _connectionsBody(BuildContext context) {
     if (off.isNotEmpty) PaneSection(title: on.isEmpty ? 'Official networks' : 'Add a connection', description: on.isEmpty ? intro : null, children: [for (final n in off) row(n)]),
     if (DiscordProfileCheck.available) const DiscordProfileCheck(),
     if (pluginRows.isNotEmpty)
-      PaneSection(title: 'Plugins', description: on.isEmpty && off.isEmpty ? const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [intro, SizedBox(height: 8), pluginIntro]) : pluginIntro, children: [for (final n in pluginRows) row(n, hint: !n.canConnect ? 'Unavailable' : n.enabled ? _summary(n) : 'Off')]),
+      PaneSection(title: 'Plugins', description: on.isEmpty && off.isEmpty ? const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [intro, SizedBox(height: 8), pluginIntro]) : pluginIntro, children: [for (final n in pluginRows) row(n, hint: !n.canConnect ? 'Unavailable' : n.enabled ? _summary(n) : _elsewhere(n) ? 'On your other devices, not on this one yet'.t : 'Off')]),
     if (soon.isNotEmpty) PaneSection(title: 'Coming soon', children: [for (final n in soon) row(n)]),
   ];
 }
+
+/// On a phone: the person has [n] on on another device, and it is not on here. What can come by itself does, a moment
+/// after the sign-in there (lib/inbox/curl_sync.dart); the others are signed in to here.
+bool _elsewhere(InboxNetwork n) => NativeClient.current == NativeClient.android && PluginSync.instance.saidOn('net${n.id}', null);
 
 /// Where a network stands, in a few words: the line under its name on the Connections page.
 String _summary(InboxNetwork n) => n.soon ? 'Coming soon' : n.fetching != null ? 'Downloading…' : switch (n.state) {
@@ -2250,7 +2255,12 @@ Future<void> turnOffNetwork(BuildContext context, InboxNetwork n) async {
 /// (Slack's), adding another. Done when the window is closed.
 Future<void> openInboxSignIn(BuildContext context, InboxNetwork n) async {
   final screen = switch (n) { Telegram tg => TelegramSignInScreen(network: tg), Bluesky b => BlueskySignInScreen(network: b), Mastodon m => MastodonSignInScreen(network: m), Signal sg => SignalLinkScreen(network: sg), TeamsConnection tm => TeamsSignInScreen(network: tm), GoogleChatConnection gc => GoogleChatSignInScreen(network: gc), WhatsApp wa => WhatsAppLinkScreen(network: wa), Matrix mx => MatrixSignInScreen(network: mx), AccountHelper h => HelperSignInScreen(network: h), _ => null };
-  if (screen != null) await SignInWindow.open(context, screen);
+  if (screen == null) return;
+  final was = n.state;
+  await SignInWindow.open(context, screen);
+  // Signing in is switching it on, also where it was on here already: a phone that switched it off before is to have it
+  // again (lib/inbox/curl_sync.dart).
+  if (was != InboxState.ready && n.state == InboxState.ready && !n.official && !n.soon) PluginSync.instance.switched('net${n.id}', true);
 }
 
 List<Widget> _paneBody(BuildContext context, InboxNetwork n) {
@@ -2275,7 +2285,8 @@ List<Widget> _paneBody(BuildContext context, InboxNetwork n) {
               if (!want) return unawaited(turnOffNetwork(context, n));
               // Other devices keep their own download decision.
               PluginSync.instance.switched('net${n.id}', true);
-              unawaited(Inbox.instance.enable(n));
+              // On a phone, a sign-in made on another device may be there for it already.
+              unawaited(Inbox.instance.enable(n).then((_) => NativeClient.current == NativeClient.android ? CurlSync.instance.pull() : null));
             }),
           ),
         ],
