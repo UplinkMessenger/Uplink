@@ -16,6 +16,7 @@ import '../platform_info.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../games/game_activity.dart';
 import '../appearance/accent.dart';
@@ -295,6 +296,8 @@ Future<void> _startDesktop({
   // hours. A Mac swaps in the Mac's zip; Windows runs the new installer from satellite.im, silently; Linux swaps in the
   // folder's new archive, or for the .deb says the command that installs it (GMFB-32).
   final macUpdates = updates && (PlatformInfo.isMacOS || PlatformInfo.isWindows || PlatformInfo.isLinux) ? MacUpdates.fromEnvironment(env, windows: PlatformInfo.isWindows, linux: PlatformInfo.isLinux) : null;
+  // Made ready beside the rest of the start, for the list's first texts.
+  unawaited(core.readyTextRules());
   InstalledPlugins.instance = InstalledPlugins(root: profile.subdirNative('plugins'));
   if (macUpdates != null) {
     InstalledPlugins.instance.prepare(appVersion);

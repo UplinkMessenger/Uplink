@@ -156,7 +156,7 @@ class _Hit {
       parent?.row.conversation?.blocked != true &&
       parent?.chat?.service != true &&
       (parent?.network == null || parent!.account.isNotEmpty) &&
-      (file != null || signInCode(title) == null && !packMayHoldCode(title));
+      (file != null || core.signInCode(title) == null && !packMayHoldCode(title));
 
   final CirclePerson? member;
   final List<String> path;

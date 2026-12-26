@@ -15,6 +15,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import 'account/account.dart' show Account, AppAccountProfiles;
 import 'circles/circles.dart';
@@ -297,6 +298,8 @@ Future<void> phoneMain({void Function(AppState)? startServices}) async {
   // An iPhone keeps the lock's record as a computer does (the Keychain, and a file that says it is set).
   // Asked for above, beside the language.
   await lock;
+  // Made ready beside the rest of the start, for the list's first texts.
+  unawaited(core.readyTextRules());
   Sms.instance.listen();
   _logErrors();
   unawaited(watchPhoneFrames());

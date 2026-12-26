@@ -5,6 +5,7 @@ import 'dart:io' show File;
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../account/account.dart';
 import '../app_lock/app_lock.dart';
@@ -17,7 +18,6 @@ import '../inbox/merged_chats.dart';
 import '../inbox/scams.dart';
 import '../inbox/workspaces.dart';
 import '../net/net.dart';
-import '../plugins/codes.dart';
 import '../plugins/pack/format.dart' show packMayHoldCode;
 import '../plugins/workspace_access.dart';
 import '../sms.dart';
@@ -133,7 +133,7 @@ class TopicSource {
   bool get canDraft =>
       mine && direct && (workspace == null || workspace!.check(network!, WorkspaceEffect.draft) == WorkspaceResult.completed);
 
-  static bool _allowed(String words) => words.trim().isNotEmpty && signInCode(words) == null && !packMayHoldCode(words);
+  static bool _allowed(String words) => words.trim().isNotEmpty && core.signInCode(words) == null && !packMayHoldCode(words);
 
   static bool eligibleText(Message m) =>
       m.kind != 'pending' &&

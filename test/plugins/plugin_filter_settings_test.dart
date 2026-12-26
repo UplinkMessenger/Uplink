@@ -18,11 +18,15 @@ import '../support/list_harness.dart';
 /// pages in Settings.
 MessageFacts _facts(String text, {String from = '+15550001111', bool group = false, int thread = 7}) => MessageFacts(thread: thread, senders: [from], text: text, contact: false, group: group);
 
-bool _spam(String text, {String from = '+15550001111', Map<String, String> prefs = const {}}) {
+/// Why a text is spam with [prefs] chosen; null where it isn't.
+String? _why(String text, {String from = '+15550001111', Map<String, String> prefs = const {}}) {
   final store = MemoryStore({for (final e in prefs.entries) 'plugin_spam_${e.key}': e.value});
   final p = PluginRegistry([const SpamPlugin()]).prefsOf(const SpamPlugin(), store);
-  return const SpamPlugin().tuned.single(_facts(text, from: from), p).isNotEmpty;
+  final tags = const SpamPlugin().tuned.single(_facts(text, from: from), p);
+  return tags.isEmpty ? null : tags.single.detail;
 }
+
+bool _spam(String text, {String from = '+15550001111', Map<String, String> prefs = const {}}) => _why(text, from: from, prefs: prefs) != null;
 
 String? _kind(String text, {Map<String, String> prefs = const {}, bool group = false}) {
   final store = MemoryStore({for (final e in prefs.entries) 'plugin_kinds_${e.key}': e.value});
@@ -57,7 +61,7 @@ void main() {
         expect(_spam(text), isFalse, reason: text);
       }
       // A company naming itself from its own short code is not counted.
-      expect(judgeSpam(_facts('CVS Pharmacy: Rx Ready. Delivery is a beautiful thing: i.cvs.com/D5FhmE9tw', from: '898287')).spam, isFalse);
+      expect(_spam('CVS Pharmacy: Rx Ready. Delivery is a beautiful thing: i.cvs.com/D5FhmE9tw', from: '898287'), isFalse);
     });
   });
 
@@ -92,15 +96,15 @@ void main() {
       const prize = 'Congratulations! You\'ve won a gift card. Claim now: http://prize.example/win';
       expect(_spam(prize), isTrue);
       expect(_spam(prize, prefs: {'rule_prize': 'off'}), isFalse);
-      expect(judgeSpam(_facts(prize), tuning: const SpamTuning(off: {'prize'})).signs.map((s) => s.id), ['link']);
+      expect(_why(prize, prefs: {'rule_prize': 'off', 'level': 'strictest'}), 'a link');
     });
   });
 
   group('the person\'s own lists', () {
     test('always and never, by word or by sender; a number by its last ten digits; never wins', () {
       expect(_spam('Join our crypto pool', prefs: {'always_words': 'crypto pool'}), isTrue);
-      expect(judgeSpam(_facts('Join our crypto pool'), tuning: const SpamTuning(alwaysWords: ['crypto pool'])).why, 'says "crypto pool"');
-      expect(_spam('Hello', from: '+15550002222', prefs: {'always_senders': '(555) 000-2222'}), isTrue);
+      expect(_why('Join our crypto pool', prefs: {'always_words': 'crypto pool'}), 'says "crypto pool"');
+      expect(_why('Hello', from: '+15550002222', prefs: {'always_senders': '(555) 000-2222'}), 'a sender on your list');
       expect(_spam('Congratulations! You\'ve won. Claim now: http://prize.example', prefs: {'never_words': 'congratulations'}), isFalse);
       expect(_spam('Congratulations! You\'ve won. Claim now: http://prize.example', from: '+15550003333', prefs: {'never_senders': '5550003333'}), isFalse);
       expect(_spam('crypto pool', from: '+15550003333', prefs: {'always_words': 'crypto pool', 'never_senders': '+1 555 000 3333'}), isFalse);

@@ -2,7 +2,7 @@
 // ignore_for_file: type=lint
 part of '../uplink_core.dart';
 
-const _contract = 0x8ff0a9df;
+const _contract = 0x560933da;
 
 /// What goes to an inbox.
 typedef Boxed = ({
@@ -80,6 +80,33 @@ void _putInbox(Out o, Inbox v) {
   o.text(v.about);
 }
 
+/// A kind that is on.
+typedef KindChoice = ({
+  TextKind kind,
+  /// The person's own words for it, each as good as a sure sign.
+  List<String> words,
+});
+void _putKindChoice(Out o, KindChoice v) {
+  o.u8(v.kind.index);
+  o.list(v.words, (v) => o.text(v));
+}
+
+/// Which kinds texts are sorted into, and how readily.
+typedef KindChoices = ({
+  /// The kinds that are on.
+  List<KindChoice> on,
+  /// How many lesser signs do for a sure one; 0 where none do.
+  int lesser,
+  /// A text that looks like spam isn't a delivery, a bill or the like, so that "your parcel is held, pay the fee"
+  /// doesn't pass for one.
+  bool spamFirst,
+});
+void _putKindChoices(Out o, KindChoices v) {
+  o.list(v.on, (v) => _putKindChoice(o, v));
+  o.u32(v.lesser);
+  o.flag(v.spamFirst);
+}
+
 /// Which rows are found, and in what order.
 enum Matching { ranked, every, phrase, words, menu, choices, exact, chats }
 
@@ -153,6 +180,10 @@ typedef Restored = ({
   int length,
 });
 Restored _readRestored(In i) => (pages: i.bytes(), record: i.text(), length: i.i64());
+
+/// A sign that a chat with a stranger is a scam, those of the name first. What each is in words is the screens' to
+/// say (lib/inbox/scams.dart).
+enum ScamSign { telegram, hearts, dressed, romance, flirt, emoji, invest, support, money, job }
 
 /// Something `seal` sealed, with what opens it.
 typedef Sealed = ({
@@ -253,6 +284,59 @@ typedef SmallPicture = ({
   Uint8List png,
 });
 SmallPicture _readSmallPicture(In i) => (width: i.u32(), height: i.u32(), png: i.bytes());
+
+/// How strict the Spam filter is, and the person's own lists, which come before any sign.
+typedef SpamChoices = ({
+  /// The signs that aren't looked for.
+  List<SpamSign> off,
+  /// How many of the rest make a text spam.
+  int signs,
+  /// It takes one more where the text has a sign-in code: that often comes with a link and "act immediately".
+  bool spareCodes,
+  /// And one more from a short code: a company's, whose bills speak of paying and of links.
+  bool spareShortCodes,
+  /// A strong sign counts as two.
+  bool strongDouble,
+  List<String> alwaysWords,
+  List<String> neverWords,
+  /// Numbers, addresses or parts of names.
+  List<String> alwaysSenders,
+  List<String> neverSenders,
+});
+void _putSpamChoices(Out o, SpamChoices v) {
+  o.list(v.off, (v) => o.u8(v.index));
+  o.u32(v.signs);
+  o.flag(v.spareCodes);
+  o.flag(v.spareShortCodes);
+  o.flag(v.strongDouble);
+  o.list(v.alwaysWords, (v) => o.text(v));
+  o.list(v.neverWords, (v) => o.text(v));
+  o.list(v.alwaysSenders, (v) => o.text(v));
+  o.list(v.neverSenders, (v) => o.text(v));
+}
+
+/// A sign that a text is spam. What each is in words is the screens' to say (lib/plugins/spam.dart).
+enum SpamSign { link, email, prize, pressure, money, delivery, job, abroad, hidden, lonely, toll, replyy, shortlink, opener, brand }
+
+/// Whether a text is spam, and why.
+typedef SpamVerdict = ({
+  bool spam,
+  /// Those it shows. None were looked for where one of the person's lists decided.
+  List<SpamSign> signs,
+  /// How many it would take.
+  int needed,
+  /// The word on the person's list that made it spam.
+  String? word,
+  /// Its sender is on the person's list of spam.
+  bool sender,
+});
+SpamVerdict _readSpamVerdict(In i) => (spam: i.flag(), signs: i.list(() => SpamSign.values[i.u8()]), needed: i.u32(), word: i.maybe(() => i.text()), sender: i.flag());
+
+/// What a stranger likely is.
+enum StrangerGuess { spam, business, person }
+
+/// What a text from a stranger is about, in the order they are asked.
+enum TextKind { debt, political, sales, scams, reminders, food, deliveries, appointments, notices }
 
 /// What came of making a small picture.
 typedef Thumbnail = ({
@@ -402,27 +486,71 @@ List<TopicSection> topicSections({required TopicRules rules, required List<Topic
 /// Cuts each message into as few pieces as fit its room. One that fits, or says nothing, is one piece.
 List<List<RecapPiece>> recapPieces(List<RecapLine> lines) => _door.call(9, (o) => o.list(lines, (v) => _putRecapLine(o, v)), (i) => i.list(() => i.list(() => _readRecapPiece(i))));
 
+/// The sign-in code in a text, its digits alone: 4 to 8 of them, or 123-456, in 400 letters at most that speak of
+/// a code. What the Codes section, Android's "Copy 482913" and Ghost Keyboard all go by.
+String? signInCode(String text) => _door.call(10, (o) => o.text(text), (i) => i.maybe(() => i.text()));
+
+/// What a text from a stranger is about: the first of the kinds that are on to find itself in it.
+TextKind? textKind({required String text, required List<String> senders, required KindChoices choices}) => _door.call(11, (o) {
+      o.text(text);
+      o.list(senders, (v) => o.text(v));
+      _putKindChoices(o, choices);
+    }, (i) => i.maybe(() => TextKind.values[i.u8()]));
+
+/// Whether a text from a stranger is spam, and why.
+SpamVerdict judgeSpam({required String text, required List<String> senders, required SpamChoices choices}) => _door.call(12, (o) {
+      o.text(text);
+      o.list(senders, (v) => o.text(v));
+      _putSpamChoices(o, choices);
+    }, (i) => _readSpamVerdict(i));
+
+/// What a stranger likely is, by their number and their last words.
+StrangerGuess strangerGuess(String sender, String text) => _door.call(13, (o) {
+      o.text(sender);
+      o.text(text);
+    }, (i) => StrangerGuess.values[i.u8()]);
+
+/// The signs of a scam in a chat's name and what a stranger last wrote in it.
+List<ScamSign> scamSigns(String name, String text) => _door.call(14, (o) {
+      o.text(name);
+      o.text(text);
+    }, (i) => i.list(() => ScamSign.values[i.u8()]));
+
+/// Whether Android makes no notification for a text, because the list hides it. `choices` is what
+/// lib/plugins/notify_hush.dart wrote; with none written, or none that can be read, every text is told of.
+bool hushesText({required String choices, required int thread, required List<String> senders, required bool group, required bool stranger, required String text}) => _door.call(15, (o) {
+      o.text(choices);
+      o.i64(thread);
+      o.list(senders, (v) => o.text(v));
+      o.flag(group);
+      o.flag(stranger);
+      o.text(text);
+    }, (i) => i.flag());
+
+/// Gets the rules ready before the first text is asked about, so that a list about to be drawn doesn't wait.
+Future<void> readyTextRules() => _door.ask(16, (o) {}, (i) {});
+
 /// A PNG of `picture`, no more than 160 pixels either way and `most` bytes.
-Future<Thumbnail> thumbnail(Uint8List picture, int most) => _door.ask(10, (o) {
+Future<Thumbnail> thumbnail(Uint8List picture, int most) => _door.ask(17, (o) {
       o.bytes(picture);
       o.u32(most);
     }, (i) => _readThumbnail(i));
 
 /// The same of the picture in the file at `path`.
-Future<Thumbnail> fileThumbnail(String path, int most) => _door.ask(11, (o) {
+Future<Thumbnail> fileThumbnail(String path, int most) => _door.ask(18, (o) {
       o.text(path);
       o.u32(most);
     }, (i) => _readThumbnail(i));
 
 /// A profile picture of a square of pixels (RGBA), `side` each way. None where not even the sharp one fits.
-Future<ProfileSizes?> profileSizes(Uint8List rgba, int side) => _door.ask(12, (o) {
+Future<ProfileSizes?> profileSizes(Uint8List rgba, int side) => _door.ask(19, (o) {
       o.bytes(rgba);
       o.u32(side);
     }, (i) => i.maybe(() => _readProfileSizes(i)));
 
 /// Pixels (RGBA) as a JPEG of the first of `qualities` that takes no more than `most` bytes. None where none
 /// does.
-Future<Uint8List?> jpegWithin({required Uint8List rgba, required int width, required int height, required Uint8List qualities, required int most}) => _door.ask(13, (o) {
+Future<Uint8List?> jpegWithin({required Uint8List rgba, required int width, required int height, required Uint8List qualities, required int most}) => _door.ask(20, (o) {
       o.bytes(rgba);
       o.u32(width);
       o.u32(height);
@@ -431,7 +559,7 @@ Future<Uint8List?> jpegWithin({required Uint8List rgba, required int width, requ
     }, (i) => i.maybe(() => i.bytes()));
 
 /// Pixels (RGBA) as a JPEG with every pixel's colour kept.
-Future<Uint8List?> jpegWhole({required Uint8List rgba, required int width, required int height, required int quality}) => _door.ask(14, (o) {
+Future<Uint8List?> jpegWhole({required Uint8List rgba, required int width, required int height, required int quality}) => _door.ask(21, (o) {
       o.bytes(rgba);
       o.u32(width);
       o.u32(height);
@@ -440,7 +568,7 @@ Future<Uint8List?> jpegWhole({required Uint8List rgba, required int width, requi
 
 /// Cuts a drawing (RGBA pixels) out of its plain or checkered ground and gives it a white rim, as a PNG. None
 /// where it has no such ground: it can be seen through already, or its edges are part of it.
-Future<Uint8List?> stickerCutout({required Uint8List rgba, required int width, required int height}) => _door.ask(15, (o) {
+Future<Uint8List?> stickerCutout({required Uint8List rgba, required int width, required int height}) => _door.ask(22, (o) {
       o.bytes(rgba);
       o.u32(width);
       o.u32(height);
@@ -448,18 +576,18 @@ Future<Uint8List?> stickerCutout({required Uint8List rgba, required int width, r
 
 /// The picture at `path` as Claude takes one: as it is where that fits, else smaller, or a JPEG. None where it
 /// is no picture that can be opened here.
-Future<ReadyPicture?> assistantPicture(String path) => _door.ask(16, (o) => o.text(path), (i) => i.maybe(() => _readReadyPicture(i)));
+Future<ReadyPicture?> assistantPicture(String path) => _door.ask(23, (o) => o.text(path), (i) => i.maybe(() => _readReadyPicture(i)));
 
 /// Mixes voices into one, at `out`. Their files begin with `header` bytes that are no sound; what is written has
 /// none.
-Future<void> mixVoices({required List<VoiceTrack> voices, required int header, required String out}) => _door.ask(17, (o) {
+Future<void> mixVoices({required List<VoiceTrack> voices, required int header, required String out}) => _door.ask(24, (o) {
       o.list(voices, (v) => _putVoiceTrack(o, v));
       o.u32(header);
       o.text(out);
     }, (i) {});
 
 /// The waveform of the sound at `path`, past a `header` of so many bytes: the loudest of each `step` samples.
-Future<Waveform> waveform({required String path, required int header, required int step}) => _door.ask(18, (o) {
+Future<Waveform> waveform({required String path, required int header, required int step}) => _door.ask(25, (o) {
       o.text(path);
       o.u32(header);
       o.u32(step);
@@ -468,7 +596,7 @@ Future<Waveform> waveform({required String path, required int header, required i
 /// Makes a voice of the sound a device decoded to `raw` (`rate` samples a second for each of its `channels`, side
 /// by side): a WAV at `wav`, for a player, there only once all of it is on the disk. Until then it is
 /// `.part.wav`. Its waveform has a reading for each tenth of a second.
-Future<Waveform> voiceWav({required String raw, required int rate, required int channels, required String wav}) => _door.ask(19, (o) {
+Future<Waveform> voiceWav({required String raw, required int rate, required int channels, required String wav}) => _door.ask(26, (o) {
       o.text(raw);
       o.u32(rate);
       o.u32(channels);
@@ -476,21 +604,21 @@ Future<Waveform> voiceWav({required String raw, required int rate, required int 
     }, (i) => _readWaveform(i));
 
 /// Goes on from `after` with `bytes`, of a file that comes a piece at a time; its last piece ends it.
-Checksum checksumOf({Checksum? after, required Uint8List bytes, required bool last}) => _door.call(20, (o) {
+Checksum checksumOf({Checksum? after, required Uint8List bytes, required bool last}) => _door.call(27, (o) {
       o.maybe(after, (v) => _putChecksum(o, v));
       o.bytes(bytes);
       o.flag(last);
     }, (i) => _readChecksum(i));
 
 /// Bytes made smaller, as gzip has them.
-Uint8List gzip(Uint8List bytes) => _door.call(21, (o) => o.bytes(bytes), (i) => i.bytes());
+Uint8List gzip(Uint8List bytes) => _door.call(28, (o) => o.bytes(bytes), (i) => i.bytes());
 
 /// What `gzip` packed; none for what is not that, whole.
-Uint8List? gunzip(Uint8List packed) => _door.call(22, (o) => o.bytes(packed), (i) => i.maybe(() => i.bytes()));
+Uint8List? gunzip(Uint8List packed) => _door.call(29, (o) => o.bytes(packed), (i) => i.maybe(() => i.bytes()));
 
 /// Seals `count` chunks of the file at `path`, from `first` on, or as many as there are. None where it has
 /// become shorter than it was said to be.
-Future<SealedPiece?> sealPiece({required SealedFile file, required String path, required int first, required int count}) => _door.ask(23, (o) {
+Future<SealedPiece?> sealPiece({required SealedFile file, required String path, required int first, required int count}) => _door.ask(30, (o) {
       _putSealedFile(o, file);
       o.text(path);
       o.u32(first);
@@ -498,7 +626,7 @@ Future<SealedPiece?> sealPiece({required SealedFile file, required String path, 
     }, (i) => i.maybe(() => _readSealedPiece(i)));
 
 /// Seals the chunks in `plain`, which begins with the `first` and ends where one does.
-Future<Uint8List> sealChunks({required SealedFile file, required int first, required Uint8List plain}) => _door.ask(24, (o) {
+Future<Uint8List> sealChunks({required SealedFile file, required int first, required Uint8List plain}) => _door.ask(31, (o) {
       _putSealedFile(o, file);
       o.u32(first);
       o.bytes(plain);
@@ -506,7 +634,7 @@ Future<Uint8List> sealChunks({required SealedFile file, required int first, requ
 
 /// Opens the sealed chunks in `sealed`, which begins with the `first`. None where one was changed, moved, cut
 /// short or sealed with another key.
-Future<Uint8List?> openChunks({required SealedFile file, required int first, required Uint8List sealed}) => _door.ask(25, (o) {
+Future<Uint8List?> openChunks({required SealedFile file, required int first, required Uint8List sealed}) => _door.ask(32, (o) {
       _putSealedFile(o, file);
       o.u32(first);
       o.bytes(sealed);
@@ -515,57 +643,57 @@ Future<Uint8List?> openChunks({required SealedFile file, required int first, req
 /// Reads at most `most` bytes more of the file at `path` into its checksum, from where `after` left off (none
 /// at its start). A large file is asked for in parts, so that it can be told how far it is and never keeps a
 /// thread from the rest for long.
-Future<Checksum> checksum({required String path, Checksum? after, required int most}) => _door.ask(26, (o) {
+Future<Checksum> checksum({required String path, Checksum? after, required int most}) => _door.ask(33, (o) {
       o.text(path);
       o.maybe(after, (v) => _putChecksum(o, v));
       o.i64(most);
     }, (i) => _readChecksum(i));
 
 /// A new private key.
-Uint8List newKey() => _door.call(27, (o) {}, (i) => i.bytes());
+Uint8List newKey() => _door.call(34, (o) {}, (i) => i.bytes());
 
 /// Whether 32 bytes are a private key, as all but one in 2^32 are.
-bool keyFits(Uint8List own) => _door.call(28, (o) => o.bytes(own), (i) => i.flag());
+bool keyFits(Uint8List own) => _door.call(35, (o) => o.bytes(own), (i) => i.flag());
 
 /// The public key of a private one; none for 32 bytes that are no private key, as one in 2^32 is.
-Uint8List? publicKey(Uint8List own) => _door.call(29, (o) => o.bytes(own), (i) => i.maybe(() => i.bytes()));
+Uint8List? publicKey(Uint8List own) => _door.call(36, (o) => o.bytes(own), (i) => i.maybe(() => i.bytes()));
 
 /// The whole point a public key stands for: 4, then x and y, 65 bytes. None for one that is no public key.
-Uint8List? publicPoint(Uint8List key) => _door.call(30, (o) => o.bytes(key), (i) => i.maybe(() => i.bytes()));
+Uint8List? publicPoint(Uint8List key) => _door.call(37, (o) => o.bytes(key), (i) => i.maybe(() => i.bytes()));
 
 /// What the holders of two keys both arrive at: the x of one's private times the other's public. Never a key
 /// by itself, always through `hkdf` first. None for a peer that is no public key.
-Uint8List? agree(Uint8List own, Uint8List peer) => _door.call(31, (o) {
+Uint8List? agree(Uint8List own, Uint8List peer) => _door.call(38, (o) {
       o.bytes(own);
       o.bytes(peer);
     }, (i) => i.maybe(() => i.bytes()));
 
 /// The key two people share for their conversation, by the private key of one and the public key of the other.
 /// None for a peer that is no public key.
-Uint8List? conversationKey(Uint8List own, Uint8List peer) => _door.call(32, (o) {
+Uint8List? conversationKey(Uint8List own, Uint8List peer) => _door.call(39, (o) {
       o.bytes(own);
       o.bytes(peer);
     }, (i) => i.maybe(() => i.bytes()));
 
 /// A signature over `message`, the same each time.
-Uint8List? sign(Uint8List own, Uint8List message) => _door.call(33, (o) {
+Uint8List? sign(Uint8List own, Uint8List message) => _door.call(40, (o) {
       o.bytes(own);
       o.bytes(message);
     }, (i) => i.maybe(() => i.bytes()));
 
 /// Whether `signature` is over `message` by the holder of `by`: a public key, or the whole point of one.
-bool verify({required Uint8List by, required Uint8List message, required Uint8List signature}) => _door.call(34, (o) {
+bool verify({required Uint8List by, required Uint8List message, required Uint8List signature}) => _door.call(41, (o) {
       o.bytes(by);
       o.bytes(message);
       o.bytes(signature);
     }, (i) => i.flag());
 
 /// `verify`, for many.
-Future<List<bool>> verifyAll(List<Signed> signed) => _door.ask(35, (o) => o.list(signed, (v) => _putSigned(o, v)), (i) => i.list(() => i.flag()));
+Future<List<bool>> verifyAll(List<Signed> signed) => _door.ask(42, (o) => o.list(signed, (v) => _putSigned(o, v)), (i) => i.list(() => i.flag()));
 
 /// The key for what goes by a route between this device, whose private key is `own`, and each of `peers`, by
 /// their public keys. None for one that is no public key.
-Future<List<Uint8List?>> routeKeys(Uint8List own, List<Uint8List> peers) => _door.ask(36, (o) {
+Future<List<Uint8List?>> routeKeys(Uint8List own, List<Uint8List> peers) => _door.ask(43, (o) {
       o.bytes(own);
       o.list(peers, (v) => o.bytes(v));
     }, (i) => i.list(() => i.maybe(() => i.bytes())));
@@ -573,7 +701,7 @@ Future<List<Uint8List?>> routeKeys(Uint8List own, List<Uint8List> peers) => _doo
 /// `clear` from one name to another (16 bytes each), who share the key `pair`, for each of `readers`. It is
 /// post-quantum where all of them have an ML-KEM key here, `bound` in the way older builds can't read. None
 /// where a key is none.
-Uint8List? packetSeal({required Uint8List from, required Uint8List to, required Uint8List pair, required Uint8List clear, required List<Reader> readers, required bool bound}) => _door.call(37, (o) {
+Uint8List? packetSeal({required Uint8List from, required Uint8List to, required Uint8List pair, required Uint8List clear, required List<Reader> readers, required bool bound}) => _door.call(44, (o) {
       o.bytes(from);
       o.bytes(to);
       o.bytes(pair);
@@ -584,7 +712,7 @@ Uint8List? packetSeal({required Uint8List from, required Uint8List to, required 
 
 /// What was said in a packet, to the holder of the private key `own` and the seed of an ML-KEM key, which are
 /// those its entry for `device` names. None where anything does not fit.
-Uint8List? packetOpen({required Uint8List from, required Uint8List to, required Uint8List pair, required Uint8List packet, required Uint8List device, required Uint8List own, Uint8List? seed}) => _door.call(38, (o) {
+Uint8List? packetOpen({required Uint8List from, required Uint8List to, required Uint8List pair, required Uint8List packet, required Uint8List device, required Uint8List own, Uint8List? seed}) => _door.call(45, (o) {
       o.bytes(from);
       o.bytes(to);
       o.bytes(pair);
@@ -595,22 +723,22 @@ Uint8List? packetOpen({required Uint8List from, required Uint8List to, required 
     }, (i) => i.maybe(() => i.bytes()));
 
 /// A packet's outside; none for what is no packet, or of a scheme from after this build.
-Outside? packetOutside(Uint8List packet) => _door.call(39, (o) => o.bytes(packet), (i) => i.maybe(() => _readOutside(i)));
+Outside? packetOutside(Uint8List packet) => _door.call(46, (o) => o.bytes(packet), (i) => i.maybe(() => _readOutside(i)));
 
 /// SHA-256: 32 bytes.
-Uint8List sha256(Uint8List bytes) => _door.call(40, (o) => o.bytes(bytes), (i) => i.bytes());
+Uint8List sha256(Uint8List bytes) => _door.call(47, (o) => o.bytes(bytes), (i) => i.bytes());
 
 /// Keccak-256, as Ethereum has it: not the SHA-3 it became.
-Uint8List keccak256(Uint8List bytes) => _door.call(41, (o) => o.bytes(bytes), (i) => i.bytes());
+Uint8List keccak256(Uint8List bytes) => _door.call(48, (o) => o.bytes(bytes), (i) => i.bytes());
 
 /// HMAC-SHA256: 32 bytes.
-Uint8List hmac(Uint8List key, Uint8List bytes) => _door.call(42, (o) {
+Uint8List hmac(Uint8List key, Uint8List bytes) => _door.call(49, (o) {
       o.bytes(key);
       o.bytes(bytes);
     }, (i) => i.bytes());
 
 /// HKDF-SHA256 (RFC 5869): `length` bytes for one purpose, `info`, out of a secret that is no key yet.
-Uint8List hkdf({required Uint8List secret, required Uint8List salt, required Uint8List info, required int length}) => _door.call(43, (o) {
+Uint8List hkdf({required Uint8List secret, required Uint8List salt, required Uint8List info, required int length}) => _door.call(50, (o) {
       o.bytes(secret);
       o.bytes(salt);
       o.bytes(info);
@@ -618,18 +746,18 @@ Uint8List hkdf({required Uint8List secret, required Uint8List salt, required Uin
     }, (i) => i.bytes());
 
 /// Random bytes for a key, a name or a salt.
-Uint8List randomBytes(int count) => _door.call(44, (o) => o.u32(count), (i) => i.bytes());
+Uint8List randomBytes(int count) => _door.call(51, (o) => o.u32(count), (i) => i.bytes());
 
 /// `clear` sealed with AES-256-GCM and bound to some words, which have to be said again to open it: a nonce of
 /// 12 random bytes, what was sealed, and a tag of 16.
-Uint8List seal({required Uint8List key, required Uint8List bound, required Uint8List clear}) => _door.call(45, (o) {
+Uint8List seal({required Uint8List key, required Uint8List bound, required Uint8List clear}) => _door.call(52, (o) {
       o.bytes(key);
       o.bytes(bound);
       o.bytes(clear);
     }, (i) => i.bytes());
 
 /// What `seal` sealed; none where any of it is not what it was sealed with.
-Uint8List? unseal({required Uint8List key, required Uint8List bound, required Uint8List sealed}) => _door.call(46, (o) {
+Uint8List? unseal({required Uint8List key, required Uint8List bound, required Uint8List sealed}) => _door.call(53, (o) {
       o.bytes(key);
       o.bytes(bound);
       o.bytes(sealed);
@@ -637,14 +765,14 @@ Uint8List? unseal({required Uint8List key, required Uint8List bound, required Ui
 
 /// `seal` for the two ends that count a nonce of their own and so need not send it. It must never be the same
 /// twice for one key.
-Uint8List sealAt({required Uint8List key, required Uint8List nonce, required Uint8List bound, required Uint8List clear}) => _door.call(47, (o) {
+Uint8List sealAt({required Uint8List key, required Uint8List nonce, required Uint8List bound, required Uint8List clear}) => _door.call(54, (o) {
       o.bytes(key);
       o.bytes(nonce);
       o.bytes(bound);
       o.bytes(clear);
     }, (i) => i.bytes());
 
-Uint8List? unsealAt({required Uint8List key, required Uint8List nonce, required Uint8List bound, required Uint8List sealed}) => _door.call(48, (o) {
+Uint8List? unsealAt({required Uint8List key, required Uint8List nonce, required Uint8List bound, required Uint8List sealed}) => _door.call(55, (o) {
       o.bytes(key);
       o.bytes(nonce);
       o.bytes(bound);
@@ -652,14 +780,14 @@ Uint8List? unsealAt({required Uint8List key, required Uint8List nonce, required 
     }, (i) => i.maybe(() => i.bytes()));
 
 /// `seal_at`, with ChaCha20-Poly1305 (RFC 8439).
-Uint8List chachaSeal({required Uint8List key, required Uint8List nonce, required Uint8List bound, required Uint8List clear}) => _door.call(49, (o) {
+Uint8List chachaSeal({required Uint8List key, required Uint8List nonce, required Uint8List bound, required Uint8List clear}) => _door.call(56, (o) {
       o.bytes(key);
       o.bytes(nonce);
       o.bytes(bound);
       o.bytes(clear);
     }, (i) => i.bytes());
 
-Uint8List? chachaUnseal({required Uint8List key, required Uint8List nonce, required Uint8List bound, required Uint8List sealed}) => _door.call(50, (o) {
+Uint8List? chachaUnseal({required Uint8List key, required Uint8List nonce, required Uint8List bound, required Uint8List sealed}) => _door.call(57, (o) {
       o.bytes(key);
       o.bytes(nonce);
       o.bytes(bound);
@@ -667,26 +795,26 @@ Uint8List? chachaUnseal({required Uint8List key, required Uint8List nonce, requi
     }, (i) => i.maybe(() => i.bytes()));
 
 /// `sha256`, for what is large.
-Future<Uint8List> sha256Large(Uint8List bytes) => _door.ask(51, (o) => o.bytes(bytes), (i) => i.bytes());
+Future<Uint8List> sha256Large(Uint8List bytes) => _door.ask(58, (o) => o.bytes(bytes), (i) => i.bytes());
 
 /// `unseal`, for many; none for one there is none of, too.
-Future<List<Uint8List?>> unsealAll(List<Sealed?> all) => _door.ask(52, (o) => o.list(all, (v) => o.maybe(v, (v) => _putSealed(o, v))), (i) => i.list(() => i.maybe(() => i.bytes())));
+Future<List<Uint8List?>> unsealAll(List<Sealed?> all) => _door.ask(59, (o) => o.list(all, (v) => o.maybe(v, (v) => _putSealed(o, v))), (i) => i.list(() => i.maybe(() => i.bytes())));
 
 /// The seed of an account's recovery words, written with one space between them (BIP-39): 64 bytes.
-Uint8List wordsSeed(String words, String passphrase) => _door.call(53, (o) {
+Uint8List wordsSeed(String words, String passphrase) => _door.call(60, (o) {
       o.text(words);
       o.text(passphrase);
     }, (i) => i.bytes());
 
 /// PBKDF2 with HMAC-SHA256: a key of 32 bytes.
-Future<Uint8List> pbkdf2({required Uint8List words, required Uint8List salt, required int rounds}) => _door.ask(54, (o) {
+Future<Uint8List> pbkdf2({required Uint8List words, required Uint8List salt, required int rounds}) => _door.ask(61, (o) {
       o.bytes(words);
       o.bytes(salt);
       o.u32(rounds);
     }, (i) => i.bytes());
 
 /// Argon2id (RFC 9106): a key of 32 bytes, in `memory` KiB gone over `passes` times.
-Future<Uint8List> argon2id({required Uint8List password, required Uint8List salt, required int memory, required int passes, required int lanes}) => _door.ask(55, (o) {
+Future<Uint8List> argon2id({required Uint8List password, required Uint8List salt, required int memory, required int passes, required int lanes}) => _door.ask(62, (o) {
       o.bytes(password);
       o.bytes(salt);
       o.u32(memory);
@@ -695,7 +823,7 @@ Future<Uint8List> argon2id({required Uint8List password, required Uint8List salt
     }, (i) => i.bytes());
 
 /// scrypt (RFC 7914) in blocks of 8: a key of 32 bytes, at a cost of 2 to the `cost`.
-Future<Uint8List> scrypt({required Uint8List password, required Uint8List salt, required int cost}) => _door.ask(56, (o) {
+Future<Uint8List> scrypt({required Uint8List password, required Uint8List salt, required int cost}) => _door.ask(63, (o) {
       o.bytes(password);
       o.bytes(salt);
       o.u8(cost);
@@ -703,51 +831,51 @@ Future<Uint8List> scrypt({required Uint8List password, required Uint8List salt, 
 
 /// The private key at the end of `path` from a seed (BIP-32). None where a step comes to no key, as one in
 /// 2^127 does.
-Uint8List? chainKey(Uint8List seed, List<int> path) => _door.call(57, (o) {
+Uint8List? chainKey(Uint8List seed, List<int> path) => _door.call(64, (o) {
       o.bytes(seed);
       o.u32s(path);
     }, (i) => i.maybe(() => i.bytes()));
 
 /// The public key of a private one.
-Uint8List? chainPublic(Uint8List own) => _door.call(58, (o) => o.bytes(own), (i) => i.maybe(() => i.bytes()));
+Uint8List? chainPublic(Uint8List own) => _door.call(65, (o) => o.bytes(own), (i) => i.maybe(() => i.bytes()));
 
 /// A signature over `hash`, the same each time, with the lower s of the two there are, as chains ask.
-Uint8List? chainSign(Uint8List own, Uint8List hash) => _door.call(59, (o) {
+Uint8List? chainSign(Uint8List own, Uint8List hash) => _door.call(66, (o) {
       o.bytes(own);
       o.bytes(hash);
     }, (i) => i.maybe(() => i.bytes()));
 
 /// Whose signature over `hash` it is: their public key. The last byte may be 0 or 1 too.
-Uint8List? chainSigner(Uint8List hash, Uint8List signature) => _door.call(60, (o) {
+Uint8List? chainSigner(Uint8List hash, Uint8List signature) => _door.call(67, (o) {
       o.bytes(hash);
       o.bytes(signature);
     }, (i) => i.maybe(() => i.bytes()));
 
 /// The public key of a private one, by its seed: 1,184 bytes.
-Uint8List kemPublic(Uint8List seed) => _door.call(61, (o) => o.bytes(seed), (i) => i.bytes());
+Uint8List kemPublic(Uint8List seed) => _door.call(68, (o) => o.bytes(seed), (i) => i.bytes());
 
 /// Whether it is a public key: of the right length, and each number in it below the most there is.
-bool kemFits(Uint8List key) => _door.call(62, (o) => o.bytes(key), (i) => i.flag());
+bool kemFits(Uint8List key) => _door.call(69, (o) => o.bytes(key), (i) => i.flag());
 
 /// A new secret for the holder of `key`. None for what is no such key.
-Wrapped? kemWrap(Uint8List key) => _door.call(63, (o) => o.bytes(key), (i) => i.maybe(() => _readWrapped(i)));
+Wrapped? kemWrap(Uint8List key) => _door.call(70, (o) => o.bytes(key), (i) => i.maybe(() => _readWrapped(i)));
 
 /// The secret `sent` tells of. One that was changed on the way comes to another secret, and nothing says so.
 /// None for what is not as long as one.
-Uint8List? kemUnwrap(Uint8List seed, Uint8List sent) => _door.call(64, (o) {
+Uint8List? kemUnwrap(Uint8List seed, Uint8List sent) => _door.call(71, (o) {
       o.bytes(seed);
       o.bytes(sent);
     }, (i) => i.maybe(() => i.bytes()));
 
 /// `key` for one inbox, from someone who has `circle` too. None where a key of the inbox's is none.
-Boxed? boxFor({required Uint8List circle, required Uint8List key, required Inbox inbox}) => _door.call(65, (o) {
+Boxed? boxFor({required Uint8List circle, required Uint8List key, required Inbox inbox}) => _door.call(72, (o) {
       o.bytes(circle);
       o.bytes(key);
       _putInbox(o, inbox);
     }, (i) => i.maybe(() => _readBoxed(i)));
 
 /// What is in a box, to the holder of the inbox's private key `own` and the seed of its ML-KEM key.
-Uint8List? unbox({required Uint8List circle, required String about, required Uint8List own, Uint8List? seed, required Uint8List once, Uint8List? sent, required Uint8List sealed}) => _door.call(66, (o) {
+Uint8List? unbox({required Uint8List circle, required String about, required Uint8List own, Uint8List? seed, required Uint8List once, Uint8List? sent, required Uint8List sealed}) => _door.call(73, (o) {
       o.bytes(circle);
       o.text(about);
       o.bytes(own);
@@ -758,7 +886,7 @@ Uint8List? unbox({required Uint8List circle, required String about, required Uin
     }, (i) => i.maybe(() => i.bytes()));
 
 /// `box_for`, for each of many.
-Future<List<Boxed?>> boxAll({required Uint8List circle, required Uint8List key, required List<Inbox> inboxes}) => _door.ask(67, (o) {
+Future<List<Boxed?>> boxAll({required Uint8List circle, required Uint8List key, required List<Inbox> inboxes}) => _door.ask(74, (o) {
       o.bytes(circle);
       o.bytes(key);
       o.list(inboxes, (v) => _putInbox(o, v));
@@ -766,11 +894,11 @@ Future<List<Boxed?>> boxAll({required Uint8List circle, required Uint8List key, 
 
 /// Writes to a new file at `out` the pieces of `map` that are in the packages at `bases`. Says of each piece
 /// whether it is there: 1, or 0.
-Future<Uint8List> stageUpdate({required Uint8List map, required String out, required List<String> bases}) => _door.ask(68, (o) {
+Future<Uint8List> stageUpdate({required Uint8List map, required String out, required List<String> bases}) => _door.ask(75, (o) {
       o.bytes(map);
       o.text(out);
       o.list(bases, (v) => o.text(v));
     }, (i) => i.bytes());
 
 /// The map of the package at `path`, as a release publishes it.
-Future<Uint8List> updateMap(String path) => _door.ask(69, (o) => o.text(path), (i) => i.bytes());
+Future<Uint8List> updateMap(String path) => _door.ask(76, (o) => o.text(path), (i) => i.bytes());

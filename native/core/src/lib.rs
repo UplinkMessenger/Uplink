@@ -16,6 +16,7 @@ mod history;
 mod pictures;
 mod recording;
 pub mod search;
+mod strangers;
 mod text;
 pub mod update;
 
@@ -27,6 +28,7 @@ static PARTS: &[&[&[calls::Call]]] = &[
     history::RESTORE,
     text::TOPICS,
     text::RECAP,
+    strangers::CALLS,
     pictures::THUMBNAIL,
     pictures::ENCODED,
     pictures::STICKER,

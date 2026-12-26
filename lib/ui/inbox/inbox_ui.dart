@@ -29,6 +29,7 @@ import '../../app_state.dart';
 import '../../chat/reaction_usage.dart';
 import '../../chat/reactions.dart' show bareEmoji;
 import '../../art/app_icon.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_plugin_sdk/plugin_icon.dart';
 import '../../appearance/backgrounds.dart';
 import '../../inbox/bluesky.dart';
@@ -52,7 +53,6 @@ import '../../me/me.dart' as me;
 import '../../me/me.dart' show Me;
 import '../../chat/mentions.dart' show Mention, MentionPerson, MentionQuery, matchMentions;
 import '../../sms.dart';
-import '../../plugins/codes.dart' show signInCode;
 import '../chat/link_cards.dart';
 import '../assistant/claude_ui.dart' show ClaudeFace;
 import '../assistant/assistant_tasks.dart';
@@ -190,7 +190,7 @@ class InboxChatRow extends StatelessWidget {
 
 /// The sign-in code [chat]'s last message is, where it is from the network's own account or a bot (Telegram's codes
 /// come from 777000): it goes to the Codes tab with texted codes (lib/plugins/codes.dart's rules).
-String? inboxCode(InboxChat chat) => chat.service && !chat.lastFromMe ? signInCode(chat.snippet) : null;
+String? inboxCode(InboxChat chat) => chat.service && !chat.lastFromMe ? core.signInCode(chat.snippet) : null;
 
 /// A chat slid all the way: deleted on its network once asked. A group is left as it goes.
 void confirmInboxDelete(BuildContext context, InboxNetwork network, InboxChat chat, {bool slid = false}) {

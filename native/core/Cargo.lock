@@ -1409,6 +1409,7 @@ dependencies = [
  "memchr",
  "p256",
  "pbkdf2",
+ "regex-automata",
  "scrypt",
  "serde",
  "serde_json",

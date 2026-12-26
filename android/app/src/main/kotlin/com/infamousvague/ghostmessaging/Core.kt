@@ -17,27 +17,58 @@ object Core {
     /** What the core's call [name] answers to [request]; null where it has none of that name. */
     private external fun call(name: String, request: ByteArray): ByteArray?
 
+    /** What is written of a call's request, one after the other. */
+    private class Request {
+        val written = ByteArrayOutputStream()
+        fun flag(v: Boolean) = written.write(if (v) 1 else 0)
+        fun u32(v: Int) = written.write(ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(v).array())
+        fun i64(v: Long) = written.write(ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putLong(v).array())
+        fun bytes(v: ByteArray) {
+            u32(v.size)
+            written.write(v)
+        }
+        fun text(v: String) = bytes(v.toByteArray())
+        fun texts(v: List<String>) {
+            u32(v.size)
+            v.forEach(::text)
+        }
+    }
+
+    /** The answer to the call [name], once [write] has written what it asks. */
+    private fun ask(name: String, write: Request.() -> Unit): ByteBuffer {
+        val said = ByteBuffer.wrap(checkNotNull(call(name, Request().apply(write).written.toByteArray()))).order(ByteOrder.LITTLE_ENDIAN)
+        val outcome = said.int
+        said.int // The number of a call that is answered later, which none of these is.
+        check(outcome == 0) { "The core could not: ${String(said.bytes())}" }
+        return said
+    }
+
+    private fun ByteBuffer.flag() = get() != 0.toByte()
+    private fun ByteBuffer.bytes() = ByteArray(int).also { get(it) }
+
     /**
      * Writes to a new file [out] the pieces of [map] that are in the packages [bases]. Says of each piece whether it is
      * there: 1, or 0.
      */
-    fun stageUpdate(map: ByteArray, out: File, bases: List<File>): ByteArray {
-        val request = ByteArrayOutputStream()
-        fun number(n: Int) = request.write(ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(n).array())
-        fun bytes(b: ByteArray) {
-            number(b.size)
-            request.write(b)
-        }
+    fun stageUpdate(map: ByteArray, out: File, bases: List<File>): ByteArray = ask("stage_update") {
         bytes(map)
-        bytes(out.absolutePath.toByteArray())
-        number(bases.size)
-        bases.forEach { bytes(it.absolutePath.toByteArray()) }
+        text(out.absolutePath)
+        texts(bases.map { it.absolutePath })
+    }.bytes()
 
-        val said = ByteBuffer.wrap(checkNotNull(call("stage_update", request.toByteArray()))).order(ByteOrder.LITTLE_ENDIAN)
-        val outcome = said.int
-        said.int // The number of a call that is answered later, which this one was not.
-        val value = ByteArray(said.int).also { said.get(it) }
-        check(outcome == 0) { "The core could not: ${String(value)}" }
-        return value
-    }
+    /** The sign-in code in [text], its digits alone; null where it has none. */
+    fun signInCode(text: String): String? = ask("sign_in_code") { text(text) }.run { if (flag()) String(bytes()) else null }
+
+    /**
+     * Whether the list hides the text [text] arriving in [thread] (from [senders], none of them a contact where
+     * [stranger]), so that no notification is made for it. [choices] is what lib/plugins/notify_hush.dart wrote.
+     */
+    fun hushesText(choices: String, thread: Long, senders: List<String>, group: Boolean, stranger: Boolean, text: String): Boolean = ask("hushes_text") {
+        text(choices)
+        i64(thread)
+        texts(senders)
+        flag(group)
+        flag(stranger)
+        text(text)
+    }.flag()
 }

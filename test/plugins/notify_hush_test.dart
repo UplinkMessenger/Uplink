@@ -1,22 +1,16 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/plugins/notify_hush.dart';
 import 'package:ghost_messaging/plugins/plugin.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
-/// The rules the phone's side reads to keep a hidden kind's texts from notifying (lib/plugins/notify_hush.dart; GMFB-18,
-/// Matt, Android 0.12.3: "If we dont have a specific kind of message enabled like political messages we shouldn't get
-/// notified via sms for those messages").
-///
-/// test/notify_hush_vectors.json holds the rules written out for a few sets of choices, and texts with what the list
-/// does with each (hidden or not); android/.../NotifyHushTest.kt reads the same file for NotifyHush.hushes. Run with
-/// UPDATE_HUSH_VECTORS=1 to write it again after a kind's or a spam sign's patterns change.
+/// What Android is told of the person's choices, to keep a hidden kind's texts from notifying (lib/plugins/notify_hush.dart;
+/// GMFB-18, Matt, Android 0.12.3: "If we dont have a specific kind of message enabled like political messages we shouldn't
+/// get notified via sms for those messages"): and that the core, asked with it, hides what the list hides.
 
-const _vectors = 'test/notify_hush_vectors.json';
-
-/// The sets of choices the file holds.
+/// Sets of choices.
 const _scenarios = <String, Map<String, String>>{
   'as the app ships': {},
   'political shown, sales off, strict, words of their own, filed by hand': {
@@ -61,10 +55,9 @@ const _texts = <Map<String, Object>>[
   {'text': 'Your package is out for delivery', 'thread': 44},
 ];
 
-/// What the list does with [c] under [store]: whether it lands in a kind the filter hides.
-bool _hiddenByList(PluginRegistry registry, PluginStore store, Map<String, Object> c) {
+MessageFacts _facts(Map<String, Object> c) {
   final group = c['group'] == true;
-  final facts = MessageFacts(
+  return MessageFacts(
     thread: (c['thread'] as int?) ?? 7,
     senders: (c['senders'] as List<String>?) ?? (group ? const ['+15559870001', '+15559870002'] : const ['+15559870001']),
     text: c['text']! as String,
@@ -72,36 +65,16 @@ bool _hiddenByList(PluginRegistry registry, PluginStore store, Map<String, Objec
     group: group,
     outgoing: false,
   );
+}
+
+/// Whether the list puts [facts] in a kind the filter hides.
+bool _hiddenByList(PluginRegistry registry, PluginStore store, MessageFacts facts) {
   final s = registry.sectionOf(facts, registry.classify(facts, store), store);
   return s != null && s.section.filter && !NotifyHush.shown(s, store);
 }
 
-Map<String, Object?> _build() {
-  final out = <Map<String, Object?>>[];
-  for (final e in _scenarios.entries) {
-    final registry = PluginRegistry(shippedPlugins);
-    final store = MemoryStore(e.value);
-    out.add({
-      'name': e.key,
-      'rules': jsonEncode(NotifyHush.export(registry, store)),
-      'cases': [
-        for (final c in _texts)
-          {
-            'text': c['text'],
-            'senders': (c['senders'] as List<String>?) ?? (c['group'] == true ? const ['+15559870001', '+15559870002'] : const ['+15559870001']),
-            'group': c['group'] == true,
-            'stranger': c['contact'] != true,
-            'thread': (c['thread'] as int?) ?? 7,
-            'hush': _hiddenByList(registry, store, c),
-          },
-      ],
-    });
-  }
-  return {'scenarios': out};
-}
-
 void main() {
-  test('the rules written out: the kinds that are on, which are hidden, Spam, and the filings', () {
+  test('the choices written out: the kinds that are on, which are hidden, Spam, and the filings', () {
     final registry = PluginRegistry(shippedPlugins);
     final ships = NotifyHush.export(registry, MemoryStore());
     final kinds = ships['kinds']! as Map<String, Object?>;
@@ -118,7 +91,7 @@ void main() {
     expect(chosenList.any((k) => k['id'] == 'sales'), isFalse, reason: 'a kind switched off sorts nothing');
     expect(chosenList.firstWhere((k) => k['id'] == 'political')['hide'], isFalse);
     expect(chosenList.firstWhere((k) => k['id'] == 'deliveries')['hide'], isTrue);
-    expect(chosenList.firstWhere((k) => k['id'] == 'debt')['words'], [RegExp.escape('acme recovery'), RegExp.escape('balance owed')]);
+    expect(chosenList.firstWhere((k) => k['id'] == 'debt')['words'], ['acme recovery', 'balance owed']);
     expect(chosenKinds['weakNeeded'], 1);
     // "Not political" (the main list) lets it through; Spam and debt are hidden; political is shown here.
     expect(chosen['filed'], {'41': false, '42': true, '43': false, '44': true});
@@ -128,18 +101,20 @@ void main() {
     expect((off['spam']! as Map)['base'], 1);
   });
 
-  test('the file the phone\'s side is held to says what the list does', () {
-    final built = _build();
-    final file = File(_vectors);
-    if (Platform.environment['UPDATE_HUSH_VECTORS'] == '1' || !file.existsSync()) {
-      file.writeAsStringSync('${const JsonEncoder.withIndent('  ').convert(built)}\n');
-    }
-    final kept = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
-    expect(kept, jsonDecode(jsonEncode(built)), reason: 'run with UPDATE_HUSH_VECTORS=1 to write $_vectors again');
-    // Each set of choices hides some texts and lets others through, so the file can catch the two sides disagreeing.
-    for (final s in built['scenarios']! as List) {
-      final hush = [for (final c in (s as Map)['cases'] as List) (c as Map)['hush']];
-      expect(hush, containsAll([true, false]), reason: s['name'] as String);
+  test('no notification is made for what the list hides, and one is for the rest', () {
+    for (final e in _scenarios.entries) {
+      final registry = PluginRegistry(shippedPlugins);
+      final store = MemoryStore(e.value);
+      final choices = jsonEncode(NotifyHush.export(registry, store));
+      final hidden = <bool>{};
+      for (final c in _texts) {
+        final facts = _facts(c);
+        final hides = _hiddenByList(registry, store, facts);
+        final hushes = core.hushesText(choices: choices, thread: facts.thread, senders: facts.senders, group: facts.group, stranger: !facts.contact, text: facts.text);
+        expect(hushes, hides, reason: '${e.key}: $c');
+        hidden.add(hides);
+      }
+      expect(hidden, {true, false}, reason: e.key);
     }
   });
 }

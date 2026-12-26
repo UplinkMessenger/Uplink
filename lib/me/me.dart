@@ -13,6 +13,7 @@ import 'own_links.dart';
 import 'picture_make.dart';
 import 'pictures.dart';
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_crypto/account_crypto.dart' show AccountCrypto;
 import '../app_state.dart';
 import '../invites/invite_seal.dart' show WaitingInvite;
@@ -27,7 +28,6 @@ import 'name_chain.dart';
 import '../net/hub_carrier.dart';
 import '../net/net.dart';
 import '../net/official_relays.dart';
-import '../plugins/codes.dart' show signInCode;
 import '../plugins/plugin_sync.dart';
 import '../sms.dart' show Sms;
 import '../analytics/analytics.dart';
@@ -146,7 +146,7 @@ String showNumber(String number) =>
 /// once that is changed, Ghost Messaging until then and from a relay someone else runs. Either is ours.
 String? ownCodeIn(String text) {
   final words = text.toLowerCase();
-  return words.contains('uplink') || words.contains('ghost') ? signInCode(text) : null;
+  return words.contains('uplink') || words.contains('ghost') ? core.signInCode(text) : null;
 }
 
 /// What a handle is kept and watched by on the server: a hash, so its lists name nobody (the server's

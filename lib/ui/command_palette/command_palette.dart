@@ -58,7 +58,6 @@ import '../../market/listing_plugin.dart' show ListingPlugin;
 import '../../market/market_state.dart' show MarketState;
 import '../../net/net.dart' show Net;
 import '../../net/tunnel/tunnel.dart';
-import '../../plugins/codes.dart' show signInCode;
 import '../../plugins/pack/format.dart' show packMayHoldCode;
 import '../../plugins/registry.dart' show PluginRegistry;
 import '../../sms.dart';

@@ -10,23 +10,14 @@ library;
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
 import '../art/app_icon.dart';
 import '../kit/settings_type.dart';
 import '../sms.dart';
 import '../ui/common/common.dart';
-import 'spam.dart';
 import '../kit/semantic_colors.dart';
-
-/// What a stranger likely is: `spam`, `business` or `person`.
-String strangerGuess(String address, String words) {
-  if (judgeSpam(MessageFacts(thread: 0, senders: [address], text: words, contact: false)).spam) return 'spam';
-  final digits = address.replaceAll(RegExp(r'\D'), '');
-  if (address.contains('@') || (digits.isNotEmpty && digits.length <= 6)) return 'business';
-  if (RegExp(r'(?<![a-z])(?:reply stop|txt stop|text stop|opt[ -]out|unsubscribe|msg&data|msg & data|your order|your account|appointment|customer|we\x27re|our team|llc|inc\.?)(?![a-z])', caseSensitive: false).hasMatch(words)) return 'business';
-  return 'person';
-}
 
 class StrangersPlugin extends UplinkPlugin {
   const StrangersPlugin()
@@ -64,7 +55,7 @@ class StrangersPlugin extends UplinkPlugin {
           if (place.contact || place.group || Sms.remote || place.senders.isEmpty) return const [];
           if (prefs.flag('away_${place.thread}', fallback: false)) return const [];
           final words = place.lastIn ?? place.lastOut ?? '';
-          return [StrangerLine(address: place.senders.first, guess: strangerGuess(place.senders.first, words), away: () => prefs.setFlag('away_${place.thread}', true))];
+          return [StrangerLine(address: place.senders.first, guess: core.strangerGuess(place.senders.first, words), away: () => prefs.setFlag('away_${place.thread}', true))];
         }),
       ];
 
@@ -83,16 +74,16 @@ class StrangersPlugin extends UplinkPlugin {
 class StrangerLine extends StatelessWidget {
   const StrangerLine({super.key, required this.address, required this.guess, required this.away});
   final String address;
-  final String guess;
+  final core.StrangerGuess guess;
   final VoidCallback away;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     final (icon, words) = switch (guess) {
-      'spam' => (Lucide.triangleAlert, 'Not in your contacts · likely spam'),
-      'business' => (LucideMore.receipt, 'Not in your contacts · looks like a business'),
-      _ => (Lucide.userRound, 'Not in your contacts · could be someone you know'),
+      .spam => (Lucide.triangleAlert, 'Not in your contacts · likely spam'),
+      .business => (LucideMore.receipt, 'Not in your contacts · looks like a business'),
+      .person => (Lucide.userRound, 'Not in your contacts · could be someone you know'),
     };
     Widget button(String label, VoidCallback onPress, {bool danger = false}) => GlacierPressable(
           onPressed: onPress,
@@ -107,7 +98,7 @@ class StrangerLine extends StatelessWidget {
         padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2), t.space(1), t.space(2)),
         decoration: BoxDecoration(color: t.color('app-paper-2'), borderRadius: BorderRadius.circular(t.radius('lg')), border: Border.all(color: t.color('app-rule'))),
         child: Row(children: [
-          AppIcon(icon, size: 16, strokeWidth: 2.2, wash: false, color: guess == 'spam' ? t.danger : t.color('app-ink-2')),
+          AppIcon(icon, size: 16, strokeWidth: 2.2, wash: false, color: guess == .spam ? t.danger : t.color('app-ink-2')),
           SizedBox(width: t.space(2)),
           Expanded(child: Text(words, maxLines: 2, style: pageText(t, t.fontSize('xs'), weight: 'medium', color: t.color('app-ink-2')))),
           button('Save', () async {

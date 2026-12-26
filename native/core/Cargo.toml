@@ -33,6 +33,7 @@ libcrux-ml-kem = { version = "=0.0.12", default-features = false, features = ["m
 memchr = "2"
 p256 = { version = "=0.14.0", default-features = false, features = ["ecdh", "ecdsa"] }
 pbkdf2 = { version = "=0.13.0", default-features = false, features = ["hmac"] }
+regex-automata = { version = "0.4", default-features = false, features = ["hybrid", "std", "syntax"] }
 scrypt = { version = "=0.12.0", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }

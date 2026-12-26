@@ -274,7 +274,18 @@ The smallest door that can carry a real screen: `turn` with lanes, parcels with 
 
 Only rules whose old copy goes in the same change: what a text means, sign-in codes, spam, kinds and hushing, which end Kotlin twins; scams; signed requests; home records. Space and circle rules wait for stage 6 and the relay's messages for stage 5, because Dart would go on needing them until then.
 
-Rust's `regex` cannot look behind or ahead, and about 250 patterns do. They are written another way or run on `fancy-regex`, and held to the old answers on recorded texts.
+**The first of them is in this branch:** what a text from a stranger is, for the list's filters, scams on the linked networks and Android's notifications. 699 lines of Dart and 202 of Kotlin went and 233 came back, for 1,018 of Rust with its tests. The gain is one answer in place of two that could differ, and a list that sorts at once:
+
+| One text, on a Mac | Dart | Rust |
+| --- | ---: | ---: |
+| Its kind, spam and scams | 116 to 140 µs | 1.0 to 2.4 µs |
+| Each of the first 64 after a start | | 13 to 16 µs |
+| Making the rules ready, once, on another thread | | 3.4 to 3.9 ms |
+
+- **Held by** 18,115 texts answered by the old Dart first. What differs was meant: a phrase no longer counts in the middle of another word, a curly apostrophe is an apostrophe, `µg` is no hidden letter, and an emoji in a gap is one letter.
+- **Costs** 0.5 MB in the library.
+
+About 250 patterns look behind or ahead, which Rust's engines do not. All those edges were the edge of a word. So the text is read once into plain letters, and every pattern is tried together wherever a word may begin. One automaton let loose over the whole text was no quicker than Dart: 500 µs and more, because on texts that differ it never sees the same state twice. That is worth knowing before the next rules with many patterns.
 
 ### Stage 4. Friends' messages and the database
 

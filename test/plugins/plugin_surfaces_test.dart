@@ -20,6 +20,7 @@ import 'package:ghost_messaging/ui/circles/circle_face.dart';
 import 'package:ghost_messaging/ui/inbox/discord_cloner_screen.dart';
 import 'package:ghost_messaging/ui/plugins_page/catalog_art.dart';
 import 'package:ghost_messaging/ui/calls/voice_changer_ui.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import '../support/list_harness.dart';
 
 Future<void> _show(WidgetTester tester, Widget child) async {
@@ -60,7 +61,7 @@ void main() {
       Column(
         children: [
           for (final unread in [0, 3]) MarkAllRead(unread: unread, onPress: () => actions.add('$unread')),
-          StrangerLine(address: '5550123', guess: 'business', away: () => actions.add('dismiss')),
+          StrangerLine(address: '5550123', guess: core.StrangerGuess.business, away: () => actions.add('dismiss')),
           GoWord('Continue', onPress: () => actions.add('continue')),
         ],
       ),

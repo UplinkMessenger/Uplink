@@ -1,14 +1,14 @@
 /// Codes: sign-in codes in a section of their own.
 ///
-/// A text is a code where the notification's "Copy 482913" button would say it is: [signInCode] is that finder
-/// (android/.../Notifier.kt, `otp`) written again here with the same two rules, so the list, the notification and
-/// what Ghost Keyboard is offered agree on what a code is. A conversation whose newest text is a code, from one
+/// A text is a code where the core finds one in it (native/core/src/strangers/codes.rs), for the list, the
+/// notification's "Copy 482913" button and what Ghost Keyboard is offered alike. A conversation whose newest text is a code, from one
 /// number that is not in the phone's contacts, leaves the main list for the Codes section: the newest first, the
 /// code drawn large, and a tap (or the button at the row's end) copies it. A contact's "the door code is 4417"
 /// stays where it is; its long press can move it. Nothing leaves the phone, and nothing is kept: the code is read
 /// off the conversation's last words each time.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
 import '../art/app_icon.dart';
@@ -16,19 +16,6 @@ import 'companies.dart';
 import 'company_marks.g.dart';
 import '../inbox/inbox.dart';
 import '../sms.dart';
-
-// A word of its own: "pin" is in "shipping", "shopping" and "opinion", and "code" in "barcode".
-final RegExp _codeWord = RegExp(r'(?<![A-Za-z0-9_])(?:(?:code|passcode|password|pin|otp|one[- ]time|2fa|login|log in|sign in|security)(?![A-Za-z0-9_])|verif)', caseSensitive: false);
-final RegExp _codeDigits = RegExp(r'(?<![\w.,/-])(\d{3}[- ]\d{3}|\d{4,8})(?![\w/-]|[.,]\d)');
-final RegExp _notDigit = RegExp(r'\D');
-
-/// The sign-in code in [text], if it reads like one: 4 to 8 digits (or 123-456) in a text of 400 characters at
-/// most that speaks of a code. Notifier.otp's rules, to the letter: a change to one is a change to both, and
-/// test/plugins/plugin_codes_test.dart holds this one to the cases the Kotlin tests hold that one to.
-String? signInCode(String text) {
-  if (text.length > 400 || !_codeWord.hasMatch(text)) return null;
-  return _codeDigits.firstMatch(text)?.group(0)!.replaceAll(_notDigit, '');
-}
 
 class CodesPlugin extends UplinkPlugin {
   /// A code copied: said.
@@ -84,7 +71,7 @@ class CodesPlugin extends UplinkPlugin {
   @override
   List<Classifier> get classifiers => [
         (facts) {
-          final code = signInCode(facts.text);
+          final code = core.signInCode(facts.text);
           return code == null ? const [] : [Tag(tag, code)];
         },
       ];

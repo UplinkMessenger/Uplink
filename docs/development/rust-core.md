@@ -80,5 +80,6 @@ A fifth, `uplink-core`, is in the [SDK's repository](https://github.com/UplinkMe
 | Design the core, have the design attacked, and mend it | Done: [the plan](rust-core-plan.md) |
 | One library with one door, in place of two libraries with a Dart copy each | Done |
 | Keys and seals | Done |
-| Delete what the audit found that nobody uses | Working |
+| Delete what the audit found that nobody uses | Done where nothing of the app's hangs on it. Each chapter of the audit lists what is left |
+| What a text from a stranger is: sign-in codes, kinds, spam, scams, and which texts Android makes no notification for | Done: [strangers](../../native/core/src/strangers/), the first of the rules |
 | The core learns to speak first | Next, once Matt has read the plan |

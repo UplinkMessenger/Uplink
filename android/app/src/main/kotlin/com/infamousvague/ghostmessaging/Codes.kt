@@ -20,7 +20,7 @@ import java.security.MessageDigest
  * above the keys to tap in.
  *
  * Nothing is kept for this. When the keyboard asks, the texts that arrived in the last [KEEP_MS] are looked through
- * for codes ([Notifier.otp], the same finder as the notification's Copy button) and the codes alone are answered:
+ * for codes ([Core.signInCode], the same finder as the notification's Copy button) and the codes alone are answered:
  * never the words, never who sent them.
  */
 object Codes {
@@ -40,7 +40,7 @@ object Codes {
         val out = ArrayList<Held>()
         for ((words, at) in texts.sortedByDescending { it.second }) {
             if (now - at >= KEEP_MS || at > now + 60_000L) continue
-            val code = Notifier.otp(words) ?: continue
+            val code = Core.signInCode(words) ?: continue
             if (out.none { it.code == code }) out += Held(code, at)
             if (out.size == MAX) break
         }
@@ -54,7 +54,7 @@ object Codes {
 
     /** A text with a code in it has arrived: a keyboard that is watching asks again. */
     fun arrived(context: Context, words: String) {
-        if (!on(context) || Notifier.otp(words) == null) return
+        if (!on(context) || Core.signInCode(words) == null) return
         try { context.contentResolver.notifyChange(uri(context), null) } catch (_: Exception) {}
     }
 }

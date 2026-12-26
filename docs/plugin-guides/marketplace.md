@@ -105,7 +105,7 @@ last words may be anyone's and whose unknown sender reads as not a contact; neve
 encryption; never another network's chat, a space or a friend by username. Where `packSees` fails a pack gives no tags
 and offers no buttons. **`packMayAct` adds the sign-in code rule**: whatever Codes' own switch says, a pack can tag a
 bank's code but never take it into a section, draw its row, keep a filing of it or act on it as it comes. Codes'
-`signInCode` is `Notifier.otp`'s rule to the letter (it decides the Copy button) and misses "G-482913 is your Google
+finder is the notification's (it decides the Copy button) and misses "G-482913 is your Google
 verification code.", Facebook's "FB-48291", Steam's letters and digits, codes in other languages and any text past
 400 characters, so packs are held to `packMayHoldCode` as well: a word that speaks of a code anywhere in the text,
 inside a longer word too ("Bestätigungscode", "验证码"), and a run of 4 to 10 ASCII letters and digits with a digit in

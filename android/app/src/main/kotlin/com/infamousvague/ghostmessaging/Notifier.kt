@@ -215,10 +215,11 @@ object Notifier {
         val ui = context.getSharedPreferences("ui", Context.MODE_PRIVATE)
         // A text the list hides (a kind the filter has unticked, or Spam) makes no notification, the app open or not; it
         // still arrives and is kept (GMFB-18, Matt, Android 0.12.3: "If we dont have a specific kind of message enabled
-        // like political messages we shouldn't get notified via sms for those messages"). NotifyHush.kt says how.
+        // like political messages we shouldn't get notified via sms for those messages"). lib/plugins/notify_hush.dart
+        // writes what the person has chosen; before its first start nothing is held back.
         // A member of a group shown under a stand-in (Groups.memberName) is called "Someone" and is still nobody's contact.
         val strangers = people.all { val a = it["address"] as String; Groups.memberName(a) != null || store.contact(a)["name"] == null }
-        if (!inBubble && NotifyHush.hushes(ui.getString(NotifyHush.PREF, null), thread, people.map { it["address"] as String }, people.size > 1, strangers, unread.last()["body"] as String)) return true
+        if (!inBubble && Core.hushesText(ui.getString("notify_hush", null) ?: "", thread, people.map { it["address"] as String }, people.size > 1, strangers, unread.last()["body"] as String)) return true
         // (Nor while the app's own lock is on: AppLock.kt, GMFB-46.)
         val previews = AppLock.showWords(ui)
         // A group only the bridge has (its people named only as they write): still a group, under the name Google
@@ -267,7 +268,7 @@ object Notifier {
         ).setSemanticAction(Notification.Action.SEMANTIC_ACTION_MARK_AS_READ).build()
 
         // A sign-in code in the newest message gets a button that copies it.
-        val code = if (previews && ui.getString("notif_code", "on") != "off") otp(unread.last()["body"] as String) else null
+        val code = if (previews && ui.getString("notif_code", "on") != "off") Core.signInCode(unread.last()["body"] as String) else null
 
         // Quiet hours (lib/plugins/quiet.dart): from ten at night to seven in the morning a text from someone who is not a
         // contact, or from anyone where the person chose so, arrives without a sound; a contact's urgent words still do.
@@ -333,21 +334,6 @@ object Notifier {
         if (hour in 7..21) return false
         if (stranger) return true
         return ui.getString("plugin_quiet_everyone", "off") == "on" && !urgent.containsMatchIn(words)
-    }
-
-    // A word of its own: "pin" is in "shipping", "shopping" and "opinion", and "code" in "barcode", and a text with one
-    // of those and an order's number is not a sign-in code. "verif" starts verify, verification, verified.
-    private val codeWord = Regex("(?i)(?<![A-Za-z0-9_])(?:(?:code|passcode|password|pin|otp|one[- ]time|2fa|login|log in|sign in|security)(?![A-Za-z0-9_])|verif)")
-    private val codeDigits = Regex("(?<![\\w.,/-])(\\d{3}[- ]\\d{3}|\\d{4,8})(?![\\w/-]|[.,]\\d)")
-
-    /**
-     * The sign-in code in [body], if it reads like one: 4 to 8 digits (or 123-456) in a text that speaks of a code.
-     * The list's Codes section (lib/plugins/codes.dart, `signInCode`) is these two rules written again in Dart, and
-     * both are held to test/code_vectors.json: change one, change the other.
-     */
-    fun otp(body: String): String? {
-        if (body.length > 400 || !codeWord.containsMatchIn(body)) return null
-        return codeDigits.find(body)?.value?.filter { it.isDigit() }
     }
 
     /**

@@ -302,6 +302,18 @@ macro_rules! names {
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         pub enum $name { $( $(#[doc = $about])* $one ),* }
 
+        #[allow(dead_code)]
+        impl $name {
+            /// Each of them, in order.
+            pub const ALL: &[Self] = &[$( Self::$one ),*];
+
+            /// The one a face has under this name.
+            pub fn named(name: &str) -> Option<Self> {
+                let at = [$( stringify!($one) ),*].iter().position(|one| one.eq_ignore_ascii_case(name))?;
+                Some(Self::ALL[at])
+            }
+        }
+
         impl $crate::wire::Shaped for $name {
             fn shape(book: &mut $crate::wire::Book) -> $crate::wire::Shape {
                 let fields = vec![$( (stringify!($one), None, concat!($($about, "\n"),*)) ),*];
@@ -316,7 +328,7 @@ macro_rules! names {
         }
         impl $crate::wire::Take<'_> for $name {
             fn take(from: &mut $crate::wire::In<'_>) -> Option<Self> {
-                [$( Self::$one ),*].get(u8::take(from)? as usize).copied()
+                Self::ALL.get(u8::take(from)? as usize).copied()
             }
         }
     )*};

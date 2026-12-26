@@ -6,6 +6,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
 import '../sms.dart';
@@ -13,7 +14,6 @@ import '../ui/common/boned.dart';
 import '../art/app_icon.dart';
 import '../kit/settings_kit.dart';
 import '../ui/common/common.dart' show GhostPage, push;
-import 'codes.dart' show signInCode;
 import 'registry.dart';
 import 'shown_store.dart';
 import '../l10n/words.dart';
@@ -201,7 +201,7 @@ class TranslatePlugin extends UplinkPlugin {
     final words = facts.text.trim();
     final byHand = asked.contains(ShownStore.keyOf(facts));
     if (!byHand && (!prefs.flag('auto') || !worth(words))) return null;
-    if (words.isEmpty || (!byHand && signInCode(words) != null)) return null;
+    if (words.isEmpty || (!byHand && core.signInCode(words) != null)) return null;
     final answer = await host.translate(words, to: targetOf(prefs, host), known: knownOf(prefs), fetch: true, wifiOnly: prefs.flag('wifi'));
     return shownOf(words, answer, byHand: byHand, into: targetOf(prefs, host));
   }
@@ -258,7 +258,7 @@ class TranslatePlugin extends UplinkPlugin {
       ];
     }
     if (held != null || asked.contains(id) || facts.text.trim().isEmpty) return const [];
-    if (prefs.flag('auto') && worth(facts.text) && signInCode(facts.text.trim()) == null) return const [];
+    if (prefs.flag('auto') && worth(facts.text) && core.signInCode(facts.text.trim()) == null) return const [];
     return [
       PluginAction(label: 'Translate', icon: LucideMore.languages, run: (_) {
         asked.add(id);
