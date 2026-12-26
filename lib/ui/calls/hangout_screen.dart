@@ -609,15 +609,6 @@ class SpaceSplit extends StatefulWidget {
   /// The call's share of the pane, as dragged, under this name in the device's choices.
   static const pref = 'space_split_call';
 
-  /// Whether the chat under the call is shown, under this name in the device's choices: on unless it was put away with
-  /// the Chat button beside Leave. Put away, the call has the whole pane, and stays so for every space until the
-  /// button brings it back.
-  static const chatPref = 'space_split_chat';
-  ///
-  /// The button is Share screen now, so nothing puts the chat away any more and it is always shown: a device that had
-  /// it put away gets it back, and the choice it kept is no longer read.
-  static bool chatShown(AppState? app) => true;
-
   /// Two thirds, as Matt asked.
   static const share = 0.66;
 
@@ -648,20 +639,17 @@ class _SpaceSplitState extends State<SpaceSplit> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final app = AppState.maybeOf(context);
-    final shown = SpaceSplit.chatShown(app);
     return LayoutBuilder(builder: (context, box) {
       final high = box.maxHeight;
-      // With the chat put away the call has the whole pane, and there is no line to drag. The call stays the same
-      // first child either way, so nothing of it is made again as the chat goes and comes.
-      final top = shown ? SpaceSplit.callHeight(high, _share ?? _kept(app)) : high;
+      final top = SpaceSplit.callHeight(high, _share ?? _kept(app));
       final grip = SplitHandle.widthOf(context);
       return Stack(children: [
         Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           SizedBox(key: const ValueKey('space-split-call'), height: top, child: widget.callPage),
-          if (shown) Container(height: t.len('glacier-hairline'), color: t.color('app-rule')),
-          if (shown) Expanded(key: const ValueKey('space-split-chat'), child: widget.chat),
+          Container(height: t.len('glacier-hairline'), color: t.color('app-rule')),
+          Expanded(key: const ValueKey('space-split-chat'), child: widget.chat),
         ]),
-        if (shown) PositionedDirectional(
+        PositionedDirectional(
           key: const ValueKey('space-split-handle'),
           start: 0,
           end: 0,
