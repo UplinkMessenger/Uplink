@@ -1,23 +1,25 @@
-import 'dart:convert';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/inbox/workspace_layout.dart';
+import 'package:uplink_core/uplink_core.dart';
 
 /// A workspace's channels arranged in Uplink (lib/inbox/workspace_layout.dart): the service's order with the person's
 /// changes over it, for Discord's categories and Slack's sections alike.
 void main() {
+  PlacedChannel channel(String id, String name, {String group = '', String groupName = '', int groupPosition = -1, int position = 0}) =>
+      (id: id, group: group, groupName: groupName, groupPosition: groupPosition, position: position, name: name, voice: false);
+
   // A Discord server: general and news in no category; Clubs (place 0) with sci-fi and books; Games (place 1) with chess.
-  const discord = [
-    LayoutItem(id: 'news', position: 0, name: 'news'),
-    LayoutItem(id: 'general', position: 1, name: 'general'),
-    LayoutItem(id: 'books', group: 'clubs', groupName: 'Clubs', groupPosition: 0, position: 2, name: 'books'),
-    LayoutItem(id: 'scifi', group: 'clubs', groupName: 'Clubs', groupPosition: 0, position: 1, name: 'sci-fi'),
-    LayoutItem(id: 'chess', group: 'games', groupName: 'Games', groupPosition: 1, position: 0, name: 'chess'),
+  final discord = [
+    channel('news', 'news', position: 0),
+    channel('general', 'general', position: 1),
+    channel('books', 'books', group: 'clubs', groupName: 'Clubs', groupPosition: 0, position: 2),
+    channel('scifi', 'sci-fi', group: 'clubs', groupName: 'Clubs', groupPosition: 0, position: 1),
+    channel('chess', 'chess', group: 'games', groupName: 'Games', groupPosition: 1, position: 0),
   ];
   // Slack: all in no group, by name.
-  const slack = [LayoutItem(id: 'C3', name: 'random'), LayoutItem(id: 'C1', name: 'General'), LayoutItem(id: 'C2', name: 'design')];
+  final slack = [channel('C3', 'random'), channel('C1', 'General'), channel('C2', 'design')];
 
-  String shape(List<LayoutGroup> l) => l.map((g) => '${g.id.startsWith('own:') ? g.name : g.id}[${g.items.join(',')}]').join(' ');
+  String shape(List<ChannelGroup> l) => l.map((g) => '${g.id.startsWith('own:') ? g.name : g.id}[${g.channels.join(',')}]').join(' ');
 
   test('nothing changed is the service\'s own order: no group first, categories in place, Slack by name', () {
     expect(shape(WorkspaceLayout().arrange(discord)), '[news,general] clubs[scifi,books] games[chess]');
@@ -41,9 +43,9 @@ void main() {
     l.move(l.arrange(discord), 'chess', 'clubs', before: 'scifi');
     final more = [
       ...discord,
-      const LayoutItem(id: 'go', group: 'games', groupName: 'Games', groupPosition: 1, position: 1, name: 'go'),
-      const LayoutItem(id: 'art', group: 'arts', groupName: 'Arts', groupPosition: 5, position: 0, name: 'art'),
-      const LayoutItem(id: 'poetry', group: 'clubs', groupName: 'Clubs', groupPosition: 0, position: 0, name: 'poetry'),
+      channel('go', 'go', group: 'games', groupName: 'Games', groupPosition: 1, position: 1),
+      channel('art', 'art', group: 'arts', groupName: 'Arts', groupPosition: 5, position: 0),
+      channel('poetry', 'poetry', group: 'clubs', groupName: 'Clubs', groupPosition: 0, position: 0),
     ];
     expect(shape(l.arrange(more)), '[news,general] games[go] clubs[chess,scifi,books,poetry] arts[art]');
     // Games deleted in Discord: chess stays where it was put, being in Clubs now.
@@ -64,7 +66,7 @@ void main() {
     expect(shape(l.arrange(slack)), 'Day job[C2,C3] [C1]');
     l.removeGroup(id);
     expect(l.arrange(slack).single.id, '');
-    expect(l.arrange(slack).single.items.toSet(), {'C1', 'C2', 'C3'});
+    expect(l.arrange(slack).single.channels.toSet(), {'C1', 'C2', 'C3'});
   });
 
   test('a move in one column of rows: a heading takes its channels, a channel takes the heading above it', () {
@@ -82,12 +84,13 @@ void main() {
 
   test('kept as JSON and read back; what cannot be read is no change', () {
     final l = WorkspaceLayout();
-    final id = l.addGroup(l.arrange(slack), 'Work', id: 'own:1');
+    final id = l.addGroup(l.arrange(slack), 'Work');
     l.move(l.arrange(slack), 'C1', id);
-    final back = WorkspaceLayout.fromJson(jsonDecode(jsonEncode(l.toJson())));
+    final back = WorkspaceLayout(l.kept);
     expect(shape(back.arrange(slack)), shape(l.arrange(slack)));
-    expect(WorkspaceLayout.fromJson('nonsense').isEmpty, isTrue);
-    expect(WorkspaceLayout.fromJson({'groups': 3, 'placed': {'a': 1}}).isEmpty, isTrue);
+    for (final kept in ['nonsense', '"nonsense"', '{"groups": 3, "placed": {"a": 1}}']) {
+      expect(shape(WorkspaceLayout(kept).arrange(slack)), '[C2,C1,C3]');
+    }
     l.reset();
     expect(l.isEmpty, isTrue);
   });

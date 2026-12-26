@@ -604,7 +604,7 @@ void main() {
         ],
         _ => null,
       };
-    final discord = AccountHelper(discordService, link: () async => link, folder: dir.path);
+    final discord = AccountHelper(discordService, link: () async => link.lines, folder: dir.path);
     addTearDown(() {
       discord.dispose();
       dir.deleteSync(recursive: true);

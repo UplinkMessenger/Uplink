@@ -268,7 +268,7 @@ void main() {
               ],
             _ => const [],
           };
-      final n = AccountHelper(discordService, link: () async => link, folder: dir.path)..listStore = app;
+      final n = AccountHelper(discordService, link: () async => link.lines, folder: dir.path)..listStore = app;
       Inbox.instance = Inbox.of([n]);
       addInboxSettings();
       await tester.runAsync(() async {

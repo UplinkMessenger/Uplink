@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:uplink_core/uplink_core.dart' show chatLinksJoined;
 
 import '../app_state.dart';
 import '../inbox/chat_links.dart';
@@ -88,7 +89,7 @@ class KeptLists {
       final remote = doc?['chatLinks'] ?? '';
       if (remote is! String) return;
       final local = state.choice(ChatLinks.key, '');
-      final merged = ChatLinks.merge(local, remote);
+      final merged = chatLinksJoined(local, remote);
       if (merged != local) {
         state.set(ChatLinks.key, merged);
         ChatLinks.instance.heard();
@@ -209,7 +210,7 @@ class KeptLists {
         removed.addAll(old.difference(here));
         removed.removeAll(merged);
       }
-      final raw = k == ChatLinks.key ? ChatLinks.merge(local[k] ?? '', inbox[k] as String? ?? '') : merged.join(_sep);
+      final raw = k == ChatLinks.key ? chatLinksJoined(local[k] ?? '', inbox[k] as String? ?? '') : merged.join(_sep);
       final mine = kept.isEmpty ? raw : {...merged, ...kept}.join(_sep);
       if (mine != (local[k] ?? '')) changes[k] = mine;
       inbox[k] = raw;

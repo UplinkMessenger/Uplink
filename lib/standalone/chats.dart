@@ -90,6 +90,7 @@ class UsernameChats {
           _tellFriends(core);
           if (_notesTold) core.chatsNotes(true).ignore();
           if (_open != -1) core.chatOpen(_open).ignore();
+          seat.accountsAgain();
         },
       ),
     );
@@ -127,7 +128,11 @@ class UsernameChats {
   }
 
   /// Keeps all of them as an older version does, where that was not done for a while or something was deleted since.
-  Future<void> keepOldForm({Duration after = const Duration(hours: 1)}) => _chats.chatsKeepOldForm(after.inMilliseconds);
+  /// The accounts at other apps are kept beside them, and go the same way.
+  Future<void> keepOldForm({Duration after = const Duration(hours: 1)}) async {
+    await _chats.chatsKeepOldForm(after.inMilliseconds);
+    await _chats.linkedKeepOldForm(after.inMilliseconds);
+  }
 
   /// All that was asked of them is done, and what was deleted is gone.
   Future<void> settled() async {

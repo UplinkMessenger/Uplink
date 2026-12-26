@@ -1,6 +1,7 @@
 // Closing Telegram's real library, TDLib, with two clients open (lib/inbox/td_json.dart). No account is needed.
 // It is skipped unless tool/build/build-tdlib.sh has built the library on this Mac.
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -19,17 +20,18 @@ void main() {
     for (final c in clients) {
       final wait = Completer<void>();
       updates.add(wait.future);
-      c.received.listen((m) {
+      c.heard.listen((line) {
+        final m = jsonDecode(line) as Map;
         if (m['@type'] == 'updateAuthorizationState') {
           final type = (m['authorization_state'] as Map)['@type'] as String;
           events.add(type);
           if (!wait.isCompleted) wait.complete();
         }
       });
-      c.send({'@type': 'getAuthorizationState'});
+      c.say(jsonEncode({'@type': 'getAuthorizationState'}));
     }
     await Future.wait(updates).timeout(const Duration(seconds: 3));
-    clients.first.close();
+    unawaited(clients.first.close());
     await Future.wait([TdJson.shutdown(), TdJson.shutdown()]).timeout(const Duration(seconds: 5));
     expect(events.where((e) => e == 'authorizationStateClosed').length, 2);
     expect(await TdJson.start(), isNull);

@@ -21,10 +21,8 @@
 /// - The person can let a held chat in, or block it, by hand, from their page, which the line for them in Messages'
 ///   filter menu opens; writing in it themselves lets it in too.
 ///
-/// The questions are made and judged here, by a fixed generator and checker: arithmetic in words, a word picked out
-/// of a sentence, or a small riddle. No model on these devices can do it yet: the phone's (lib/ai/summaries.dart, ML
-/// Kit's) only sums up, and the Mac and the iPhone have none wired in; [ChallengeMaker] is where one would go. Nothing
-/// about a chat leaves the device but the question itself, sent in that chat.
+/// The questions are made and judged by the core: arithmetic in words, a word picked out of a sentence, or a small
+/// riddle. Nothing about a chat leaves the device but the question itself, sent in that chat.
 ///
 /// A chat's question comes from its network and id ([HumanChallenge.forChat]), so two devices signed in to the same
 /// account ask the same thing: a device that finds a check already sent in a chat takes it as its own rather than
@@ -36,25 +34,31 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' show CheckKind, checkPasses, checkQuestion, checkWords;
 
 import 'alerts.dart';
 import 'inbox.dart';
 
 // --- the questions ---------------------------------------------------------------------------------------------------
 
-/// One question and what answers it.
+/// One question and what answers it, made and judged by the core.
 @immutable
 class HumanChallenge {
   const HumanChallenge({required this.kind, required this.question, required this.answers});
+
+  /// The question for [chatId] on [network], try [attempt] (0 the first): the same on every device.
+  factory HumanChallenge.forChat(String network, String chatId, int attempt) {
+    final it = checkQuestion(network: network, chat: chatId, tries: attempt);
+    return HumanChallenge(kind: it.kind.name, question: it.text, answers: it.answers);
+  }
 
   /// `sum`, `word` or `riddle`.
   final String kind;
   final String question;
 
-  /// What counts as right, already plain ([plainWords]): '12' (with 'twelve' read as it), 'boats', 'clock'.
+  /// What counts as right, in small letters and digits alone: '12', 'boats', 'clock'.
   final List<String> answers;
 
   /// The words every check begins with: how a check already in a chat is known, and why the person's own message is
@@ -62,9 +66,7 @@ class HumanChallenge {
   static const marker = 'Automatic check';
 
   /// What is sent: honest that it is an automatic check from the person's app, and short. [again]: the second try.
-  String message({bool again = false}) => again
-      ? '$marker, one more try: $question'
-      : '$marker from my messaging app: I see messages from new people once they answer this. $question';
+  String message({bool again = false}) => checkWords(question, again);
 
   Map<String, Object?> toJson() => {'kind': kind, 'q': question, 'a': answers};
 
@@ -73,115 +75,12 @@ class HumanChallenge {
     final a = j['a'];
     return HumanChallenge(kind: '${j['kind'] ?? 'sum'}', question: '${j['q'] ?? ''}', answers: a is List ? [for (final x in a) '$x'] : const []);
   }
-
-  /// The question for [chatId] on [network], try [attempt] (0 the first): the same on every device.
-  factory HumanChallenge.forChat(String network, String chatId, int attempt) => makeChallenge(Random(_stableHash('$network:$chatId:$attempt')));
-}
-
-/// FNV-1a over the string's code units: the same on every device and every run, which String.hashCode is not
-/// promised to be.
-int _stableHash(String s) {
-  var h = 0x811c9dc5;
-  for (final u in s.codeUnits) {
-    h ^= u;
-    h = (h * 0x01000193) & 0xffffffff;
-  }
-  return h;
-}
-
-/// The names of 0 to 20, by their value: a sum is asked in words, and a number's name in a reply reads as its digits.
-const _numbers = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty'];
-const _ordinals = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth'];
-
-/// Sentences of six words, none of them twice, a little word or a number's name, so whichever word is asked for is plainly that one.
-const _sentences = [
-  'Quiet rivers carry smooth stones downstream',
-  'Several orange kites circle windy hills',
-  'Bright lanterns guide sleepy sailors home',
-  'Curious foxes explore frosty meadows early',
-  'Tiny robots polish silver spoons daily',
-  'Warm bread fills small kitchens slowly',
-  'Purple clouds drift over sandy beaches',
-  'Brave turtles cross busy country roads',
-];
-
-/// Small riddles anyone answers in a word, and the words that count.
-const _riddles = [
-  ('What has hands but can\'t clap?', ['clock', 'watch']),
-  ('What has keys but opens no locks?', ['piano', 'keyboard']),
-  ('What gets wetter the more it dries?', ['towel']),
-  ('What has a neck but no head?', ['bottle', 'shirt', 'guitar']),
-  ('What goes up but never comes down?', ['age']),
-  ('What has one eye but can\'t see?', ['needle']),
-  ('What has teeth but can\'t bite?', ['comb', 'zipper', 'saw']),
-  ('What has legs but can\'t walk?', ['table', 'chair']),
-];
-
-/// A question, chosen by [random]: arithmetic in words, a word of a sentence, or a riddle.
-HumanChallenge makeChallenge(Random random) {
-  switch (random.nextInt(3)) {
-    case 0:
-      final a = 2 + random.nextInt(8), b = 2 + random.nextInt(8);
-      final plus = random.nextBool() || a == b;
-      final (x, y) = plus || a > b ? (a, b) : (b, a);
-      final sum = plus ? x + y : x - y;
-      return HumanChallenge(kind: 'sum', question: 'What is ${_numbers[x]} ${plus ? 'plus' : 'minus'} ${_numbers[y]}? Reply with the number.', answers: ['$sum']);
-    case 1:
-      final sentence = _sentences[random.nextInt(_sentences.length)];
-      final words = sentence.split(' ');
-      final n = random.nextInt(words.length);
-      return HumanChallenge(kind: 'word', question: 'Reply with the ${_ordinals[n]} word of this sentence: "$sentence."', answers: [words[n].toLowerCase()]);
-    default:
-      final (q, a) = _riddles[random.nextInt(_riddles.length)];
-      return HumanChallenge(kind: 'riddle', question: '$q Reply in a word.', answers: a);
-  }
-}
-
-/// [text] as words to compare: lower case, letters and digits alone, number words as digits ("Twelve!" is `12`).
-List<String> plainWords(String text) {
-  final words = text.toLowerCase().replaceAll(RegExp(r"['’]"), '').split(RegExp(r'[^a-z0-9]+')).where((w) => w.isNotEmpty);
-  return [
-    for (final w in words) _numbers.contains(w) ? '${_numbers.indexOf(w)}' : w,
-  ];
 }
 
 /// Whether [reply] answers [c]. A short answer with the right word in it passes ("12", "it's 12", "A clock!"); a long
 /// one does not, nor one with every number in it, so a message that throws words at it fails.
-bool passes(HumanChallenge c, String reply) {
-  final words = plainWords(reply);
-  if (words.isEmpty) return false;
-  // A plural counts as its word ("clocks" answers "clock"): each longer word is tried without its last s too.
-  final singular = [for (final w in words) w.length > 3 && w.endsWith('s') ? w.substring(0, w.length - 1) : w];
-  bool has(String a) => words.contains(a) || singular.contains(a);
-  switch (c.kind) {
-    case 'sum':
-      final numbers = [for (final w in words) if (RegExp(r'^\d+$').hasMatch(w)) w];
-      return words.length <= 6 && numbers.length == 1 && c.answers.contains(numbers.single);
-    case 'word':
-      return words.length <= 5 && c.answers.any(has);
-    default:
-      return words.length <= 8 && c.answers.any(has);
-  }
-}
-
-/// Makes and judges the questions. [plain] is the fixed generator and checker; a device's own model, where one can
-/// do this, would be another.
-abstract interface class ChallengeMaker {
-  /// The question for a chat's try [attempt] (0 the first), and whether [reply] answers it.
-  HumanChallenge make(String network, String chatId, int attempt);
-  bool judge(HumanChallenge challenge, String reply);
-
-  static const ChallengeMaker plain = _Plain();
-}
-
-/// The fixed one: [HumanChallenge.forChat]'s questions, judged by [passes].
-class _Plain implements ChallengeMaker {
-  const _Plain();
-  @override
-  HumanChallenge make(String network, String chatId, int attempt) => HumanChallenge.forChat(network, chatId, attempt);
-  @override
-  bool judge(HumanChallenge challenge, String reply) => passes(challenge, reply);
-}
+bool passes(HumanChallenge c, String reply) =>
+    checkPasses((kind: CheckKind.values.asNameMap()[c.kind] ?? CheckKind.riddle, text: c.question, answers: c.answers), reply);
 
 // --- a chat's state --------------------------------------------------------------------------------------------------
 
@@ -306,7 +205,7 @@ typedef HeldChat = ({InboxNetwork network, String id, InboxChat? chat, HoldRecor
 /// Holds chats from new people out of the list on the networks the person chose, sends each the check, and judges the
 /// answers. Its state is kept per network ([keyOf]); listeners are told when what is held changes.
 class HumanCheck extends ChangeNotifier {
-  HumanCheck({required this.choices, required this.read, required this.write, this.maker = ChallengeMaker.plain, DateTime Function()? now}) : _now = now ?? DateTime.now;
+  HumanCheck({required this.choices, required this.read, required this.write, DateTime Function()? now}) : _now = now ?? DateTime.now;
 
   /// The person's choices while the plugin is on; null while it is off (nothing is held then).
   final HumanCheckChoices? Function() choices;
@@ -314,7 +213,6 @@ class HumanCheck extends ChangeNotifier {
   /// Where the state is kept: the app's choices, kept without drawing anything again (AppState.keep).
   final String Function(String key) read;
   final void Function(String key, String value) write;
-  final ChallengeMaker maker;
   final DateTime Function() _now;
 
   /// The app's own, once watching (lib/main.dart).
@@ -512,7 +410,7 @@ class HumanCheck extends ChangeNotifier {
   Future<List<InboxMessage>?> _fetch(InboxNetwork n, String chatId) async {
     try {
       await n.load(chatId).timeout(fetchFor);
-      return n.messagesOf(chatId);
+      return await n.heldMessages(chatId);
     } catch (e) {
       debugPrint('humancheck: ${n.id} $chatId not fetched: $e');
       return null;
@@ -573,12 +471,12 @@ class HumanCheck extends ChangeNotifier {
       if (sent > 0) {
         // Asked already, from another device: the same question, by the chat's own seed.
         final attempt = sent - 1;
-        st.chats[chatId] = st.chats[chatId]!.copyWith(state: attempt >= 2 ? HoldState.failed : HoldState.asked, challenge: maker.make(n.id, chatId, attempt), tries: attempt);
+        st.chats[chatId] = st.chats[chatId]!.copyWith(state: attempt >= 2 ? HoldState.failed : HoldState.asked, challenge: HumanChallenge.forChat(n.id, chatId, attempt), tries: attempt);
         _save(n.id);
         notifyListeners();
         return;
       }
-      final challenge = maker.make(n.id, chatId, 0);
+      final challenge = HumanChallenge.forChat(n.id, chatId, 0);
       try {
         await n.send(chatId, challenge.message());
         if (st.chats[chatId] != pending) return;
@@ -613,7 +511,7 @@ class HumanCheck extends ChangeNotifier {
       final now = st.chats[chatId] ?? r;
       if (answers.isEmpty) {
         st.chats[chatId] = now.copyWith(judged: date);
-      } else if (answers.any((a) => maker.judge(challenge, a))) {
+      } else if (answers.any((a) => passes(challenge, a))) {
         st.chats[chatId] = now.copyWith(state: HoldState.passed, judged: date);
         _save(n.id);
         _changed(n);
@@ -621,7 +519,7 @@ class HumanCheck extends ChangeNotifier {
       } else if (now.tries + 1 >= 2) {
         st.chats[chatId] = now.copyWith(state: HoldState.failed, tries: now.tries + 1, judged: date);
       } else {
-        final next = maker.make(n.id, chatId, now.tries + 1);
+        final next = HumanChallenge.forChat(n.id, chatId, now.tries + 1);
         try {
           await n.send(chatId, next.message(again: true));
           if (st.chats[chatId] != now) return;

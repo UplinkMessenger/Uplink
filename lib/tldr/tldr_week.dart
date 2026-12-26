@@ -547,7 +547,7 @@ class _WeekSources {
       final workspace = locations[c.id] ?? ws?.workspaceOf(c.id)?.name;
       final place = workspace ?? (c.group ? 'Group'.t : 'Direct message'.t);
       final label = '${n.name} · $place · ${c.title}';
-      final held = n.shownMessages(c.id);
+      final held = await n.shownOnceHeld(c.id);
       // Discord's directory knows the last message date in private chats.
       // Slack's channel date says nothing about replies to older threads.
       if (helper?.id == 'discord' &&

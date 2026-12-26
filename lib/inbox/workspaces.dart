@@ -57,13 +57,6 @@ class InboxWorkspace {
   int get hashCode => Object.hash(key, name, icon, connected, muted, mutedUntil);
 }
 
-/// Whether a mute's end as a helper says it (`muted_until`: milliseconds since 1970, 0 or none for no end) has passed:
-/// then the mute is over, though the helper has not yet said so.
-bool mutedRanOut(Object? until) {
-  final ms = until is num ? until.toInt() : 0;
-  return ms > 0 && !DateTime.fromMillisecondsSinceEpoch(ms).isAfter(DateTime.now());
-}
-
 /// What kind of chat of a workspace a chat is.
 enum WorkspaceChatKind {
   /// A channel anyone in the workspace can find.
@@ -144,7 +137,7 @@ class WorkspaceChannel {
   final int slowmode;
 
   /// Discord's: marked for adults; an announcement channel; muted in the service now (the channel, its category or
-  /// the server; a mute for a while that has run out is none, [mutedRanOut]).
+  /// the server; a mute for a while that has run out is none).
   final bool nsfw;
   final bool announce;
   final bool muted;
@@ -154,38 +147,6 @@ class WorkspaceChannel {
   final bool thread;
   final String parent;
   final String parentName;
-
-  factory WorkspaceChannel.of(Map m) {
-    final last = (m['last'] as num?)?.toInt() ?? 0;
-    return WorkspaceChannel(
-      chatId: '${m['id'] ?? ''}',
-      name: '${m['name'] ?? ''}',
-      topic: '${m['topic'] ?? ''}',
-      purpose: '${m['purpose'] ?? ''}',
-      private: m['private'] == true,
-      archived: m['archived'] == true,
-      member: m['member'] == true,
-      members: (m['members'] as num?)?.toInt() ?? 0,
-      unread: (m['unread'] as num?)?.toInt() ?? 0,
-      mentions: (m['mentions'] as num?)?.toInt() ?? 0,
-      last: last > 0 ? DateTime.fromMillisecondsSinceEpoch(last) : null,
-      category: '${m['category'] ?? ''}',
-      categoryId: '${m['category_id'] ?? ''}',
-      categoryPosition: (m['category_position'] as num?)?.toInt() ?? -1,
-      position: (m['position'] as num?)?.toInt() ?? 0,
-      canSend: m['can_send'] != false,
-      canStartThread: m['can_start_thread'] == true,
-      canStartPrivateThread: m['can_start_private_thread'] == true,
-      canBrowseThreads: m['can_browse_threads'] == true,
-      slowmode: (m['slowmode'] as num?)?.toInt() ?? 0,
-      nsfw: m['nsfw'] == true,
-      announce: m['announce'] == true,
-      muted: m['muted'] == true && !mutedRanOut(m['muted_until']),
-      thread: m['thread'] == true,
-      parent: '${m['parent'] ?? ''}',
-      parentName: '${m['parent_name'] ?? ''}',
-    );
-  }
 
   /// Whether a list of channels is in categories (Discord's): then it is laid out as the service lays it out, by
   /// [channelOrder]; else by name, as Slack's sidebar is.
@@ -270,23 +231,6 @@ class WorkspaceMember {
   final String phone;
 
   bool get active => presence == 'active';
-
-  factory WorkspaceMember.of(Map m) => WorkspaceMember(
-        id: '${m['id'] ?? ''}',
-        name: '${m['name'] ?? ''}'.trim().isEmpty ? '${m['handle'] ?? ''}' : '${m['name']}'.trim(),
-        handle: '${m['handle'] ?? ''}',
-        avatar: m['avatar'] is String && (m['avatar'] as String).isNotEmpty ? m['avatar'] as String : null,
-        title: '${m['title'] ?? ''}',
-        statusText: '${m['status_text'] ?? ''}',
-        statusEmoji: '${m['status_emoji'] ?? ''}',
-        tz: '${m['tz'] ?? ''}',
-        presence: '${m['presence'] ?? ''}',
-        bot: m['bot'] == true,
-        admin: m['admin'] == true,
-        owner: m['owner'] == true,
-        email: '${m['email'] ?? ''}',
-        phone: '${m['phone'] ?? ''}',
-      );
 }
 
 /// A message found by [InboxWorkspaces.search], with the chat it is in.

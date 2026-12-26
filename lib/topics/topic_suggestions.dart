@@ -675,7 +675,7 @@ class TopicSuggestions extends ChangeNotifier with WidgetsBindingObserver {
       final before = had[c.id], same = before?.stamp == stamp;
       final fits = same ? before!.fits : <String>{};
       if (!same || fits.isNotEmpty) {
-        for (final m in n.shownMessages(c.id).reversed.take(recent)) {
+        for (final m in (await n.shownOnceHeld(c.id, newest: recent)).reversed.take(recent)) {
           if (!same || fits.contains(m.id)) {
             yield _Said(
               n.id,

@@ -4,14 +4,13 @@ part of 'account_helper.dart';
 /// ordinary scroll cursor. Refuse late results after a sign-out or access change.
 extension RecapHistory on AccountHelper {
   bool recapAllowed(String chat) {
-    final team = _teamOf(chat);
-    final row = _chats[chat];
-    return !_disposed &&
+    final team = _teamOf(chat), channel = _joined[chat];
+    return !isDisposed &&
         state == InboxState.ready &&
         !accessRevoked(chat) &&
         (team == null || (synced(team) && _workspaces[team]?.connected == true)) &&
-        row?['member'] != false &&
-        row?['archived'] != true &&
+        channel?.member != false &&
+        channel?.archived != true &&
         !localList('deleted').contains(chat) &&
         !localList('archived').contains(chat) &&
         !isBlocked(chat) &&
@@ -20,12 +19,12 @@ extension RecapHistory on AccountHelper {
 
   Stream<Map> _recapPages(String op, Map<String, Object?> args, bool Function() active, {String? chat}) async* {
     final epoch = accessEpoch;
-    bool current() => active() && !_disposed && epoch == accessEpoch && state == InboxState.ready && (chat == null || recapAllowed(chat));
+    bool current() => active() && !isDisposed && epoch == accessEpoch && state == InboxState.ready && (chat == null || recapAllowed(chat));
     var cursor = '';
     final seen = <String>{};
     do {
       if (!current() || !seen.add(cursor)) throw StateError('History unavailable');
-      final r = await _ask(op, {...args, if (cursor.isNotEmpty) 'cursor': cursor});
+      final r = await ask(op, {...args, if (cursor.isNotEmpty) 'cursor': cursor});
       if (!current() || r is! Map) throw StateError('History unavailable');
       yield r;
       cursor = '${r['next'] ?? ''}';
@@ -37,10 +36,13 @@ extension RecapHistory on AccountHelper {
   /// Discord lists private chats once per account and channels per server.
   Stream<InboxChat> recapDirectory(String? team, bool Function() active) async* {
     await for (final page in _recapPages('recap_chats', {'team': ?team}, active)) {
-      for (final row in (page['chats'] as List).whereType<Map>()) {
-        final chat = '${row['id'] ?? ''}';
-        if (chat.isEmpty || _teamOf(chat) != team || !recapAllowed(chat) || row['member'] == false || row['archived'] == true) continue;
-        yield _chatRow(chat, row.cast<String, Object?>());
+      final rows = [
+        for (final row in (page['chats'] as List).whereType<Map>())
+          if ('${row['id'] ?? ''}' case final chat when chat.isNotEmpty && _teamOf(chat) == team && recapAllowed(chat))
+            if (row['member'] != false && row['archived'] != true) row,
+      ];
+      for (final row in await core.linkedDrawChats(there!, jsonEncode(rows))) {
+        if (recapAllowed(row.id)) yield chatOf(row);
       }
     }
   }
@@ -63,21 +65,24 @@ extension RecapHistory on AccountHelper {
     final epoch = accessEpoch;
     bool current() => active() && epoch == accessEpoch && recapAllowed(chat);
     final deleted = localList('deleted_msg_$chat');
-    Iterable<InboxMessage> read(Map page) sync* {
-      for (final row in (page['messages'] as List).whereType<Map>()) {
-        final mid = '${row['id'] ?? ''}';
-        if (mid.isEmpty || (row['chat'] != null && row['chat'] != chat) || deleted.contains(mid) || messageDeleted(chat, mid)) continue;
-        yield _foundOf(chat, row);
-      }
+    Future<List<InboxMessage>> read(Map page) async {
+      final rows = [
+        for (final row in (page['messages'] as List).whereType<Map>())
+          if ('${row['id'] ?? ''}' case final mid when mid.isNotEmpty && !deleted.contains(mid) && !messageDeleted(chat, mid))
+            if (row['chat'] == null || row['chat'] == chat) row,
+      ];
+      final drawn = await core.linkedDraw(network: there!, chat: chat, messages: jsonEncode(rows));
+      if (!current()) throw StateError('History unavailable');
+      return [for (final m in drawn) messageOf(chat, m)];
     }
 
     final cursors = <String>{};
     var before = '';
     while (current()) {
       if (!cursors.add(before)) throw StateError('Repeated history page');
-      final page = await _ask('history', {'chat': chat, 'quiet': true, 'paged': true, if (before.isNotEmpty) 'before': before});
+      final page = await ask('history', {'chat': chat, 'quiet': true, 'paged': true, if (before.isNotEmpty) 'before': before});
       if (!current() || page is! Map) throw StateError('History unavailable');
-      final rows = read(page).toList();
+      final rows = await read(page);
       DateTime? oldest;
       String? cursor;
       for (final row in rows) {
@@ -103,7 +108,7 @@ extension RecapHistory on AccountHelper {
         current,
         chat: chat,
       )) {
-        for (final m in read(page)) {
+        for (final m in await read(page)) {
           if (m.thread == root && !m.date.isBefore(from)) yield m;
         }
       }

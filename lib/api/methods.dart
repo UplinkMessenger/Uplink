@@ -422,7 +422,7 @@ List<ApiMethod> appMethods(AppState app) {
       final n = _network(p);
       final chat = _str(p, 'chat');
       await n.load(chat);
-      return [for (final m in n.messagesOf(chat)) inboxMessageJson(m)];
+      return [for (final m in await n.heldMessages(chat)) inboxMessageJson(m)];
     }),
     ApiMethod(name: 'networks.send', summary: 'Sends words in a chat on that network.', params: const [_netParam, _chatParam, ApiParam('text', 'string', 'The words.', required: true, example: 'Sent from the API')], danger: true, run: (p) async {
       await _network(p).send(_str(p, 'chat'), _str(p, 'text'));

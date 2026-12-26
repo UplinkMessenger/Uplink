@@ -25,6 +25,7 @@ import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
+import '../inbox/map_helper.dart';
 import '../support/space_store.dart';
 
 const names = ['Maya Chen', 'Sam Rivera', 'Zoe Ellis', 'Jordan Lee', 'David Park', 'Ella Brooks', 'Alex Kim', 'Nina Patel'];
@@ -306,7 +307,7 @@ class LocalRoute implements VoiceRoute {
 }
 
 /// Feeds the normal workspace parser and chat UI without starting a helper.
-class WorkspaceFixture implements HelperLink {
+class WorkspaceFixture with MapHelper {
   WorkspaceFixture(this.discord);
   final bool discord;
   final stream = StreamController<Map<String, Object?>>.broadcast();
@@ -497,8 +498,8 @@ class StudioData {
     }
     await seedCircle();
     final work = WorkspaceFixture(false), orbit = WorkspaceFixture(true);
-    slack = AccountHelper(slackService, link: () async => work, folder: 'studio-slack');
-    discord = AccountHelper(discordService, link: () async => orbit, folder: 'studio-discord');
+    slack = AccountHelper(slackService, link: () async => work.lines, folder: 'studio-slack');
+    discord = AccountHelper(discordService, link: () async => orbit.lines, folder: 'studio-discord');
     final networks = <InboxNetwork>[
       SampleChat('whatsapp', 'WhatsApp', 1, 'I booked the room for Friday.', 13),
       SampleChat('signal', 'Signal', 2, 'Can we try a tighter crop?', 18),

@@ -236,10 +236,17 @@ class _Chats extends InboxNetwork {
   @override
   List<InboxMessage> messagesOf(String chatId) => chatId == broken
       ? throw StateError('not to be read')
-      : keptMessages(chatId, () => [
+      : _made[chatId] ??= [
             for (final m in held[chatId] ?? const <_Row>[])
               InboxMessage(id: m.id, text: m.text, senderId: m.from, date: DateTime.fromMillisecondsSinceEpoch(m.at), mine: m.mine, edited: m.edited),
-          ]);
+          ];
+  final _made = <String, List<InboxMessage>>{};
+  @override
+  void touch([String? chatId]) {
+    chatId == null ? _made.clear() : _made.remove(chatId);
+    super.touch(chatId);
+  }
+
   @override
   Future<void> load(String chatId, {bool older = false}) async {}
   @override

@@ -4,11 +4,3 @@
 library;
 
 export 'td_json_io.dart' if (dart.library.js_interop) 'td_json_web.dart';
-
-/// How lib/inbox/telegram.dart speaks to TDLib: JSON objects each way. [TdJson] is TDLib itself; tests stand in a fake.
-abstract class TdTransport {
-  /// Everything TDLib says: answers (with the "@extra" they were asked with) and updates.
-  Stream<Map<String, Object?>> get received;
-  void send(Map<String, Object?> request);
-  void close();
-}

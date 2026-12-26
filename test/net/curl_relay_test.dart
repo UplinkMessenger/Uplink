@@ -26,6 +26,7 @@ import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_relay/handles.dart';
 import 'package:ghost_relay/hub.dart';
 import 'package:ghost_relay/relay.dart';
+import '../inbox/map_helper.dart';
 
 /// Me.curlKeep / Me.curlKept against a real relay over a real socket: the relay's `curl-keep` / `curl-kept` answers
 /// have to reach the one waiting for them. They didn't (Me._heard had no case for either), so every read timed out,
@@ -33,7 +34,7 @@ import 'package:ghost_relay/relay.dart';
 /// blob (plugin_sync_test) go through a FakeRelay that never touches Me._heard, so this one goes through the real one.
 
 /// A helper that says it is signed in or not, and takes a sign-in.
-class _Helper implements HelperLink {
+class _Helper with MapHelper {
   _Helper({this.linked = false});
   bool linked;
   final signIns = <Map<String, Object?>>[];
@@ -473,7 +474,7 @@ void main() {
     Future<Me> computer(HelperService service, String file, String session, {AppState? app}) async {
       final folder = Directory('${dir.path}/computer-${service.id}')..createSync();
       File('${folder.path}/$file').writeAsStringSync(session);
-      final n = AccountHelper(service, link: () async => _Helper(linked: true), folder: folder.path);
+      final n = AccountHelper(service, link: () async => _Helper(linked: true).lines, folder: folder.path);
       final state = app ?? AppState();
       n.listStore = state..set('inbox_on_${service.id}', 'on');
       await n.start(state);
@@ -488,7 +489,7 @@ void main() {
     Future<(CurlSync, AccountHelper, _Helper, AppState, Me)> phone(HelperService service, {bool isPhone = true, bool on = true, bool off = false, String choice = 'off'}) async {
       final helper = _Helper(), state = AppState();
       final folder = Directory('${dir.path}/phone-${service.id}')..createSync();
-      final n = _Fetchable(service, link: () async => helper, folder: folder.path);
+      final n = _Fetchable(service, link: () async => helper.lines, folder: folder.path);
       n.listStore = state..set('inbox_on_${service.id}', choice);
       final me = await device();
       final sync = CurlSync.forTest(networks: () => [n], me: () => me, phone: isPhone, saidOn: (id, _) => on && id == 'net${service.id}', saidOff: (_) => off)..app = state;
@@ -560,9 +561,9 @@ void main() {
       final slack = _Fetchable(slackService, link: () async {
         started.complete();
         await goOn.future; // what it runs on is still being fetched
-        return slackHelper;
+        return slackHelper.lines;
       }, folder: (Directory('${dir.path}/phone-slack')..createSync()).path);
-      final meta = _Fetchable(instagramService, link: () async => metaHelper, folder: (Directory('${dir.path}/phone-instagram')..createSync()).path);
+      final meta = _Fetchable(instagramService, link: () async => metaHelper.lines, folder: (Directory('${dir.path}/phone-instagram')..createSync()).path);
       for (final n in [slack, meta]) {
         n.listStore = state..set('inbox_on_${n.id}', 'off');
       }
@@ -584,7 +585,7 @@ void main() {
     test('a sign-in shared as something else is written to the account\'s record is kept at once, and the other thing with it', () async {
       final folder = Directory('${dir.path}/computer-slack')..createSync();
       File('${folder.path}/sessions.json').writeAsStringSync('[{"team":"T1","token":"xoxc-1","cookies":{"d":"xoxd-1"}}]');
-      final n = AccountHelper(slackService, link: () async => _Helper(linked: true), folder: folder.path);
+      final n = AccountHelper(slackService, link: () async => _Helper(linked: true).lines, folder: folder.path);
       final state = AppState();
       n.listStore = state..set('inbox_on_slack', 'on');
       await n.start(state);
@@ -731,7 +732,7 @@ void main() {
 
     Future<(CurlSync, AccountHelper, _Helper)> on(Me me, Directory folder, {bool linked = false, AppState? app}) async {
       final helper = _Helper(linked: linked);
-      final n = AccountHelper(discordService, link: () async => helper, folder: folder.path);
+      final n = AccountHelper(discordService, link: () async => helper.lines, folder: folder.path);
       final state = app ?? AppState();
       n.listStore = state..set('inbox_on_discord', 'on');
       await n.start(state);
@@ -797,7 +798,7 @@ void main() {
     Future<CurlSync> on(String name, AppState app, {required String token}) async {
       final folder = Directory('${dir.path}/$name')..createSync();
       File('${folder.path}/session.json').writeAsStringSync('{"token":"$token"}');
-      final n = AccountHelper(discordService, link: () async => _Helper(linked: true), folder: folder.path);
+      final n = AccountHelper(discordService, link: () async => _Helper(linked: true).lines, folder: folder.path);
       await n.start(AppState());
       await _until(() => n.state == InboxState.ready);
       final sync = CurlSync.forTest(networks: () => [n], me: () => me)..app = app;
@@ -854,7 +855,7 @@ void main() {
     });
     final folder = Directory('${dir.path}/away')..createSync();
     File('${folder.path}/session.json').writeAsStringSync('{"token":"new-token"}');
-    final n = AccountHelper(discordService, link: () async => _Helper(linked: true), folder: folder.path);
+    final n = AccountHelper(discordService, link: () async => _Helper(linked: true).lines, folder: folder.path);
     await n.start(AppState());
     await _until(() => n.state == InboxState.ready);
     final app = AppState()
@@ -891,7 +892,7 @@ void main() {
     });
     final folder = Directory('${dir.path}/held')..createSync();
     File('${folder.path}/session.json').writeAsStringSync('{"token":"phone-token"}');
-    final n = AccountHelper(discordService, link: () async => _Helper(linked: true), folder: folder.path);
+    final n = AccountHelper(discordService, link: () async => _Helper(linked: true).lines, folder: folder.path);
     await n.start(AppState());
     await _until(() => n.state == InboxState.ready);
     final sync = CurlSync.forTest(networks: () => [n], me: () => phone)..app = AppState();
@@ -916,7 +917,7 @@ void main() {
       },
     });
     final helper = _Helper();
-    final n = AccountHelper(discordService, link: () async => helper, folder: (Directory('${dir.path}/d')..createSync()).path);
+    final n = AccountHelper(discordService, link: () async => helper.lines, folder: (Directory('${dir.path}/d')..createSync()).path);
     final app = AppState();
     n.listStore = app..set('inbox_on_discord', 'on');
     await n.start(app);
@@ -967,7 +968,7 @@ void main() {
       },
     });
     final helper = _Helper();
-    final n = AccountHelper(discordService, link: () async => helper, folder: (Directory('${dir.path}/settled')..createSync()).path);
+    final n = AccountHelper(discordService, link: () async => helper.lines, folder: (Directory('${dir.path}/settled')..createSync()).path);
     final app = AppState();
     n.listStore = app..set('inbox_on_discord', 'on');
     await n.start(app);
@@ -999,7 +1000,7 @@ void main() {
       },
     });
     final helper = _Helper();
-    final n = AccountHelper(discordService, link: () async => helper, folder: (Directory('${dir.path}/code')..createSync()).path);
+    final n = AccountHelper(discordService, link: () async => helper.lines, folder: (Directory('${dir.path}/code')..createSync()).path);
     final app = AppState();
     n.listStore = app..set('inbox_on_discord', 'on');
     await n.start(app);
@@ -1033,7 +1034,7 @@ void main() {
       },
     });
     final helper = _Helper()..refuse = 'no connection';
-    final n = AccountHelper(discordService, link: () async => helper, folder: (Directory('${dir.path}/again')..createSync()).path);
+    final n = AccountHelper(discordService, link: () async => helper.lines, folder: (Directory('${dir.path}/again')..createSync()).path);
     final app = AppState();
     n.listStore = app..set('inbox_on_discord', 'on');
     await n.start(app);
@@ -1076,7 +1077,7 @@ void main() {
     // What a build before this left: the cookies marked tried, and never applied, because the try failed.
     final old = AppState();
     final helper2 = _Helper();
-    final n2 = AccountHelper(discordService, link: () async => helper2, folder: (Directory('${dir.path}/old')..createSync()).path);
+    final n2 = AccountHelper(discordService, link: () async => helper2.lines, folder: (Directory('${dir.path}/old')..createSync()).path);
     n2.listStore = old..set('inbox_on_discord', 'on');
     await n2.start(old);
     await _until(() => n2.state == InboxState.signedOut);

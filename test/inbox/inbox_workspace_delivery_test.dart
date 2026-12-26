@@ -23,7 +23,7 @@ import 'inbox_account_helper_test.dart' as bridge show FakeHelper, msg, settle;
 import '../support/list_harness.dart';
 
 class _QuoteWorkspace extends AccountHelper {
-  _QuoteWorkspace(_DeliveryHelper helper, String folder) : super(slackService, link: () async => helper, folder: folder);
+  _QuoteWorkspace(_DeliveryHelper helper, String folder) : super(slackService, link: () async => helper.lines, folder: folder);
   @override
   bool get replyIsThread => false;
 }
@@ -102,7 +102,7 @@ void main() {
       'send' => {'id': 'sent-1'},
       _ => null,
     };
-    network = AccountHelper(slackService, link: () async => helper, folder: folder.path);
+    network = AccountHelper(slackService, link: () async => helper.lines, folder: folder.path);
     Inbox.instance = Inbox.of([network]);
     addTearDown(() => Inbox.instance = null);
     addTearDown(network.dispose);

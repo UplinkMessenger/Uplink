@@ -147,6 +147,9 @@ class WorkspaceVault {
   static const personal = 'uplink.saved';
   final _items = <SavedSource>[];
   bool get isEmpty => _items.isEmpty;
+
+  /// The chats that what is saved is in.
+  Set<String> get chats => {for (final it in _items) it.ref.chat};
   void _expire() => _items.removeWhere((i) => !i.expires.isAfter(_now()));
   List<SavedSource> list(String plugin, String provider, String account, String team) {
     _expire();

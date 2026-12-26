@@ -18,6 +18,7 @@ import 'package:ghost_messaging/ui/workspace/workspace_screen.dart' show Workspa
 import '../../inbox/inbox_account_helper_test.dart' show FakeHelper, settle;
 import '../../support/list_harness.dart' as ui;
 import '../../support/space_call_harness.dart';
+import '../../inbox/map_helper.dart';
 
 class _Waiting extends FakeHelper {
   _Waiting(this.operation);
@@ -75,7 +76,7 @@ void main() {
             ],
           _ => answer(r),
         };
-    n = AccountHelper(slackService, link: () async => helper, folder: dir.path);
+    n = AccountHelper(slackService, link: () async => helper.lines, folder: dir.path);
     await tester.runAsync(() async {
       await n.start(AppState());
       await settle();
@@ -241,7 +242,7 @@ void main() {
         expect(find.textContaining('creation refused'), findsOneWidget);
         expect(find.byType(InboxChatScreen), findsNothing);
       }
-      n.flush();
+      await n.flush();
       await tester.pumpWidget(const SizedBox());
     });
   }
@@ -298,7 +299,7 @@ void main() {
       } else {
         expect(tester.widget<InboxChatScreen>(find.byType(InboxChatScreen)).chatId, 'T1-D2');
       }
-      n.flush();
+      await n.flush();
       await tester.pumpWidget(const SizedBox());
     });
   }
@@ -379,7 +380,7 @@ void main() {
         expect(n.channelOf('T1-C1')!.member, refuse ? action == 'Leave' : action == 'Join');
       }
     }
-    n.flush();
+    await n.flush();
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -427,7 +428,7 @@ void main() {
     final chat = tester.widget<InboxChatScreen>(find.byType(InboxChatScreen));
     expect(chat.chatId, 'T1-D1');
     expect(chat.fallback?.group, isFalse);
-    n.flush();
+    await n.flush();
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -491,7 +492,7 @@ void main() {
       expect(chat.chatId, 'T1-C1');
       expect(chat.showMessage, fromPin ? '1.0' : isNull);
       expect(helper.ops, isNot(contains('send')));
-      n.flush();
+      await n.flush();
       await tester.pumpWidget(const SizedBox());
     });
   }

@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/whatsapp.dart';
+import 'package:uplink_core/uplink_core.dart' show LinkedService, helperLogLine;
 
 import 'inbox_whatsapp_test.dart' show FakeHelper, crew, drain, jo, me, sam;
 
@@ -25,7 +26,7 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (_) async => null);
     dir = Directory.systemTemp.createTempSync('whatsapp-files-');
     helper = FakeHelper()..linked = true;
-    w = WhatsApp(link: () async => helper, folder: dir.path);
+    w = WhatsApp(link: () async => helper.lines, folder: dir.path);
     app = AppState();
     w.listStore = app;
     await w.start(app);
@@ -76,7 +77,7 @@ void main() {
       helper.answer = (r) => r['op'] == 'send_media' ? throw StateError('unreachable') : null;
       // The helper answering with an error, as it does for a file WhatsApp refused.
       final refusing = _Refusing(helper, 'send_media', 'media upload failed');
-      final w2 = WhatsApp(link: () async => refusing, folder: dir.path);
+      final w2 = WhatsApp(link: () async => refusing.lines, folder: dir.path);
       w2.listStore = app;
       await w2.start(app);
       await drain();
@@ -97,7 +98,7 @@ void main() {
     test('one is brought down once, by its pointer, to a name its type says, however often it is asked for', () async {
       final downloads = <Completer<Object?>>[];
       final waiting = _Waiting(helper, 'download', downloads);
-      final w2 = WhatsApp(link: () async => waiting, folder: dir.path);
+      final w2 = WhatsApp(link: () async => waiting.lines, folder: dir.path);
       w2.listStore = app;
       await w2.start(app);
       await drain();
@@ -134,7 +135,7 @@ void main() {
 
     test('a download the helper fails is no file, and its reason is shown', () async {
       final refusing = _Refusing(helper, 'download', 'media expired');
-      final w2 = WhatsApp(link: () async => refusing, folder: dir.path);
+      final w2 = WhatsApp(link: () async => refusing.lines, folder: dir.path);
       await w2.start(app);
       await drain();
       refusing.event({'ev': 'message', 'chat': jo, 'group': false, 'id': 'X', 'from': jo, 'mine': false, 'ts': 1765400000000, 'text': '', 'media': [
@@ -225,11 +226,11 @@ void main() {
     });
 
     test('only its own lines about requests, and warnings, reach the Developer log, shortened', () {
-      expect(whatsAppLogLine('{"level":"info","message":"asked","op":"send","req":4,"text":"secret words"}'), 'info asked op=send req=4');
-      expect(whatsAppLogLine('{"level":"debug","message":"sent frame"}'), isNull);
-      expect(whatsAppLogLine('{"level":"warn","message":"retry","component":"socket"}'), 'warn retry component=socket');
-      expect(whatsAppLogLine('   '), isNull);
-      expect(whatsAppLogLine('plain ${'x' * 400}'), hasLength(300));
+      expect(helperLogLine(LinkedService.whatsApp, '{"level":"info","message":"asked","op":"send","req":4,"text":"secret words"}'), 'info asked op=send req=4');
+      expect(helperLogLine(LinkedService.whatsApp, '{"level":"debug","message":"sent frame"}'), isNull);
+      expect(helperLogLine(LinkedService.whatsApp, '{"level":"warn","message":"retry","component":"socket"}'), 'warn retry component=socket');
+      expect(helperLogLine(LinkedService.whatsApp, '   '), isNull);
+      expect(helperLogLine(LinkedService.whatsApp, 'plain ${'x' * 400}'), hasLength(300));
     });
   });
 }

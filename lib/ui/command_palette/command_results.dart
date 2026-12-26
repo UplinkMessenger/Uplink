@@ -574,57 +574,15 @@ class _PaletteIndex {
       _message(h, c.snippet, c.date, unread: c.unread, by: from?.label ?? '', authorId: from?.address ?? '');
       if (c.draft != null) _message(h, c.draft!, c.date, draft: true);
     } else if (chat != null) {
-      final history = h.network!.shownMessages(chat.id);
-      if (history.isEmpty) {
-        _message(
-          h,
-          chat.snippet,
-          chat.date,
-          unread: chat.unread > 0,
-          by: chat.lastFromMe
-              ? 'You'.t
-              : chat.group
-              ? ''
-              : chat.title,
-          authorId: chat.lastFromMe
-              ? 'self'
-              : chat.group
-              ? ''
-              : chat.id,
-        );
-      }
-      var unread = chat.unread;
-      for (final m in history.reversed.take(scoped || deep ? 200 : 30)) {
-        _message(
-          h,
-          m.shownText,
-          m.date,
-          by: m.mine
-              ? 'You'.t
-              : m.sender.isNotEmpty
-              ? m.sender
-              : chat.group
-              ? ''
-              : chat.title,
-          key: m.id,
-          authorId: m.mine
-              ? 'self'
-              : chat.group
-              ? m.senderId
-              : chat.id,
-          senderId: m.senderId,
-          unread: !m.mine && unread-- > 0,
-          attachment: m.media.isNotEmpty,
-          image: m.media.any((a) => a.kind == 'photo' || a.kind == 'sticker'),
-          filenames: m.media.map((a) => a.name ?? '').join(' '),
-          eligible:
-              !m.event &&
-              m.state != 'failed' &&
-              m.state != 'sending' &&
-              !h.network!.isBlocked(chat.id) &&
-              (m.senderId.isEmpty || !h.network!.isBlocked(m.senderId)),
-        );
-      }
+      final n = h.network!, newest = scoped || deep ? 200 : 30;
+      // The one searched in stays here, so that its rows stand while it changes.
+      if (scoped) n.messagesOf(chat.id);
+      if (n.holds(chat.id)) return _history(h, n.shownMessages(chat.id), newest);
+      final version = generation;
+      _awaited++;
+      n.shownOnceHeld(chat.id, newest: newest).then((all) {
+        if (version == generation && (h == _scope || destinations.contains(h))) _history(h, all, newest);
+      }).whenComplete(() => _awaited--).ignore();
     } else if (space != null) {
       if (space.kind == SpaceKind.files) {
         _folder(space, h);
@@ -650,6 +608,61 @@ class _PaletteIndex {
           _file(space, f, space.name, fromChat: true, parent: h);
         }
       }
+    }
+  }
+
+  /// The [newest] of a chat's messages on another network.
+  void _history(_Hit h, List<InboxMessage> history, int newest) {
+    final chat = h.chat!;
+    if (history.isEmpty) {
+      _message(
+        h,
+        chat.snippet,
+        chat.date,
+        unread: chat.unread > 0,
+        by: chat.lastFromMe
+            ? 'You'.t
+            : chat.group
+            ? ''
+            : chat.title,
+        authorId: chat.lastFromMe
+            ? 'self'
+            : chat.group
+            ? ''
+            : chat.id,
+      );
+    }
+    var unread = chat.unread;
+    for (final m in history.reversed.take(newest)) {
+      _message(
+        h,
+        m.shownText,
+        m.date,
+        by: m.mine
+            ? 'You'.t
+            : m.sender.isNotEmpty
+            ? m.sender
+            : chat.group
+            ? ''
+            : chat.title,
+        key: m.id,
+        authorId: m.mine
+            ? 'self'
+            : chat.group
+            ? m.senderId
+            : chat.id,
+        senderId: m.senderId,
+        unread: !m.mine && unread-- > 0,
+        attachment: m.media.isNotEmpty,
+        image: m.media.any((a) => a.kind == 'photo' || a.kind == 'sticker'),
+        filenames: m.media.map((a) => a.name ?? '').join(' '),
+        eligible:
+            !m.event &&
+            m.state != 'failed' &&
+            m.state != 'sending' &&
+            !h.network!.isBlocked(chat.id) &&
+            (m.senderId.isEmpty || !h.network!.isBlocked(m.senderId)),
+      );
     }
   }
 
@@ -700,7 +713,10 @@ class _PaletteIndex {
   }
 
   int _at = 0;
-  bool get scanning => _backlog != null || (!_scanned && _at > 0);
+
+  /// How many chats' messages are on their way here.
+  int _awaited = 0;
+  bool get scanning => _backlog != null || _awaited > 0 || (!_scanned && _at > 0);
   _Hit? _scope;
   void resetContent({bool older = false}) {
     _scope = null;

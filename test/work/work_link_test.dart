@@ -7,12 +7,14 @@ import 'package:ghost_messaging/work/work_from_card.dart';
 import 'package:ghost_messaging/work/work_item.dart';
 import 'package:ghost_messaging/work/work_link.dart';
 
+import '../inbox/cards.dart';
+
 const _page = 'https://app.notion.com/p/The-map-page-0123456789abcdef0123456789abcdef?pvs=6&n=slack';
 final _hexB = 'b' * 32, _hexC = 'c' * 32;
 
 /// Notion's post in Slack, as the helper gives it: the page a named link in the words, the properties as fields, the picture
 /// Notion's own mark, and the database in small under it with its emoji by name.
-InboxCard notionPost() => InboxCard.of({
+InboxCard notionPost() => cardOf({
       'text': 'The map page ($_page)',
       'fields': [
         {'title': 'User Device Type', 'value': 'Mobile: Android', 'short': true},

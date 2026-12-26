@@ -29,6 +29,7 @@ import 'package:ghost_messaging/ui/settings/settings.dart' show SettingsScreen;
 import 'package:ghost_messaging/work/work.dart';
 import 'package:ghost_messaging/work/work_link.dart';
 
+import '../../inbox/cards.dart';
 import '../../support/list_harness.dart';
 
 const _hex = '0123456789abcdef0123456789abcdef', _id = '01234567-89ab-cdef-0123-456789abcdef';
@@ -87,7 +88,7 @@ class _Slack extends InboxNetwork {
 
 DateTime _at(int minutes) => DateTime(2026, 12, 24, 9).add(Duration(minutes: minutes));
 InboxMessage _post(String id, int minutes, String from, Map<String, Object?> card, [String text = '']) =>
-    InboxMessage(id: id, text: text, date: _at(minutes), mine: false, sender: from, senderId: 'B$from', cards: [InboxCard.of(card)]);
+    InboxMessage(id: id, text: text, date: _at(minutes), mine: false, sender: from, senderId: 'B$from', cards: [cardOf(card)]);
 InboxMessage _said(String id, int minutes, String text) => InboxMessage(id: id, text: text, date: _at(minutes), mine: false, sender: 'Maya Chen', senderId: 'U1');
 
 InboxMessage _notion([String id = 'n1', int at = 1]) => _post(id, at, 'Notion', {

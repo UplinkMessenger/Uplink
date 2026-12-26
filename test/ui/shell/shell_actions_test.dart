@@ -46,6 +46,7 @@ import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 import '../../support/relay_words.dart';
 import '../../support/vouch_world.dart';
+import '../../inbox/map_helper.dart';
 
 final _team = Circle(
   seed: '4' * 64,
@@ -477,7 +478,7 @@ void main() {
       'history' => [],
       _ => null,
     };
-    final slack = AccountHelper(slackService, link: () async => helper, folder: folder.path);
+    final slack = AccountHelper(slackService, link: () async => helper.lines, folder: folder.path);
     final previous = Inbox.instance;
     addTearDown(() {
       Inbox.instance = previous;
@@ -545,7 +546,7 @@ void main() {
     expect(slack.workspaces.map((w) => w.id), ['T3']);
     expect(shell.openWorkspaceKey, isNull);
     expect(shell.paneShowing, isNull);
-    slack.flush();
+    await slack.flush();
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 15));
   });

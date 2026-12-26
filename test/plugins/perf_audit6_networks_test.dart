@@ -2,11 +2,10 @@
 @Timeout(Duration(minutes: 10))
 library;
 
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:isolate';
 
-import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -21,6 +20,7 @@ import 'package:ghost_messaging/ui/workspace/workspace_pages.dart' show Workspac
 
 import '../inbox/inbox_account_helper_test.dart' show FakeHelper, settle;
 import '../support/list_harness.dart' show ListPhone, loadSheet, pumpScreen;
+import '../inbox/map_helper.dart';
 
 /// The sixth performance audit, batch "networks" (lib/inbox): what a Slack or Discord presence event costs, how many
 /// chats' keys a look at the alerts writes out, and what writing the kept store costs. Each measurement prints
@@ -47,7 +47,7 @@ Future<(AccountHelper, FakeHelper)> _slack(Directory dir, {int chats = 200, int 
           ],
         _ => answer?.call(r),
       };
-  final n = AccountHelper(slackService, link: () async => helper, folder: dir.path);
+  final n = AccountHelper(slackService, link: () async => helper.lines, folder: dir.path);
   await n.start(AppState());
   await settle();
   for (var c = 0; c < chats; c++) {
@@ -96,16 +96,6 @@ Future<void> _heard(WidgetTester tester) async {
 bool _on(WidgetTester tester, String who) =>
     tester.widget<WorkspacePersonFace>(find.descendant(of: find.byKey(ValueKey('people-row-$who')), matching: find.byType(WorkspacePersonFace))).active;
 
-// Its own function, so what goes to the other isolate is the data and nothing of a test.
-Future<int> _encodedAside(Object? data) => Isolate.run(() => utf8.encode(jsonEncode(data)).length);
-
-double _median(List<int> micros) {
-  final sorted = [...micros]..sort();
-  return sorted[sorted.length ~/ 2] / 1000;
-}
-
-double _least(List<int> micros) => micros.reduce((a, b) => a < b ? a : b) / 1000;
-
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Directory dir;
@@ -126,7 +116,7 @@ void main() {
       n.memberPresenceChanges.addListener(() => members++);
       final stamp = n.stamp;
       var shown = n.shownChats;
-      AccountHelper.debugChatRows = 0;
+      final rows = HashSet<InboxChat>.identity()..addAll(shown);
       // Each person: on, on, on, away, away, away, on, on, away, away: four changes of ten.
       const words = ['active', 'active', 'active', 'away', 'away', 'away', 'active', 'active', 'away', 'away'];
       for (final word in words) {
@@ -134,6 +124,7 @@ void main() {
           helper.event({'ev': 'presence', 'id': 'U${100 + p}', 'presence': word});
           await settle();
           final now = n.shownChats;
+          rows.addAll(now);
           if (identical(now, shown)) same++;
           shown = now;
         }
@@ -142,14 +133,14 @@ void main() {
       perf('convlist1', 'rise of the network stamp over those 100 presence events', n.stamp - stamp, 'bumps');
       perf('convlist1', 'member-presence notifications for those 100 presence events', members, 'notifications');
       perf('convlist1', 'reads of shownChats after a presence event that gave the list already made, of 100', same, 'reads');
-      perf('convlist1', 'chat rows re-made for those 100 presence events (200 chats)', AccountHelper.debugChatRows, 'rows');
+      perf('convlist1', 'chat rows re-made for those 100 presence events (200 chats)', rows.length - 200, 'rows');
       // Before: 100 whole-network notifications, the stamp up by 100, every one of the 100 reads a list made anew
       // (20,000 rows). Now only who draws a member's presence is told, and only of the 40 real changes.
       expect(general, 0);
       expect(n.stamp, stamp);
       expect(members, 40);
       expect(same, 100);
-      expect(AccountHelper.debugChatRows, 0);
+      expect(rows, hasLength(200));
       // What is known of each is what was last said, whoever was told.
       for (var p = 0; p < 10; p++) {
         expect(n.memberPresence('U${100 + p}'), 'away');
@@ -166,7 +157,7 @@ void main() {
       var general = 0, members = 0;
       n.addListener(() => general++);
       n.memberPresenceChanges.addListener(() => members++);
-      AccountHelper.debugChatRows = 0;
+      final rows = n.shownChats;
       InboxAlerts.debugKeys = 0;
       for (var p = 0; p < 100; p++) {
         helper.event({'ev': 'presence', 'id': 'U${100 + p}', 'presence': p.isEven ? 'active' : 'away'});
@@ -179,13 +170,12 @@ void main() {
       await settle();
       perf('lens-state7', 'whole-network notifications for 100 people\'s presence said twice', general, 'notifications');
       perf('lens-state7', 'of those, for the second saying (nothing changed)', general - firstGeneral, 'notifications');
-      perf('lens-state7', 'chat rows re-made for those 200 presence events (200 chats, alerts watching)', AccountHelper.debugChatRows, 'rows');
       perf('lens-state7', 'alert keys written out for those 200 presence events', InboxAlerts.debugKeys, 'strings');
       perf('lens-state7', 'member-presence notifications for the first saying', firstMembers, 'notifications');
       perf('lens-state7', 'member-presence notifications for the second saying', members - firstMembers, 'notifications');
       // Before: 200 whole-network notifications, each a look by the alerts that made 200 rows and wrote 200 keys.
       expect(general, 0);
-      expect(AccountHelper.debugChatRows, 0);
+      expect(n.shownChats, same(rows));
       expect(InboxAlerts.debugKeys, 0);
       expect(firstMembers, 100);
       expect(members - firstMembers, 0, reason: 'the word already held is no news');
@@ -359,9 +349,11 @@ void main() {
       n.addListener(() => general++);
       // As a channel's members page asks: who they are, then which of them are on.
       await n.channelMembers('T1-C1');
-      expect(general, 0, reason: 'told with the word of who is on, not at once: a mention asks for people at each letter');
-      await n.presence('T1', ['U2']);
       expect(row('T1-D8'), ('Jo Bloggs', 'jo.png'));
+      expect(general, 1);
+      await n.channelMembers('T1-C1');
+      await n.presence('T1', ['U2']);
+      expect(general, 1, reason: 'a mention asks for people at each letter, and mostly learns nothing new');
       // Someone's profile, then any word of who is on, one already held too.
       await n.profile('T1', 'U3');
       helper.event({'ev': 'presence', 'id': 'U2', 'presence': 'away'});
@@ -418,7 +410,7 @@ void main() {
         {'ev': 'message', 'chat': 'T1-D0', 'group': false, 'id': id, 'from': from, 'name': '', 'mine': false, 'ts': _t0 + at, 'text': text, 'media': media};
     Map<String, Object?> picture(String url) => {'mime': 'image/png', 'name': '$url.png', 'width': 40, 'height': 30, 'pointer': {'url': url}};
 
-    test('a name is told with the next word, once; a picture on the disk already and a file that could not be had are not', () async {
+    test('a name is told once, and so is a picture on the disk already; a file that could not be had is not', () async {
       final (n, helper) = await _slack(dir, chats: 1, held: 0, answer: (r) => switch (r['op']) {
             'search' => {
                 'messages': [
@@ -451,12 +443,11 @@ void main() {
         return general - before;
       }
 
-      Future<void> learn(String what, Future<void> Function() how, {bool told = true}) async {
+      Future<void> learn(String what, Future<void> Function() how, {int told = 1}) async {
         final before = general;
         await how();
         await settle();
-        expect(general, before, reason: '$what: nobody is told');
-        expect(await toldByAWord(), told ? 1 : 0, reason: '$what: with the next word of who is on');
+        expect(general - before, told, reason: what);
         expect(await toldByAWord(), 0, reason: '$what: once');
       }
 
@@ -470,9 +461,9 @@ void main() {
         ..createSync(recursive: true)
         ..writeAsBytesSync(base64Decode(_pixel));
       // What draws a picture waits for its file itself (below), and asks again as it is drawn again.
-      await learn('a picture on the disk already', () => n.fileOf(here), told: false);
+      await learn('a picture on the disk already', () => n.fileOf(here));
       expect(held('1.3').media.single.path, file.path);
-      await learn('a file that could not be had', () => n.fileOf(held('1.4').media.single.fileId), told: false);
+      await learn('a file that could not be had', () => n.fileOf(held('1.4').media.single.fileId), told: 0);
       expect(n.error, 'That file is gone');
     });
 
@@ -499,7 +490,7 @@ void main() {
       n.addListener(() => general++);
       await n.search('T1', 'ago');
       await settle();
-      expect(general, 0);
+      expect(general, 1);
       helper.event({'ev': 'presence', 'id': 'U9', 'presence': 'active'});
       await settle();
       expect(general, 1);
@@ -568,64 +559,24 @@ void main() {
     });
   });
 
-  // Not made (see the batch's report): handing the whole store to another isolate, as KeptWriter does, copies every
-  // map and list of it on the calling thread first, so it saves only a part of the time, and less the bigger the store
-  // (compiled ahead of time, noisy: two thirds of it at 0.6 to 2.5 MB of messages, a tenth at 12 MB). This keeps the
-  // measurement, and what a timed save writes.
   group('lens-state2: the kept store of a helper\'s account', () {
-    test('a timed save of 200 chats of 200 messages: what it writes, and what handing it to another isolate would cost', () async {
-      final after = AccountHelper.saveAfter, within = AccountHelper.saveWithin;
-      AccountHelper.saveAfter = const Duration(milliseconds: 150);
-      AccountHelper.saveWithin = const Duration(minutes: 5);
-      addTearDown(() {
-        AccountHelper.saveAfter = after;
-        AccountHelper.saveWithin = within;
-      });
+    test('200 chats of 200 messages, as an older Uplink reads them; written again unchanged, the same to the byte', () async {
       final (n, helper) = await _slack(dir, held: 200);
       addTearDown(n.dispose);
+      await n.flush();
       final file = File('${dir.path}/chats.json');
-      expect(file.existsSync(), isFalse, reason: 'changes kept coming until now');
-      for (var i = 0; i < 1000 && !file.existsSync(); i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 20));
-      }
-      final timed = file.readAsBytesSync();
-      perf('lens-state2', 'size of the file one timed save writes, all of it made into JSON on the calling thread (200 chats x 200 messages)', timed.length, 'bytes');
-      final kept = jsonDecode(utf8.decode(timed)) as Map;
+      final written = file.readAsStringSync();
+      perf('lens-state2', 'size of the file as an older Uplink reads it (200 chats x 200 messages)', file.lengthSync(), 'bytes');
+      final kept = jsonDecode(written) as Map;
       expect((kept['chats'] as Map).length, 200);
       expect(((kept['messages'] as Map)['T1-D199'] as List).length, 200);
       expect((((kept['messages'] as Map)['T1-D199'] as List).last as Map)['text'], 'Message 199 of chat 199, with a few more words to make it a line.');
       expect(kept.keys, ['chats', 'workspaces', 'messages', 'names', 'avatars']);
-      // The same again written at once (a chat said as it is changes nothing): byte for byte the same.
       helper.event({'ev': 'chat', 'id': 'T1-D5', 'team': 'T1', 'kind': 'dm'});
       await settle();
-      n.flush();
-      expect(sha256.convert(file.readAsBytesSync()), sha256.convert(timed));
+      await n.flush();
+      expect(file.readAsStringSync() == written, isTrue);
       expect(File('${file.path}.tmp').existsSync(), isFalse);
-
-      // A noisy timing, 9 runs: making that file's JSON and its bytes here, against handing the same maps to another
-      // isolate (the time until the hand-over returns, which is the copying; the isolate then makes them).
-      final snapshot = <String, Object?>{
-        'chats': {for (final e in (kept['chats'] as Map).entries) '${e.key}': (e.value as Map).cast<String, Object?>()},
-        'workspaces': kept['workspaces'],
-        'messages': {for (final e in (kept['messages'] as Map).entries) '${e.key}': [for (final m in e.value as List) (m as Map).cast<String, Object?>()]},
-        'names': kept['names'],
-        'avatars': kept['avatars'],
-      };
-      final here = <int>[], handed = <int>[];
-      for (var i = 0; i < 9; i++) {
-        final a = Stopwatch()..start();
-        final bytes = utf8.encode(jsonEncode(snapshot)).length;
-        here.add(a.elapsedMicroseconds);
-        final b = Stopwatch()..start();
-        final aside = _encodedAside(snapshot);
-        handed.add(b.elapsedMicroseconds);
-        expect(await aside, bytes);
-        expect(bytes, timed.length);
-      }
-      perf('lens-state2', 'NOISY median time on the calling thread to make that file\'s JSON and bytes', _median(here), 'ms');
-      perf('lens-state2', 'NOISY median time on the calling thread to hand the same maps to another isolate', _median(handed), 'ms');
-      perf('lens-state2', 'NOISY least time on the calling thread to make that file\'s JSON and bytes', _least(here), 'ms');
-      perf('lens-state2', 'NOISY least time on the calling thread to hand the same maps to another isolate', _least(handed), 'ms');
     });
   });
 }

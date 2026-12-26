@@ -5,7 +5,6 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
-import 'package:ghost_messaging/inbox/telegram.dart';
 import 'package:ghost_messaging/appearance/looks.dart';
 import 'package:ghost_messaging/main.dart' show InkOverrides, ghostTypography;
 import 'package:ghost_messaging/ui/inbox/group_drawer.dart';
@@ -78,18 +77,19 @@ class _Profiles extends _Net {
 }
 
 /// The crew as Telegram gives it: an owner, an admin, this account and two more, of [total] in all.
-GroupDetails _crew({int? total}) => telegramGroupDetails(
-      chat: {'title': 'Weekend crew', 'permissions': {'can_invite_users': true}},
-      mine: {'@type': 'chatMemberStatusMember'},
-      people: [
-        {'id': '1', 'name': 'Jo Park', 'number': '15550001111', 'status': 'chatMemberStatusCreator'},
-        {'id': '2', 'name': 'Sam Rivera', 'status': 'chatMemberStatusAdministrator'},
-        {'id': '3', 'name': 'Matt', 'status': 'chatMemberStatusMember', 'me': true},
-        {'id': '4', 'name': 'Priya Shah', 'status': 'chatMemberStatusMember'},
-        {'id': '5', 'name': 'Lee Chen', 'status': 'chatMemberStatusMember'},
-      ],
-      memberCount: total,
-    );
+GroupDetails _crew({int? total}) => GroupDetails(
+  title: 'Weekend crew',
+  people: const [
+    GroupPerson(id: '1', name: 'Jo Park', number: '+15550001111', admin: true, owner: true),
+    GroupPerson(id: '2', name: 'Sam Rivera', admin: true),
+    GroupPerson(id: '3', name: 'Matt', me: true),
+    GroupPerson(id: '4', name: 'Priya Shah'),
+    GroupPerson(id: '5', name: 'Lee Chen'),
+  ],
+  supports: GroupFeature.values.toSet(),
+  canAddPeople: true,
+  memberCount: total,
+);
 
 Finder _inGroup(String title) => find.textContaining(title, findRichText: true);
 

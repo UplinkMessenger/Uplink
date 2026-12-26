@@ -132,7 +132,7 @@ void main() {
           'send' => {'id': '101', 'ts': at + 100},
           _ => null,
         };
-        final n = AccountHelper(service, link: () async => helper, folder: dir.path);
+        final n = AccountHelper(service, link: () async => helper.lines, folder: dir.path);
         addTearDown(() async {
           n.dispose();
           await settle();

@@ -2,12 +2,10 @@
 @Timeout(Duration(minutes: 10))
 library;
 
-import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,7 +13,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/human_check.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
-import 'package:ghost_messaging/inbox/kept_writer.dart';
+import 'package:ghost_messaging/inbox/linked_account.dart';
 import 'package:ghost_messaging/inbox/matrix.dart';
 import 'package:ghost_messaging/inbox/signal.dart';
 import 'package:ghost_messaging/inbox/telegram.dart';
@@ -28,6 +26,7 @@ import 'inbox_signal_test.dart' as sig;
 import 'inbox_telegram_test.dart' show FakeTd;
 import 'inbox_whatsapp_test.dart' as wa;
 import '../support/list_harness.dart' show loadSheet, pumpScreen;
+import 'map_helper.dart';
 
 /// The sixth performance audit, batch "inbox4" (lib/inbox): what a receipt, a name, a face, a file and a send cost the
 /// chats they don't change, how often the whole list of contacts is made, how often a phone is told as Telegram's first
@@ -57,7 +56,7 @@ List<Object?> _picture(String key) => [
 Future<(AccountHelper, FakeHelper)> _account(Directory dir, HelperService service, {Object? Function(Json r)? answer}) async {
   final helper = FakeHelper()..linked = true;
   if (answer != null) helper.answer = answer;
-  final n = AccountHelper(service, link: () async => helper, folder: dir.path);
+  final n = AccountHelper(service, link: () async => helper.lines, folder: dir.path);
   await n.start(AppState());
   await settle();
   return (n, helper);
@@ -86,7 +85,7 @@ Future<(AccountHelper, FakeHelper)> _slack(Directory dir, {int chats = 200, int 
 Future<(Signal, sig.FakeHelper)> _signal(Directory dir, {Object? Function(Json r)? answer}) async {
   final helper = sig.FakeHelper()..linked = true;
   if (answer != null) helper.answer = answer;
-  final n = Signal(link: () async => helper, folder: '${dir.path}/signal');
+  final n = Signal(link: () async => helper.lines, folder: '${dir.path}/signal');
   await n.start(AppState());
   return (n, helper);
 }
@@ -94,7 +93,7 @@ Future<(Signal, sig.FakeHelper)> _signal(Directory dir, {Object? Function(Json r
 Future<(WhatsApp, wa.FakeHelper)> _whatsapp(Directory dir, {Object? Function(Json r)? answer}) async {
   final helper = wa.FakeHelper()..linked = true;
   if (answer != null) helper.answer = answer;
-  final n = WhatsApp(link: () async => helper, folder: '${dir.path}/whatsapp');
+  final n = WhatsApp(link: () async => helper.lines, folder: '${dir.path}/whatsapp');
   await n.start(AppState());
   return (n, helper);
 }
@@ -103,7 +102,7 @@ Future<(Matrix, mx.FakeHelper)> _matrix(Directory dir, {int rooms = 1, Object? F
   final helper = mx.FakeHelper()
     ..status = mx.signedIn
     ..answer = (r) => r['op'] == 'rooms' ? [for (var c = 0; c < rooms; c++) {...mx.dm(), 'id': '!r$c:s'}] : answer?.call(r);
-  final n = Matrix(link: () async => helper, folder: '${dir.path}/matrix');
+  final n = Matrix(link: () async => helper.lines, folder: '${dir.path}/matrix');
   await n.start(AppState());
   return (n, helper);
 }
@@ -145,6 +144,33 @@ class _Made<T extends Object> {
   int get count => _seen.length;
 }
 
+/// The rows and messages of [n] made anew since [again], as the app reads it after a telling: the list, the [open] chat,
+/// and the twenty newest (Messages, the map).
+class _Making {
+  _Making(this.n, this.open) {
+    again();
+  }
+  final InboxNetwork n;
+  final String open;
+  final _rows = _Made<InboxChat>(), _messages = _Made<InboxMessage>();
+  int _hadRows = 0, _hadMessages = 0;
+  int get rows => _rows.count - _hadRows;
+  int get messages => _messages.count - _hadMessages;
+
+  void read() {
+    _rows.take(n.shownChats);
+    for (final chat in [open, for (final c in n.shownChats.take(20)) c.id]) {
+      _messages.take(n.shownMessages(chat));
+    }
+  }
+
+  void again() {
+    read();
+    _hadRows = _rows.count;
+    _hadMessages = _messages.count;
+  }
+}
+
 /// How often [n] tells its listeners, and how often the open page of [chat] is told ([InboxNetwork.changesFor]).
 class _Heard {
   _Heard(InboxNetwork n, String chat) {
@@ -152,13 +178,6 @@ class _Heard {
     n.changesFor(chat).addListener(() => page++);
   }
   int all = 0, page = 0;
-}
-
-/// What the app reads of [n] again after a telling: the list, the open chat, and the twenty newest (Messages, the map).
-void _read(InboxNetwork n, String open) {
-  for (final chat in [open, for (final c in n.shownChats.take(20)) c.id]) {
-    n.shownMessages(chat);
-  }
 }
 
 // --- Telegram's words, with the fields that are read ------------------------------------------------------------------
@@ -225,7 +244,7 @@ Future<(Telegram, FakeTd)> _telegram(Directory dir, {bool pages = true}) async {
         'loadChats' => pages ? {'@type': 'error', 'code': 404, 'message': 'Not Found'} : null,
         _ => {'@type': 'ok'},
       };
-  final tg = Telegram(apiId: 1, apiHash: 'h', folder: dir.path, transport: () async => td)..listStore = AppState();
+  final tg = Telegram(apiId: 1, apiHash: 'h', folder: dir.path, link: () async => td.lines)..listStore = AppState();
   await tg.start(AppState());
   await tg.begin();
   td.auth('authorizationStateReady');
@@ -271,7 +290,6 @@ void main() {
       final heard = _Heard(n, wa.crew);
       final made = _Made<InboxMessage>()..take(n.messagesOf(wa.crew));
       expect(made.count, 200);
-      KeptWriter.debugSaves = 0;
       for (var i = 0; i < 60; i++) {
         helper.event({'ev': 'receipt', 'chat': wa.crew, 'from': '1555020${i % 30}@s.whatsapp.net', 'kind': i < 30 ? 'delivered' : 'read', 'ids': ['M199']});
         await settle();
@@ -280,9 +298,6 @@ void main() {
       perf('inbox41', 'WhatsApp: tellings of the whole network for the 60 receipts of one message in a group of 30', heard.all, 'notifications', most: 0);
       perf('inbox41', 'WhatsApp: tellings of the open chat\'s page for them', heard.page, 'notifications', most: 0);
       perf('inbox41', 'WhatsApp: messages made again for them, the chat of 200 read after each', made.count - 200, 'messages', most: 0);
-      perf('inbox41', 'WhatsApp: times the kept chats were asked to be written for them', KeptWriter.debugSaves, 'saves');
-      // Once as the first has it, once as the first has read it.
-      expect(KeptWriter.debugSaves, 2);
       expect((n.messagesOf(wa.crew).last.id, n.messagesOf(wa.crew).last.state), ('M199', 'sent'));
     });
 
@@ -303,14 +318,11 @@ void main() {
         addTearDown(n.dispose);
         expect(n.messagesOf(chat).single.state, 'sent');
         final heard = _Heard(n, chat);
-        KeptWriter.debugSaves = 0;
         for (final who in ['jo', 'sam']) {
           receipt(who);
           await settle();
         }
         perf('inbox41', '${n.name}: tellings of the whole network for two receipts of one message', heard.all, 'notifications', most: 0);
-        perf('inbox41', '${n.name}: times the kept chats were asked to be written for them', KeptWriter.debugSaves, 'saves');
-        expect(KeptWriter.debugSaves, 1);
         expect(n.messagesOf(chat).single.state, 'sent');
       }
     });
@@ -324,13 +336,11 @@ void main() {
       }
       await settle();
       final heard = _Heard(n, '!r0:s');
-      KeptWriter.debugSaves = 0;
       for (var i = 0; i < 30; i++) {
         helper.event({'ev': 'receipt', 'room': '!r0:s', 'from': '@p$i:s', 'id': r'$m49'});
         await settle();
       }
       perf('inbox41', 'Matrix: tellings of the whole network for 30 receipts of someone else\'s message', heard.all, 'notifications', most: 0);
-      perf('inbox41', 'Matrix: times the kept chats were asked to be written for them', KeptWriter.debugSaves, 'saves', most: 0);
     });
 
     testWidgets('an open chat, as one of its messages is read', (tester) async {
@@ -373,43 +383,20 @@ void main() {
       x.event(mx.msg('!r0:s', r'$m0', from: mx.me, text: 'Earlier', ts: _t0 - 5));
       x.event(mx.msg('!r0:s', r'$m1', from: mx.me, text: 'Hi', ts: _t0));
       await settle();
-      for (final (n, flush, path, chat, receipt) in <(InboxNetwork, void Function(), String, String, void Function(String))>[
-        (signal, signal.flush, '${dir.path}/signal', 'g1', (kind) => s.event({'ev': 'receipt', 'from': 'aci-jo', 'kind': kind, 'ts': [_t0]})),
-        (whatsapp, whatsapp.flush, '${dir.path}/whatsapp', wa.crew, (kind) => w.event({'ev': 'receipt', 'chat': wa.crew, 'from': wa.jo, 'kind': kind, 'ids': ['m1']})),
-        (messenger, messenger.flush, dir.path, 'g1', (kind) => h.event({'ev': 'receipt', 'chat': 'g1', 'from': 'jo', 'id': 'm1', 'kind': kind})),
-        (matrix, matrix.flush, '${dir.path}/matrix', '!r0:s', (kind) => x.event({'ev': 'receipt', 'room': '!r0:s', 'from': '@jo:s', 'id': r'$m1'})),
+      for (final (n, chat, receipt) in <(InboxNetwork, String, void Function(String))>[
+        (signal, 'g1', (kind) => s.event({'ev': 'receipt', 'from': 'aci-jo', 'kind': kind, 'ts': [_t0]})),
+        (whatsapp, wa.crew, (kind) => w.event({'ev': 'receipt', 'chat': wa.crew, 'from': wa.jo, 'kind': kind, 'ids': ['m1']})),
+        (messenger, 'g1', (kind) => h.event({'ev': 'receipt', 'chat': 'g1', 'from': 'jo', 'id': 'm1', 'kind': kind})),
+        (matrix, '!r0:s', (kind) => x.event({'ev': 'receipt', 'room': '!r0:s', 'from': '@jo:s', 'id': r'$m1'})),
       ]) {
         addTearDown(n.dispose);
-        final states = <String>{};
+        n.messagesOf(chat);
         for (final kind in ['delivered', 'read', 'delivered', 'read']) {
           receipt(kind);
           await settle();
-          flush();
-          final kept = jsonDecode(File('$path/chats.json').readAsStringSync()) as Map;
-          states.add([for (final m in (kept['messages'] as Map)[chat] as List) (m as Map)['state']].join(' '));
-          expect({for (final m in n.messagesOf(chat)) m.state}, {'sent'});
+          expect({for (final m in n.messagesOf(chat)) m.state}, {'sent'}, reason: n.name);
         }
-        expect(states, switch (n.id) { 'matrix' => {'read read'}, 'messenger' => {'delivered delivered', 'read read'}, _ => {'delivered', 'read'} }, reason: n.name);
       }
-    });
-
-    test('Signal: a receipt for a message still going, or taken for not sent, is told, and it reads as sent', () async {
-      final (n, helper) = await _signal(dir);
-      addTearDown(n.dispose);
-      await settle();
-      final states = <String>[];
-      n.addListener(() => states.add(n.messagesOf('aci-jo').last.state));
-      final going = n.send('aci-jo', 'On my way');
-      expect(states, ['sending']);
-      helper.event({'ev': 'receipt', 'from': 'aci-jo', 'kind': 'delivered', 'ts': [int.parse(n.messagesOf('aci-jo').last.id)]});
-      await going;
-      expect(states, ['sending', 'sent', 'sent']);
-      helper.answer = (r) => throw StateError('No answer');
-      await n.send('aci-jo', 'And again');
-      expect(states.skip(3), ['sending', 'failed']);
-      helper.event({'ev': 'receipt', 'from': 'aci-jo', 'kind': 'read', 'ts': [int.parse(n.messagesOf('aci-jo').last.id)]});
-      await settle();
-      expect(states.skip(5), ['sent']);
     });
 
     test('this account\'s own, from its other device: the chat is read here too, and told', () async {
@@ -432,18 +419,15 @@ void main() {
       const ana = {'ev': 'name', 'id': 'U5', 'name': 'Ana', 'handle': 'ana', 'avatar': '/tmp/ana.png'};
       helper.event(ana);
       await settle();
-      _read(n, 'T1-D0');
-      final heard = _Heard(n, 'T1-D0');
-      AccountHelper.debugChatRows = AccountHelper.debugMade = KeptWriter.debugSaves = 0;
+      final making = _Making(n, 'T1-D0'), heard = _Heard(n, 'T1-D0');
       for (var i = 0; i < 30; i++) {
         helper.event(ana);
         await settle();
-        _read(n, 'T1-D0');
+        making.read();
       }
       perf('inbox42', 'Slack: tellings of the whole network for 30 names that say what is held', heard.all, 'notifications', most: 0);
-      perf('inbox42', 'Slack: rows of the list made again for them (200 chats)', AccountHelper.debugChatRows, 'rows', most: 0);
-      perf('inbox42', 'Slack: messages made again for them (21 chats of 50 read after each)', AccountHelper.debugMade, 'messages', most: 0);
-      perf('inbox42', 'Slack: times the kept chats were asked to be written for them', KeptWriter.debugSaves, 'saves', most: 0);
+      perf('inbox42', 'Slack: rows of the list made again for them (200 chats)', making.rows, 'rows', most: 0);
+      perf('inbox42', 'Slack: messages made again for them (21 chats of 50 read after each)', making.messages, 'messages', most: 0);
       expect(n.shownChats, hasLength(200));
     });
 
@@ -457,7 +441,6 @@ void main() {
         read();
         expect((made.count, n.chatById(chats[3])!.title), (1000, 'Jo Park'));
         final heard = _Heard(n, chats.first);
-        KeptWriter.debugSaves = 0;
         for (var i = 0; i < 30; i++) {
           say(jo);
           await settle();
@@ -465,26 +448,25 @@ void main() {
         }
         perf('inbox42', '${n.name}: tellings of the whole network for 30 names that say what is held', heard.all, 'notifications', most: 0);
         perf('inbox42', '${n.name}: messages made again for them (20 chats of 50 read after each)', made.count - 1000, 'messages', most: 0);
-        perf('inbox42', '${n.name}: times the kept chats were asked to be written for them', KeptWriter.debugSaves, 'saves', most: 0);
       }
     });
 
     test('Slack: a new face of one of 200 people written with, said and asked for', () async {
       final (n, helper) = await _slack(dir, members: true, answer: (r) => r['op'] == 'who' ? {'id': r['who'], 'avatar': '/tmp/${r['who']}.png'} : null);
       addTearDown(n.dispose);
-      _read(n, 'T1-D0');
-      final heard = _Heard(n, 'T1-D0');
+      final making = _Making(n, 'T1-D0'), heard = _Heard(n, 'T1-D0');
       for (final (what, who, go) in [
         ('said with a name', 100, () => helper.event({'ev': 'name', 'id': 'U100-p', 'name': 'Person 100', 'avatar': '/tmp/U100-p.png'})),
         ('asked for as it is drawn', 101, () => n.requestFace('U101-p', chat: 'T1-D101')),
       ]) {
-        heard.all = heard.page = AccountHelper.debugChatRows = AccountHelper.debugMade = 0;
+        heard.all = heard.page = 0;
+        making.again();
         expect(n.chatById('T1-D$who')!.avatar, isNull);
         go();
         await settle();
-        _read(n, 'T1-D0');
-        perf('inbox42', 'Slack: rows of the list made again for one new face $what (200 chats)', AccountHelper.debugChatRows, 'rows', most: 1);
-        perf('inbox42', 'Slack: messages made again for one new face $what (21 chats of 50 read)', AccountHelper.debugMade, 'messages', most: 0);
+        making.read();
+        perf('inbox42', 'Slack: rows of the list made again for one new face $what (200 chats)', making.rows, 'rows', most: 1);
+        perf('inbox42', 'Slack: messages made again for one new face $what (21 chats of 50 read)', making.messages, 'messages', most: 0);
         // Everyone is told once: a face may be drawn anywhere, an open chat of others included.
         expect((heard.all, heard.page, n.chatById('T1-D$who')!.avatar, n.faceOf('U$who-p')), (1, 1, '/tmp/U$who-p.png', '/tmp/U$who-p.png'));
       }
@@ -497,19 +479,17 @@ void main() {
         helper.event(_said('T1-D$c', '176330000$c.000001', '', ts: _t0 + 50000000 + c, media: _picture('u1')));
       }
       await settle();
-      void read() => _read(n, 'T1-D0');
-      read();
-      n.addListener(read);
-      AccountHelper.debugMade = 0;
+      final making = _Making(n, 'T1-D0');
+      n.addListener(making.read);
       final path = await n.fileOf(n.messagesOf('T1-D3').last.media.single.fileId);
-      read();
-      perf('inbox42', 'Slack: messages made again for one picture brought down that 2 of 20 chats show', AccountHelper.debugMade, 'messages', most: 102);
+      making.read();
+      perf('inbox42', 'Slack: messages made again for one picture brought down that 2 of 20 chats show', making.messages, 'messages', most: 102);
       expect(path, isNotNull);
       expect([for (final c in [3, 7]) n.messagesOf('T1-D$c').last.media.single.path], [path, path]);
-      AccountHelper.debugMade = 0;
+      making.again();
       await n.sendFiles('T1-D0', [(File('${dir.path}/a.png')..writeAsBytesSync([1, 2, 3])).path]);
-      read();
-      perf('inbox42', 'Slack: messages made again for one file sent, 20 chats of 50 read at the telling', AccountHelper.debugMade, 'messages', most: 51);
+      making.read();
+      perf('inbox42', 'Slack: messages made again for one file sent, 20 chats of 50 read at the telling', making.messages, 'messages', most: 51);
       expect(n.messagesOf('T1-D0'), hasLength(51));
     });
 
@@ -715,7 +695,7 @@ void main() {
           await settle();
         }
       }
-      expect(told, 300);
+      expect(told, 200, reason: 'as it comes, and as it counts as unread');
       perf('inbox43', 'Telegram: times the whole list of 300 contacts was made and sorted as the Human check began to watch and 100 messages came to other chats, one chat held', InboxNetwork.debugContactLists, 'lists', most: 0);
       perf('inbox43', 'Telegram: pictures asked for by making those lists, of contacts nobody looks at', td.types.where((t) => t == 'downloadFile').length, 'requests', most: 0);
       expect(check.held(tg), {'9001'});
@@ -855,7 +835,6 @@ void main() {
       _checked(tg, since: (_tg0 + 1000000) * 1000);
       var told = 0;
       tg.addListener(() => told++);
-      Telegram.debugLists = 0;
       // Four things said in each millisecond, by the test's own clock.
       for (final (i, e) in _tgArriving().indexed) {
         td.say(e);
@@ -863,7 +842,6 @@ void main() {
       }
       await tester.pump(const Duration(milliseconds: 40));
       perf('inbox44', 'tellings of the whole network as 200 chats, 60 channels and 120 people come at a phone\'s start, the first pages still coming', told, 'notifications', most: 20);
-      perf('inbox44', 'times the list of chats was made and sorted for that start', Telegram.debugLists, 'lists', most: 20);
       expect(tg.chats, hasLength(200));
       for (var page = 0; page < 2; page++) {
         td.say({'@type': 'error', 'code': 404, '@extra': td.sent.lastWhere((r) => r['@type'] == 'loadChats')['@extra']});
@@ -881,118 +859,27 @@ void main() {
     for (final name in ['Slack', 'Signal', 'WhatsApp', 'Matrix']) {
       test('$name: 60 chats of 400 messages', () async {
         final file = File('${dir.path}/chats.json')..writeAsStringSync(jsonEncode(_kept(name)));
-        final kept = file.readAsStringSync();
         final (n, say) = _opened(name, dir.path);
         addTearDown(n.dispose);
-        debugKeptRead = 0;
         await n.start(AppState());
-        perf('inbox45', '$name: characters of its kept chats made into maps on the isolate that draws, as it starts (60 chats of 400 messages, a file of ${file.lengthSync()} bytes)', debugKeptRead, 'characters', most: 0);
         expect(n.chats, hasLength(60));
-        expect({for (final c in n.chats) n.messagesOf(c.id).length}, {400});
-        expect((n.chats.first.title, n.chats.first.snippet, n.messagesOf(n.chats.first.id).last.sender), ('Person 59', 'Message 399 of chat 59, with a few more words to make it a line.', 'Person 59'));
+        expect({for (final c in n.chats) (await n.heldMessages(c.id)).length}, {400});
+        expect((n.chats.first.title, n.chats.first.snippet, (await n.heldMessages(n.chats.first.id)).last.sender), ('Person 59', 'Message 399 of chat 59, with a few more words to make it a line.', 'Person 59'));
 
-        // All it holds, as it writes it once a message has come.
-        Future<String> written(InboxNetwork n, void Function(Json) say) async {
-          say(name == 'Matrix' ? mx.msg('!r1:s', r'$new', ts: _t0 + 900000) : _said('new', 'M-new', 'Hello', ts: _t0 + 900000));
-          await settle();
-          switch (n) {
-            case AccountHelper a: a.flush();
-            case Signal s: s.flush();
-            case WhatsApp w: w.flush();
-            case Matrix m: m.flush();
-          }
-          return file.readAsStringSync();
-        }
-
-        final first = await written(n, say);
-        expect(first, isNot(kept));
-        // Another one, whose file is written again as its helper is asked for: what was read of it elsewhere is not
-        // taken, it is read again in place, and all it holds is the same.
-        file.writeAsStringSync(kept);
-        debugKeptRead = 0;
-        final (other, tell) = _opened(name, dir.path, asked: () => file.setLastModifiedSync(DateTime(2026)));
-        addTearDown(other.dispose);
-        await other.start(AppState());
-        expect(debugKeptRead, kept.length);
-        expect(await written(other, tell) == first, isTrue);
+        // A message comes, and is kept beside them. Matrix's server gives all of it again.
+        say(name == 'Matrix' ? mx.msg('!r1:s', r'$new', ts: _t0 + 900000) : _said('new', 'M-new', 'Hello', ts: _t0 + 900000));
+        await settle();
+        await n.flush();
+        if (name == 'Matrix') return;
+        final now = jsonDecode(file.readAsStringSync()) as Map;
+        expect((now['messages'] as Map).length, 61);
+        expect({for (final c in n.chats) if (c.id != 'new') ((now['messages'] as Map)[c.id] as List).length}, {400});
       });
     }
   });
 
-  group('inbox46: the kept chats of a helper\'s account written', () {
-    late Duration after, within;
-    setUp(() {
-      after = AccountHelper.saveAfter;
-      within = AccountHelper.saveWithin;
-      AccountHelper.saveAfter = AccountHelper.saveWithin = const Duration(minutes: 5);
-    });
-    tearDown(() {
-      AccountHelper.saveAfter = after;
-      AccountHelper.saveWithin = within;
-      KeptWriter.holdForTest = null;
-    });
-
-    test('a timed save of 200 chats of 200 messages', () async {
-      final (n, helper) = await _slack(dir, held: 200);
-      addTearDown(n.dispose);
-      final file = File('${dir.path}/chats.json');
-      expect(file.existsSync(), isFalse);
-      AccountHelper.debugMadeAtOnce = 0;
-      AccountHelper.saveAfter = const Duration(milliseconds: 10);
-      helper.event({'ev': 'name', 'id': 'U5', 'name': 'Ana'});
-      for (var i = 0; i < 3000 && !file.existsSync(); i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 20));
-      }
-      perf('inbox46', 'size of the file a timed save writes (200 chats of 200 messages, one byte a character)', file.lengthSync(), 'bytes');
-      perf('inbox46', 'the most of it made into JSON in one go on the isolate that draws', AccountHelper.debugMadeAtOnce, 'bytes', most: 128 * 1024);
-      final kept = jsonDecode(file.readAsStringSync()) as Map;
-      expect([for (final list in (kept['messages'] as Map).values) (list as List).length], List.filled(200, 200));
-      expect((kept['names'] as Map)['U5'], 'Ana');
-    });
-
-    /// Something changes, and what is kept is written by a timer that has not to wait.
-    void timed(FakeHelper helper) {
-      AccountHelper.debugMadeAtOnce = 0;
-      AccountHelper.saveAfter = Duration.zero;
-      helper.event({'ev': 'name', 'id': 'U5', 'name': 'Ana'});
-    }
-
-    /// Slack with 24 chats of 200 messages, all on the disk, and a timed write of one more name standing between two of
-    /// its first turns. What comes after waits minutes for a timer of its own.
-    Future<(AccountHelper, FakeHelper, File)> between() async {
-      final (n, helper) = await _slack(dir, chats: 24, held: 200);
-      n.flush();
-      timed(helper);
-      while (AccountHelper.debugMadeAtOnce == 0) {
-        await Future<void>.delayed(Duration.zero);
-      }
-      AccountHelper.saveAfter = const Duration(minutes: 5);
-      final file = File('${dir.path}/chats.json');
-      expect(file.readAsStringSync(), isNot(contains('Ana')));
-      return (n, helper, file);
-    }
-
-    /// Once [file] has the name the timed write is for.
-    Future<void> landed(File file) async {
-      for (var i = 0; i < 3000 && !(file.existsSync() && file.readAsStringSync().contains('Ana')); i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 5));
-      }
-    }
-
-    /// Completes once the write under way has made all it will, or been stopped. It goes no further before [let] does,
-    /// where that is given.
-    Future<void> made({Future<void>? let}) {
-      final begun = Completer<void>();
-      KeptWriter.holdForTest = () {
-        if (!begun.isCompleted) begun.complete();
-        return let ?? Future.value();
-      };
-      return begun.future;
-    }
-
-    Future<void> aMoment() => Future<void>.delayed(const Duration(milliseconds: 100));
-
-    test('made in turns it is the file made in one go, to the byte, and another network opened on it shows the same', () async {
+  group('inbox46: the chats of a helper\'s account, as an older Uplink reads them', () {
+    test('at most 400 messages of each, and another account opened on them shows the same', () async {
       final (n, helper) = await _slack(dir, chats: 8, held: 200, members: true);
       addTearDown(n.dispose);
       helper.event(_said('T1-D3', 'x1', '\u{1F44D} "so" \\ / \n\t\u0007\u2028 \u00e9 \u6f22', name: 'Zo\u00eb \u{1F44B}', ts: _t0 + 800000, media: _picture('p1')));
@@ -1003,178 +890,47 @@ void main() {
       }
       helper.event({'ev': 'name', 'id': 'U9', 'name': 'Nia', 'handle': 'nia'});
       await settle();
-      timed(helper);
+      await n.flush();
       final file = File('${dir.path}/chats.json');
-      await landed(file);
-      final inTurns = file.readAsBytesSync();
-      expect(AccountHelper.debugMadeAtOnce, lessThan(inTurns.length ~/ 3));
-      // A chat said again as it is changes nothing, and has it written; now at once.
-      AccountHelper.saveAfter = const Duration(minutes: 5);
-      helper.event({'ev': 'chat', 'id': 'T1-D5', 'team': 'T1', 'kind': 'dm'});
-      await settle();
-      file.deleteSync();
-      n.flush();
-      expect(listEquals(file.readAsBytesSync(), inTurns), isTrue);
-      expect(((jsonDecode(utf8.decode(inTurns)) as Map)['messages'] as Map)['T1-D6'], hasLength(400));
+      final kept = jsonDecode(file.readAsStringSync()) as Map;
+      expect((kept['messages'] as Map)['T1-D6'], hasLength(400));
+      expect((kept['names'] as Map)['U9'], 'Nia');
+      expect(File('${file.path}.tmp').existsSync(), isFalse);
 
       final (again, _) = _opened('Slack', dir.path);
       addTearDown(again.dispose);
       await again.start(AppState());
       List<Object> rows(InboxNetwork n) => [for (final c in n.chats) (c.id, c.title, c.snippet, c.unread, c.date)];
-      List<Object> messages(InboxNetwork n, String chat) => [for (final m in n.messagesOf(chat).reversed.take(400)) (m.id, m.text, m.sender, m.date, m.mine, m.replyText, m.media.length)];
+      Future<List<Object>> messages(InboxNetwork n, String chat) async =>
+          [for (final m in (await n.heldMessages(chat)).reversed.take(400)) (m.id, m.text, m.sender, m.date, m.mine, m.replyText, m.media.length)];
       expect(rows(again), rows(n));
       for (final c in n.chats) {
-        expect(messages(again, c.id), messages(n, c.id));
+        expect(await messages(again, c.id), await messages(n, c.id));
       }
     });
 
-    test('what comes and goes between two turns: each chat in it has its row, and all that row counts', () async {
-      final (n, helper, file) = await between();
-      addTearDown(n.dispose);
-      for (var i = 0; i < 4; i++) {
-        await Future<void>.delayed(Duration.zero);
-      }
-      // In a chat already made, in one that then has as many as it had, in one nobody had written in; and one deleted.
-      helper.event(_said('T1-D0', 'new', 'Here now', ts: _t0 + 900000));
-      helper.event({'ev': 'deleted', 'chat': 'T1-D2', 'target': n.messagesOf('T1-D2').last.id});
-      helper.event(_said('T1-D2', 'instead', 'In its place', ts: _t0 + 900001));
-      helper.event(_said('T1-D77', 'first', 'Hello', ts: _t0 + 900002));
-      await n.deleteChat('T1-D1');
-      expect(file.readAsStringSync(), isNot(contains('Ana')), reason: 'still being made');
-      await landed(file);
-      final written = file.readAsBytesSync();
-      final all = jsonDecode(utf8.decode(written)) as Map, rows = all['chats'] as Map, lists = all['messages'] as Map;
-      expect(
-        [for (final chat in ['T1-D0', 'T1-D2', 'T1-D77']) ((rows[chat] as Map)['unread'], (lists[chat] as List).length, ((lists[chat] as List).last as Map)['text'])],
-        [(1, 201, 'Here now'), (1, 200, 'In its place'), (1, 1, 'Hello')],
-      );
-      expect(lists.keys, isNot(contains('T1-D1')));
-      expect(rows.keys, containsAll(lists.keys));
-      // Nothing was changed after: the next write is the same.
-      n.flush();
-      expect(listEquals(file.readAsBytesSync(), written), isTrue);
-    });
-
-    test('an edit between two turns is in the next write', () async {
-      final (n, helper, file) = await between();
-      addTearDown(n.dispose);
-      helper.event({'ev': 'edited', 'chat': 'T1-D0', 'target': n.messagesOf('T1-D0').first.id, 'text': 'Put right'});
-      await landed(file);
-      expect(n.messagesOf('T1-D0').first.text, 'Put right');
-      n.flush();
-      expect(file.readAsStringSync(), contains('Put right'));
-    });
-
-    test('the file is whole whenever Uplink ends: the one before, or the new one', () async {
-      final (n, _, file) = await between();
-      addTearDown(n.dispose);
-      final before = file.readAsStringSync(), seen = {before};
-      var turns = 0;
-      while (seen.length == 1 && turns < 100000) {
-        await Future<void>.delayed(Duration.zero);
-        seen.add(file.readAsStringSync());
-        turns++;
-      }
-      expect(turns, greaterThan(10));
-      final lists = [for (final text in seen) (jsonDecode(text) as Map)['messages'] as Map];
-      expect([for (final m in lists) [for (final list in m.values) (list as List).length]], List.filled(2, List.filled(24, 200)));
-      expect((jsonDecode(seen.last) as Map)['names'], containsPair('U5', 'Ana'));
-      expect(File('${file.path}.tmp').existsSync(), isFalse);
-    });
-
-    for (final more in [true, false]) {
-      test('Uplink goes between two turns, ${more ? 'a message come meanwhile' : 'nothing come meanwhile'}: all of it is on the disk, and stays', () async {
-        final (n, helper, file) = await between();
-        final done = made();
-        if (more) {
-          helper.event(_said('T1-D0', 'new', 'Here now', ts: _t0 + 900000));
-          await Future<void>.delayed(Duration.zero);
-          expect(n.messagesOf('T1-D0').last.text, 'Here now');
-        }
-        n.dispose();
-        final left = file.readAsBytesSync();
-        final kept = jsonDecode(utf8.decode(left)) as Map;
-        expect((kept['names'] as Map)['U5'], 'Ana');
-        expect(((kept['messages'] as Map)['T1-D0'] as List).length, more ? 201 : 200);
-        await done;
-        await aMoment();
-        expect(listEquals(file.readAsBytesSync(), left), isTrue);
-        expect(File('${file.path}.tmp').existsSync(), isFalse);
-      });
-    }
-
-    test('signed out of between two turns: nothing of the account is left, and nothing comes back', () async {
-      final (n, _, file) = await between();
-      addTearDown(n.dispose);
-      final done = made();
-      await n.signOut();
-      final left = file.readAsStringSync();
-      expect(left, isNot(anyOf(contains('Message'), contains('Person'), contains('Ana'), contains('Acme'))));
-      await done;
-      await aMoment();
-      expect(file.readAsStringSync(), left);
-      expect(File('${file.path}.tmp').existsSync(), isFalse);
-    });
-
-    test('signed out of, or gone, as a write made in turns waits to land: it does not', () async {
-      for (final out in [true, false]) {
-        final (n, helper, file) = await between();
-        final let = Completer<void>();
-        await made(let: let.future);
-        if (out) {
-          final leaving = n.signOut();
-          await settle();
-          let.complete();
-          await leaving;
-          expect(file.readAsStringSync(), isNot(contains('Message')));
-        } else {
-          helper.event(_said('T1-D0', 'new', 'Here now', ts: _t0 + 900000));
-          await settle();
-          n.dispose();
-          let.complete();
-        }
-        final left = file.readAsBytesSync();
-        await aMoment();
-        expect(listEquals(file.readAsBytesSync(), left), isTrue);
-        if (!out) expect(utf8.decode(left), contains('Here now'));
-        expect(File('${file.path}.tmp').existsSync(), isFalse);
-        if (out) n.dispose();
-        KeptWriter.holdForTest = null;
-        for (final f in dir.listSync()) {
-          f.deleteSync(recursive: true);
-        }
-      }
-    });
-
-    test('gone as the new file is being written beside the old one: it does not take the place of what was written last', () async {
-      final (n, helper, file) = await between();
-      // In a chat already made: the file on its way has the words before.
-      helper.event({'ev': 'edited', 'chat': 'T1-D0', 'target': n.messagesOf('T1-D0').first.id, 'text': 'Put right'});
-      final beside = File('${file.path}.tmp'), was = file.lengthSync();
-      while (!beside.existsSync() && file.lengthSync() == was) {
-        await Future<void>.delayed(Duration.zero);
-      }
-      n.dispose();
-      final left = file.readAsBytesSync();
-      expect(utf8.decode(left), contains('Put right'));
-      await aMoment();
-      expect(listEquals(file.readAsBytesSync(), left), isTrue);
-      expect(beside.existsSync(), isFalse);
-    });
-
-    test('a small account, written in one go: what Uplink wrote as it went is not written over by a write begun before', () async {
-      final (n, helper) = await _slack(dir, chats: 1, held: 2);
-      final let = Completer<void>(), begun = made(let: let.future);
-      timed(helper);
-      await begun;
-      AccountHelper.saveAfter = const Duration(minutes: 5);
+    test('Uplink goes as a message has just come: it is on the disk, and stays', () async {
+      final (n, helper) = await _slack(dir, chats: 24, held: 200);
+      await n.flush();
       helper.event(_said('T1-D0', 'new', 'Here now', ts: _t0 + 900000));
       await settle();
       n.dispose();
-      let.complete();
-      await aMoment();
-      expect(File('${dir.path}/chats.json').readAsStringSync(), contains('Here now'));
-      expect(File('${dir.path}/chats.json.tmp').existsSync(), isFalse);
+      await settle();
+      final kept = jsonDecode(File('${dir.path}/chats.json').readAsStringSync()) as Map;
+      expect(((kept['messages'] as Map)['T1-D0'] as List).length, 201);
+    });
+
+    test('signed out of straight after something came: nothing of the account is left, and nothing comes back', () async {
+      final (n, helper) = await _slack(dir, chats: 24, held: 200);
+      addTearDown(n.dispose);
+      await n.flush();
+      helper.event({'ev': 'name', 'id': 'U5', 'name': 'Ana'});
+      await n.signOut();
+      final file = File('${dir.path}/chats.json');
+      final left = file.readAsStringSync();
+      expect(left, isNot(anyOf(contains('Message'), contains('Person'), contains('Ana'), contains('Acme'))));
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(file.readAsStringSync(), left);
     });
   });
 }
@@ -1208,25 +964,20 @@ Json _kept(String name) {
 }
 
 /// [name] as Uplink opens it on the chats kept in [folder], its helper not signed in, and how the helper says something:
-/// what was kept is still to be read. [asked]: as the helper is asked for.
-(InboxNetwork, void Function(Json)) _opened(String name, String folder, {void Function()? asked}) {
-  Future<T> link<T>(T helper) async {
-    asked?.call();
-    return helper;
-  }
-
+/// what was kept is still to be read.
+(LinkedAccount, void Function(Json)) _opened(String name, String folder) {
   switch (name) {
     case 'Slack':
       final h = FakeHelper();
-      return (AccountHelper(slackService, link: () => link(h), folder: folder), h.event);
+      return (AccountHelper(slackService, link: () async => h.lines, folder: folder), h.event);
     case 'Signal':
       final h = sig.FakeHelper();
-      return (Signal(link: () => link(h), folder: folder), h.event);
+      return (Signal(link: () async => h.lines, folder: folder), h.event);
     case 'WhatsApp':
       final h = wa.FakeHelper();
-      return (WhatsApp(link: () => link(h), folder: folder), h.event);
+      return (WhatsApp(link: () async => h.lines, folder: folder), h.event);
     default:
       final h = mx.FakeHelper();
-      return (Matrix(link: () => link(h), folder: folder), h.event);
+      return (Matrix(link: () async => h.lines, folder: folder), h.event);
   }
 }

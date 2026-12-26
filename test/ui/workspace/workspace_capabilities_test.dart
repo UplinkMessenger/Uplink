@@ -23,6 +23,7 @@ import 'package:ghost_messaging/ui/workspace/workspace_pages.dart' show DiscordT
 import '../../inbox/inbox_account_helper_test.dart' show FakeHelper, msg, settle;
 import '../../support/plugin_modules.dart';
 import '../../support/list_harness.dart' show loadSheet, pumpScreen;
+import '../../inbox/map_helper.dart';
 
 Map<String, dynamic> formPack() => {
   'format': 'ghost-plugin/2',
@@ -107,7 +108,7 @@ void main() {
       ],
       _ => null,
     };
-    n = AccountHelper(discord ? discordService : slackService, link: () async => helper, folder: dir.path);
+    n = AccountHelper(discord ? discordService : slackService, link: () async => helper.lines, folder: dir.path);
     await n.start(app);
     await settle();
   }
@@ -223,7 +224,7 @@ void main() {
       await settle();
       final ref = WorkspaceRef.capture(n, chat, message: n.messagesOf(chat).last)!;
       expect(n.sources.save('tool', ref, 'Saved', watch: true), WorkspaceResult.completed);
-      n.flush();
+      await n.flush();
       n.dispose();
       await connect(discord: discord);
       addTearDown(n.dispose);
@@ -296,7 +297,7 @@ void main() {
     expect(find.text('No saved messages'), findsOneWidget);
     expect(n.sources.list('tool', n.id, 'aa', 'T1'), isEmpty);
     expect(n.sources.list('tool', n.id, 'bb', 'T2'), hasLength(1));
-    n.flush();
+    await n.flush();
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -391,7 +392,7 @@ void main() {
     expect(await opening, WorkspaceResult.cancelled);
     expect(find.byType(InboxChatScreen), findsNothing);
     expect(host.savedSources, isEmpty);
-    n.flush();
+    await n.flush();
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -415,7 +416,7 @@ void main() {
     expect(chat.chatId, 'T1-C');
     expect(chat.source?.message, host.selected?.message);
     expect(helper.ops, isNot(contains('send')));
-    n.flush();
+    await n.flush();
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -753,7 +754,7 @@ void main() {
         expect(chat.chatId, 'T1-C');
         expect(chat.source, isNull);
       }
-      n.flush();
+      await n.flush();
       await tester.pumpWidget(const SizedBox());
     });
   }
@@ -775,7 +776,7 @@ void main() {
     await click(tester, 'Remove');
     expect(saved().pins, isEmpty);
     expect(n.sources.list(WorkspaceCollection.key(plugin), n.id, 'aa', 'T1'), hasLength(1));
-    n.flush();
+    await n.flush();
     await tester.pumpWidget(const SizedBox());
   });
 

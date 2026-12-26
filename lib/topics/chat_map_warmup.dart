@@ -235,9 +235,10 @@ class ChatMapWarmup {
         final fresh = _channel(n, c.id);
         return fresh != null && _canRead(n, fresh);
       }
-      _pending[key] = () {
+      _pending[key] = () async {
         if (!allowed()) return;
-        final all = n.shownMessages(c.id);
+        final all = n.holds(c.id) ? n.shownMessages(c.id) : await n.shownOnceHeld(c.id);
+        if (!allowed()) return;
         if (all.length >= ChatRail.fewest) {
           _readInbox[key] = (n, account, n.stampFor(c.id));
           _prepareInbox(n, c, all, allowed);
@@ -260,7 +261,7 @@ class ChatMapWarmup {
           await n.load(c.id);
           if (!allowed()) return;
           _readInbox[key] = (n, account, n.stampFor(c.id));
-          _prepareInbox(n, c, n.shownMessages(c.id), allowed);
+          _prepareInbox(n, c, await n.shownOnceHeld(c.id), allowed);
         };
         unawaited(_fetch());
       };

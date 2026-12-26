@@ -65,7 +65,7 @@ void main() {
         };
         final n = AccountHelper(
           network == 'discord' ? discordService : slackService,
-          link: () async => helper,
+          link: () async => helper.lines,
           folder: dir.path,
         );
         addTearDown(n.dispose);
@@ -75,12 +75,12 @@ void main() {
         });
         for (final id in ['100', '200']) {
           final channel = network == 'discord' ? 'guild:$id:5' : '$id:C5';
-          prefs[WorkspaceLayouts.pref('$network:$id')] = jsonEncode(
-            WorkspaceLayout(
-              placed: {channel: 'own:w'},
-              own: {'own:w': 'Games'},
-            ).toJson(),
-          );
+          prefs[WorkspaceLayouts.pref('$network:$id')] = jsonEncode({
+            'groups': <String>[],
+            'placed': {channel: 'own:w'},
+            'order': <String, List<String>>{},
+            'own': {'own:w': 'Games'},
+          });
         }
         var app = AppState();
         await app.load();

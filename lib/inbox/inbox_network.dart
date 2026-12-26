@@ -29,25 +29,6 @@ final ValueNotifier<bool> onlineInUplink = ValueNotifier<bool>(true);
 class LinkAnswer {
   const LinkAnswer({required this.connected, required this.answered, this.heard, this.took, this.held, this.phoneIdle = false, this.out = const []});
 
-  /// As a helper answers `ping` (native/bridges/ACCOUNT_HELPERS.md); [status] is what one from before `ping` says.
-  factory LinkAnswer.of(Map<Object?, Object?> m, {bool status = false}) {
-    final up = (m['connected'] ?? m['logged_in']) == true;
-    final heard = m['heard'], took = m['ms'], held = m['held'], parts = m['workspaces'];
-    return LinkAnswer(
-      connected: up,
-      answered: status ? up : m['answered'] == true,
-      heard: heard is num ? DateTime.fromMillisecondsSinceEpoch(heard.toInt()) : null,
-      took: took is num ? Duration(milliseconds: took.toInt()) : null,
-      held: held is String && held.trim().isNotEmpty ? held.trim() : null,
-      phoneIdle: m['phone_idle'] == true,
-      out: [
-        if (!status && parts is List)
-          for (final p in parts)
-            if (p is Map && p['connected'] != true) '${p['id']}',
-      ],
-    );
-  }
-
   /// The live connection is up; the service answered lately, by any road.
   final bool connected, answered;
 
@@ -295,6 +276,12 @@ abstract class InboxNetwork extends ChangeNotifier {
   /// The messages of [chatId] that are held, the oldest first. [load] fetches them.
   List<InboxMessage> messagesOf(String chatId);
 
+  /// Whether [messagesOf] has them now. Where the core keeps them it has a chat's only once it was first asked for them.
+  bool holds(String chatId) => true;
+
+  /// The [newest] of them, or all, once they are here: for what looks into chats that nobody opened.
+  Future<List<InboxMessage>> heldMessages(String chatId, {int? newest}) async => messagesOf(chatId);
+
   /// Brings [chatId]'s recent messages (and, with [older], the ones before those held).
   Future<void> load(String chatId, {bool older = false});
 
@@ -371,55 +358,23 @@ abstract class InboxNetwork extends ChangeNotifier {
   /// listeners but what it tells them aside (someone typing), and with each [touch].
   int get changeCount => _changes;
 
-  final _keptMessages = _KeptMessages();
-  final _keptRows = <String, InboxChat>{};
-
-  /// How many finished messages are held to be handed out again, for a test.
-  @visibleForTesting
-  int get debugKeptMessages => _keptMessages.count;
-
-  /// [chatId]'s messages as [make] makes them: made once, and the same list handed to every reader until [touch].
-  @protected
-  List<InboxMessage> keptMessages(String chatId, List<InboxMessage> Function() make) => _keptMessages.of(chatId, make);
-
-  /// [chatId]'s row as [make] makes it, kept as [keptMessages] are, for as long as it still [holds].
-  @protected
-  InboxChat keptRow(String chatId, InboxChat Function() make, {bool Function(InboxChat row)? holds}) {
-    final had = _keptRows[chatId];
-    return had != null && (holds == null || holds(had)) ? had : _keptRows[chatId] = make();
-  }
-
   /// Something [chatId]'s messages or its row are made from changed; or, with no chat named, something that may show in
-  /// any of them (a name learned, a file brought down): what was kept of them goes, and [stampFor] moves.
-  ///
-  /// Every notification does this by itself. An adapter that keeps what it makes ([keptMessages], [keptRow]) also does
-  /// it at each change its listeners are not told of before anyone can read again: one followed by a wait, one that
-  /// tells nobody, or one that names a single chat and may show in others.
+  /// any of them (a name learned, a file brought down): [stampFor] moves. Every notification does this by itself.
   @protected
   void touch([String? chatId]) {
     _changes++;
     if (chatId == null) {
       _own.clear();
       _wide = _changes;
-      _keptMessages.clear();
-      _keptRows.clear();
     } else {
       _own[chatId] = _changes;
-      _keptMessages.drop(chatId);
-      _keptRows.remove(chatId);
     }
   }
-
-  /// The file [fileId] is on this device after all, and nobody is told: what was kept of the messages showing it goes.
-  /// Or it could not be had: a picture asks for its file as it is drawn (lib/ui/inbox/inbox_ui.dart), so with the messages made
-  /// anew it is asked for again when the chat is next drawn, not only once something in the chat changes.
-  @protected
-  void touchFile(int fileId) => _keptMessages.showing(fileId).forEach(touch);
 
   bool _aside = false;
 
   /// Lets [tell] notify of what is in no message and no row (someone typing), or of what has been [touch]ed already:
-  /// everyone is told, and what is kept of the rest stays.
+  /// everyone is told, and what was made of the rest stays.
   @protected
   void tellAside(void Function() tell) {
     _aside = true;
@@ -661,9 +616,13 @@ abstract class InboxNetwork extends ChangeNotifier {
   }
 
   /// [chatId]'s messages without those Uplink's own list leaves out.
-  List<InboxMessage> shownMessages(String chatId) {
+  List<InboxMessage> shownMessages(String chatId) => _kept(chatId, messagesOf(chatId));
+
+  /// The same of [heldMessages].
+  Future<List<InboxMessage>> shownOnceHeld(String chatId, {int? newest}) async => _kept(chatId, await heldMessages(chatId, newest: newest));
+
+  List<InboxMessage> _kept(String chatId, List<InboxMessage> all) {
     final gone = localList('deleted_msg_$chatId');
-    final all = messagesOf(chatId);
     return gone.isEmpty ? all : [for (final m in all) if (!gone.contains(m.id)) m];
   }
 
@@ -864,47 +823,6 @@ abstract class InboxNetwork extends ChangeNotifier {
   int get unreadChats {
     final held = heldIds;
     return chats.where((c) => c.unread > 0 && !held.contains(c.id)).length;
-  }
-}
-
-/// The finished messages of the chats being read, handed out again until [InboxNetwork.touch] drops them.
-///
-/// At most [_most] messages, so an account's whole history is not held a second time. Once that many are held, one more
-/// chat is made anew at each reading and those held stay: a reader that goes over more chats than fit finds the ones
-/// that did each time round, where dropping the one read longest ago for the next would leave it none. A chat read
-/// twice running (the one that is open) is held whatever has to go for it.
-class _KeptMessages {
-  static const _most = 8000;
-
-  // By chat, the one read longest ago first.
-  final _lists = <String, List<InboxMessage>>{};
-  int count = 0;
-  String? _last;
-
-  List<InboxMessage> of(String chat, List<InboxMessage> Function() make) {
-    final again = chat == _last;
-    _last = chat;
-    final had = _lists.remove(chat);
-    if (had != null) return _lists[chat] = had;
-    final made = List<InboxMessage>.unmodifiable(make());
-    if (made.isEmpty || (!again && count + made.length > _most)) return made;
-    while (_lists.isNotEmpty && count + made.length > _most) {
-      drop(_lists.keys.first);
-    }
-    count += made.length;
-    return _lists[chat] = made;
-  }
-
-  void drop(String chat) => count -= _lists.remove(chat)?.length ?? 0;
-
-  List<String> showing(int fileId) => [
-    for (final e in _lists.entries)
-      if (e.value.any((m) => m.media.any((a) => a.fileId == fileId))) e.key,
-  ];
-
-  void clear() {
-    _lists.clear();
-    count = 0;
   }
 }
 

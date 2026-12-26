@@ -9,7 +9,6 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../app_state.dart';
 import '../l10n/words.dart';
-import 'connection_check.dart';
 import 'inbox_network.dart';
 
 /// Ends the helper that is [p]. Its end of the talk is closed, which it takes for Uplink quitting: it answers what it was
@@ -83,7 +82,6 @@ mixin HelperWatch on InboxNetwork {
   void helperEnded(Future<void> Function(bool Function() wanted) start) {
     final up = _up;
     _up = null;
-    if (state == InboxState.ready) ConnectionCheck.instance.said(this, false);
     if (up != null && DateTime.now().difference(up) >= stands) _ends = 0;
     _again?.cancel();
     _again = null;
@@ -103,77 +101,6 @@ mixin HelperWatch on InboxNetwork {
   /// Waits for a helper let go of to end ([closing]), and has the next one wait as well.
   Future<void> letEnd(Future<void> closing) => gone = closing;
 
-  int _asks = 0;
-
-  /// Something was asked of the helper that isn't answered yet: a message or a file on its way, a sign-in.
-  bool get busy => _asks > 0;
-
-  /// Counts [asked], the answer to [op], for as long as it is waited for ([busy]). What only looks doesn't count.
-  Future<Object?> counted(String op, Future<Object?> asked) {
-    if (op == 'ping' || op == 'status') return asked;
-    _asks++;
-    return asked.whenComplete(() => _asks--);
-  }
-
   /// The person switched the network off, or it never was on: its helper is left ended.
   bool get _switchedOff => app?.choice('inbox_on_$id', '') == 'off';
-
-  // --- whether the service still answers (lib/inbox/connection_check.dart) ---------------------------------------------
-
-  @override
-  bool get canPing => true;
-
-  /// What the helper said as it was found signed in, or signed in ([said]): it may be connected already, and has said so
-  /// before anyone listened.
-  void linkFound(Map<Object?, Object?> said) {
-    if (said['connected'] == true) ConnectionCheck.instance.said(this, true);
-  }
-
-  /// Asks the helper whether its service still answers. One from before it knew how says only whether it is connected.
-  Future<LinkAnswer?> askLink(Future<Object?> Function(String op, [Map<String, Object?> args]) ask, {bool now = false}) async {
-    try {
-      final r = await ask('ping', {if (now) 'now': true});
-      if (r is Map) return LinkAnswer.of(r);
-    } on StateError catch (e) {
-      // Each says it in words of its own, with the op's name in quotes.
-      if (!e.message.contains('"ping"')) rethrow;
-    }
-    final r = await ask('status');
-    return r is Map ? LinkAnswer.of(r, status: true) : null;
-  }
-
-  // --- a sign-out the helper did not hear ----------------------------------------------------------------------------
-
-  /// Signed out of while the helper was not there to hear it: its session is still on this device, and the next start
-  /// would sign in with it again. Kept until a helper has taken the sign-out, which a new
-  /// sign-in waits for; until then nothing a helper says of the account is taken.
-  bool get signOutWaits => app?.choice('inbox_signout_$id', '') == 'waits';
-  set signOutWaits(bool yes) {
-    if (yes) ConnectionCheck.instance.forget(this);
-    if (yes != signOutWaits) app?.set('inbox_signout_$id', yes ? 'waits' : '');
-  }
-
-  Future<bool>? _telling;
-
-  /// Tells the helper of the sign-out that waits ([tell]), and lets go of what was kept once more ([letGo]: the helper
-  /// may have said something of the account before it was told); whether it was told. Nothing where none waits. Said once
-  /// at a time, so that none said late ends a sign-in made since.
-  Future<bool> sayOut(Future<void> Function() tell, Future<void> Function() letGo) {
-    if (!signOutWaits) return Future.value(true);
-    return _telling ??= _sayOut(tell, letGo).whenComplete(() => _telling = null);
-  }
-
-  Future<bool> _sayOut(Future<void> Function() tell, Future<void> Function() letGo) async {
-    try {
-      await tell();
-      await letGo();
-      signOutWaits = false;
-      return true;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  /// Said of a sign-in not begun, the helper still having the session signed out of.
-  String get stillSignedIn => 'That took too long. Try again.'.t;
 }

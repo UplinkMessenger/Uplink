@@ -7,9 +7,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/signal.dart';
+import 'package:uplink_core/uplink_core.dart' show LinkedService, helperLogLine;
+
+import 'map_helper.dart';
 
 /// A stand-in for the Signal helper (native/bridges/signal/PROTOCOL.md): answers what it is asked, and says what Signal would.
-class FakeHelper implements SignalLink {
+class FakeHelper with MapHelper {
   final asked = <Map<String, Object?>>[];
   final _out = StreamController<Map<String, Object?>>.broadcast();
   Object? Function(Map<String, Object?> r) answer = (_) => null;
@@ -27,8 +30,18 @@ class FakeHelper implements SignalLink {
   void say(Map<String, Object?> line) {
     asked.add(line);
     if (line['op'] == 'download' && line['path'] is String) File(line['path'] as String).writeAsBytesSync(downloaded);
-    final r = line['op'] == 'status' ? {'linked': linked, 'number': linked ? '+15550100199' : null} : answer(line);
-    scheduleMicrotask(() => _out.add({'id': line['id'], 'ok': true, 'result': r}));
+    unawaited(_answer(line));
+  }
+
+  Future<void> _answer(Map<String, Object?> line) async {
+    try {
+      final r = line['op'] == 'status' ? {'linked': linked, 'number': linked ? '+15550100199' : null} : answer(line);
+      await null;
+      _out.add({'id': line['id'], 'ok': true, 'result': r});
+    } catch (e) {
+      await null;
+      _out.add({'id': line['id'], 'ok': false, 'error': '$e'});
+    }
   }
 
   @override
@@ -60,7 +73,7 @@ void main() {
           'send_media' => {'ts': 1763200600000 + helper.asked.length, if (withPointer) 'pointer': {'cdnKey': 'k9', 'key': 'a2V5'}},
           _ => null,
         };
-    final s = Signal(link: () async => helper, folder: dir.path);
+    final s = Signal(link: () async => helper.lines, folder: dir.path);
     await s.start(AppState());
     await settle();
     expect(s.state, InboxState.ready);
@@ -68,14 +81,14 @@ void main() {
     withPointer = false;
     await s.sendFiles('aci-jo', [picked.path]);
     picked.deleteSync();
-    s.flush();
+    await s.flush();
     s.dispose();
 
     final again = FakeHelper()..linked = true;
-    final s2 = Signal(link: () async => again, folder: dir.path);
+    final s2 = Signal(link: () async => again.lines, folder: dir.path);
     await s2.start(AppState());
     await settle();
-    final sent = s2.messagesOf('aci-jo');
+    final sent = await s2.opened('aci-jo');
     expect(sent.map((m) => m.text), ['Testing images', '']);
     // The copy kept in Signal's folder, though the picked file is gone.
     final path = await s2.fileOf(sent[0].media.single.fileId);
@@ -87,12 +100,12 @@ void main() {
     File(path).deleteSync();
     File((await s2.fileOf(sent[1].media.single.fileId))!).deleteSync();
     final s3helper = FakeHelper()..linked = true;
-    s2.flush();
+    await s2.flush();
     s2.dispose();
-    final s3 = Signal(link: () async => s3helper, folder: dir.path);
+    final s3 = Signal(link: () async => s3helper.lines, folder: dir.path);
     await s3.start(AppState());
     await settle();
-    final again3 = s3.messagesOf('aci-jo');
+    final again3 = await s3.opened('aci-jo');
     await s3.fileOf(again3[0].media.single.fileId);
     expect(s3helper.asked.where((r) => r['op'] == 'download').single['pointer'], {'cdnKey': 'k9', 'key': 'a2V5'});
     expect(await s3.fileOf(again3[1].media.single.fileId), isNull);
@@ -108,7 +121,7 @@ void main() {
     addTearDown(() => dir.deleteSync(recursive: true));
     final helper = FakeHelper()..linked = true;
     helper.downloaded = List.filled(2048, 1);
-    final s = Signal(link: () async => helper, folder: dir.path);
+    final s = Signal(link: () async => helper.lines, folder: dir.path);
     await s.start(AppState());
     await settle();
     helper.event({
@@ -127,10 +140,10 @@ void main() {
     File(paths.first!).writeAsBytesSync([1, 2, 3]);
     final again = FakeHelper()..linked = true;
     again.downloaded = List.filled(2048, 1);
-    final s2 = Signal(link: () async => again, folder: dir.path);
+    final s2 = Signal(link: () async => again.lines, folder: dir.path);
     await s2.start(AppState());
     await settle();
-    final id2 = s2.messagesOf('aci-jo').single.media.single.fileId;
+    final id2 = (await s2.opened('aci-jo')).single.media.single.fileId;
     final path2 = await s2.fileOf(id2);
     expect(File(path2!).lengthSync(), 2048);
     expect(again.asked.where((r) => r['op'] == 'download'), hasLength(1));
@@ -147,7 +160,7 @@ void main() {
           'send' => {'ts': 1763200500000},
           _ => null,
         };
-    final s = Signal(link: () async => helper, folder: dir.path);
+    final s = Signal(link: () async => helper.lines, folder: dir.path);
     await s.start(AppState());
     await settle();
     expect(s.state, InboxState.signedOut);
@@ -193,14 +206,14 @@ void main() {
     expect(helper.asked.lastWhere((r) => r['op'] == 'delete')['ts'], 1763200500000);
     expect(s.messagesOf('aci-jo').map((m) => m.text), ['are you coming tonight?']);
 
-    s.flush();
+    await s.flush();
     s.dispose();
-    final again = Signal(link: () async => FakeHelper()..linked = true, folder: dir.path);
+    final again = Signal(link: () async => (FakeHelper()..linked = true).lines, folder: dir.path);
     await again.start(AppState());
     await settle();
     expect(again.state, InboxState.ready);
     expect(again.chats.map((c) => c.title), containsAll(['Jo Park', 'Weekend crew']));
-    expect(again.messagesOf('aci-jo').single.text, 'are you coming tonight?');
+    expect((await again.opened('aci-jo')).single.text, 'are you coming tonight?');
     again.dispose();
   });
 
@@ -227,7 +240,7 @@ void main() {
           'groups' => const [],
           _ => null,
         };
-    final s = Signal(link: () async => helper, folder: dir.path);
+    final s = Signal(link: () async => helper.lines, folder: dir.path);
     await s.start(AppState());
     await s.begin();
     helper.event({'ev': 'linked', 'aci': 'aci-me', 'number': '+15550100199'});
@@ -258,7 +271,7 @@ void main() {
           'groups' => (groupsAsked++ == 0) ? const [] : [{'id': 'R3JvdXAtd2Vla2VuZC1jcmV3LWlkLTAwMDAwMDAwMDA=', 'title': 'Weekend crew', 'members': const []}],
           _ => null,
         };
-    final s = Signal(link: () async => helper, folder: dir.path);
+    final s = Signal(link: () async => helper.lines, folder: dir.path);
     await s.start(AppState());
     await s.begin();
     helper.event({'ev': 'linked', 'aci': 'aci-me', 'number': '+15550100199'});
@@ -283,7 +296,7 @@ void main() {
   });
 
   test('the helper\'s log: its own send lines and warnings go to the Developer log, nothing else', () {
-    String? keep(Map<String, Object?> m) => SignalLog.keep(jsonEncode(m));
+    String? keep(Map<String, Object?> m) => helperLogLine(LinkedService.signal, jsonEncode(m));
     expect(keep({'level': 'info', 'op': 'send', 'req': 7, 'took': 61.2, 'message': 'answered'}), 'info answered op=send req=7 took=61.2');
     expect(keep({'level': 'info', 'message': 'sent to group', 'sent_to': 0, 'failed': 3, 'error': 'context deadline exceeded'}), 'info sent to group sent_to=0 failed=3 error=context deadline exceeded');
     expect(keep({'level': 'warn', 'component': 'signalmeow', 'message': 'Failed to fetch prekeys'}), 'warn Failed to fetch prekeys component=signalmeow');
@@ -317,7 +330,7 @@ void main() {
             'who' => r['aci'] == 'aci-jo' ? {'aci': 'aci-jo', 'name': 'Jo Park', 'number': '', 'avatar': null} : {'aci': r['aci'], 'name': '', 'number': ''},
             _ => null,
           };
-      final s = Signal(link: () async => helper, folder: dir.path);
+      final s = Signal(link: () async => helper.lines, folder: dir.path);
       await s.start(AppState());
       await settle();
       // Only this account's own message so far: nothing in the message names Jo.
@@ -339,7 +352,7 @@ void main() {
             'who' => {'aci': r['aci'], 'name': '', 'number': ''},
             _ => null,
           };
-      final s = Signal(link: () async => helper, folder: dir.path);
+      final s = Signal(link: () async => helper.lines, folder: dir.path);
       await s.start(AppState());
       await settle();
       helper.event(msg('aci-sam', 'aci-sam', ts: 1));
@@ -360,7 +373,7 @@ void main() {
             'who' => {'aci': r['aci'], 'name': '', 'number': ''},
             _ => null,
           };
-      final s = Signal(link: () async => helper, folder: dir.path);
+      final s = Signal(link: () async => helper.lines, folder: dir.path);
       await s.start(AppState());
       await settle();
       helper.event(msg('aci-riley', 'aci-riley', ts: 1));
@@ -393,7 +406,7 @@ void main() {
             'who' => {'aci': 'aci-jo', 'name': 'Jo Park', 'number': '', 'avatar': null},
             _ => null,
           };
-      final s = Signal(link: () async => helper, folder: dir.path);
+      final s = Signal(link: () async => helper.lines, folder: dir.path);
       await s.start(AppState());
       await settle();
       await settle();

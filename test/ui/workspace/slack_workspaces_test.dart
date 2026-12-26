@@ -23,6 +23,7 @@ import '../../support/space_call_harness.dart';
 import 'package:ghost_messaging/ui/chat/conversations.dart';
 import 'package:ghost_messaging/ui/inbox/inbox_cards.dart';
 import 'package:ghost_messaging/ui/inbox/inbox_ui.dart' show InboxChatScreen;
+import '../../inbox/map_helper.dart';
 
 /// Slack's workspaces (lib/inbox/workspaces.dart), tried against a stand-in for the Slack helper speaking
 /// native/bridges/slack/PROTOCOL.md's Workspaces.
@@ -50,7 +51,7 @@ void main() {
             ],
           _ => answer?.call(r),
         };
-    final n = AccountHelper(slackService, link: () async => helper, folder: dir.path);
+    final n = AccountHelper(slackService, link: () async => helper.lines, folder: dir.path);
     await n.start(AppState());
     await settle();
     return (n, helper);
@@ -75,7 +76,7 @@ void main() {
         },
         _ => null,
       };
-      final n = AccountHelper(service, link: () async => helper, folder: dir.path);
+      final n = AccountHelper(service, link: () async => helper.lines, folder: dir.path);
       final app = AppState();
       final warmup = ChatMapWarmup();
       final asked = Completer<String>();
@@ -120,7 +121,7 @@ void main() {
         'who' => {'id': r['who'], 'avatar': r['who'] == who ? 'ann.png' : null},
         _ => null,
       };
-      final n = AccountHelper(service, link: () async => helper, folder: dir.path);
+      final n = AccountHelper(service, link: () async => helper.lines, folder: dir.path);
       await n.start(AppState());
       await settle();
       n.requestChatFace(chat);
@@ -158,7 +159,8 @@ void main() {
   });
 
   testWidgets('an embedded picture has a readable fallback and only web links are actionable', (tester) async {
-    final card = InboxCard.of({
+    final (n, helper) = (await tester.runAsync(started))!;
+    helper.event({'ev': 'message', 'chat': 'T1-C1', 'id': '101', 'from': 'U4', 'text': '', 'ts': 1, 'cards': [{
       'source': 'https://example.org/report',
       'link': 'javascript:alert(1)',
       'images': [
@@ -169,7 +171,9 @@ void main() {
         {'url': 'https://example.org', 'text': 'Details'},
         {'url': 'myapp://action', 'text': 'Bad'},
       ],
-    });
+    }]});
+    await tester.runAsync(settle);
+    final card = n.messagesOf('T1-C1').single.cards.single;
     expect(card.link, isNull);
     expect(card.source, 'https://example.org/report');
     expect(card.images.single.alt, 'Quarterly sales');
@@ -350,7 +354,7 @@ void main() {
 
   test('the workspaces are kept with the chats, so the rail has them before the helper answers', () async {
     final (n, _) = await started(answer: (r) => null);
-    n.flush();
+    await n.flush();
     await Future<void>.delayed(const Duration(milliseconds: 50));
     final again = AccountHelper(slackService, link: () async => null, folder: dir.path);
     await again.start(AppState());
@@ -414,7 +418,7 @@ void main() {
             'join' => {'id': r['to'], 'team': 'T1', 'kind': 'channel', 'name': 'launch', 'title': '#launch', 'group': true},
             _ => null,
           };
-      final n = AccountHelper(slackService, link: () async => helper, folder: '${dir.path}/$dark');
+      final n = AccountHelper(slackService, link: () async => helper.lines, folder: '${dir.path}/$dark');
       await tester.runAsync(() async {
         await n.start(AppState());
         await settle();
@@ -463,7 +467,7 @@ void main() {
             ],
           _ => null,
         };
-    final n = AccountHelper(slackService, link: () async => helper, folder: '${dir.path}/list');
+    final n = AccountHelper(slackService, link: () async => helper.lines, folder: '${dir.path}/list');
     await tester.runAsync(() async {
       await n.start(AppState());
       await settle();
@@ -496,7 +500,7 @@ void main() {
             'chats' => [{'id': 'T1-C9', 'title': '#staging-alerts', 'group': true, 'team': 'T1', 'kind': 'channel', 'name': 'staging-alerts', 'member': true}],
             _ => null,
           };
-      final n = AccountHelper(slackService, link: () async => helper, folder: '${dir.path}/cards-$dark');
+      final n = AccountHelper(slackService, link: () async => helper.lines, folder: '${dir.path}/cards-$dark');
       await tester.runAsync(() async {
         await n.start(AppState());
         await settle();
@@ -552,7 +556,7 @@ void main() {
     final helper = FakeHelper()..linked = true;
     helper.answer = (r) => switch (r['op']) { 'workspaces' => [acme], 'chats' => const [], _ => null };
     onlineInUplink.value = true;
-    final n = AccountHelper(slackService, link: () async => helper, folder: '${dir.path}/online');
+    final n = AccountHelper(slackService, link: () async => helper.lines, folder: '${dir.path}/online');
     await n.start(AppState());
     await settle();
     List<Object?> said() => [for (final r in helper.asked) if (r['op'] == 'active') r['on']];

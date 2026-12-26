@@ -20,6 +20,7 @@ import '../../inbox/inbox_account_helper_test.dart' as local show FakeHelper, ms
 import '../../support/list_harness.dart';
 import '../../support/plugin_modules.dart';
 import 'workspace_capabilities_test.dart' show formPack;
+import '../../inbox/map_helper.dart';
 
 void main() {
   late AppState app;
@@ -58,7 +59,7 @@ void main() {
       ],
       _ => null,
     };
-    network = AccountHelper(slackService, link: () async => helper, folder: data.path);
+    network = AccountHelper(slackService, link: () async => helper.lines, folder: data.path);
     addTearDown(network.dispose);
     await t.runAsync(() async {
       await network.start(app);
@@ -116,7 +117,7 @@ void main() {
     expect(find.byType(SpacesPage), findsOneWidget);
     expect(t.widget<SpacesPage>(find.byType(SpacesPage)).pending!.$2.message, 'one');
     expect(helper.ops, isNot(contains('send')));
-    network.flush();
+    await network.flush();
     await close(t);
   });
 
@@ -148,7 +149,7 @@ void main() {
       expect(find.textContaining('Confidential'), findsNothing);
       expect(find.text('Open'), change == SelectedChange.deleted ? findsNothing : findsOneWidget);
     }
-    network.flush();
+    await network.flush();
     await close(t);
   });
 
@@ -160,7 +161,7 @@ void main() {
     final chat = t.widget<InboxChatScreen>(find.byType(InboxChatScreen));
     expect(chat.source!.message, 'one');
     expect(chat.chatId, channel);
-    network.flush();
+    await network.flush();
     await close(t);
   });
 

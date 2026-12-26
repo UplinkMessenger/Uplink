@@ -27,7 +27,7 @@ class _Device implements TelegramApprovalPort {
           'loadChats' => {'@type': 'error', 'code': 404},
           _ => {'@type': 'ok'},
         };
-    telegram = Telegram(apiId: 1, apiHash: 'h', folder: '/tmp/tg-$name', transport: () async => td);
+    telegram = Telegram(apiId: 1, apiHash: 'h', folder: '/tmp/tg-$name', link: () async => td.lines);
     approval = TelegramApproval(telegram, this, me: name);
     room.devices.add(this);
   }
@@ -136,7 +136,7 @@ void main() {
     final host = FakeDevice(FakeRelay(Uint8List(32))), app = AppState(), was = PluginSync.instance;
     addTearDown(() => PluginSync.instance = was);
     final sync = PluginSync.instance = PluginSync(host: host);
-    final port = AppTelegramApprovalPort(app, Telegram(apiId: 1, apiHash: 'h', folder: '/tmp/tg-port', transport: () async => FakeTd()));
+    final port = AppTelegramApprovalPort(app, Telegram(apiId: 1, apiHash: 'h', folder: '/tmp/tg-port', link: () async => FakeTd().lines));
     sync.switched('nettelegram', true);
     expect(port.wasIn, isFalse);
     port.nowIn();

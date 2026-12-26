@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -8,21 +9,22 @@ import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/td_json.dart';
 import 'package:ghost_messaging/inbox/telegram.dart';
 
+import 'map_helper.dart';
+
 /// TDLib as these tests have it: what Telegram (lib/inbox/telegram.dart) sends is kept, and each test says what TDLib
 /// answers. Requests that carry an "@extra" are answered by [answer], with the same "@extra".
-class FakeTd implements TdTransport {
+class FakeTd {
   final sent = <Map<String, Object?>>[];
   final _in = StreamController<Map<String, Object?>>.broadcast();
   Map<String, Object?>? Function(Map<String, Object?> request) answer = (_) => {'@type': 'ok'};
 
+  /// It as the app speaks to it.
+  late final HelperLink lines = _Client(this).lines;
+
   void say(Map<String, Object?> m) => _in.add(m);
   void auth(String state, [Map<String, Object?> more = const {}]) => say({'@type': 'updateAuthorizationState', 'authorization_state': {'@type': state, ...more}});
 
-  @override
-  Stream<Map<String, Object?>> get received => _in.stream;
-
-  @override
-  void send(Map<String, Object?> request) {
+  void _asked(Map<String, Object?> request) {
     sent.add(request);
     final extra = request['@extra'];
     if (extra == null) return;
@@ -30,13 +32,53 @@ class FakeTd implements TdTransport {
     if (a != null) scheduleMicrotask(() => _in.add({...a, '@extra': extra}));
   }
 
-  @override
-  void close() {}
-
   Iterable<String> get types => sent.map((r) => r['@type'] as String);
 }
 
-Future<void> settle() => Future<void>.delayed(Duration.zero);
+/// A Telegram signed in through [td], as user 1, with a private chat with Jo (user and chat 42).
+Future<Telegram> signedInTo(FakeTd td) async {
+  final answer = td.answer;
+  td.answer = (r) => switch (r['@type']) {
+    'getMe' => {'@type': 'user', 'id': 1, 'first_name': 'Matt'},
+    'loadChats' => {'@type': 'error', 'code': 404, 'message': 'Not Found'},
+    _ => answer(r),
+  };
+  final tg = Telegram(apiId: 1, apiHash: 'h', folder: '/tmp/tg', link: () async => td.lines)..listStore = AppState();
+  addTearDown(tg.dispose);
+  await tg.start(AppState());
+  await tg.begin();
+  td.auth('authorizationStateReady');
+  td.say({'@type': 'updateUser', 'user': {'id': 42, 'first_name': 'Jo', 'type': {'@type': 'userTypeRegular'}}});
+  td.say({
+    '@type': 'updateNewChat',
+    'chat': {
+      'id': 42, 'title': 'Jo', 'type': {'@type': 'chatTypePrivate', 'user_id': 42},
+      'positions': [{'list': {'@type': 'chatListMain'}, 'order': '42'}],
+    },
+  });
+  await settle();
+  return tg;
+}
+
+class _Client with MapHelper {
+  _Client(this._td);
+  final FakeTd _td;
+
+  @override
+  Stream<Map<String, Object?>> get heard => _td._in.stream;
+  @override
+  void say(Map<String, Object?> line) => _td._asked(line);
+  @override
+  Future<void> close() async {}
+}
+
+Map<String, Object?> _read(String line) => jsonDecode(line) as Map<String, Object?>;
+
+Future<void> settle() async {
+  for (var i = 0; i < 6; i++) {
+    await Future<void>.delayed(Duration.zero);
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -46,7 +88,7 @@ void main() {
 
   testWidgets('the initial import batches list listeners, keeps reads current and drains the last page', (tester) async {
     final td = FakeTd();
-    final tg = Telegram(apiId: 1, apiHash: 'test', transport: () async => td);
+    final tg = Telegram(apiId: 1, apiHash: 'test', link: () async => td.lines);
     addTearDown(tg.dispose);
     td.answer = (r) => r['@type'] == 'loadChats' ? null : {'@type': 'ok'};
     await tg.start(AppState());
@@ -84,7 +126,7 @@ void main() {
   });
 
   test('without an app id this build has no Telegram', () async {
-    final tg = Telegram(apiId: 0, apiHash: '', transport: () async => FakeTd());
+    final tg = Telegram(apiId: 0, apiHash: '', link: () async => FakeTd().lines);
     await tg.start(AppState());
     expect(tg.state, InboxState.unavailable);
     expect(tg.configured, isFalse);
@@ -92,9 +134,9 @@ void main() {
 
   test('TDLib is not loaded until someone starts signing in', () async {
     var made = 0;
-    final tg = Telegram(apiId: 1, apiHash: 'h', folder: '/tmp/x', transport: () async {
+    final tg = Telegram(apiId: 1, apiHash: 'h', folder: '/tmp/x', link: () async {
       made++;
-      return FakeTd();
+      return FakeTd().lines;
     });
     await tg.start(AppState());
     expect(tg.state, InboxState.signedOut);
@@ -104,10 +146,11 @@ void main() {
   test('signs in by number, code and two-step password, then lists the chats it can write in', () async {
     final td = FakeTd();
     final app = AppState();
-    final tg = Telegram(apiId: 12345, apiHash: 'hash', folder: '/tmp/tg', transport: () async => td);
+    final tg = Telegram(apiId: 12345, apiHash: 'hash', folder: '/tmp/tg', link: () async => td.lines);
     await tg.start(app);
     await tg.begin();
     expect(app.flag('tg_used', fallback: false), isTrue);
+    await settle();
     expect(td.types, contains('getAuthorizationState'));
 
     td.auth('authorizationStateWaitTdlibParameters');
@@ -193,7 +236,7 @@ void main() {
           'loadChats' => {'@type': 'error', 'code': 404, 'message': 'Not Found'},
           _ => {'@type': 'ok'},
         };
-    final tg = Telegram(apiId: 12345, apiHash: 'hash', folder: '/tmp/tg', transport: () async => td);
+    final tg = Telegram(apiId: 12345, apiHash: 'hash', folder: '/tmp/tg', link: () async => td.lines);
     await tg.start(AppState());
     await tg.begin();
     td.auth('authorizationStateReady');
@@ -236,7 +279,7 @@ void main() {
   test('archiving and deleting go to Telegram itself', () async {
     final td = FakeTd();
     td.answer = (r) => r['@type'] == 'getMe' ? {'@type': 'user', 'id': 1, 'first_name': 'Matt'} : (r['@type'] == 'loadChats' ? {'@type': 'error', 'code': 404, 'message': 'Not Found'} : {'@type': 'ok'});
-    final tg = Telegram(apiId: 12345, apiHash: 'hash', folder: '/tmp/tg', transport: () async => td);
+    final tg = Telegram(apiId: 12345, apiHash: 'hash', folder: '/tmp/tg', link: () async => td.lines);
     await tg.start(AppState());
     await tg.begin();
     td.auth('authorizationStateReady');
@@ -314,10 +357,11 @@ void main() {
     });
     expect(tg.messagesOf('10').map((m) => m.text), isNot(contains('Message')));
     // Posted as a chat, not a person (an admin as the group itself): by that chat's name.
-    td.say({'@type': 'updateNewMessage', 'message': {'id': n++, 'chat_id': 10, 'is_outgoing': false, 'date': 1763200201, 'sender_id': {'@type': 'messageSenderChat', 'chat_id': 10}, 'content': {'@type': 'messageText', 'text': {'text': 'from the group'}}}});
+    td.say({'@type': 'updateNewChat', 'chat': {'id': -30, 'title': 'Weekend crew', 'type': {'@type': 'chatTypeBasicGroup', 'basic_group_id': 3}}});
+    td.say({'@type': 'updateNewMessage', 'message': {'id': n++, 'chat_id': 10, 'is_outgoing': false, 'date': 1763200201, 'sender_id': {'@type': 'messageSenderChat', 'chat_id': -30}, 'content': {'@type': 'messageText', 'text': {'text': 'from the group'}}}});
     await settle();
     final posted = tg.messagesOf('10').last;
-    expect((posted.text, posted.sender, posted.senderId), ('from the group', tg.chats.firstWhere((c) => c.id == '10').title, ''));
+    expect((posted.text, posted.sender, posted.senderId), ('from the group', 'Weekend crew', ''));
     tg.dispose();
   });
 
@@ -330,7 +374,7 @@ void main() {
           'sendMessage' => {'@type': 'message', 'id': ++sentId, 'chat_id': r['chat_id'], 'is_outgoing': true, 'date': 1763200200, 'content': {'@type': 'messageText', 'text': {'text': ''}}},
           _ => {'@type': 'ok'},
         };
-    final tg = Telegram(apiId: 12345, apiHash: 'hash', folder: '/tmp/tg', transport: () async => td);
+    final tg = Telegram(apiId: 12345, apiHash: 'hash', folder: '/tmp/tg', link: () async => td.lines);
     await tg.start(AppState());
     await tg.begin();
     td.auth('authorizationStateReady');
@@ -364,17 +408,20 @@ void main() {
     final photo = tg.messagesOf('10').first;
     expect(photo.text, 'the view', reason: 'its words are its caption');
     expect(photo.media.single.kind, 'photo');
-    expect(photo.media.single.fileId, 2, reason: 'the largest no wider than 1280');
     expect(photo.media.single.path, isNull);
-    tg.wantFile(2);
-    tg.wantFile(2);
+    tg.wantFile(photo.media.single.fileId);
+    tg.wantFile(photo.media.single.fileId);
+    while (!td.types.contains('downloadFile')) {
+      await settle();
+    }
+    // The largest no wider than 1280.
     expect(td.sent.where((r) => r['@type'] == 'downloadFile' && r['file_id'] == 2).length, 1, reason: 'asked for once');
     td.say({'@type': 'updateFile', 'file': file(2, path: '/tg/photos/2.jpg', done: true)});
     await settle();
     expect(tg.messagesOf('10').first.media.single.path, '/tg/photos/2.jpg');
     final doc = tg.messagesOf('10').last.media.single;
     expect((doc.kind, doc.name, doc.path), ('file', 'menu.pdf', '/tg/menu.pdf'));
-    expect(await tg.fileOf(9), '/tg/menu.pdf');
+    expect(await tg.fileOf(doc.fileId), '/tg/menu.pdf');
 
     await tg.sendFiles('10', ['/cache/beach.jpg', '/cache/clip.mp4', '/cache/notes.pdf'], caption: 'from today');
     final went = [for (final r in td.sent) if (r['@type'] == 'sendMessage') r['input_message_content'] as Map];
@@ -408,7 +455,7 @@ void main() {
   test('a stranger who wrote first, and an account Telegram marks a scam, are told to the list; mark read needs no open chat', () async {
     final td = FakeTd();
     td.answer = (r) => r['@type'] == 'getMe' ? {'@type': 'user', 'id': 1, 'first_name': 'Matt'} : (r['@type'] == 'loadChats' ? {'@type': 'error', 'code': 404, 'message': 'Not Found'} : {'@type': 'ok'});
-    final tg = Telegram(apiId: 12345, apiHash: 'hash', folder: '/tmp/tg', transport: () async => td);
+    final tg = Telegram(apiId: 12345, apiHash: 'hash', folder: '/tmp/tg', link: () async => td.lines);
     await tg.start(AppState());
     await tg.begin();
     td.auth('authorizationStateReady');
@@ -445,7 +492,7 @@ void main() {
 
   test('a chat\'s messages, a reply sent and confirmed, and reading it', () async {
     final td = FakeTd();
-    final tg = Telegram(apiId: 1, apiHash: 'h', folder: '/tmp/tg', transport: () async => td);
+    final tg = Telegram(apiId: 1, apiHash: 'h', folder: '/tmp/tg', link: () async => td.lines);
     await tg.start(AppState());
     await tg.begin();
     td.auth('authorizationStateReady');
@@ -456,6 +503,7 @@ void main() {
       'chat': {
         'id': 10,
         'title': 'Jo',
+        'unread_count': 2,
         'type': {'@type': 'chatTypePrivate', 'user_id': 7},
         'positions': [
           {'list': {'@type': 'chatListMain'}, 'order': '5'},
@@ -488,7 +536,8 @@ void main() {
       return {'@type': 'ok'};
     };
     tg.watching = '10';
-    expect(td.sent.last, {'@type': 'openChat', 'chat_id': 10});
+    await settle();
+    expect(td.sent.last, allOf(containsPair('@type', 'openChat'), containsPair('chat_id', 10)));
     await tg.load('10');
     expect(tg.messagesOf('10').map((m) => m.text), ['hi', 'Photo: the view', 'and you?']);
     expect(tg.messagesOf('10').first.mine, isTrue);
@@ -506,7 +555,8 @@ void main() {
     expect(viewed['message_ids'], [2, 3]);
 
     tg.watching = null;
-    expect(td.sent.last, {'@type': 'closeChat', 'chat_id': 10});
+    await settle();
+    expect(td.sent.last, allOf(containsPair('@type', 'closeChat'), containsPair('chat_id', 10)));
 
     // Something new arrives while the list is open.
     td.say({'@type': 'updateNewMessage', 'message': msg(101, 'great', date: 1763200500)});
@@ -518,7 +568,7 @@ void main() {
   test('signing out logs out of Telegram and forgets the chats', () async {
     final td = FakeTd();
     final app = AppState();
-    final tg = Telegram(apiId: 1, apiHash: 'h', folder: '/tmp/tg', transport: () async => td);
+    final tg = Telegram(apiId: 1, apiHash: 'h', folder: '/tmp/tg', link: () async => td.lines);
     await tg.start(app);
     await tg.begin();
     td.auth('authorizationStateReady');
@@ -531,10 +581,17 @@ void main() {
     tg.dispose();
   });
 
-  test('errors in plain words', () {
-    expect(telegramPlain({'message': 'PHONE_CODE_INVALID'}), 'That code isn\'t right.');
-    expect(telegramPlain({'message': 'FLOOD_WAIT_30'}), contains('wait'));
-    expect(telegramPlain({'message': 'SOMETHING_NEW'}), 'SOMETHING_NEW');
+  test('errors in plain words', () async {
+    final td = FakeTd();
+    final tg = await signedInTo(td);
+    Future<String> saidFor(String error) async {
+      td.answer = (_) => {'@type': 'error', 'code': 400, 'message': error};
+      return tg.react('42', '7', '👍').then((_) => '', onError: (Object e) => (e as StateError).message);
+    }
+
+    expect(await saidFor('CHAT_WRITE_FORBIDDEN'), 'You can\'t write in this chat.');
+    expect(await saidFor('FLOOD_WAIT_30'), contains('wait'));
+    expect(await saidFor('SOMETHING_NEW'), 'SOMETHING_NEW');
   });
 
   // The real library (tool/build/build-tdlib.sh mac), where it has been built: TDLib starts in this process and asks for
@@ -543,11 +600,11 @@ void main() {
   test('TDLib itself answers through td_json.dart', () async {
     final td = await TdJson.start();
     expect(td, isNotNull);
-    final first = td!.received.firstWhere((m) => m['@type'] == 'updateAuthorizationState');
-    td.send({'@type': 'getAuthorizationState', '@extra': 'x'});
+    final first = td!.heard.map(_read).firstWhere((m) => m['@type'] == 'updateAuthorizationState');
+    td.say(jsonEncode({'@type': 'getAuthorizationState', '@extra': 'x'}));
     final state = await first.timeout(const Duration(seconds: 20));
     expect((state['authorization_state'] as Map)['@type'], 'authorizationStateWaitTdlibParameters');
-    td.close();
+    await td.close();
   }, skip: Platform.isMacOS && lib.existsSync() ? false : 'TDLib is not built on this computer (sh tool/build/build-tdlib.sh mac)');
 
   // Two clients at once (a sign-out and a new sign-in overlap): TDLib aborts the process if td_receive is ever called
@@ -555,14 +612,13 @@ void main() {
   test('two TDLib clients share the one receiver', () async {
     final a = (await TdJson.start())!, b = (await TdJson.start())!;
     Future<String> stateOf(TdJson td, String extra) async {
-      final got = td.received.firstWhere((m) => m['@extra'] == extra);
-      td.send({'@type': 'getAuthorizationState', '@extra': extra});
+      final got = td.heard.map(_read).firstWhere((m) => m['@extra'] == extra);
+      td.say(jsonEncode({'@type': 'getAuthorizationState', '@extra': extra}));
       return ((await got.timeout(const Duration(seconds: 20)))['@type']) as String;
     }
 
     expect(await Future.wait([stateOf(a, 'a'), stateOf(b, 'b')]), ['authorizationStateWaitTdlibParameters', 'authorizationStateWaitTdlibParameters']);
-    a.close();
-    b.close();
+    await Future.wait([a.close(), b.close()]);
   }, skip: Platform.isMacOS && lib.existsSync() ? false : 'TDLib is not built on this computer (sh tool/build/build-tdlib.sh mac)');
 
   test('explicit public search returns people outside Telegram contacts and excludes bots, self and groups', () async {
@@ -579,7 +635,7 @@ void main() {
       'createPrivateChat' => {'@type': 'chat', 'id': 42},
       _ => {'@type': 'ok'},
     };
-    final tg = Telegram(apiId: 1, apiHash: 'h', folder: '/tmp/tg-lookup', transport: () async => td);
+    final tg = Telegram(apiId: 1, apiHash: 'h', folder: '/tmp/tg-lookup', link: () async => td.lines);
     addTearDown(tg.dispose);
     await tg.start(AppState());
     await tg.begin();
@@ -605,7 +661,7 @@ void main() {
           'loadChats' => {'@type': 'error', 'code': 404},
           _ => {'@type': 'ok'},
         };
-    final tg = Telegram(apiId: 1, apiHash: 'h', folder: '/tmp/tg-contacts', transport: () async => td);
+    final tg = Telegram(apiId: 1, apiHash: 'h', folder: '/tmp/tg-contacts', link: () async => td.lines);
     await tg.start(AppState());
     await tg.begin();
     // Maya is heard of before the list comes; Jo (12) is asked for; Telegram's own account (777000) is never a contact.
@@ -631,7 +687,7 @@ void main() {
     // The computer: signing in, it asks Telegram for a link to be approved elsewhere.
     final td = FakeTd();
     td.answer = (r) => r['@type'] == 'requestQrCodeAuthentication' ? {'@type': 'ok'} : {'@type': 'ok'};
-    final computer = Telegram(apiId: 1, apiHash: 'h', folder: '/tmp/tg-qr', transport: () async => td);
+    final computer = Telegram(apiId: 1, apiHash: 'h', folder: '/tmp/tg-qr', link: () async => td.lines);
     await computer.start(AppState());
     await computer.begin();
     td.auth('authorizationStateWaitPhoneNumber');
@@ -671,7 +727,7 @@ void main() {
           'getContacts' => {'@type': 'users', 'user_ids': const []},
           _ => {'@type': 'ok'},
         };
-    final phone = Telegram(apiId: 1, apiHash: 'h', folder: '/tmp/tg-qr-phone', transport: () async => ptd);
+    final phone = Telegram(apiId: 1, apiHash: 'h', folder: '/tmp/tg-qr-phone', link: () async => ptd.lines);
     await phone.start(AppState());
     // Not signed in yet: it says so, and asks Telegram nothing.
     expect(await phone.approveLogin('tg://login?token=AQAbc-_123='), contains('isn\'t signed in'));

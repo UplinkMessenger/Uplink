@@ -245,7 +245,7 @@ class _Busy extends InboxNetwork {
 
 /// A Slack as the app has it, that counts how often a chat's messages are asked for and how many it makes for it.
 class _Slack extends AccountHelper {
-  _Slack(helper.FakeHelper link, String folder) : super(slackService, link: (() async => link), folder: folder);
+  _Slack(helper.FakeHelper link, String folder) : super(slackService, link: (() async => link.lines), folder: folder);
   int reads = 0, made = 0;
 
   @override

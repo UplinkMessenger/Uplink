@@ -168,18 +168,19 @@ String zoneOf(String path) => '$path:Zone.Identifier';
 /// Endings that are only ever drawn or played here.
 const _drawn = {'jpg', 'jpeg', 'png', 'webp', 'gif', 'heic', 'heif', 'bmp', 'mp4', 'm4v', 'mov', 'webm', 'mkv', '3gp', 'ogg', 'oga', 'opus', 'mp3', 'm4a', 'aac', 'wav'};
 
-bool _isDrawn(String path) => _drawn.contains(path.split('.').last.toLowerCase());
+/// Whether a file is a picture, a video or a sound, which the app draws or plays itself.
+bool isDrawnHere(String path) => _drawn.contains(path.split('.').last.toLowerCase());
 
 /// A network's file just brought down to [path]: marked before it is told of, so it can't be opened first. A picture, a
 /// video or a sound is drawn or played here, and doesn't wait for its mark.
 Future<void> markFetchedFile(String path) async {
   final mark = markFromInternet(path);
-  if (!_isDrawn(path)) await mark;
+  if (!isDrawnHere(path)) await mark;
 }
 
 /// A network's file at [path], found here from an earlier run of the app: marked too, since one brought down before
 /// 0.13.63 never was. Not a picture, a video or a sound, of which a chat finds hundreds, each a program started on a
 /// Mac to say it.
 Future<void> markFoundFile(String path) async {
-  if (!_isDrawn(path)) await markFromInternet(path);
+  if (!isDrawnHere(path)) await markFromInternet(path);
 }

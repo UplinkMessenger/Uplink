@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:math';
 
 import 'package:flutter/foundation.dart' show ValueNotifier;
 
@@ -86,8 +85,8 @@ void main() {
   group('the questions', () {
     test('every question is answered by its own answer, and each kind is made', () {
       final kinds = <String>{};
-      for (var seed = 0; seed < 400; seed++) {
-        final c = makeChallenge(Random(seed));
+      for (var chat = 0; chat < 400; chat++) {
+        final c = HumanChallenge.forChat('signal', '$chat', 0);
         kinds.add(c.kind);
         expect(c.answers, isNotEmpty, reason: c.question);
         expect(passes(c, c.answers.first), isTrue, reason: '${c.question} -> ${c.answers.first}');

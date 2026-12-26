@@ -130,7 +130,7 @@ class InboxAlerts {
       final key = _keyOf(n, c);
       final event = n is AccountHelper ? n.latestEvent(c.id) : null;
       if ((event?.mine ?? c.lastFromMe) || !(event?.date ?? c.date).isAfter(since)) continue;
-      if (event != null && (n.isBlocked(event.senderId) || !n.shownMessages(c.id).any((m) => m.id == event.id))) continue;
+      if (event != null && (n.isBlocked(event.senderId) || n.localList('deleted_msg_${c.id}').contains(event.id))) continue;
       if (scamOf(c) != null) continue;
       if (quiet?.call(n, c.id) == true) continue;
       final inThread = event?.thread != null && event?.broadcast != true;

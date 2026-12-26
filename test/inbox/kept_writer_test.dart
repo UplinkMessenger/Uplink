@@ -85,12 +85,12 @@ void main() {
     final text = jsonEncode(data);
     expect(KeptWriter.putWhole(file.path, data), text.length);
     expect(file.readAsStringSync(), text);
-    expect(readKept(file), data);
+    expect(jsonDecode(file.readAsStringSync()), data);
     final bad = ['💨' * 20000, double.nan];
     expect(() => KeptWriter.putWhole(file.path, bad), throwsA(isA<JsonUnsupportedObjectError>()));
     expect(file.readAsStringSync(), text);
     expect(file.parent.listSync().map((entry) => entry.path), [file.path]);
     expect(KeptWriter.putWhole(file.path, {}), 2);
-    expect(readKept(file), isEmpty);
+    expect(file.readAsStringSync(), '{}');
   });
 }

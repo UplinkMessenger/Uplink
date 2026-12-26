@@ -307,17 +307,4 @@ void main() {
     await tester.pump(const Duration(minutes: 30));
     expect(n.pings, hasLength(2));
   });
-
-  test('what a helper answers, and one from before it knew how', () {
-    final a = LinkAnswer.of({'linked': true, 'connected': true, 'answered': true, 'heard': 1798200000000, 'ms': 42, 'phone_idle': true, 'workspaces': [{'id': 'T1', 'connected': true}, {'id': 'T2', 'connected': false}]});
-    expect([a.connected, a.answered, a.phoneIdle], [true, true, true]);
-    expect(a.heard, DateTime.fromMillisecondsSinceEpoch(1798200000000));
-    expect(a.took, const Duration(milliseconds: 42));
-    expect(a.out, ['T2']);
-    final held = LinkAnswer.of({'linked': true, 'connected': false, 'answered': false, 'held': 'Banned until tomorrow'});
-    expect([held.held, held.heard, held.took], ['Banned until tomorrow', null, null]);
-    final old = LinkAnswer.of({'linked': true, 'connected': true, 'workspaces': [{'id': 'T1'}]}, status: true);
-    expect([old.connected, old.answered, old.out], [true, true, isEmpty]);
-    expect(LinkAnswer.of({'logged_in': true}, status: true).connected, isTrue);
-  });
 }

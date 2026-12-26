@@ -7,6 +7,7 @@ import 'dart:async';
 import '../assistant/mcp_image_panel.dart';
 import '../command_palette/command_palette.dart' show ChatSearch;
 import '../chat/media_menu.dart';
+import '../../files/file_kinds.dart' show FileKind;
 import '../../files/file_platform.dart' show FilePlatform;
 import '../../friends/friend_files.dart' show friendDestination;
 import '../people/blocking.dart';
@@ -186,12 +187,16 @@ class InboxChatRow extends StatelessWidget {
     final Widget? badge = network == null || network is MergedChats || network is ClaudeNetwork ? null : inboxMark(network, size: 20, badge: true);
     // A touch hold may open the chat. Never inherit that primary action for
     // the secondary button, especially in pickers that mutate the account.
-    return ConversationRow(
-      conversation: c, selected: selected, badge: badge,
-      nameBadge: network is MergedChats ? mergedBadge(context, chat.id) : null,
-      typing: network == null ? null : SidebarTyping.workspace(network, chat.id),
-      onPress: onPress, onLongPress: onLongPress ?? onPress,
-      onSecondary: onMenu ?? onLongPress ?? () {},
+    return Listener(
+      // Its messages are here by the time the finger is off it.
+      onPointerDown: (_) => network?.messagesOf(chat.id),
+      child: ConversationRow(
+        conversation: c, selected: selected, badge: badge,
+        nameBadge: network is MergedChats ? mergedBadge(context, chat.id) : null,
+        typing: network == null ? null : SidebarTyping.workspace(network, chat.id),
+        onPress: onPress, onLongPress: onLongPress ?? onPress,
+        onSecondary: onMenu ?? onLongPress ?? () {},
+      ),
     );
   }
 }
@@ -231,6 +236,8 @@ Choice dontAskAgainChoice(AppState app, VoidCallback delete) => Choice('Delete, 
 
 /// Opens [chat] in the pane beside the list, or over it on a phone.
 void openInboxChat(BuildContext context, InboxNetwork network, InboxChat chat,{String? message,String? root,String? response}) {
+  // Asked for now, so that they are here by the frame that draws them.
+  network.messagesOf(chat.id);
   final page = InboxChatScreen(network: network, chatId: chat.id, fallback: chat,showMessage:message,showRoot:root,response:response);
   final shell = AppShell.maybeOf(context);
   if (shell != null) {
@@ -837,6 +844,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                 _firstNewId = _findFirstNew(list);
               }
               final newAt = flat ? _firstNewId : null;
+              final stamp = _n.stampFor(widget.chatId);
               // One post of a bot's after another, drawn as one list where the first of them is (lib/ui/work/work_runs.dart).
               final runs = flat && _n is! ClaudeNetwork && WorkLook.of(app) == WorkLook.ledger && app.flag(WorkPrefs.posts)
                   ? _workRuns.of(list, from: newAt, alone: (m) => m.via == 'sms' || _poofing.containsKey(m.id) || threads.lineOf(m.id) != null || _n is AccountHelper && (_n as AccountHelper).childThread(widget.chatId, m.id) != null)
@@ -931,13 +939,13 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                     final threadOpen = thread != null && openThreadId == m.id;
                     final newest = i == 0;
                     final of = <Object?>[
-                      _n, widget.chatId, app, InboxSaid(m), flat, asLine, group, chat?.title, t,
+                      _n, widget.chatId, app, InboxSaid(m, stamp), flat, asLine, group, chat?.title, t,
                       _n.account, _n.canReact, _n.anyReaction, _n.canReply, _n.replyIsThread, _n.hasProfiles,
                       writable, hasThreads, canEdit,
                       newDay,
                       m.id == newAt,
                       focused, poofing, childThread,
-                      if (run != null) ...[_focusMessage, for (final (post, _) in run) InboxSaid(post)],
+                      if (run != null) ...[_focusMessage, for (final (post, _) in run) InboxSaid(post, stamp)],
                       if (asLine) ...[newRun, myId, if (newRun) ...inboxRunOf(_n, widget.chatId, m, myId)]
                       else ...[firstOfRun, lastOfRun, mineBg, mineInk, if (lastOfRun) messageWhen(m.date)],
                       if (thread != null) ...[
@@ -1349,8 +1357,11 @@ void _openMention(BuildContext context, InboxNetwork n, String chat, Mention x, 
 /// What [m] says, for the list a line of it is held by ([DrawnFor]): most networks make a chat's messages anew at each
 /// event, and a line is drawn again only where its own says something else ([sameInboxMessage]).
 class InboxSaid {
-  InboxSaid(this.m) : _times = [for (final c in m.cards) if (c.date case final at?) messageWhen(at)];
+  InboxSaid(this.m, [this.stamp = 0]) : _times = [for (final c in m.cards) if (c.date case final at?) messageWhen(at)];
   final InboxMessage m;
+
+  /// How far its chat had come ([InboxNetwork.stampFor]).
+  final int stamp;
 
   /// The time on its cards, in the words of the day it was drawn on.
   final List<String> _times;
@@ -1369,7 +1380,9 @@ class InboxSaid {
 
   @override
   bool operator ==(Object other) =>
-      other is InboxSaid && listEquals(_times, other._times) && (identical(m, other.m) || !_asks && sameInboxMessage(m, other.m));
+      other is InboxSaid &&
+      listEquals(_times, other._times) &&
+      (_asks ? identical(m, other.m) && stamp == other.stamp : identical(m, other.m) || sameInboxMessage(m, other.m));
 
   @override
   int get hashCode => m.id.hashCode;
@@ -2451,7 +2464,7 @@ class _FilesStrip extends StatelessWidget {
               child: Stack(children: [
                 ClipRRect(
                   borderRadius: BorderRadius.circular(t.radius('md')),
-                  child: Telegram.kindOf(f) == 'photo'
+                  child: FileKind.drawsAsPicture(f)
                       ? Image.file(File(f), width: side, height: side, fit: BoxFit.cover, frameBuilder: SkeletonPicture.sized(side, side), cacheWidth: faceDecodeWidth(context, side))
                       : Container(
                           width: side,
@@ -2460,7 +2473,7 @@ class _FilesStrip extends StatelessWidget {
                           padding: EdgeInsets.all(t.space(1)),
                           alignment: Alignment.center,
                           child: Column(mainAxisSize: MainAxisSize.min, children: [
-                            AppIcon(Telegram.kindOf(f) == 'video' ? Lucide.play : Lucide.file, size: 18),
+                            AppIcon(FileKind.of(f) == FileKind.video ? Lucide.play : Lucide.file, size: 18),
                             Text(f.split('/').last, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
                           ]),
                         ),

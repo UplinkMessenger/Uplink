@@ -19,9 +19,10 @@ import 'package:ghost_messaging/inbox/telegram.dart';
 import 'package:ghost_messaging/inbox/whatsapp.dart';
 
 import 'inbox_telegram_test.dart' show FakeTd;
+import 'map_helper.dart';
 
 /// A helper that is signed in, and answers `ping` with [answer]; null where it is from before it knew how.
-class _Helper implements HelperLink, SignalLink, WhatsAppLink, MatrixLink {
+class _Helper with MapHelper {
   _Helper({this.connected = false});
   bool connected, closed = false;
 
@@ -101,10 +102,10 @@ void main() {
   }
 
   final networks = <String, InboxNetwork Function()>{
-    'Discord': () => AccountHelper(discordService, link: link, folder: dir.path),
-    'Signal': () => Signal(link: link, folder: dir.path),
-    'WhatsApp': () => WhatsApp(link: link, folder: dir.path),
-    'Matrix': () => Matrix(link: link, folder: dir.path),
+    'Discord': () => AccountHelper(discordService, link: () async => (await link()).lines, folder: dir.path),
+    'Signal': () => Signal(link: () async => (await link()).lines, folder: dir.path),
+    'WhatsApp': () => WhatsApp(link: () async => (await link()).lines, folder: dir.path),
+    'Matrix': () => Matrix(link: () async => (await link()).lines, folder: dir.path),
   };
   for (final MapEntry(key: name, value: make) in networks.entries) {
     group(name, () {
@@ -180,7 +181,7 @@ void main() {
         await _until(() => made.single.pings.isNotEmpty);
         await pumpEventQueue();
         expect(await n.reconnect(), isTrue);
-        expect(await asked, isStateError);
+        expect(await asked, isNull);
       });
 
       test('the next helper waits for the one before to have ended', () async {
@@ -212,7 +213,7 @@ void main() {
 
   test('Telegram: TDLib\'s own word on its connection, a timed question, and every connection opened anew', () async {
     final td = FakeTd();
-    final tg = Telegram(apiId: 1, apiHash: 'test', transport: () async => td);
+    final tg = Telegram(apiId: 1, apiHash: 'test', link: () async => td.lines);
     addTearDown(tg.dispose);
     td.answer = (r) => r['@type'] == 'pingProxy' ? {'@type': 'seconds', 'seconds': 0.042} : {'@type': 'ok'};
     void connection(String s) => td.say({'@type': 'updateConnectionState', 'state': {'@type': s}});
@@ -234,7 +235,7 @@ void main() {
     final none = (await tg.ping())!;
     expect([none.connected, none.answered, none.took], [true, false, null]);
     await tg.afterSleep();
-    expect(td.sent.last, {'@type': 'setNetworkType', 'type': {'@type': 'networkTypeOther'}});
+    expect(td.sent.last, allOf(containsPair('@type', 'setNetworkType'), containsPair('type', {'@type': 'networkTypeOther'})));
     await tg.signOut();
     expect(checks().stateOf(tg), LinkState.none);
   });

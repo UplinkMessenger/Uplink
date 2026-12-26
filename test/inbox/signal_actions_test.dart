@@ -29,7 +29,7 @@ void main() {
           'groups' => [{'id': crew, 'title': 'Weekend crew', 'members': [jo, sam, me]}],
           _ => null,
         };
-    s = Signal(link: () async => helper, folder: dir.path);
+    s = Signal(link: () async => helper.lines, folder: dir.path);
     await s.start(AppState());
     await settle();
     expect(s.state, InboxState.ready);
@@ -67,7 +67,7 @@ void main() {
       await comes(jo, 2000, from: '', mine: true);
       await s.react(jo, '2000', '👍');
       expect(helper.asked.lastWhere((r) => r['op'] == 'react')['author'], me);
-      await expectLater(s.react(jo, '9999', '👍'), throwsA(isA<StateError>().having((e) => e.message, 'message', 'That message isn\'t one Signal can react to')));
+      await expectLater(s.react(jo, '9999', '👍'), throwsA(isA<StateError>().having((e) => e.message, 'message', 'The original message is unavailable')));
     });
 
     test('each person has one reaction on a message: a new one replaces theirs, and taking off another emoji takes off nothing', () async {
@@ -101,7 +101,7 @@ void main() {
     test('a reply Signal refused stays, marked failed, with the reason shown; nothing to say sends nothing', () async {
       await comes(jo, 6000);
       final refusing = _Refusing(helper, 'send', 'untrusted identity');
-      final s2 = Signal(link: () async => refusing, folder: dir.path);
+      final s2 = Signal(link: () async => refusing.lines, folder: dir.path);
       await s2.start(AppState());
       await settle();
       refusing.event({'ev': 'message', 'chat': jo, 'group': false, 'from': jo, 'mine': false, 'ts': 6000, 'text': 'hi', 'media': []});
