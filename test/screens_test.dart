@@ -1492,7 +1492,7 @@ void main() {
       await tester.tap(send);
       await tester.pump();
       expect(find.text('On my way', findRichText: true), findsOneWidget, reason: 'the bubble, the composer emptied');
-      expect(find.byWidgetPredicate((w) => w is Semantics && w.properties.label == 'sending'), findsWidgets);
+      expect(find.byWidgetPredicate((w) => w is Semantics && w.properties.label == 'Sending'), findsWidgets);
       await _settle(tester);
       // And every other colour is as it was (Matt, of 0.7.15: "make sure this next update brings back all the
       // colors to the app, they're missing from virtually every place where we had colors before on all the message
