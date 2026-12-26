@@ -10,7 +10,7 @@ Seven readers were then asked to break this plan, each from one side: Dart, phon
 - **The larger gain is one copy.** Rules are written two to fifteen times today, in Dart, Kotlin, Swift, Go and the SDK, and where no shared examples hold the copies together they have drifted. Another face, such as a native Mac app, would have to write all of it again.
 - **About 157,000 lines of Dart could leave**, of 407,000 with the packages, before counting what comes back to call the core. The screens, about 170,000 lines, stay. The other 80,000 or so do neither: they start the app, are the plugin interface, speak to each system's own classes, or are not worth moving.
 - **Dart grows faster than a slow move would shrink it.** Outside the screens it gained 47,749 lines in eleven days of December 2026. So from the day a part starts to move, new logic there is written in Rust, or the move is never finished.
-- **There is a good place to stop.** Stages 1 to 4 pay for themselves with Flutter as the only face. Stages 5 to 9 pay only if a second face or a shared SDK is really wanted. Decide then, not now.
+- **All of it moves.** Matt decided so on 25 December 2026: the interface is to be almost only an interface, the big parts first among them, which are messages, the database, the network, circles and spaces. Stages 1 to 4 would pay for themselves with Flutter as the only face. Stages 5 to 9 pay once there is a second face or a shared SDK.
 
 ## The shape
 
@@ -213,14 +213,14 @@ The [SDK](https://github.com/UplinkMessenger/sdk) has a Rust crate of 14,720 lin
 
 The Rust SDK keeps its published names and becomes a thin shell: a socket, a clock and these rules. TypeScript can follow as WebAssembly once the size is right, since today's whole script is 335 KB. Go and Dart stay written by hand and held by the recorded examples, because binding them would force every user to have a C compiler. Game engines keep the C door they have.
 
-**Should all of the Rust live in one repository, with each face built on it?** Yes for the rules, soon, and not yet for the rest.
+**Should all of the Rust live in one repository, with each face built on it?** Yes, and it does since 25 December 2026: [core](https://github.com/UplinkMessenger/core), which Uplink pins as a submodule. What this plan advised before was to wait with all but the rules, and its reasons are what to watch for now.
 
 | | When | How |
 | --- | --- | --- |
-| The rules | From stage 3 | A crate of its own at `native/core/rules`, still in this repository, published to crates.io. The SDK takes a version when it wants one. One change stays one pull request, and the two libraries that are both named `uplink_core` never have to meet |
-| The door, the engines and the world | When a second face is being built | A `core` repository under every face. Before that, each change to the door would be two reviews and a pin to move, on every day the door still changes |
+| The rules | From stage 3 | A crate of its own in that repository, `rules`, published to crates.io. The SDK takes a version when it wants one. One change stays one pull request, and the two libraries that are both named `uplink_core` never have to meet |
+| The door, the engines and the world | Now | Beside the rules. The cost is that each change to the door is two commits and a pin to move, on every day the door still changes |
 
-It costs nothing to be ready. `native/core` already holds the crate, its Dart package, the hook that builds it and the browser's worker. Two ties are left: the script that builds it for the web sits in `tool/build`, and the door names the app's Kotlin class.
+One tie to the app is left in it: the door names the app's Kotlin class.
 
 The public [crypto](https://github.com/UplinkMessenger/crypto) package stays as it is, in plain Dart, for programs without the core. The app's own is [packages/crypto](../../packages/crypto/) and asks the core.
 
@@ -234,10 +234,9 @@ Three numbers belong to a stage: the Dart that goes, the Dart that comes back to
 | --- | --- | ---: | ---: | ---: | --- |
 | 0 | One library, one door | 5,277, and 520 in other languages | 1,236 | −131 | Nobody. Done in this branch |
 | 1 | Keys and seals | 6,047, and 320 of JavaScript | 2,536 | 1,046 | Everyone who signs, joins or catches up. Done in this branch |
-| 2 | The core learns to speak | 900 | | | Nobody yet |
+| 2 | The core learns to speak | 574 | 290 | 1,023 | Nobody. Done in this branch |
 | 3 | Rules that delete a copy at once | 8,000 | | | Few. One answer in place of several |
 | 4 | Friends' messages and the database | 6,700 | | | Everyone with long chats |
-| | **Look again: is a second face wanted?** | | | | |
 | 5 | The network | 26,500 | | | People coming back after a while away |
 | 6 | People, spaces, circles, account | 40,000 | | | Large circles |
 | 7 | Other apps' chats, and the list of chats | 17,400 | | | Busy linked accounts |
@@ -263,10 +262,12 @@ P-256, HKDF, AES-GCM, ChaCha20-Poly1305, SHA-3, ML-KEM, the account's own keys a
 
 ### Stage 2. The core learns to speak
 
-The smallest door that can carry a real screen: `turn` with lanes, parcels with watches and answers, one question (a signature) with its deadline, `at(time)`, a given clock and chance, several cores, and the store as a trait, in memory. Kotlin, other questions and other timers come with their first user.
+The smallest door that can carry a real screen, and it is in this branch: turns, answered one after another on a thread of their own; a parcel after each answer, with what is to be kept, what the watches now see, what is asked of the host and when to wake; a given clock; and as many cores as are opened. A turn that fails takes its core with it, which is opened again from what was kept.
 
-1. **The order of the rail** is first. The kept order is a watch, and arranging what is there stays a `now` call asked while drawing. 302 lines of it are pure today.
-2. **A space's outbox** is second, because it has everything the rail lacks: a relay, a retry, and something a person must not lose.
+It is smaller than what is drawn above. Everything that happens in it so far begins with a turn somebody asks for, so nothing has to be sent unasked, and lanes, parcels held back, "not now" and a guess before the answer wait for their first user, which is the network. So does a store of rows, which comes with stage 4.
+
+1. **The order of the rail** was first, with its sync between an account's devices. The kept order is a watch, and arranging what is there is a `now` call asked while drawing. It is held by runs recorded from the Dart that went.
+2. **A space's outbox** is second, with stage 4's store, because it has everything the rail lacks: a relay, a retry, and something a person must not lose.
 
 **Done when** 5,000 recorded packets are replayed with taps in between, the core stopped and opened again at every step, and one packet among them that faults every time.
 
@@ -296,9 +297,9 @@ The rules of a conversation, the database, the import, the choices that belong w
 - **Deletes:** the whole-record writer and the files beside it, and their twins for a paired computer and a phone. The browser runs the same writer, so its host has to exist in this stage too.
 - **The risk** is the import. It is tried first on copies of real accounts, by a command line that reads the old files, writes the database, writes the old files again and compares every row.
 
-### Look again
+### Stages 5 to 9
 
-By now the app is faster where it can be, a message is one row, and the rules that had copies have one. The core has a door that has carried real screens. **If Flutter is the only face Uplink will have, stopping here is the right choice**, and stages 5 to 9 are not worth their risk. If another face or a shared SDK is coming, go on. They are not planned further than this until then.
+By stage 5 a message is one row, the rules that had copies have one, and the core has a door that has carried real screens. The rest is planned in detail when its turn comes.
 
 | Stage | In order |
 | --- | --- |
@@ -348,7 +349,7 @@ By now the app is faster where it can be, a message is one row, and the rules th
 
 Each has a recommended answer, and none stops stages 1 to 3. [The audit](../reports/rust-core-audit/README.md#smaller-questions) lists smaller ones.
 
-1. **Is a second face really wanted, and which?** It decides whether to go on after stage 4. Recommended: decide there.
+1. **Which face comes second?** It decides what the core has to be able to do without Flutter first. Recommended: a command line, which tests can use from stage 5 on.
 2. **What does a new phone receive when messages are in a database that is in no backup?** Recommended: at first, what the account's other devices hand over, and the release says so. Later, a sealed copy of a person's messages alone, under a key made from the account's words, which a transfer between phones may carry.
 3. **May the rules be published on crates.io, and under what name?** A published name and version cannot be taken back. Recommended: yes, in stage 3, as `uplink-rules`.
 4. **From which date may very old pairings and builds be asked to update?** About 500 lines exist only for them. Recommended: 90 days' notice from the release that says so.
