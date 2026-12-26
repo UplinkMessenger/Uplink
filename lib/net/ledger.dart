@@ -4,7 +4,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
 import 'package:uplink_routes/carrier.dart';
-import 'package:uplink_crypto/forward_secrecy.dart' show FsStore;
+import 'package:uplink_crypto/stores.dart' show FsStore;
 import 'hub_carrier.dart';
 import 'p2p/p2p.dart';
 import 'package:uplink_crypto/packet.dart';
@@ -1211,7 +1211,7 @@ class LedgerCheck extends ChangeNotifier {
     final again = <Envelope>[];
     for (final id in want.cast<String>().toSet()) {
       if (!mine.contains(id)) continue;
-      Envelope? e = board.held(account, id);
+      Envelope? e = await board.held(account, id);
       for (final hold in holders) {
         if (e != null) break;
         try {

@@ -98,6 +98,9 @@ void main() {
     final move = (await tester.runAsync(() => MoveStatement.make(was, now)))!;
     await circles.heardWas(circle, was, next, move: move);
     await settle(tester);
+    // Who moved is listened to since the circles started, outside the test's own time.
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await settle(tester);
     await _show(tester, CircleMembersList(seed: circle.seed));
     expect(_key('circle-admin-ask-$next'), findsOneWidget);
     expect(find.textContaining('Maya started over'), findsOneWidget);

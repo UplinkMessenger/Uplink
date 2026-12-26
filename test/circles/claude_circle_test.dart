@@ -14,7 +14,7 @@ import 'package:ghost_messaging/platform_info.dart';
 import 'package:ghost_messaging/notion/notion.dart';
 import 'package:ghost_messaging/chat/mentions.dart';
 import 'package:uplink_crypto/crypto.dart';
-import 'package:uplink_crypto/forward_secrecy.dart' show MemoryFsStore;
+import 'package:uplink_crypto/stores.dart' show MemoryFsStore;
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';

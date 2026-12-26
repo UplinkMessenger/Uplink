@@ -1,4 +1,4 @@
-import '../net/home_record.dart' show goodRelayHost;
+import 'package:uplink_core/uplink_core.dart';
 
 /// Which relay an invite link's circle or space is on (GMFB-25: "The app works fully against a self-hosted hub";
 /// checked against the code on 2026-11-25: "add-me and invite links know only gogho.st"). A circle and a space are
@@ -17,17 +17,17 @@ import '../net/home_record.dart' show goodRelayHost;
 abstract final class LinkRelay {
   /// The relay the links this app makes name: its host (and port, where it has one of its own) while the app uses a
   /// relay other than Uplink's; null on ours, for a relay no link can name (lib/net/relay_choice.dart,
-  /// relayHostForLinks), and where nothing set this (a test). Set as the routes start (lib/net/net.dart).
+  /// relayForLinks), and where nothing set this (a test). Set as the routes start (lib/net/net.dart).
   static String? Function()? here;
 
-  /// A relay's host at the end of a link, after an `@`: as [goodRelayHost] takes one. As a pattern's end, for whatever
+  /// A relay's host at the end of a link, after an `@`: as [relayIsHost] takes one. As a pattern's end, for whatever
   /// reads a link out of other words ([Circles.linkIn]): a full stop after the link is not part of it.
   static const pattern = r'(?:@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+(?::[0-9]{1,5})?)?';
 
   /// [link], naming the relay this app is on where that is not Uplink's own.
   static String mark(String link) {
     final host = here?.call()?.toLowerCase();
-    return host == null || !goodRelayHost(host) ? link : '$link@$host';
+    return host == null || !relayIsHost(host) ? link : '$link@$host';
   }
 
   /// [link] without the relay it names, and that relay: null where it names none, or what follows its last `@` could
@@ -37,7 +37,7 @@ abstract final class LinkRelay {
     final hash = link.indexOf('#');
     if (at < 0 || (hash >= 0 && at < hash)) return (link: link, relay: null);
     final host = link.substring(at + 1).toLowerCase();
-    return goodRelayHost(host) ? (link: link.substring(0, at), relay: host) : (link: link, relay: null);
+    return relayIsHost(host) ? (link: link.substring(0, at), relay: host) : (link: link, relay: null);
   }
 
   /// Where [link] names a relay other than the one this app uses, that relay's host; null where it names none (it is

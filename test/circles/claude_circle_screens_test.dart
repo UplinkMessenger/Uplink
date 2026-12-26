@@ -10,7 +10,7 @@ import 'package:ghost_messaging/circles/claude_fix.dart';
 import 'package:ghost_messaging/ui/assistant/claude_ui.dart' show ClaudeFixScreen;
 import 'package:ghost_messaging/chat/mentions.dart';
 import 'package:uplink_crypto/crypto.dart';
-import 'package:uplink_crypto/forward_secrecy.dart' show MemoryFsStore;
+import 'package:uplink_crypto/stores.dart' show MemoryFsStore;
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/ui/circles/circle_settings.dart';
 import 'package:ghost_messaging/ui/common/common.dart' show GhostPage;

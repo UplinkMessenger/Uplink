@@ -6,11 +6,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/inbox/chat_links.dart';
 import 'package:ghost_messaging/chat/kept_lists.dart';
-import 'package:ghost_messaging/net/auto_relay.dart';
 import 'package:uplink_routes/carrier.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
-import 'package:ghost_messaging/net/official_relays.dart';
 import 'package:ghost_messaging/plugins/plugin_sync.dart';
 import 'package:ghost_relay/hub.dart';
 
@@ -108,61 +106,20 @@ void main() {
     expect((cloud['inbox'] as Map)[ChatLinks.key], isNotEmpty);
   });
 
-  test('selection leaves a broken edge even for a slower home', () {
-    final edge = officialRelays.firstWhere((r) => r.code == 'fra');
-    RelayStatus? sample(OfficialRelay relay) {
-      if (relay == edge) {
-        return RelayStatus(
-          up: true,
-          ms: 15,
-          links: {'sea': (up: false, ms: null)},
-          at: DateTime.now(),
-        );
-      }
-      if (relay.home) {
-        return RelayStatus(up: true, ms: 95, at: DateTime.now());
-      }
-      return null;
-    }
-
-    expect(fasterRelay(edge.hub, sample), officialRelays.first);
-  });
-
-  test(
-    'a short first hop loses even with a larger second hop to the room server',
-    () {
-      final home = officialRelays.first;
-      final edge = officialRelays.firstWhere((r) => r.code == 'fra');
-      RelayStatus? sample(OfficialRelay relay) {
-        if (relay == edge) {
-          return RelayStatus(
-            up: true,
-            ms: 20,
-            links: {'sea': (up: true, ms: 155)},
-            at: DateTime.now(),
-          );
-        }
-        if (relay.home) {
-          return RelayStatus(up: true, ms: 95, at: DateTime.now());
-        }
-        return null;
-      }
-
-      expect(fasterRelay(home.hub, sample), isNull);
-    },
-  );
-
   test(
     'ordinary join recovers an undelivered history frame on reconnect',
     () async {
       var now = DateTime.utc(2026, 12, 1);
       final memory = MemoryHub(Hub(now: () => now));
-      HubCarrier make() => HubCarrier(
+      var saved = 0;
+      HubCarrier make({void Function(String, String)? keep}) => HubCarrier(
         url: memory.url,
         signer: KeysSigner(NetKeys.generate()),
         dial: memory.dial,
+        kept: const {},
+        keep: keep,
       );
-      final a = make(), b = make();
+      final a = make(), b = make(keep: (_, at) => saved = int.parse(at));
       addTearDown(a.stop);
       addTearDown(b.stop);
       final room = 'a' * 32, token = 'b' * 64;
@@ -173,8 +130,6 @@ void main() {
       expect(memory.hub.keptIn(room), 1);
       now = now.add(const Duration(minutes: 1));
       final got = <int>[];
-      var saved = 0;
-      b.rememberJoinedAt = (_, at) => saved = at;
       final sub = b.roomPackets.listen((p) => got.addAll(p.bytes));
       addTearDown(sub.cancel);
       await _up(b);

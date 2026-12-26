@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart' show kProfileMode, kReleaseMode;
 import 'package:flutter/services.dart' show MethodChannel;
 
 import '../platform_info.dart';
-import 'package:uplink_crypto/forward_secrecy.dart' show FsStore;
+import 'package:uplink_crypto/stores.dart' show FsStore;
 import 'kept_paths.dart';
 
 /// Where another app built on this one keeps these folders instead (UplinkMessenger/admin: Uplink Admin, its own folder), so it

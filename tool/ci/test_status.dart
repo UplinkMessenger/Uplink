@@ -249,7 +249,7 @@ const _areaWords = <String, String>{
   'business': 'texts',
   // The network: relays, routes, Direct, LAN, LoRa, Tor and the VPN.
   'relay': 'net', 'relays': 'net', 'p2p': 'net', 'net': 'net', 'network': 'net', 'hub': 'net', 'lan': 'net', 'lora': 'net',
-  'routes': 'net', 'official': 'net', 'tunnel': 'net', 'auto_relay': 'net', 'added': 'net', 'handover': 'net',
+  'routes': 'net', 'official': 'net', 'tunnel': 'net', 'added': 'net', 'handover': 'net',
   'history': 'net', 'host': 'net', 'homes': 'net', 'home': 'net', 'shared': 'net', 'curl': 'net', 'link_relay': 'net',
   'fake': 'net', 'push': 'net', 'vpn': 'net', 'zone': 'net', 'ledger': 'net',
   // Files and Files spaces.

@@ -18,8 +18,8 @@ works with one account on several devices and with builds from before it.
 Post-quantum (ML-KEM-768 beside P-256) is in docs/security/post-quantum.md: for friends since 0.13.18, and for handing out
 circles' keys since 2026-12-06.
 
-Code: `packages/crypto/lib/forward_secrecy.dart` (friends and an account's own devices), `native/core/src/circles/keys.rs` (circles),
-with the switchboard (`lib/net/switchboard.dart`), the circle's room (`native/core/src/circles/room.rs`) and a
+Code: `native/core/src/packets` (friends and an account's own devices), `native/core/src/circles/keys.rs` (circles),
+with the switchboard (`native/core/src/net/board.rs`, shown by `lib/net/switchboard.dart`), the circle's room (`native/core/src/circles/room.rs`) and a
 space's chat (`HangoutRoom` in `lib/voice/hangout.dart`) using them. Tests: `test/friends/forward_secrecy_test.dart`,
 `native/core/src/circles/keys/tests.rs` and `test/circles/circle_keys_test.dart`.
 
@@ -151,7 +151,7 @@ them).
 - **A new prekey** goes into the secret store before it is used or offered. If the write fails, nothing changes.
 - **Deletion.** The one-off private key is never kept anywhere. A prekey's private half is removed from memory and
   from the secret store at `keepFor`, and it isn't used even before the deletion actually runs. Signing out deletes
-  everything (`ForwardSecrecy.wipe`).
+  everything (`Switchboard.forget`).
 
 ### When it falls back to the old sealing
 
@@ -169,7 +169,7 @@ them).
   which the device reads. The id's other devices still get the forward-secret packet. The copies stop as soon as it
   offers a prekey. This applies to friends and to the account's own id (copies to a sibling).
 
-  **No copy for a build from before** (the first way; D9, `ForwardSecrecy.needsOld`), since the start of 2026-12-20, UTC
+  **No copy for a build from before** (the first way; D9), since the start of 2026-12-20, UTC
   (Matt, 2026-12-06, picked "2026-12-20"; builds up to 0.13.24 go on sending it one for 7 days). Such a copy opens with
   the two accounts' long-term keys, so while one goes out, a copy taken of either side reads everything sent to that
   account, and never stops. So a build from before 2026-11-22 on an account whose other devices take forward-secret
@@ -597,7 +597,7 @@ friends believe a prekey that came in an envelope sealed with the pair's key, so
 (Settings › Me › Signed in on these devices) never shows such a device: only an app that lists itself is on it.
 
 The account's own devices can see some of this. Copies of conversations between them carry the sending device's
-prekey, by its name on the hub (`ForwardSecrecy.targets` of the account's own id). Since GMFB-53 the list says each
+prekey, by its name on the hub (`Net.siblingPrekeys`). Since GMFB-53 the list says each
 device's hub name too (`h`, `AccountDevice.hub`). So each device that keeps the words (not a browser) compares the two,
 every 30 minutes. It asks the relay for the list only when a device it has heard from isn't on the list it already
 has, and at most once an hour. It warns of a device that:
@@ -634,7 +634,7 @@ don't say their hub name are gone (services/relay/README.md, "Devices not on the
 ## A friend's new device
 
 Matt, 2026-12-06, of the gap "Keys heal after a device is broken into": "Yes, A2 next". Code:
-`native/core/src/people/new_devices.rs`, `ForwardSecrecy.onDevice` and `onUnnamedOld`, the line in `lib/ui/chat/thread.dart`
+`native/core/src/people/new_devices.rs`, `Switchboard.onDevice` and `onUnnamedOld`, the line in `lib/ui/chat/thread.dart`
 (`_withDeviceLines`, `_deviceLine`); tests: `test/friends/friend_devices_test.dart`.
 
 The list check above sees a copied device only where it sends copies to its own account. Its friends see it however
@@ -656,7 +656,7 @@ It says nothing:
   only if a device still sends the old way with no name after it. A device that said its name while it couldn't yet
   (`nofs`) is the same name later, so it isn't new;
 - for a device restored from the backup of one of the account's own. Such a device makes a new name (`Net.start`,
-  `_restoredHere`) and, for 30 days, says in every prekey which device it took the place of (`r`, `FsBundle.replaces`,
+  `_restoredHere`) and, for 30 days, says in every prekey which device it took the place of (`r`,
   kept as `hub_device_was`). A copy could claim the same, so it is held too, and said if the device it names offers a
   newer prekey after (still in use, so the new one was added beside it).
 

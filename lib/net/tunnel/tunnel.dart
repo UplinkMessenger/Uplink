@@ -324,7 +324,7 @@ class Tunnel extends ChangeNotifier {
   /// seconds left.
   ///
   /// [direct] is a caller's own time for a way with nothing in between, kept as it is there: asking another relay a
-  /// username (lib/net/relay_ask.dart) or whether an Uplink relay answers at an address (lib/net/relay_choice.dart).
+  /// username (lib/net/homes.dart) or whether an Uplink relay answers at an address (lib/net/relay_choice.dart).
   Duration dialWithin(String host, {Duration? direct}) {
     final d = direct ?? dialDirect;
     final h = host.toLowerCase();

@@ -6,8 +6,8 @@ what is added to forward secrecy (docs/security/forward-secrecy.md), what it pro
 it works with builds from before.
 
 Code: `native/core/src/crypto/kem.rs` (ML-KEM-768, FIPS 203: Cryspen's libcrux, in the core), `native/core/src/crypto/packets.rs`
-(the hybrid sealing), `packages/crypto/lib/forward_secrecy.dart` (the keys and the offers),
-`lib/net/switchboard.dart` (when a packet is sealed which way), `lib/net/net.dart` (the kept choice),
+(the hybrid sealing), `native/core/src/packets/prekeys.rs` (the keys and the offers),
+`native/core/src/packets/mod.rs` (when a packet is sealed which way), `lib/net/net.dart` (the kept choice),
 `lib/ui/account/post_quantum.dart` (Settings › Security › Encryption method). Tests: `native/core/src/crypto/kem.rs` (against
 Go's crypto/mlkem, with vectors `vectors/ml_kem_vectors.go` writes to `ml_kem_768.json`, both in the core's repository),
 `test/friends/forward_secrecy_test.dart` (its "post-quantum" group), `test/ui/account/post_quantum_test.dart` (the setting).
@@ -36,7 +36,7 @@ a one-off key with that device's prekey, through HKDF, wraps a random content ke
 a packet"). Post-quantum adds one thing to each device's entry:
 
 - **Each prekey has an ML-KEM-768 key pair beside it**, made with it from a 64-byte seed kept in the secret store with
-  the prekey's private half, and deleted with it (`ForwardSecrecy.keepFor` after it was made). It is never in the
+  the prekey's private half, and deleted with it (38 days after it was made). It is never in the
   account's backup. A prekey from a build before this gets one the first time this build loads, kept before it is ever
   offered.
 - **Sealing a packet**, for each device: ML-KEM.Encaps to that device's ML-KEM key gives a 1,088-byte ciphertext and a

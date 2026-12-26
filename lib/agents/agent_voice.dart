@@ -106,7 +106,7 @@ class AgentVoice implements AgentSpeaker {
 
   static HubCarrier _appHub(NetSigner signer) {
     final app = Net.instance.hub;
-    final hub = HubCarrier(url: app?.url ?? Net.instance.hubUrl, signer: signer);
+    final hub = HubCarrier(url: app?.url ?? Net.instance.hubUrl, signer: signer, core: app?.core);
     hub.pass = app?.pass;
     return hub;
   }
@@ -120,7 +120,7 @@ class AgentVoice implements AgentSpeaker {
       }
     }
     final hub = _hubs.remove(agentId);
-    await hub?.stop();
+    await hub?.dispose();
   }
 
   @override

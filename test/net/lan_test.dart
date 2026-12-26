@@ -623,6 +623,8 @@ class _Book implements PeerBook {
   final Map<String, Peer> peers;
   @override
   Peer? byId(String id) => peers[id];
+  @override
+  Iterable<Peer> get people => peers.values;
 }
 
 /// A relay that is up and reaches everyone, and only ever keeps what it is given: they are all away from it.

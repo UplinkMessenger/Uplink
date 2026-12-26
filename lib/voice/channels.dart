@@ -7,6 +7,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' hide SpaceKind;
 
 import '../app/app_seen.dart';
 import '../app_state.dart';
@@ -19,7 +20,6 @@ import 'package:uplink_crypto/crypto.dart';
 import '../net/hub_carrier.dart';
 import '../net/net.dart';
 import 'package:uplink_crypto/packet.dart';
-import '../net/relay_choice.dart' show tidyRelayAddress;
 import '../net/switchboard.dart';
 import '../sms.dart';
 import '../app/keys.dart';
@@ -616,7 +616,7 @@ class Voice extends ChangeNotifier {
   /// before (a phone from before 2026-12-05 says satellite.im) is Uplink's.
   static String? hubFromPhone(Object? said) {
     if (said is! String || said.length > 300) return null;
-    final url = tidyRelayAddress(said);
+    final url = relayTidy(said);
     return url == null || url.isEmpty || url == Net.defaultHub || Net.isFormerDefaultHub(url) || !url.startsWith('ws') ? null : url;
   }
 
@@ -631,7 +631,7 @@ class Voice extends ChangeNotifier {
     final had = _ownHub;
     if (had == null || had.url == pairedHubUrl) return;
     _ownHub = null;
-    unawaited(had.stop());
+    unawaited(had.dispose());
     _follow();
   }
 

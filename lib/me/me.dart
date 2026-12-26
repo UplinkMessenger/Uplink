@@ -1666,12 +1666,8 @@ class Me extends ChangeNotifier {
     // A name that came with a move to new keys, and one frozen while two new keys claim it (services/relay/lib/handles.dart,
     // stage 2 of docs/security/compromise-recovery.md): the moves are taken where they check (lib/net/moves.dart); a frozen name
     // finds nobody until one claimant gives it up.
-    if (got['move'] != null) Moves.instance.take(got['move']);
-    if (got['moves'] is List) {
-      for (final m in got['moves'] as List) {
-        Moves.instance.take(m);
-      }
-    }
+    final moves = [?got['move'], if (got['moves'] case final List all) ...all];
+    if (moves.isNotEmpty) await Moves.instance.takeAll(moves);
     if (got['contested'] == true) {
       // Frozen while two new keys claim it: nobody, whatever the chain still names (the old keys, retired).
       return null;

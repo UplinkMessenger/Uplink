@@ -414,7 +414,8 @@ void main() {
       });
       final current = NetKeys.generate();
       Net.instance.id = current.id;
-      Moves.instance = Moves()..take(await MoveStatement.make(KeysSigner(current), KeysSigner(NetKeys.generate())));
+      final moves = Moves.instance = Moves();
+      await moves.take(await MoveStatement.make(KeysSigner(current), KeysSigner(NetKeys.generate())));
       session.fail = fails;
       await settings(tester);
       await press(tester, keyed('account-moved'));

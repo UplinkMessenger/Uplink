@@ -21,7 +21,7 @@ import '../app_state.dart';
 import '../circles/circles.dart';
 import '../me/me.dart';
 import 'package:uplink_crypto/crypto.dart';
-import 'package:uplink_crypto/forward_secrecy.dart' show FsStore, MemoryFsStore;
+import 'package:uplink_crypto/stores.dart' show FsStore, MemoryFsStore;
 import '../net/hub_carrier.dart' show KeysSigner, NetSigner;
 import '../sms.dart';
 import '../voice/channels.dart' show Voice;

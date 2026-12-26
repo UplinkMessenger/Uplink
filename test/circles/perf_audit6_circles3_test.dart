@@ -336,7 +336,7 @@ void main() {
 
     Future<_Person> person(String name, {AppState? app, void Function(String room, int at)? cursor}) async {
       final keys = NetKeys.generate();
-      final hub = HubCarrier(url: box.url, signer: KeysSigner(keys), dial: box.dial)..rememberJoinedAt = cursor;
+      final hub = HubCarrier(url: box.url, signer: KeysSigner(keys), dial: box.dial, kept: const {}, keep: (name, at) => cursor?.call(name.split('|').last, int.parse(at)));
       await hub.start();
       await _until(() => hub.state.value == CarrierState.up, '$name never connected');
       final p = _Person(keys, hub, Circles.forTest(signer: KeysSigner(keys), route: HubVoiceRoute(hub), app: app, name: name));

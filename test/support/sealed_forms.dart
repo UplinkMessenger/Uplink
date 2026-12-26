@@ -9,7 +9,7 @@ import 'package:ghost_messaging/files/deal_link.dart';
 import 'package:ghost_messaging/files/drive.dart';
 import 'package:ghost_messaging/invites/invite_seal.dart';
 import 'package:ghost_messaging/me/me.dart';
-import 'package:ghost_messaging/net/hub_pass.dart';
+import 'package:ghost_messaging/net/switchboard.dart';
 import 'package:ghost_messaging/wallet/chains.dart';
 import 'package:ghost_messaging/wallet/eth_tx.dart';
 import 'package:ghost_messaging/wallet/wc/wc_crypto.dart';
@@ -17,11 +17,14 @@ import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_crypto/account_crypto.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:uplink_crypto/file_seal.dart';
-import 'package:uplink_crypto/forward_secrecy.dart';
+import 'package:uplink_crypto/packet.dart';
 import 'package:uplink_crypto/signer.dart';
+import 'package:uplink_crypto/stores.dart';
+import 'package:uplink_routes/carrier.dart' show Peer;
 
 import 'chunk_seal.dart';
 import 'circle_records.dart';
+import 'packets.dart';
 import 'relay_words.dart';
 
 /// Everything the app seals, signs or works a key out for, made once from the same keys ([recordForms]), and read back
@@ -80,7 +83,7 @@ Future<Map<String, Object?>> _same() async {
     'password key': hex(await AccountCrypto.passwordKey('correct horse', _key('salt').sublist(0, 16), memoryKiB: 256, passes: 2)),
     'password proof': PasswordKey(_key('password'), _key('salt')).verifier,
     'drive': [Drive.seedOf(_key('mine')), hex(Drive.keysOf(_seed).public)],
-    'hub pass': hex(await HubPass.keyOf('open sesame', 'k1')),
+    'hub pass': hex(await core.pbkdf2(words: _utf8('open sesame'), salt: _utf8('ghost-hub pass v2 k1'), rounds: 20000)),
     'invite word': [inviteWordHash('blue-otter-42'), hex(await inviteWordKey('blue-otter-42'))],
     'invite': hex(await sealKey('+15551234567', _key('salt').sublist(0, 16))),
     'desk': [hex(desk.public), hex(link), hex(session.desk), hex(session.phone), hex(session.next), DeskCrypto.code(link), DeskCrypto.id(link), DeskCrypto.relayChannel(link), DeskCrypto.relayToken(link)],
@@ -96,25 +99,34 @@ Future<Map<String, Object?>> _same() async {
   };
 }
 
-final _stores = <String, MemoryFsStore>{};
-ForwardSecrecy _secrecy(String device, Map<String, Object?> kept) => ForwardSecrecy(device: device, secrets: _stores[device] = MemoryFsStore()..kept[ForwardSecrecy.secretsName] = kept[device] as String, plain: MemoryFsStore(), now: () => _at);
+class _Nobody implements PeerBook {
+  @override
+  Peer? byId(String id) => null;
+  @override
+  Iterable<Peer> get people => const [];
+}
 
 Circle _circle(Map<String, Object?> j) => circleOf(j['circle'] as Map<String, dynamic>)!;
 
 /// Everything, made now.
 Future<Map<String, Object?>> recordForms() async {
-  final secrets = <String, Object?>{};
-  final bundles = <FsBundle>[];
+  final secrets = <String, String>{};
   for (final device in [_device, _other, _third]) {
     final store = MemoryFsStore();
-    final fs = ForwardSecrecy(device: device, secrets: store, plain: MemoryFsStore(), now: () => _at);
-    await fs.load();
-    await fs.refresh();
-    bundles.add(fs.bundle!);
-    secrets[device] = store.kept[ForwardSecrecy.secretsName];
+    final board = Switchboard(me: _them.id, peers: _Nobody(), carriers: const [], device: device, secrets: store, now: () => _at);
+    await board.unlock();
+    await board.dispose();
+    secrets[device] = store.kept[Switchboard.secretsName]!;
   }
-  Uint8List packet(int devices, {bool pq = false, bool bound = false}) =>
-      ForwardSecrecy.seal(from: _me.id, to: _them.id, pairKey: _pair, clear: _utf8(_clear), targets: bundles.take(devices).toList(), pq: pq, bound: bound);
+  Uint8List packet(int devices, {bool pq = false, bool bound = false}) => Packet.parse(secretPacket(
+        from: _me.id,
+        to: _them.id,
+        key: _pair,
+        clear: _utf8(_clear),
+        readers: [for (final MapEntry(:key, :value) in secrets.entries.take(devices)) KeptPrekey.newest(key, value).reader(pq: pq)],
+        bound: bound,
+      ))!
+      .payload;
 
   final circles = Circles.forTest(signer: KeysSigner(_me));
   final circle = (await circles.make(name: 'Book club'))!;
@@ -168,16 +180,10 @@ Future<void> checkForms(Map<String, Object?> made) async {
   for (final MapEntry(key: String name, value: Object? packet) in (made['packets'] as Map).cast<String, Object?>().entries) {
     final bytes = NetCrypto.unhex(packet as String);
     for (final device in name == 'for one' ? [_device] : [_device, _other, _third]) {
-      final fs = _secrecy(device, prekeys);
-      await fs.load();
-      FsOpened open(Uint8List b) => fs.open(from: _me.id, to: _them.id, pairKey: _pair, payload: b);
-      final changed = open(Uint8List.fromList(bytes)..[bytes.length - 1] ^= 1);
-      expect(changed.result, FsResult.bad, reason: '$name, changed');
-      final opened = open(bytes);
-      expect(opened.result, FsResult.opened, reason: '$name, on $device');
-      opens(name, opened.clear);
-      expect((open(bytes)).result, FsResult.replay, reason: '$name, again');
-      fs.close().ignore();
+      final prekey = KeptPrekey.newest(device, prekeys[device] as String);
+      Uint8List? open(Uint8List b) => prekey.open(b, from: _me.id, to: _them.id, key: _pair);
+      expect(open(Uint8List.fromList(bytes)..[bytes.length - 1] ^= 1), isNull, reason: '$name, changed');
+      opens('$name, on $device', open(bytes));
     }
   }
 

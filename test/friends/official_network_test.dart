@@ -57,7 +57,7 @@ void main() {
     // is in the lists a circle's invite is sent from.
     expect([matt.buddies.beyond(k), matt.buddies.apart(k), kevin.buddies.beyond(m), kevin.buddies.apart(m)], [false, false, false, false]);
     expect(matt.buddies.roomFriends.map((b) => b.id), [kevin.id]);
-    expect([matt.homes.onOfficial, matt.homes.directoryHost, kevin.homes.directoryHost], [true, 'deepspaceshipping.co', null]);
+    expect([matt.homes.directoryHost, kevin.homes.directoryHost], ['deepspaceshipping.co', null]);
 
     final there = await matt.write(kevin, 'hello from New Jersey');
     expect(there.sent, isTrue);
@@ -92,7 +92,7 @@ void main() {
     final kevin = await app('kevin', box), sam = await app('sam', own);
     await sam.buddies.add('kevin@deepspaceshipping.co');
     await until(() => kevin.buddies.requests.isNotEmpty, 'the request never reached Kevin');
-    expect([sam.homes.onOfficial, sam.homes.directoryHost], [false, null]);
+    expect(sam.homes.directoryHost, isNull);
     expect(kevin.buddies.requests.single.username, 'sam@relay.example');
     // Beyond Uplink's network: pictures, Stardust and circle invites can't reach him from the box.
     await kevin.buddies.accept(kevin.buddies.requests.single);

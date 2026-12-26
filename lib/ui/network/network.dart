@@ -32,7 +32,6 @@ import '../chat/compose.dart';
 import 'relay_host_section.dart';
 import 'relay_pill.dart' show officialRelayWords, relayPillKey, relayPillShown;
 import 'relay_web.dart';
-import '../../net/auto_relay.dart';
 import '../../net/circle_fallback.dart';
 import 'circle_fallback_ui.dart';
 import '../../net/official_relays.dart';
@@ -722,17 +721,17 @@ List<Widget> routesRelayPage(BuildContext context, SettingsModel m) {
         description: const Tr('They pass messages to each other, so friends on any of them reach you. Press one to use it.'),
         children: [
           const SettingRowBox(key: ValueKey('relay-web'), child: RelayWeb()),
-          // The fastest relay picked by itself (lib/net/auto_relay.dart): on until someone chooses one.
+          // The fastest relay picked by itself (lib/net/official_relays.dart): on until someone chooses one.
           SettingRow(
             key: const ValueKey('relay-auto'),
             icon: const AppIcon(Lucide.gauge, size: 18),
             label: 'Use the fastest relay',
             hint: const Tr('Moves to the nearest of Uplink\'s relays by itself. Choosing one turns this off.'),
             control: GlacierSwitch(
-              checked: AutoRelay.onIn(m.app),
+              checked: OfficialRelays.picksIn(m.app),
               onCheckedChange: (v) {
-                m.app.set(AutoRelay.choice, v ? 'on' : 'off');
-                if (v) unawaited(AutoRelay.instance.look());
+                m.app.set(OfficialRelays.picksKey, v ? 'on' : 'off');
+                if (v) OfficialRelays.instance.look();
               },
               ariaLabel: 'Use the fastest relay',
             ),

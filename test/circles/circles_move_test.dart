@@ -228,7 +228,7 @@ void main() {
       expect(boxes, isNot(contains(maya.id)));
       // Once: told of the move again, nothing more is done.
       final v = mine.bySeed(c.seed)!.manifest.version;
-      expect(Moves.instance.take(await MoveStatement.make(maya, mayaNew)), MoveTake.repeat);
+      expect(await Moves.instance.take(await MoveStatement.make(maya, mayaNew)), MoveTook.repeat);
       await _settle();
       expect(mine.bySeed(c.seed)!.manifest.version, v);
     });
@@ -255,8 +255,7 @@ void main() {
 
     test('a contested move does nothing: neither new id is folded in or let in, and the old id isn\'t banned for it', () async {
       final first = await MoveStatement.make(maya, mayaNew), second = await MoveStatement.make(maya, thief);
-      expect(Moves.instance.take(first), MoveTake.first);
-      expect(Moves.instance.take(second), MoveTake.contested);
+      expect(await Moves.instance.takeAll([first, second]), [MoveTook.first, MoveTook.contested]);
       await _settle();
       final m = mine.bySeed(c.seed)!.manifest;
       expect(m.removed, isEmpty);
@@ -296,7 +295,7 @@ void main() {
       await _until(() => mine.presentIn(c).contains(ownerNew.id));
       final before = _heardIn(ear, c).length;
       final mv = await MoveStatement.make(owner, ownerNew);
-      Moves.instance.take(mv);
+      await Moves.instance.take(mv);
       expect(await theirs.sayMoved(owner, mv, <String>{}), (told: 1, of: 1));
       expect(theirs.bySeed(c.seed)!.owner, NetCrypto.hex(ownerNew.publicKey));
       await _until(() => his.bySeed(c.seed)!.owner == NetCrypto.hex(ownerNew.publicKey));

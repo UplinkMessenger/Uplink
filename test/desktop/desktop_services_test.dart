@@ -197,17 +197,17 @@ void _session(_Profile profile) {
       pullSignIns: () async => events.add('pull sign-ins'),
       syncFolders: () => events.add('folders'),
     );
-    // The local spaces services live for the life of the process. This
-    // isolated session has no joined channels or hub. Retire its periodic
-    // maintenance with the session instead of leaving it on the test clock.
+    // What looks whether the computer slept, and the local spaces services, live for the life of the process. This
+    // isolated session has no joined channels or hub. Retire its periodic maintenance with the session instead of
+    // leaving it on the test clock.
     final periodic = <Timer>[];
-    final starting = local ? runZoned(start, zoneSpecification: ZoneSpecification(
+    final starting = runZoned(start, zoneSpecification: ZoneSpecification(
       createPeriodicTimer: (_, parent, zone, duration, callback) {
         final timer = parent.createPeriodicTimer(zone, duration, callback);
         periodic.add(timer);
         return timer;
       },
-    )) : start();
+    ));
     await t.pump();
     if (returning) {
       expect(step.value.words, 'Starting Uplink');

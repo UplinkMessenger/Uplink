@@ -18,12 +18,12 @@ import 'dart:math' show max, min;
 import 'package:crypto/crypto.dart' as hash;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/desktop/update_keys.dart';
 import 'package:ghost_messaging/desktop/updates.dart';
-import 'package:ghost_messaging/net/auto_relay.dart';
+import 'package:uplink_core/uplink_core.dart' show MayMove, RelayUse;
 import 'package:uplink_routes/carrier.dart';
 import 'package:uplink_crypto/crypto.dart';
-import 'package:ghost_messaging/net/home_record.dart';
 import 'package:ghost_messaging/net/homes.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/hub_link.dart';
@@ -32,6 +32,8 @@ import 'package:ghost_messaging/site.dart';
 import 'package:ghost_messaging/vpn/vpn.dart';
 import 'package:uplink_voice/rtc.dart' show RtcMedia;
 
+import '../support/home_records.dart';
+import '../support/relays.dart';
 import '../support/website.dart';
 import 'live_kit.dart';
 
@@ -53,9 +55,9 @@ void main() {
       final hello = s.hello!, ok = s.ok!;
       print('${r.code} (${r.city}) in ${s.ms} ms: hello ${_shown(hello, drop: const {'hello', 'relaySig', 'salt'})}; ok ${_shown(ok)}');
       if (s.ms > 10000) problems.add('${r.code}: signed in in ${s.ms} ms');
-      // What it says of itself, as the app reads it (HubRelay.from): its own name and key, its address the one the app
+      // What it says of itself, as the app reads it: its own name and key, its address the one the app
       // dials it at, and talking to the others.
-      final card = HubRelay.from(hello['relay']);
+      final card = s.card;
       if (card == null) {
         problems.add('${r.code}: no relay card the app can read (${hello['relay']})');
       } else {
@@ -74,8 +76,8 @@ void main() {
       final now = ok['now'];
       if (now is int && (now - DateTime.now().millisecondsSinceEpoch).abs() > 60000) problems.add('${r.code}: its clock is ${(now - DateTime.now().millisecondsSinceEpoch) ~/ 1000} s off');
       // Rooms: every official relay keeps its rooms at the box (GHOST_ROOM_HOME), and the app keeps when each room was
-      // last joined by where its rooms are (roomsKeptAt): the same place from every relay, or a move loses it.
-      final kept = roomsKeptAt(r.hub, s.roomsAt);
+      // last joined by where its rooms are: the same place from every relay, or a move loses it.
+      final kept = s.roomsAt ?? sharedHubFor(r.hub);
       if (kept != box.hub) problems.add('${r.code}: its rooms are at ${s.roomsAt ?? '(not said)'}, the app keeps them as $kept, not the box (${box.hub})');
       if (sharedHubFor(r.hub) != box.hub) problems.add('${r.code}: sharedHubFor is ${sharedHubFor(r.hub)}');
       // The same build: what it says it takes.
@@ -98,7 +100,7 @@ void main() {
         problems.add('$url: ${s.problem}');
         continue;
       }
-      final card = HubRelay.from(s.hello!['relay']);
+      final card = s.card;
       print('$url in ${s.ms} ms: names itself ${card?.url}, v2 ${s.hello!['v2']}, rooms ${s.roomsAt}');
       if (officialRelayAt(url)?.home != true) problems.add('$url: the app does not take it for the box (officialRelayAt)');
       if (card?.id != (await _signIns()).firstWhere((x) => x.relay.home).card?.id) problems.add('$url: another relay than the box answers there (${card?.id})');
@@ -129,7 +131,7 @@ void main() {
             if (mesh['url'] != r.hub) problems.add('${r.code}: /mesh names it ${mesh['url']}');
             final id = signIns[r.code]?.card?.id;
             if (id != null && mesh['id'] != id) problems.add('${r.code}: /mesh says it is ${mesh['id']}, its hello $id');
-            final links = OfficialRelays.linksFrom(mesh);
+            final links = linksIn(mesh);
             final missing = [for (final o in officialRelays) if (o != r && !links.containsKey(o.code)) o.code];
             if (missing.isNotEmpty) problems.add('${r.code}: keeps no link to ${missing.join(' ')}');
             for (final e in links.entries) {
@@ -153,25 +155,24 @@ void main() {
     // B lives on London: signs in there once, says where it lives as the app does (Homes), and goes away.
     final bKeys = NetKeys.generate();
     final b1 = _Conn(to, keys: bKeys);
-    final bHomes = _homes(bKeys);
+    final bHomes = _homes(b1);
     bHomes.attach(b1.hub);
-    final bSaid = _homeAnswer(b1.hub, bKeys.id);
+    final bSaid = _homeAnswer(b1, bKeys.id);
     await b1.up();
     expect((await bSaid)['ok'], isTrue, reason: 'London did not take B\'s record');
     final bRec = bHomes.mine!;
     expect(bRec.h, [to.hub]);
-    bHomes.detach();
     await b1.stop();
 
     // X on Sydney, with its own record, and B's given as a friend's.
     final xKeys = NetKeys.generate();
     final x = _Conn(from, keys: xKeys);
-    final xHomes = _homes(xKeys);
+    final xHomes = _homes(x);
     xHomes.attach(x.hub);
-    final xSaid = _homeAnswer(x.hub, xKeys.id);
+    final xSaid = _homeAnswer(x, xKeys.id);
     await x.up();
     expect((await xSaid)['ok'], isTrue, reason: 'Sydney did not take X\'s own record');
-    final gave = _homeAnswer(x.hub, bKeys.id);
+    final gave = _homeAnswer(x, bKeys.id);
     xHomes.give(bRec.toJson());
     expect((await gave)['ok'], isTrue, reason: 'Sydney did not take B\'s record');
 
@@ -183,7 +184,7 @@ void main() {
     expect(x.hub.passedOn(bKeys.id), isTrue, reason: 'Sydney kept it itself, not passed to London');
 
     // B comes back, on London.
-    final b2 = _Conn(to, keys: bKeys);
+    final b2 = _Conn(to, keys: bKeys, core: b1.hub.core);
     final got = <Arrived>[];
     b2.hub.arrived.listen(got.add);
     final back = DateTime.now();
@@ -199,16 +200,16 @@ void main() {
     // B has signed a record naming London and given it out, and has never connected to London: as Homes.moveTo did
     // until 2026-12-11, before the app had signed in there (it now signs in there first: the test after next).
     final bKeys = NetKeys.generate();
-    final bRec = await HomeRecord.make(KeysSigner(bKeys), addresses: [to.hub], count: DateTime.now().millisecondsSinceEpoch ~/ 1000);
+    final bRec = await homeRecord(KeysSigner(bKeys), addresses: [to.hub], count: DateTime.now().millisecondsSinceEpoch ~/ 1000);
     final xKeys = NetKeys.generate();
     final x = _Conn(from, keys: xKeys);
-    final xHomes = _homes(xKeys);
+    final xHomes = _homes(x);
     addTearDown(xHomes.dispose);
     xHomes.attach(x.hub);
-    final xSaid = _homeAnswer(x.hub, xKeys.id);
+    final xSaid = _homeAnswer(x, xKeys.id);
     await x.up();
     expect((await xSaid)['ok'], isTrue);
-    final gave = _homeAnswer(x.hub, bKeys.id);
+    final gave = _homeAnswer(x, bKeys.id);
     xHomes.give(bRec.toJson());
     expect((await gave)['ok'], isTrue);
     // London keeps nothing for a name that has never signed in there, record or not (services/relay/lib/federation.dart, the
@@ -233,14 +234,14 @@ void main() {
     await until(() => got.any((a) => a.from == xKeys.id && listEquals(a.bytes, packet)), () => 'B got ${got.length} packets on London, none of them X\'s', within: const Duration(seconds: 30));
   }, skip: unlessLive, timeout: const Timeout(Duration(minutes: 1)));
 
-  test('an account that moves relays (as AutoRelay moves it) is still reached by a friend on a third relay holding its old record', () async {
+  test('an account that moves relays (as the app moves it by itself) is still reached by a friend on a third relay holding its old record', () async {
     final old = relay('syd'), next = relay('lhr'), third = relay('fra');
     final bKeys = NetKeys.generate();
-    final bHomes = _homes(bKeys);
-    addTearDown(bHomes.dispose);
     final b1 = _Conn(old, keys: bKeys);
+    final bHomes = _homes(b1);
+    addTearDown(bHomes.dispose);
     bHomes.attach(b1.hub);
-    final bSaid = _homeAnswer(b1.hub, bKeys.id);
+    final bSaid = _homeAnswer(b1, bKeys.id);
     await b1.up();
     expect((await bSaid)['ok'], isTrue);
     final oldRec = bHomes.mine!;
@@ -248,25 +249,24 @@ void main() {
     // X, on Frankfurt, was given B's record when it named Sydney.
     final xKeys = NetKeys.generate();
     final x = _Conn(third, keys: xKeys);
-    final xHomes = _homes(xKeys);
+    final xHomes = _homes(x);
     addTearDown(xHomes.dispose);
     xHomes.attach(x.hub);
-    final xSaid = _homeAnswer(x.hub, xKeys.id);
+    final xSaid = _homeAnswer(x, xKeys.id);
     await x.up();
     expect((await xSaid)['ok'], isTrue);
-    final gave = _homeAnswer(x.hub, bKeys.id);
+    final gave = _homeAnswer(x, bKeys.id);
     xHomes.give(oldRec.toJson());
     expect((await gave)['ok'], isTrue);
 
     // B moves to London as Net.setHub does: the new record to the relay being left, then signed in at the new one.
     await bHomes.moveTo(next.hub);
     expect(bHomes.mine!.h, [next.hub]);
-    bHomes.detach();
     await b1.stop();
-    final b2 = _Conn(next, keys: bKeys);
+    final b2 = _Conn(next, keys: bKeys, core: b1.hub.core);
     final got = <Arrived>[];
     b2.hub.arrived.listen(got.add);
-    final taken = _homeAnswer(b2.hub, bKeys.id);
+    final taken = _homeAnswer(b2, bKeys.id);
     bHomes.attach(b2.hub);
     await b2.up();
     expect((await taken)['ok'], isTrue, reason: 'London did not take B\'s new record at sign-in');
@@ -288,20 +288,20 @@ void main() {
   test('an account that moves as the app moves it: a friend\'s packet before it has signed in at the new relay for good is kept there, not refused (syd → lhr, from fra)', () async {
     final old = relay('syd'), next = relay('lhr'), third = relay('fra');
     final bKeys = NetKeys.generate();
-    final bHomes = _homes(bKeys);
-    addTearDown(bHomes.dispose);
     final b1 = _Conn(old, keys: bKeys);
+    final bHomes = _homes(b1);
+    addTearDown(bHomes.dispose);
     bHomes.attach(b1.hub);
-    final bSaid = _homeAnswer(b1.hub, bKeys.id);
+    final bSaid = _homeAnswer(b1, bKeys.id);
     await b1.up();
     expect((await bSaid)['ok'], isTrue);
 
     final xKeys = NetKeys.generate();
     final x = _Conn(third, keys: xKeys);
-    final xHomes = _homes(xKeys);
+    final xHomes = _homes(x);
     addTearDown(xHomes.dispose);
     xHomes.attach(x.hub);
-    final xSaid = _homeAnswer(x.hub, xKeys.id);
+    final xSaid = _homeAnswer(x, xKeys.id);
     await x.up();
     expect((await xSaid)['ok'], isTrue);
 
@@ -311,11 +311,10 @@ void main() {
     print('the move (signed in at London first, then Sydney told) took ${DateTime.now().difference(t).inMilliseconds} ms');
     final moved = bHomes.mine!;
     expect(moved.h, [next.hub]);
-    bHomes.detach();
     await b1.stop();
 
     // X's app has heard B's new record (friends are told a friend at a time) and given it Frankfurt; X writes.
-    final gave = _homeAnswer(x.hub, bKeys.id);
+    final gave = _homeAnswer(x, bKeys.id);
     xHomes.give(moved.toJson());
     expect((await gave)['ok'], isTrue);
     final packet = NetCrypto.randomBytes(40);
@@ -330,7 +329,7 @@ void main() {
     expect(x.hub.passedOn(bKeys.id), isTrue, reason: 'kept at Frankfurt, not passed to London');
 
     // B signs in at London for good, and is handed it.
-    final b2 = _Conn(next, keys: bKeys);
+    final b2 = _Conn(next, keys: bKeys, core: b1.hub.core);
     final got = <Arrived>[];
     b2.hub.arrived.listen(got.add);
     bHomes.attach(b2.hub);
@@ -363,8 +362,8 @@ void main() {
 
   // --- the nearest relay ----------------------------------------------------------------------------------------------
 
-  test('the app\'s own pick of the nearest relay (OfficialRelays, fasterRelay) picks the nearest, and keeps it', () async {
-    // AutoRelay considers both legs. A nearby edge with a long onward
+  test('the app\'s own pick of the nearest relay (native/core/src/relays/choice.rs) picks the nearest, and keeps it', () async {
+    // The app considers both legs. A nearby edge with a long onward
     // link can be slower than connecting directly to the box.
     Map<OfficialRelay, int> costs(OfficialRelays sample, [Map<String, int>? tcp]) {
       final totals = <OfficialRelay, int>{};
@@ -387,22 +386,20 @@ void main() {
     print([for (final r in officialRelays) '${r.code} ${initial[r]}/${tcp[r]}'].join('  '));
     print('Total route ms via the app / separate TCP measurements');
     final far = initial.entries.reduce((a, b) => a.value > b.value ? a : b).key;
-    final pick = fasterRelay(far.hub, first.statusOf);
+    final pick = await _nearerThan(far, first);
     expect(pick, isNotNull, reason: 'the app stays on the farthest relay');
     expect(initial[pick], initial.values.reduce(min), reason: 'the selected route must have the minimum total cost');
-    expect(fasterRelay(pick!.hub, first.statusOf), isNull, reason: 'a repeat selection must be stable');
+    expect(await _nearerThan(pick!, first), isNull, reason: 'a repeat selection must be stable');
     expect(tcp[pick], lessThanOrEqualTo(tcp.values.reduce(min) * 2 + 40), reason: '${pick.code} disagrees with the independent TCP check');
 
     // New measurements can justify a move. Require the best complete
     // route and exactly the documented 25 ms / quarter-cost hysteresis.
-    final again = OfficialRelays();
-    addTearDown(again.dispose);
-    await again.refresh();
+    final again = await _measure();
     final latest = costs(again);
     final current = latest[pick]!;
     final best = latest.values.reduce(min);
-    final next = fasterRelay(pick.hub, again.statusOf);
-    print('from ${far.code} to ${pick.code}, refresh cost $current ms, best $best ms, next ${next?.code}');
+    final next = await _nearerThan(pick, again);
+    print('from ${far.code} to ${pick.code}, measured again $current ms, best $best ms, next ${next?.code}');
     if (best + max(25, current ~/ 4) < current) {
       expect(latest[next], best, reason: 'a substantially faster route is available');
     } else {
@@ -413,7 +410,7 @@ void main() {
 
   test('moving to the nearest relay keeps rooms: members, and what was kept while between', () async {
     final start = relay('syd');
-    final dest = _nearest ?? fasterRelay(start.hub, (await _measured()).statusOf) ?? relay('sea');
+    final dest = _nearest ?? await _nearerThan(start, await _measured()) ?? relay('sea');
     final there = relay(dest == relay('lhr') ? 'ewr' : 'lhr');
     print('moving from ${start.code} to ${dest.code}; the other member on ${there.code}');
     final aKeys = NetKeys.generate();
@@ -427,21 +424,22 @@ void main() {
     expect(joinedAt, isNotNull, reason: 'the join was not answered with its time (`at`)');
 
     // Between relays: what is kept in the room meanwhile waits at the box.
-    final placeBefore = roomsKeptAt(start.hub, a1.hub.roomsAt);
+    final placeBefore = a1.hub.roomsAt ?? sharedHubFor(start.hub);
     final went = b.went(room.name, aKeys.id);
     await a1.stop();
     await until(() => went(), () => '${there.code} was never told A went', within: const Duration(seconds: 20));
     final kept = NetCrypto.randomBytes(12);
     b.hub.sendRoom(room.name, kept, keep: true);
 
-    final a2 = _Conn(dest, keys: aKeys);
+    // As the app keeps when it last joined: by where the rooms are.
+    final a2 = _Conn(dest, keys: aKeys, kept: {'hub_room_at|$placeBefore|${room.name}': '$joinedAt'});
     final heard = <({String room, String from, Uint8List bytes})>[];
     a2.hub.roomPackets.listen(heard.add);
     final t0 = DateTime.now();
     await a2.up();
-    final placeAfter = roomsKeptAt(dest.hub, a2.hub.roomsAt);
+    final placeAfter = a2.hub.roomsAt ?? sharedHubFor(dest.hub);
     expect(placeAfter, placeBefore, reason: 'the app keeps the room\'s join time by its place; the move changed it');
-    final members = await a2.hub.join(room.name, room.token, after: () => joinedAt! - HubCarrier.joinGrace);
+    final members = await a2.hub.join(room.name, room.token);
     addTearDown(() => a2.hub.leave(room.name));
     expect(members, [b.id], reason: 'after the move the room has not the member it had');
     await until(() => heard.any((p) => p.room == room.name && p.from == b.id && listEquals(p.bytes, kept)), () => 'what was kept while A moved never came (${heard.length} room packets)', within: const Duration(seconds: 20));
@@ -772,7 +770,7 @@ void main() {
     print('/usage (GET): ${usage.status}');
     if (usage.status != 405) problems.add('/usage: GET answered ${usage.status} ${usage.text.trim()}, not the usage pass\'s 405');
     final mesh = await relayGet(box, '/mesh');
-    final links = OfficialRelays.linksFrom(mesh.body is Map ? (mesh.body! as Map).cast<String, Object?>() : null);
+    final links = linksIn(mesh.body);
     print('/mesh: ${mesh.status}, ${links.length} links');
     if (mesh.status != 200 || links.length != officialRelays.length - 1) problems.add('/mesh: ${mesh.status}, ${links.length} links');
     final sd = await relayGet(box, '/stardust');
@@ -793,8 +791,8 @@ void main() {
 /// One connection to a real relay whose every word from the hub is kept: its hello, its answer to the sign-in, and its
 /// answers to joins (with the relay's time of each), and how it was closed.
 class _Conn {
-  _Conn(this.relay, {NetKeys? keys, String? url}) : keys = keys ?? NetKeys.generate() {
-    hub = HubCarrier(url: url ?? relay.hub, signer: KeysSigner(this.keys), dial: (u) async => _Tap(await dialHub(u), this));
+  _Conn(this.relay, {NetKeys? keys, String? url, Map<String, String>? kept, AppCore? core}) : keys = keys ?? NetKeys.generate() {
+    hub = HubCarrier(url: url ?? relay.hub, signer: KeysSigner(this.keys), dial: (u) async => _Tap(await dialHub(u), this), kept: kept, core: core);
     addTearDown(stop);
   }
 
@@ -890,12 +888,51 @@ Future<List<_SignIn>>? _signInsOnce;
 
 /// The app's own asking of every relay (OfficialRelays, io.askRelays: on isolates of their own, the least of four
 /// times), once for the whole run.
-Future<OfficialRelays> _measured() => _measuredOnce ??= () async {
-      final r = OfficialRelays();
-      await r.refresh();
-      return r;
-    }();
+Future<OfficialRelays> _measured() => _measuredOnce ??= _measure();
 Future<OfficialRelays>? _measuredOnce;
+
+Future<OfficialRelays> _measure() async {
+  final app = RelaysApp()..core.askRelay = null;
+  addTearDown(app.stop);
+  await app.look();
+  return app.official;
+}
+
+/// The relay the app moves to by itself from [relay], the relays standing as [all] has them; null where it stays.
+Future<OfficialRelay?> _nearerThan(OfficialRelay relay, OfficialRelays all) async {
+  final core = _Picks();
+  final app = RelaysApp(
+    core: core,
+    ask: (it) async => switch (all.statusOf(it)) {
+      RelayStatus(up: true, :final ms?, :final links) => (
+          ms: ms,
+          mesh: {
+            'links': [for (final MapEntry(:key, :value) in links.entries) {'url': officialRelayByCode(key)!.hub, 'up': value.up, 'ms': ?value.ms}],
+          },
+        ),
+      _ => null,
+    },
+  )..use(relay.hub);
+  await app.look();
+  app.official.look();
+  for (var i = 0; i < 4; i++) {
+    await core.running.settled;
+  }
+  await app.stop();
+  return core.to;
+}
+
+/// An app that may move to a nearer relay, and says where it would.
+class _Picks extends AppCore {
+  OfficialRelay? to;
+  @override
+  Future<MayMove> mayMove() async => (picks: true, inCall: false);
+  @override
+  Future<bool> relayUse({required String hub, required RelayUse why, required String circle}) async {
+    to = officialRelayAt(hub);
+    return true;
+  }
+}
 
 /// The relay the app picked as nearest, where that test ran.
 OfficialRelay? _nearest;
@@ -932,14 +969,19 @@ class _Room {
   String get token => NetCrypto.hex(NetCrypto.derive(_key, 'room token'));
 }
 
-/// An account's Homes (lib/net/homes.dart) with its choices kept in memory.
-Homes _homes(NetKeys keys) {
+/// Where the account of [on] lives (lib/net/homes.dart), with its choices kept in memory.
+Homes _homes(_Conn on) {
   final kept = <String, String>{};
-  return Homes(signer: KeysSigner(keys), read: (k) => kept[k] ?? '', write: (k, v) => kept[k] = v, busyAgain: const Duration(seconds: 2));
+  return Homes(signer: KeysSigner(on.keys), read: (k) => kept[k] ?? '', write: (k, v) => kept[k] = v, core: on.hub.core);
 }
 
-/// The relay's answer to the home record of [account] given on [hub]: the first `{dir: home, a: account}` from now on.
-Future<Map<String, dynamic>> _homeAnswer(HubCarrier hub, String account) => hub.homes.firstWhere((m) => m['dir'] == 'home' && m['a'] == account && (m['ok'] == true || m['err'] != 'busy')).timeout(const Duration(seconds: 30), onTimeout: () => fail('no answer to $account\'s record'));
+/// The relay's answer to the home record of [account] given on [on]: the first `{dir: home, a: account}` from now on.
+Future<Map<String, dynamic>> _homeAnswer(_Conn on, String account) async {
+  final from = on.words.length;
+  Iterable<Map<String, dynamic>> said() => on.words.skip(from).where((m) => m['dir'] == 'home' && m['a'] == account && (m['ok'] == true || m['err'] != 'busy'));
+  await until(() => said().isNotEmpty, () => 'no answer to $account\'s record', within: const Duration(seconds: 30));
+  return said().first;
+}
 
 class _Vault implements VpnVault {
   String? _v;

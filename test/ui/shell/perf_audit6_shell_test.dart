@@ -14,13 +14,12 @@ import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/workspaces.dart' show workspaceChatsCounted;
 import 'package:ghost_messaging/me/me.dart' show AppMeStore, Me;
-import 'package:ghost_messaging/net/added_relays.dart';
+import 'package:uplink_core/uplink_core.dart' show RelayAt;
 import 'package:uplink_routes/carrier.dart' show CarrierState;
 import 'package:ghost_messaging/net/circle_relay_places.dart';
 import 'package:uplink_crypto/crypto.dart' show NetCrypto, NetKeys;
 import 'package:ghost_messaging/net/hub_carrier.dart' show HubCarrier, KeysSigner, RoomEvent;
-import 'package:ghost_messaging/net/official_relays.dart';
-import 'package:ghost_messaging/net/relay_choice.dart' show RelayCheck, RelayPlace;
+import 'package:ghost_messaging/net/relay_choice.dart' show RelayCheck;
 import 'package:ghost_messaging/ui/shell/nav_bar.dart' show NavPill;
 import 'package:ghost_messaging/ui/shell/nav_rail.dart' show NavRail;
 import 'package:ghost_messaging/ui/shell/nav_style.dart';
@@ -38,6 +37,7 @@ import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 import '../../support/relay_net.dart';
 import '../../support/relay_words.dart';
+import '../../support/relays.dart';
 import '../../support/vouch_world.dart';
 
 /// What the app's frame costs (the sixth performance audit, batch "shell"): the rail and the pill at every word from a
@@ -951,7 +951,7 @@ void main() {
       );
     }
 
-    const charlotte = RelayPlace(city: 'Charlotte', lat: 35.2271, lon: -80.8431);
+    const RelayAt charlotte = (city: 'Charlotte', lat: 35.2271, lon: -80.8431);
 
     testWidgets('a circle\'s relay taken back leaves the open map under the title strip\'s shield at once', (tester) async {
       // The strip is drawn from the app's choices, so it was the whole app being told that took it off the map.
@@ -961,10 +961,9 @@ void main() {
       for (final word in said.take(2)) {
         await Circles.instance.heard(c, word['by']! as String, word);
       }
-      CircleRelayPlaces.instance.debugSay(CircleRelayPlace(name: relay, circle: c.name, place: charlotte, up: true, ms: 80, at: DateTime.now()));
-      final official = OfficialRelays(ask: (r) async => (ms: 30, mesh: null));
-      final added = AddedRelays(read: () => '', write: (_) {}, check: (_) async => const RelayCheck.failed(''));
-      await tester.runAsync(official.refresh);
+      CircleRelayPlaces.instance.debugSay(CircleRelayPlace(name: relay, circle: c.name, place: charlotte, up: true, ms: 80));
+      final official = StandingRelays();
+      final added = StandingAdded(const {});
       final strip = Align(
         alignment: AlignmentDirectional.topEnd,
         child: Padding(padding: const EdgeInsets.all(12), child: RelayPill(under: () => null, relays: official, added: added, app: state)),

@@ -4,7 +4,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:uplink_routes/carrier.dart';
 import 'package:uplink_crypto/crypto.dart';
-import 'package:uplink_crypto/forward_secrecy.dart' show FsStore, MemoryFsStore;
+import 'package:uplink_crypto/stores.dart' show FsStore, MemoryFsStore;
 import 'package:ghost_messaging/net/ledger.dart';
 import 'package:ghost_messaging/net/p2p/p2p.dart' show P2pPolicy;
 import 'package:uplink_crypto/packet.dart';

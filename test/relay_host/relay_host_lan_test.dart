@@ -2,10 +2,10 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:ghost_messaging/relay_host/address.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:uplink_routes/carrier.dart';
 import 'package:uplink_crypto/crypto.dart';
-import 'package:ghost_messaging/net/home_record.dart';
 import 'package:ghost_messaging/net/homes.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/relay_host/hosting.dart';
@@ -97,7 +97,7 @@ void main() {
     // gives its home record (lib/net/homes.dart) and is given the other's, as friends are.
     Homes homesFor(HubCarrier c, NetKeys keys) {
       final kept = <String, String>{};
-      return Homes(signer: KeysSigner(keys), read: (k) => kept[k] ?? '', write: (k, v) => kept[k] = v)..attach(c);
+      return Homes(signer: KeysSigner(keys), read: (k) => kept[k] ?? '', write: (k, v) => kept[k] = v, core: c.core)..attach(c);
     }
 
     final xena = OnHost(host);
@@ -111,7 +111,7 @@ void main() {
     await zed.start();
     await waitFor(() => zed.state.value == CarrierState.up, 'Zed never signed in to the public relay: ${zed.problem}');
     await waitFor(() => xenaHomes.mine != null && zedHomes.mine != null, 'their home records were never made');
-    expect(xenaHomes.mine!.h, [hostedAddress(host.relayId!, via)], reason: 'Xena lives on the hosted relay, reached through the public one');
+    expect(xenaHomes.mine!.h, ['${GhostRelayAddress(relay: host.relayId!, via: via)}'], reason: 'Xena lives on the hosted relay, reached through the public one');
     expect(zedHomes.mine!.h, [via]);
     xenaHomes.give(zedHomes.mine!.toJson());
     zedHomes.give(xenaHomes.mine!.toJson());

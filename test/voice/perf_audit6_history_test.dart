@@ -225,7 +225,7 @@ void main() {
 
     test('history4: the relay is told how far this device has read only once what it read is kept', () async {
       final relay = MemoryHub();
-      HubCarrier dial(NetKeys keys) => HubCarrier(url: relay.url, signer: KeysSigner(keys), dial: relay.dial);
+      HubCarrier dial(NetKeys keys, {void Function(String, String)? keep}) => HubCarrier(url: relay.url, signer: KeysSigner(keys), dial: relay.dial, kept: const {}, keep: keep);
       Future<void> until(bool Function() yes) async {
         for (var i = 0; i < 500 && !yes(); i++) {
           await Future<void>.delayed(const Duration(milliseconds: 10));
@@ -234,7 +234,8 @@ void main() {
       }
 
       // Someone says 40 things and reacts to each, and goes.
-      final theirs = dial(owner), mine = dial(me);
+      late final void Function(String, String) keep;
+      final theirs = dial(owner), mine = dial(me, keep: (name, at) => keep(name, at));
       addTearDown(theirs.stop);
       addTearDown(mine.stop);
       await theirs.start();
@@ -255,8 +256,8 @@ void main() {
       var told = 0;
       String? file, reactions;
       var tail = false;
-      mine.rememberJoinedAt = (r, at) {
-        if (r != channel.chatRoom || at == 0) return;
+      keep = (name, at) {
+        if (!name.endsWith(channel.chatRoom) || at == '0') return;
         told++;
         store.journals.log.add('told');
         file = base.existsSync() ? base.readAsStringSync() : null;
@@ -282,7 +283,7 @@ void main() {
 
     test('history4: nor is it told while the seals of what it handed over are being checked', () async {
       final relay = MemoryHub(), store = _Kept(_Counting());
-      HubCarrier dial(NetKeys keys) => HubCarrier(url: relay.url, signer: KeysSigner(keys), dial: relay.dial);
+      HubCarrier dial(NetKeys keys, {void Function(String, String)? keep}) => HubCarrier(url: relay.url, signer: KeysSigner(keys), dial: relay.dial, kept: const {}, keep: keep);
       Future<void> until(bool Function() yes) async {
         for (var i = 0; i < 500 && !yes(); i++) {
           await Future<void>.delayed(const Duration(milliseconds: 10));
@@ -292,11 +293,11 @@ void main() {
 
       /// This device, come to the space: what of it is kept as the relay is first told how far it has read.
       Future<(HangoutRoom, HubCarrier, Future<(List<Object?>, String?)>)> come() async {
-        final mine = dial(me), told = Completer<(List<Object?>, String?)>();
+        final told = Completer<(List<Object?>, String?)>();
+        final mine = dial(me, keep: (name, at) {
+          if (name.endsWith(channel.chatRoom) && at != '0' && !told.isCompleted) told.complete((jsonDecode(base.readAsStringSync()) as List, store.votesOf('${channel.chatRoom}:r')));
+        });
         addTearDown(mine.stop);
-        mine.rememberJoinedAt = (r, at) {
-          if (r == channel.chatRoom && at > 0 && !told.isCompleted) told.complete((jsonDecode(base.readAsStringSync()) as List, store.votesOf('${channel.chatRoom}:r')));
-        };
         await mine.start();
         await until(() => mine.state.value == CarrierState.up);
         final room = HangoutRoom(channel: channel, route: HubVoiceRoute(mine), name: 'Matt', signer: KeysSigner(me), store: store);

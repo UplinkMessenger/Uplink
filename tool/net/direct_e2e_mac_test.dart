@@ -53,6 +53,8 @@ class _Book implements PeerBook {
   final Map<String, Peer> all = {};
   @override
   Peer? byId(String id) => all[id];
+  @override
+  Iterable<Peer> get people => all.values;
 }
 
 /// This process's UDP sockets (lsof): the core's are its only ones.

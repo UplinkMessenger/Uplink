@@ -19,6 +19,7 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart';
 
 import '../common/boned.dart';
 import '../../app_state.dart';
@@ -31,7 +32,7 @@ import '../../net/added_relays.dart';
 import '../../net/circle_fallback.dart';
 import '../../net/net.dart';
 import '../../net/official_relays.dart';
-import '../../net/relay_choice.dart' show relayInUseWords, tidyRelayAddress;
+import '../../net/relay_choice.dart' show relayInUseWords;
 import '../../net/tunnel/tunnel.dart' show Tunnel, TunnelWay;
 import '../common/common.dart';
 import '../shell/nav_bar.dart' show HoverTip;
@@ -52,9 +53,6 @@ String pingWords(RelayStatus? s) => s == null ? '…' : (!s.up ? 'Down'.t : (s.m
 Widget pingText(RelayStatus? s, {TextAlign? textAlign, required TextStyle style}) =>
     s == null ? BonedText('42 ms', style: style, textAlign: textAlign) : Text(pingWords(s), maxLines: 1, textAlign: textAlign, style: style);
 
-/// An added relay's answer as an official one's (lib/net/added_relays.dart), for [pingWords] and [relayHue].
-RelayStatus? addedStatus(AddedRelayStatus? a) => a == null ? null : RelayStatus(up: a.up, ms: a.ms, at: a.at);
-
 /// The colour of how a relay stands: online answering quickly, warning slow or not asked yet, danger down.
 Color relayHue(Tokens t, RelayStatus? s) {
   if (s == null) return t.color('app-ink-3');
@@ -63,9 +61,9 @@ Color relayHue(Tokens t, RelayStatus? s) {
 }
 
 /// A [ListenableBuilder] over [sources], listened to for as long as they are the same ones, however often it is built
-/// again. A [Listenable.merge] made in a build is another at each: every source was let go of and taken up again, and
-/// the relays' ([OfficialRelays], [AddedRelays]), which ask as something begins to show them, asked at every choice
-/// changed and every size a window was dragged through.
+/// again. A [Listenable.merge] made in a build is another at each: every source would be let go of and taken up again, and
+/// the relays ([OfficialRelays], [AddedRelays]), which are asked as something begins to show them, asked at every size a
+/// window is dragged through.
 class RelaySources extends StatefulWidget {
   const RelaySources({super.key, required this.sources, required this.builder});
   final List<Listenable> sources;
@@ -172,9 +170,7 @@ class _RelayPillState extends State<RelayPill> {
     _way = way;
     if (was == null || was == way) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      _relays.askInUse();
-      if (officialRelayAt(way.$1) == null) unawaited(_added.refresh());
+      if (mounted) _relays.askInUse();
     });
   }
 
@@ -236,7 +232,7 @@ class _RelayPillState extends State<RelayPill> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     return RelaySources(
-      sources: [_relays.glance, _added, _net, _fallback, _tunnel],
+      sources: [_relays, _added, _net, _fallback, _tunnel],
       builder: (context, _) {
         final hub = _net.hubUrl;
         // The shield: checked while this device's address is hidden (masked, or through Tor or another relay that has
@@ -249,8 +245,8 @@ class _RelayPillState extends State<RelayPill> {
         final shieldWords = stuck ? (tunnelStatusWords(_tunnel) ?? 'Not masked'.t) : shielded ? (through ? (tunnelStatusWords(_tunnel) ?? 'Masked'.t) : 'Masked'.t) : 'Not masked'.t;
         final here = officialRelayAt(hub);
         // A relay added by hand is timed as the official ones are, while the pill is shown.
-        final added = here == null ? _added.urls.where((u) => u == hub || u == tidyRelayAddress(hub)).firstOrNull : null;
-        final status = here != null ? _relays.statusOf(here) : (added != null ? addedStatus(_added.statusOf(added)) : null);
+        final added = here == null ? _added.urls.where((u) => u == hub || u == relayTidy(hub)).firstOrNull : null;
+        final status = here != null ? _relays.statusOf(here) : (added != null ? _added.statusOf(added) : null);
         // On a circle's relays while none of Uplink's answers (docs/network/circle-relays.md, section 6): said, in the colour of
         // a warning, as "On Book club's relays".
         final circle = _fallback.on;
@@ -394,7 +390,7 @@ class RelayCard extends StatelessWidget {
   final VoidCallback? onSettings;
 
   /// Where the app is while on a circle's relays: said at the top, with what doesn't work meanwhile.
-  final OnCircleRelays? onCircle;
+  final OnCircle? onCircle;
 
   @override
   Widget build(BuildContext context) {
@@ -485,8 +481,8 @@ class RelayCard extends StatelessWidget {
 
   Widget _addedRow(BuildContext context, String url) {
     final t = context.tokens;
-    final s = addedStatus(added!.statusOf(url));
-    final inUse = url == hubUrl || url == tidyRelayAddress(hubUrl);
+    final s = added!.statusOf(url);
+    final inUse = url == hubUrl || url == relayTidy(hubUrl);
     final host = AddedRelays.hostOf(url);
     return GlacierPressable(
       key: ValueKey('relay-row-added-$url'),

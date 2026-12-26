@@ -16,6 +16,7 @@ import 'package:ghost_messaging/wallet/wallet.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../support/list_harness.dart';
+import '../../support/relays.dart';
 import '../../support/vpn_harness.dart';
 import '../../support/wallet_harness.dart';
 
@@ -35,8 +36,7 @@ void main() {
     authority = FakeAuthority();
     authority.nodes.last['full'] = true;
     tunnel = FakeVpnTunnel();
-    Future<({int ms, Map<String, Object?>? mesh})?> ask(OfficialRelay r) async => (ms: r.code == 'ewr' ? 42 : 120, mesh: null);
-    relays = OfficialRelays(ask: ask);
+    relays = StandingRelays((r) => r.code == 'ewr' ? 42 : 120);
   });
 
   tearDown(() async {

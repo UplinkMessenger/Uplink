@@ -17,7 +17,7 @@ import 'package:ghost_messaging/claude/local_models.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/threads.dart';
 import 'package:uplink_crypto/crypto.dart';
-import 'package:uplink_crypto/forward_secrecy.dart' show MemoryFsStore;
+import 'package:uplink_crypto/stores.dart' show MemoryFsStore;
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/ui/assistant/assistant_tasks.dart';
 import 'package:ghost_messaging/ui/assistant/claude_settings.dart';

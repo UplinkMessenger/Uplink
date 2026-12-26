@@ -12,6 +12,7 @@ import 'package:uplink_routes/carrier.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/kept_files_io.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
+import 'package:ghost_messaging/net/official_relays.dart' show sharedHubFor;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
@@ -172,8 +173,9 @@ const _lines = [
 ];
 
 /// Signs in to the relay's hub as [keys], giving it ten seconds to come up.
-Future<HubCarrier> _connect(NetKeys keys) async {
-  final c = HubCarrier(url: hub, signer: KeysSigner(keys));
+/// Each of [rooms] is asked only for what it kept [since].
+Future<HubCarrier> _connect(NetKeys keys, {List<String> rooms = const [], int since = 0}) async {
+  final c = HubCarrier(url: hub, signer: KeysSigner(keys), kept: {for (final room in rooms) 'hub_room_at|${sharedHubFor(hub)}|$room': '$since'});
   await c.start();
   for (var i = 0; i < 400 && c.state.value != CarrierState.up; i++) {
     await Future<void>.delayed(const Duration(milliseconds: 25));
@@ -478,10 +480,9 @@ void main() {
           HangoutRoom? chat;
           Circles? mine;
           try {
-            carrier = await _connect(p.keys).timeout(const Duration(seconds: 20));
-            signIns.add(t.elapsedMilliseconds);
             final since = DateTime.now().subtract(const Duration(minutes: historyMinutes)).millisecondsSinceEpoch;
-            carrier.recallJoinedAt = (_) => since;
+            carrier = await _connect(p.keys, rooms: [circle.room, circle.channelOf(space).room], since: since).timeout(const Duration(seconds: 20));
+            signIns.add(t.elapsedMilliseconds);
             final joined = DateTime.now().millisecondsSinceEpoch;
             // The circle's newest key, as an app holds it: kept per account, asked for in the circle's room once, handed
             // by a member's device that holds it (Break Uplink has its own key since its owner made one, and an app

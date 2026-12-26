@@ -2,7 +2,7 @@
 /// One account on two devices on two of Uplink's real relays, and a friend on a third (test/live/friends_live_kit.dart):
 /// the copies of every direct message, the read marks and the catching up, by the account's own room
 /// (lib/net/own_room.dart) and Friends (lib/friends/friends.dart), as test/friends/dm_sync_relays_test.dart does on relays run
-/// in memory. The phone measured New Jersey's relay nearest and the computer Toronto's (lib/net/auto_relay.dart); the
+/// in memory. The phone measured New Jersey's relay nearest and the computer Toronto's (lib/net/official_relays.dart); the
 /// friend is in London.
 ///
 ///     UPLINK_LIVE=1 flutter test test/live/friends_own_devices_live_test.dart
@@ -107,7 +107,7 @@ void main() {
     // sent from another relay only where that names it (relay federation.dart, _speaksFor). Naming the signer's relay
     // alone, once Ben's relay held the computer's newer record, what the phone sent from its relay was refused (found
     // 2026-12-11, about a third of runs). Each record names the relays of the account's other devices too
-    // (lib/net/homes.dart, Homes.others).
+    // (native/core/src/net/homes.rs).
     String records() => '${w.phone.friends.lastRefusal}; records: phone ${w.phone.homes.mine?.n} ${w.phone.homes.mine?.h}, computer ${w.desk.homes.mine?.n} ${w.desk.homes.mine?.h}, laptop ${laptop.homes.mine?.n} ${laptop.homes.mine?.h}; Ben holds ${w.ben.buddies.byId(w.phone.id)?.home?['n']} ${w.ben.buddies.byId(w.phone.id)?.home?['h']}';
     expect(await w.phone.friends.sendText(ben(w.ben), 'two, from the phone'), isTrue, reason: records());
     expect(await w.desk.friends.sendText(ben(w.ben), 'three, from the computer'), isTrue, reason: '${w.desk.friends.lastRefusal}');

@@ -17,7 +17,6 @@ import '../me/cosmetics.dart';
 import '../me/me.dart';
 import '../me/own_links.dart';
 import '../me/pictures.dart';
-import '../net/home_record.dart';
 import '../net/homes.dart';
 import '../net/hub_carrier.dart';
 import '../net/move_statement.dart';
@@ -37,7 +36,7 @@ class Buddy {
   const Buddy({required this.username, required this.id, required this.key, this.name = '', this.bio = '', this.state = 'yes', this.at = 0, this.picture = '', this.status = '', this.links = const {}, this.cosmetics = Cosmetics.none, this.home, this.check = '', this.banner = '', this.own = const [], this.was = const [], this.wallet, this.pay = ''});
 
   /// Their username, as the relay server's directory has it: `maya`, or `maya@relay.example` for someone who was
-  /// added on another relay (lib/net/home_record.dart, splitUsername).
+  /// added on another relay.
   final String username;
 
   /// Their home record, as they signed it (lib/net/home_record.dart): where they live, which this app's relay is
@@ -412,8 +411,8 @@ class Buddies extends ChangeNotifier {
 
   /// A username as it can be added: `maya`, or `maya@relay.example` (with or without an `@` in front).
   static bool goodAddress(String typed) {
-    final (:name, :relay) = splitUsername(typed);
-    return Me.goodUsername(name) && (relay == null || goodRelayHost(relay));
+    final (:name, :relay) = core.usernameSplit(typed);
+    return Me.goodUsername(name) && (relay == null || core.relayIsHost(relay));
   }
 
   // --- who was taken off the list, on every device of the account ------------------------------------------------------
@@ -603,6 +602,9 @@ class Buddies extends ChangeNotifier {
   }
 
   Moves? _movesHeard;
+
+  /// The last choice made between accounts that claim to be a friend's new one: done once it is kept.
+  Future<void>? _chosen;
   void _moved() => _up().then(_tellMoves).ignore();
   void _changed() => unawaited(_up());
 
@@ -816,6 +818,8 @@ class Buddies extends ChangeNotifier {
     if (_remote) return;
     final it = await _up();
     await it.friendChoose(b.id, newId);
+    // What is told of the moves is to have the choice in it.
+    await _chosen;
     await _tellMoves(it);
   }
 
@@ -1242,8 +1246,7 @@ class _AppBuddiesPort implements BuddiesPort, BuddiesAcross, IntroductionPort, B
   /// Which of the account's devices this one is, among those that were heard from this week, and how many there are: they
   /// share the lookups that the relay answers them.
   ({int index, int of}) get device {
-    final me = Net.instance.id, fs = Net.instance.board?.fs;
-    final all = {HubCarrier.device, if (me != null && fs != null) ...fs.devicesOf(me)}.where((it) => it.isNotEmpty).toList()..sort();
+    final all = {HubCarrier.device, for (final it in Net.instance.siblings) it.device}.where((it) => it.isNotEmpty).toList()..sort();
     final at = all.indexOf(HubCarrier.device);
     return at < 0 ? (index: 0, of: 1) : (index: at, of: all.length);
   }

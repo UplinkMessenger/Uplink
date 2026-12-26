@@ -51,7 +51,7 @@ void main() {
   group('folded', () {
     test('the same friend under the new id and key: username, name and what they said kept, the old id in was, kept on the phone', () async {
       await start([friend(maya)]);
-      expect(moves.take(await MoveStatement.make(maya, mayaNew)), MoveTake.first);
+      expect(await moves.take(await MoveStatement.make(maya, mayaNew)), MoveTook.first);
       await pumpEventQueue();
       final b = buddies.byId(mayaNew.id)!;
       expect(b.key, b64(mayaNew));
@@ -64,7 +64,7 @@ void main() {
       expect(kept.single.was, [maya.id]);
       // Heard again: nothing changes.
       port.list = 'as it was';
-      expect(moves.take(await MoveStatement.make(maya, mayaNew)), MoveTake.repeat);
+      expect(await moves.take(await MoveStatement.make(maya, mayaNew)), MoveTook.repeat);
       await pumpEventQueue();
       expect(port.list, 'as it was');
     });
@@ -85,7 +85,7 @@ void main() {
 
     test('a blocked person who starts over stays blocked under the new id', () async {
       await start([friend(maya, state: 'blocked')]);
-      moves.take(await MoveStatement.make(maya, mayaNew));
+      await moves.take(await MoveStatement.make(maya, mayaNew));
       await pumpEventQueue();
       expect(buddies.isBlocked(mayaNew.id), isTrue);
     });
@@ -94,9 +94,9 @@ void main() {
   group('contested', () {
     test('a second new id claimed for the old one: sent nothing, then the one picked after comparing is the friend and the other is blocked', () async {
       await start([friend(maya)]);
-      moves.take(await MoveStatement.make(maya, mayaNew));
+      await moves.take(await MoveStatement.make(maya, mayaNew));
       await pumpEventQueue();
-      moves.take(await MoveStatement.make(maya, thief));
+      await moves.take(await MoveStatement.make(maya, thief));
       await pumpEventQueue();
       final b = buddies.byId(mayaNew.id)!;
       expect(b.state, Buddies.contestedState);
@@ -114,8 +114,8 @@ void main() {
 
     test('picking the first heard keeps the record and makes it a friend again', () async {
       // Both heard before the list was read (this device was away while the race ran).
-      moves.take(await MoveStatement.make(maya, mayaNew));
-      moves.take(await MoveStatement.make(maya, thief));
+      await moves.take(await MoveStatement.make(maya, mayaNew));
+      await moves.take(await MoveStatement.make(maya, thief));
       await start([friend(maya)]);
       await pumpEventQueue();
       final b = buddies.contested.single;
@@ -157,8 +157,8 @@ void main() {
       await tester.runAsync(() async {
         await start([friend(maya)]);
         Buddies.instance = buddies;
-        moves.take(await MoveStatement.make(maya, mayaNew));
-        if (contest) moves.take(await MoveStatement.make(maya, thief));
+        await moves.take(await MoveStatement.make(maya, mayaNew));
+        if (contest) await moves.take(await MoveStatement.make(maya, thief));
         await pumpEventQueue();
       });
     }

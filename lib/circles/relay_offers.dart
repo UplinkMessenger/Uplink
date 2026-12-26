@@ -1,9 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart';
 
 import 'package:uplink_crypto/file_seal.dart';
-import '../net/home_record.dart' show canonicalHub;
 import '../relay_host/address.dart';
 import '../relay_host/hosting.dart';
 import '../relay_host/limits.dart' as limits;
@@ -108,7 +108,7 @@ class RelayOffers {
       return null;
     }
     if (name == null) return null;
-    final v = canonicalHub(via);
+    final v = relayCanonical(via);
     if (v == null || !v.endsWith('/hub')) return null;
     return GhostRelayAddress(relay: name, via: v);
   }

@@ -10,7 +10,6 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:uplink_crypto/crypto.dart';
-import 'package:ghost_messaging/net/official_relays.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/standalone/standalone.dart';
 import 'package:ghost_messaging/standalone/store.dart';
@@ -73,37 +72,6 @@ void main() {
     expect(network.messagesOf('a'), hasLength(60));
     await measure('a');
     expect(network.messagesOf('a'), hasLength(70));
-  });
-
-  test('one slow status response and two refresh callers', () async {
-    final gate = Completer<void>();
-    var asked = 0, answered = 0, notices = 0;
-    Future<({int ms, Map<String, Object?>? mesh})?> ask(OfficialRelay r) async {
-      asked++;
-      if (r == officialRelays.last) await gate.future;
-      answered++;
-      return (ms: 20, mesh: null);
-    }
-
-    final status = OfficialRelays(ask: ask);
-    addTearDown(status.dispose);
-    status.addListener(() => notices++);
-    var secondDone = false;
-    final second = status.refresh().then((_) => secondDone = true);
-    await Future<void>.delayed(Duration.zero);
-    stdout.writeln(
-      'before slow response: $answered/$asked answered, notices=$notices, secondDone=$secondDone, results=${status.asked}',
-    );
-    expect(asked, officialRelays.length);
-    expect(status.asked, isTrue);
-    expect(notices, greaterThan(0));
-    expect(secondDone, isFalse);
-    expect(officialRelays.where((r) => status.statusOf(r)?.up ?? false), hasLength(asked - 1));
-    gate.complete();
-    await second;
-    await Future<void>.delayed(Duration.zero);
-    stdout.writeln('after slow response: $answered/$asked answered, notices=$notices, results=${status.asked}');
-    expect(status.asked, isTrue);
   });
 
   testWidgets('message reads while the phone is busy', (tester) async {

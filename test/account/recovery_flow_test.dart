@@ -671,7 +671,7 @@ class _Phone extends Device {
     final m = MoveStatement.check(what['move']);
     if (m == null) return {'dir': 'move', 'ok': false, 'err': 'bad'};
     if (m.n != connection) return {'dir': 'move', 'ok': false, 'err': 'not yours'};
-    final took = moves.take(m.toJson(), listed: relayAccounts.listedMove(m.o, m.d, ''));
+    final took = moves.take(m.toJson(), listed: relayAccounts.listedMove(m.o, m.it.device, ''));
     final e = took.entry;
     if (e == null || took.take == relay.MoveTake.late || took.take == relay.MoveTake.taken || took.take == relay.MoveTake.bad) {
       return {'dir': 'move', 'ok': false, 'err': took.take == relay.MoveTake.bad ? 'bad' : took.take.name};

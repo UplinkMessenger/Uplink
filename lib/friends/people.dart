@@ -25,9 +25,7 @@ import 'buddies.dart';
 import 'friends.dart';
 import 'groups.dart';
 import '../me/me.dart';
-import '../net/auto_relay.dart';
 import '../relay_host/remote_relay.dart';
-import '../net/circle_fallback.dart';
 import '../net/net.dart';
 import '../chat/scheduled.dart';
 import '../inbox/code_on_computer.dart';
@@ -57,12 +55,8 @@ Future<void> startOwnFriends(AppState app) {
   // The Claude chat (lib/claude/claude_network.dart), the same on every device, run on a computer.
   ClaudeNetwork.startApp(app);
   // Friends' words go by the routes ([Friends]): a friend by username's, here; a number's, still by the phone's texts.
-  _startMoves(app);
+  _watchOwnMove(app);
   final rooms = Net.instance.start(app).then((_) => Friends.instance.start(app)).then((_) => quietly(_checkRelay)).then((_) => _watchStrangers(app));
-  // The fastest of Uplink's relays, used by itself unless someone chose one (lib/net/auto_relay.dart); not mid-call.
-  AutoRelay.instance.start(app, busy: () => Voice.instance.session != null);
-  // Onto a circle's relays where none of Uplink's answers for 30 s, and back as one does (lib/net/circle_fallback.dart).
-  CircleFallback.instance.start(app, busy: () => Voice.instance.session != null);
   Me.instance.start(AppMeStore(app), Net.instance, () => Net.instance.hub, needHub: (yes) => Net.instance.want('me', yes));
   _shareChoices(app);
   // An Uplink account of this computer's own, under the identity it took on.
@@ -116,27 +110,21 @@ void _watchStrangers(AppState app) {
       .start();
 }
 
-/// The moves this device has heard (lib/net/moves.dart; docs/security/compromise-recovery.md, stage 1), put back before any
-/// route can bring another, and kept as each comes. Where this device's own identity is among them, it was moved from
-/// another device: a notification says so once, and Settings › Me says what to do.
-void _startMoves(AppState app) {
-  final moves = Moves.instance;
-  if (moves.keep != null) return;
-  moves.restore(app.choice(movesKept, ''));
-  moves.keep = (json) => app.set(movesKept, json);
+/// Where this device's own identity is among the moves heard (lib/net/moves.dart), it was moved from another device: a
+/// notification says so once, and Settings › Me says what to do.
+void _watchOwnMove(AppState app) {
   void heard() {
     final me = Net.instance.id;
-    if (me == null || !moves.retired(me) || app.choice(movedToldKept, '') == me) return;
+    if (me == null || !Moves.instance.retired(me) || app.choice(movedToldKept, '') == me) return;
     app.set(movedToldKept, me);
     unawaited(Sms.instance.notifyInbox(strangerKey, network: 'Uplink', title: 'Your account moved to new keys'.t, body: 'Sign in again on this device with your new recovery words.'.t));
   }
 
-  moves.addListener(heard);
+  Moves.instance.addListener(heard);
   heard();
 }
 
-/// Where the moves heard are kept, and the identity whose move was last told of.
-const movesKept = 'net_moves';
+/// Where the identity is kept whose move was last told of.
 const movedToldKept = 'net_moved_told';
 
 /// What the notification of a device not on the account's list is put up under; pressed, it opens the devices
@@ -175,12 +163,8 @@ Future<void> startPeople(AppState app) {
   // The Claude chat (lib/claude/claude_network.dart), the same on every device, run on a computer.
   ClaudeNetwork.startApp(app);
   // What checks the relay is started quietly: nothing it does can stop groups, voice and the circles starting after it.
-  _startMoves(app);
+  _watchOwnMove(app);
   final rooms = Net.instance.start(app).then((_) => Friends.instance.start(app)).then((_) => quietly(_checkRelay)).then((_) => Groups.instance.start()).then((_) => Voice.instance.start(app)).then((_) => Circles.instance.start(app)).then((_) => _watchStrangers(app)).then((_) => RelayOffers.instance.watch(here: () => Net.instance.relayHost, remotes: RemoteRelays.instance));
-  // The fastest of Uplink's relays, used by itself unless someone chose one (lib/net/auto_relay.dart); not mid-call.
-  AutoRelay.instance.start(app, busy: () => Voice.instance.session != null);
-  // Onto a circle's relays where none of Uplink's answers for 30 s, and back as one does (lib/net/circle_fallback.dart).
-  CircleFallback.instance.start(app, busy: () => Voice.instance.session != null);
   // The accounts linked and the handles watched for (Settings › Me): spoken of to the relay server only once one has
   // been.
   Me.instance.start(AppMeStore(app), Net.instance, () => Net.instance.hub, needHub: (yes) => Net.instance.want('me', yes));

@@ -1,3 +1,4 @@
+import '../support/home_records.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -214,8 +215,8 @@ void main() {
     }
     await _until(() => one.hub.seenOf(maya.id) != null && one.hub.seenOf(anna.id) != null, 'the relay never saw them go');
     // Maya has since moved to another relay, as her record says; Anna lives on this one.
-    final moved = (await HomeRecord.make(maya, addresses: ['wss://b.example/hub'], count: 2)).toJson();
-    final here = (await HomeRecord.make(anna, addresses: [one.url], count: 1)).toJson();
+    final moved = (await homeRecord(maya, addresses: ['wss://b.example/hub'], count: 2)).toJson();
+    final here = (await homeRecord(anna, addresses: [one.url], count: 1)).toJson();
     Buddies.instance = Buddies(_Friends(jsonEncode([
       Buddy(username: 'maya@b.example', id: maya.id, key: base64Encode(maya.publicKey), home: moved).toJson(),
       Buddy(username: 'anna', id: anna.id, key: base64Encode(anna.publicKey), home: here).toJson(),

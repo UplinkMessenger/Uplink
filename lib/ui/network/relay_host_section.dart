@@ -3,13 +3,13 @@ import 'dart:async';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart';
 
 import '../../art/app_icon.dart';
 import '../../desktop/ui/qr.dart';
 import '../../kit/settings_kit.dart';
 import '../../net/net.dart';
 import '../../net/relay_choice.dart';
-import '../../relay_host/address.dart';
 import '../../relay_host/hosting.dart';
 import '../../relay_host/words.dart';
 import '../../sms.dart';
@@ -75,7 +75,7 @@ List<Widget> relayHostMoreSections(BuildContext context, Net net) {
               ),
           if (local != null) ...[
             SettingRow(key: const ValueKey('host-lan-qr'), icon: AppIcon(LucideMore.qrCode, size: 18), label: 'Show the QR code', hint: const Tr('A phone\'s camera opens it in Uplink, at "Use this relay?".'), onPress: () => showRelayCode(context, local)),
-            SettingRow(icon: icon(Lucide.share2), label: 'Share the link', onPress: () => Sms.instance.shareText('A relay on our network', relayLink(local))),
+            SettingRow(icon: icon(Lucide.share2), label: 'Share the link', onPress: () => Sms.instance.shareText('A relay on our network', relayLinkTo(local))),
           ],
           if (host.lan) SettingRowBox(child: RelayHostPortBox(host: host)),
         ],
@@ -94,7 +94,7 @@ List<Widget> relayHostMoreSections(BuildContext context, Net net) {
             SettingRow(key: const ValueKey('host-direct'), icon: icon(Lucide.link2), label: direct, hint: const Text('Copy. $directOnHint'), onPress: () => _copy(context, direct, 'Copied its address over Direct')),
             if (!host.directHelped) SettingRow(key: const ValueKey('host-direct-helper'), icon: icon(Lucide.info), label: 'Not findable from afar yet', hint: const Text(directNoHelperWords)),
             SettingRow(key: const ValueKey('host-direct-qr'), icon: AppIcon(LucideMore.qrCode, size: 18), label: 'Show the QR code', onPress: () => showRelayCode(context, direct)),
-            SettingRow(icon: icon(Lucide.share2), label: 'Share the link', onPress: () => Sms.instance.shareText('My relay on Uplink', relayLink(direct))),
+            SettingRow(icon: icon(Lucide.share2), label: 'Share the link', onPress: () => Sms.instance.shareText('My relay on Uplink', relayLinkTo(direct))),
           ],
         ],
       ),
@@ -121,7 +121,7 @@ Widget _words(BuildContext context, List<String> paragraphs) {
   );
 }
 
-/// A relay's address as a QR code holding the link that opens it in the app ([relayLink]), to be scanned from this
+/// A relay's address as a QR code holding the link that opens it in the app ([relayLinkTo]), to be scanned from this
 /// screen.
 void showRelayCode(BuildContext context, String address) {
   final t = context.tokens;
@@ -130,7 +130,7 @@ void showRelayCode(BuildContext context, String address) {
     header: Padding(
       padding: EdgeInsets.all(t.space(4)),
       child: Column(mainAxisSize: MainAxisSize.min, children: [
-        QrView(key: const ValueKey('host-code'), data: relayLink(address), size: t.lenOf('15rem'), label: 'This relay, as a QR code'),
+        QrView(key: const ValueKey('host-code'), data: relayLinkTo(address), size: t.lenOf('15rem'), label: 'This relay, as a QR code'),
         SizedBox(height: t.space(3)),
         Text(address, textAlign: TextAlign.center, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
         Text('Scan to use this relay in Uplink', style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
@@ -184,7 +184,7 @@ Future<bool> checkFirst(BuildContext context, String url) async {
 
 /// A relay's link was opened (`ghostmsg://relay?a=…`, from a host's QR code or a shared link): asked first, then used.
 Future<void> askToUseRelay(BuildContext context, String link, {Net? net}) async {
-  final address = relayFromLink(link);
+  final address = relayInLink(link);
   if (address == null) return toast(context, 'That relay link isn\'t complete. Ask for it again.', tone: GlacierToastTone.danger);
   final n = net ?? Net.instance;
   final r = await n.useRelay(address, askFirst: (url) => checkFirst(context, url), decide: (url, check) => decideRelay(context, url, check, from: n.hubUrl));

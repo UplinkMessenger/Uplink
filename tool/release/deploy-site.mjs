@@ -104,7 +104,7 @@ const OLD = 'ghost-sms.com';
 // we can use uplinkmessenger.com instead in the future"), its A record at Gandi pointed at the box that day and its www a
 // CNAME to it; the apps' links and addresses stay satellite.im's (lib/site.dart) until the name is moved over to.
 const ALSO = ['deepspaceshipping.co', 'uplinkmessenger.com'];
-// The one of them the other official relays are named under (<code>.deepspaceshipping.co, lib/net/official_relays.dart):
+// The one of them the other official relays are named under (<code>.deepspaceshipping.co, native/core/src/relays/choice.rs):
 // only its block answers for sea.<name> as well. Another name has no sea. record, and Caddy would keep asking for a
 // certificate it can't get.
 const RELAYS_NAME = 'deepspaceshipping.co';

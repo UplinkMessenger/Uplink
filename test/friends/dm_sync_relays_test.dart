@@ -3,12 +3,13 @@
 // each keeping its conversations in the app's own store (lib/standalone/chats.dart), each on the app's own routes to
 // a relay of its own (the switchboard, the hub's route, the account's own room: lib/net/own_room.dart) on relays of
 // Uplink's network run in memory (services/relay/lib/hub.dart, federation). The phone measured New Jersey's relay nearest and
-// the computer Toronto's, as each device now moves itself to the relay nearest to it (lib/net/auto_relay.dart).
+// the computer Toronto's, as each device now moves itself to the relay nearest to it (lib/net/official_relays.dart).
 //
 // First as the app sent to its own devices before the room, by the relay alone: nothing either device sends the other
 // ever arrives, the copies, the read marks, the catching up. Then as it sends now.
 import 'dart:async';
 
+import 'package:uplink_core/uplink_core.dart' show OwnHow;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
@@ -67,7 +68,7 @@ class RelayPort extends FakePort {
     rooms[envelope.id] = room;
     if (!relay) roomOnly.add(envelope.id);
     if (!this.room) return d.board!.send(d.self, envelope, only: hubOnly ? const {'hub'} : const {'hub', 'p2p', 'lan'});
-    return sendToOwn(d.board!, d.self, envelope, hubOnly: hubOnly, room: room, own: d.own, relay: relay);
+    return d.board!.sendToOwn(envelope, key: d.mine, hubOnly: hubOnly, room: OwnHow.values.asNameMap()[room], relay: relay);
   }
 }
 
@@ -89,7 +90,6 @@ void main() {
 
   setUp(() {
     HubCarrier.markWait = const Duration(milliseconds: 120);
-    OwnRoom.keptWait = const Duration(milliseconds: 600);
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (_) async => null);
   });
   tearDown(() async {
@@ -108,7 +108,6 @@ void main() {
     }
     nets.clear();
     HubCarrier.markWait = const Duration(seconds: 2);
-    OwnRoom.keptWait = const Duration(seconds: 5);
   });
 
   /// The account's phone on New Jersey's relay and its computer on Toronto's, each with its Friends started, friends
@@ -123,12 +122,12 @@ void main() {
     final yto = net.relay('yto.test', keep: all, roomHome: boxUrl);
     await soon(() => net.feds[ewrUrl]!.roomsAway && net.feds[ytoUrl]!.roomsAway, 'both near relays linked to the box');
     final mine = NetCrypto.randomBytes(32);
-    final phoneDev = OwnDevice(net, 'matt', ewr, mine: mine, device: 'phone');
+    final phoneDev = OwnDevice(net, 'matt', ewr, mine: mine, device: 'phone', pace: room && hello ? saysHere : saysNothing);
     devices.add(phoneDev);
-    await phoneDev.open(hello: room && hello);
-    final macDev = OwnDevice(net, 'matt', yto, keys: phoneDev.keys, mine: mine, device: 'desk');
+    await phoneDev.open();
+    final macDev = OwnDevice(net, 'matt', yto, keys: phoneDev.keys, mine: mine, device: 'desk', pace: room && hello ? saysHere : saysNothing);
     devices.add(macDev);
-    await macDev.open(hello: room && hello);
+    await macDev.open();
     if (room && hello) await soon(() => phoneDev.own.siblings && macDev.own.siblings, 'each heard that the account has the other');
     final phone = RelayPort(phoneDev, room: room), mac = RelayPort(macDev, room: room), ben = FakePort('@ben');
     for (final p in [phone, mac]) {

@@ -1,19 +1,20 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/net/hub_carrier.dart' show NetSigner;
+import 'package:ghost_messaging/net/homes.dart';
+import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/net/hub_link.dart';
 import 'package:ghost_messaging/net/hub_link_io.dart' as io;
 import 'package:ghost_messaging/net/net.dart';
-import 'package:ghost_messaging/net/relay_ask.dart';
 import 'package:ghost_messaging/net/relay_choice.dart';
 import 'package:ghost_messaging/net/tunnel/hop_bridge.dart';
 import 'package:ghost_messaging/net/tunnel/socks.dart';
 import 'package:ghost_messaging/net/tunnel/tunnel.dart';
+import 'package:uplink_crypto/crypto.dart';
 
 /// Hiding this device's address from the relay too (lib/net/tunnel): every connection the app makes asks the tunnel,
 /// which carries it through a SOCKS5 proxy on loopback (Tor's, or the hop's bridge) or lets it go as before, and
@@ -189,20 +190,19 @@ void main() {
     });
   });
 
-  // Asking another relay a username (lib/net/relay_ask.dart) and whether a relay answers at an address
+  // Asking another relay a username (lib/net/homes.dart) and whether a relay answers at an address
   // (lib/net/relay_choice.dart) dial a relay themselves, each within its own time: ten seconds and eight. Through Tor
   // both gave up on a relay's onion reached cold, which takes 17 to 85 s, as the hub's own dial once did (found with
   // the live suite, 2026-12-11).
   group('a relay asked something itself', () {
     setUp(() {
-      // Their own times made short, so the test needn't wait ten seconds: a slow relay here takes four times them.
-      whoisAtWithin = const Duration(milliseconds: 300);
+      // Its own time made short, so the test needn't wait eight seconds: a slow relay here takes four times that.
       checkRelayWithin = const Duration(milliseconds: 300);
     });
-    tearDown(() {
-      whoisAtWithin = const Duration(seconds: 10);
-      checkRelayWithin = const Duration(seconds: 8);
-    });
+    tearDown(() => checkRelayWithin = const Duration(seconds: 8));
+
+    /// How much faster than the test's own time that of whoever asks for a username goes by.
+    const faster = 33;
 
     /// A relay reached [after] the dial (as an onion is, cold), which greets, signs a stranger in and answers a
     /// username as services/relay/lib/hub.dart does.
@@ -210,10 +210,15 @@ void main() {
 
     /// What came of asking [url] a username and whether a relay answers there, each dialled with [reachedAfter].
     Future<({String? whois, String? check})> ask(Duration after, {String url = 'wss://relay.example/hub', Duration? timeout}) async {
+      final began = DateTime.now();
+      final core = AppCore(now: () => began.add(DateTime.now().difference(began) * faster), timer: (within, then) => Timer(within ~/ faster, then));
+      final homes = Homes(signer: KeysSigner(NetKeys.generate()), read: (_) => '', write: (_, _) {}, dial: reachedAfter(after), core: core);
       final (whois, check) = await (
-        whoisAt(url, 'maya', dial: reachedAfter(after), stranger: _Stranger(), timeout: timeout).then((f) => f?.id, onError: (Object e) => 'failed: $e'),
+        homes.whois('maya', Uri.parse(url).host).then((f) => f?.id, onError: (Object e) => 'failed: $e'),
         checkRelay(url, connect: reachedAfter(after), timeout: timeout).then((c) => c.problem ?? 'ok'),
       ).wait;
+      homes.dispose();
+      await core.running.end();
       return (whois: whois, check: check);
     }
 
@@ -232,10 +237,10 @@ void main() {
       await Tunnel.instance.choose(TunnelWay.tor);
       expect(io.dialGiven('wss://relay.example/hub', const Duration(milliseconds: 300)), socksWithin + const Duration(milliseconds: 300));
       expect(await ask(slow), (whois: _AnsweringHub.maya, check: 'ok'));
-      // A relay on this device is never reached through Tor: their own times still.
-      expect(await ask(slow, url: 'ws://127.0.0.1:7787/hub'), givenUp);
-      // A time the caller gives is kept, whatever the way.
-      expect(await ask(slow, timeout: const Duration(milliseconds: 300)), givenUp);
+      // A relay on this device is never reached through Tor: its own time still. And a time the caller gives is kept,
+      // whatever the way.
+      expect((await ask(slow, url: 'ws://127.0.0.1:7787/hub')).check, givenUp.check);
+      expect((await ask(slow, timeout: const Duration(milliseconds: 300))).check, givenUp.check);
 
       // Off again: their own times.
       await Tunnel.instance.choose(TunnelWay.off);
@@ -688,7 +693,8 @@ class _AnsweringHub implements HubLink {
     _said.add(jsonEncode({'hello': '0123456789abcdef0123456789abcdef'}));
   }
 
-  static final maya = 'ab' * 16;
+  static final _keys = NetKeys.generate();
+  static final maya = _keys.id;
   final _said = StreamController<Object>();
 
   @override
@@ -698,19 +704,9 @@ class _AnsweringHub implements HubLink {
   void say(Object message) {
     final m = jsonDecode(message as String) as Map;
     if (m.containsKey('sig')) _said.add(jsonEncode({'ok': true}));
-    if (m['dir'] == 'whois') _said.add(jsonEncode({'dir': 'whois', 'name': m['name'], 'id': maya, 'key': 'her key'}));
+    if (m['dir'] == 'whois') _said.add(jsonEncode({'dir': 'whois', 'name': m['name'], 'id': maya, 'key': base64Encode(_keys.public)}));
   }
 
   @override
   Future<void> close() => _said.close();
-}
-
-/// A key of nobody's, that signs at once.
-class _Stranger implements NetSigner {
-  @override
-  String get id => 'cd' * 16;
-  @override
-  Uint8List get publicKey => Uint8List(65);
-  @override
-  Future<Uint8List> sign(List<int> message) async => Uint8List(64);
 }

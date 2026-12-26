@@ -22,11 +22,11 @@ import 'package:uplink_routes/carrier.dart';
 import '../net/move_statement.dart';
 import '../net/moves.dart';
 import 'package:uplink_crypto/crypto.dart';
-import 'package:uplink_crypto/forward_secrecy.dart' show ForwardSecrecy;
 import '../net/hub_carrier.dart';
 import '../net/ledger.dart' show Ledger;
 import '../net/net.dart';
 import '../net/p2p/p2p.dart';
+import '../net/switchboard.dart' show Switchboard;
 import '../sms.dart';
 import '../voice/channels.dart' show Voice;
 import '../work/work.dart';
@@ -986,7 +986,7 @@ class Account extends ChangeNotifier {
       // Settings › Me says to sign in again with the new words.
       final moved = m['moved'];
       if (moved is Map) {
-        Moves.instance.take(moved['move']);
+        await Moves.instance.take(moved['move']);
         return;
       }
       // Listed from before its hub name was kept (or under another): listed again with it, where this device can sign
@@ -1118,8 +1118,7 @@ class Account extends ChangeNotifier {
     await port.secretKeep(Voice.wasKey, '');
     // And this device's forward-secrecy prekeys and what it knew of others' (GMFB-26): nothing of the account left.
     try {
-      await Net.instance.board?.fs?.wipe();
-      await Net.instance.board?.seen?.wipe();
+      await Net.instance.board?.forget();
     } catch (_) {}
     try {
       await Circles.instance.keys.wipe();
@@ -1257,7 +1256,7 @@ class Account extends ChangeNotifier {
     // The routes being stopped, forward secrecy's prekeys and the circles' keys are deleted by name here.
     if (keepsWords) {
       await _forgetHere();
-      for (final name in const [ForwardSecrecy.secretsName, CircleKeys.secretsName]) {
+      for (final name in const [Switchboard.secretsName, CircleKeys.secretsName]) {
         try {
           if ((await port.secretRead(name) ?? '').isNotEmpty) await port.secretKeep(name, '');
         } catch (_) {}
@@ -1530,13 +1529,13 @@ class HubAccountRelay implements AccountRelay, AccountTold {
     // until something is said on it, and what is said on it then goes nowhere. Asked first whether it answers; made
     // again where it doesn't.
     if (!await hub.alive(within: aliveWait)) {
-      hub.redial('an account asking found it not answering');
+      await hub.redial();
       await _up(hub);
     }
     final dir = what['dir'];
     final answer = hub.handles.firstWhere((m) => m['dir'] == dir || (m['dir'] == 'err' && m['about'] == dir)).timeout(wait, onTimeout: () {
       // Whatever was lost, the next asking goes on a connection made again.
-      hub.redial('an account asking was not answered');
+      unawaited(hub.redial());
       throw AccountUnanswered();
     });
     if (!hub.sayHandles(what)) throw AccountError('The relay server can\'t be reached right now.');

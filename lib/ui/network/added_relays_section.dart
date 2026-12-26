@@ -7,6 +7,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart';
 
 import '../common/boned.dart';
 import '../../art/app_icon.dart';
@@ -14,13 +15,13 @@ import '../../kit/settings_kit.dart';
 import '../../l10n/words.dart';
 import '../../net/added_relays.dart';
 import '../../net/net.dart';
-import '../../net/relay_choice.dart' show tidyRelayAddress;
+import '../../net/official_relays.dart' show RelayStatus;
 import '../common/common.dart';
 import 'relay_host_section.dart' show decideRelay;
 
 /// How an added relay stands, in a line: in use, how long it took to answer and whether it passes messages to Uplink's
 /// relays, or not answering.
-String addedRelayWords(AddedRelayStatus? s, {required bool inUse}) {
+String addedRelayWords(RelayStatus? s, {required bool inUse}) {
   final parts = <String>[
     if (inUse) 'In use'.t,
     if (s == null)
@@ -39,7 +40,7 @@ String addedRelayWords(AddedRelayStatus? s, {required bool inUse}) {
 /// and says how that went.
 Future<void> useAddedRelay(BuildContext context, String url, {Net? net}) async {
   final n = net ?? Net.instance;
-  if (tidyRelayAddress(n.hubUrl) == url) return;
+  if (relayTidy(n.hubUrl) == url) return;
   final r = await n.useRelay(url, decide: (u, check) => decideRelay(context, u, check));
   if (!context.mounted || r.declined) return;
   toast(context, r.problem ?? 'Using {relay}'.tf({'relay': AddedRelays.hostOf(url)}), tone: r.problem == null ? GlacierToastTone.neutral : GlacierToastTone.danger);
@@ -66,7 +67,7 @@ class _AddedRelaysBoxState extends State<AddedRelaysBox> {
   @override
   void initState() {
     super.initState();
-    _relays.addListener(_changed);
+    _relays.closely.addListener(_changed);
     _net.addListener(_changed);
   }
 
@@ -76,7 +77,7 @@ class _AddedRelaysBoxState extends State<AddedRelaysBox> {
 
   @override
   void dispose() {
-    _relays.removeListener(_changed);
+    _relays.closely.removeListener(_changed);
     _net.removeListener(_changed);
     _address.dispose();
     super.dispose();
@@ -105,7 +106,7 @@ class _AddedRelaysBoxState extends State<AddedRelaysBox> {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final inUse = tidyRelayAddress(_net.hubUrl);
+    final inUse = relayTidy(_net.hubUrl);
     final urls = _relays.urls;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
       for (final url in urls)

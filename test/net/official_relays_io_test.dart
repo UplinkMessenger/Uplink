@@ -67,8 +67,8 @@ void main() {
       });
       final got = await askMeshDirect(Uri.parse('http://127.0.0.1:${server.port}/mesh'));
       expect(got, isNotNull);
-      expect(got!.$1, lessThan(2000));
-      final said = jsonDecode(got.$2!) as Map;
+      expect(got!.ms, lessThan(2000));
+      final said = jsonDecode(got.mesh) as Map;
       expect(said['n'], 4, reason: 'the last answer is the one kept');
       expect(said['city'], 'São Paulo');
       expect(asked, 4);

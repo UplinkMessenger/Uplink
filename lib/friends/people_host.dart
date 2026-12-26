@@ -26,7 +26,7 @@ mixin PeopleHost implements core.Host {
 
   @override
   Future<core.Went> say({required String to, required String kind, required String body, required core.Way way}) async {
-    final port = _port, envelope = _Said(kind, jsonDecode(body) as Map<String, Object?>, quiet: way == .quiet);
+    final port = _port, envelope = Envelope(kind: kind, body: jsonDecode(body) as Map<String, Object?>, nobodyWrote: way == .quiet);
     await _people._keeping;
     var sent = false;
     try {
@@ -104,17 +104,14 @@ mixin PeopleHost implements core.Host {
 
   @override
   Future<List<String>> takeMove(String statement) async {
-    final moves = Moves.instance, move = MoveStatement.check(jsonDecode(statement), now: DateTime.utc(9999));
-    if (move == null) return const [];
-    moves.take(move);
-    return [if (moves.contested(move.o)) for (final other in moves.claims(move.o)) if (other.n != move.n) other.newKeyHex];
+    final moves = Moves.instance, json = jsonDecode(statement), took = await moves.take(json);
+    if (took == core.MoveTook.refused) return const [];
+    final old = '${(json as Map)['o']}', to = json['n'];
+    return [if (moves.contested(old)) for (final other in moves.claims(old)) if (other.n != to) other.newKeyHex];
   }
 
   @override
-  void chooseMove(String old, String to) {
-    final moves = Moves.instance;
-    if (moves.contested(old) && moves.claims(old).any((move) => move.n == to)) moves.choose(old, to);
-  }
+  void chooseMove(String old, String to) => people?._chosen = Moves.instance.choose(old, to);
 
   @override
   void friendNews({required String id, required core.FriendNews news, required String what}) {
@@ -152,13 +149,4 @@ mixin PeopleHost implements core.Host {
 /// Nobody is here for whom it could be done.
 class _Nobody implements Exception {
   const _Nobody();
-}
-
-/// What goes to a friend. A phone that is closed is not woken for what is [quiet].
-class _Said extends Envelope {
-  _Said(String kind, Map<String, Object?> body, {required bool quiet}) : _quiet = quiet, super(kind: kind, body: body);
-  final bool _quiet;
-
-  @override
-  bool get nobodyWrote => _quiet || super.nobodyWrote;
 }

@@ -14,8 +14,8 @@ and were written so they need not). Here the interface is a **route**.
 | Part | Where | What |
 | --- | --- | --- |
 | A route | `packages/uplink_routes/lib/carrier.dart` (`Carrier`) | One way of getting bytes to another install: start, stop, "do you reach them", send, what arrived, and what it is like (how long a packet, does it cost money, does it wake a closed app) |
-| The switchboard | `lib/net/switchboard.dart` | Chooses a route for each thing sent, falls back, seals, opens, tells copies apart, answers |
-| The relay server's hub | `services/relay/lib/hub.dart`, `lib/net/hub_carrier.dart` | The route through a server: names, held packets, who is here, rooms |
+| The switchboard | `native/core/src/net/board.rs`, `lib/net/switchboard.dart` | Chooses a route for each thing sent, falls back, seals, opens, tells copies apart, answers |
+| The relay server's hub | `services/relay/lib/hub.dart`, `native/core/src/relays/link.rs`, `lib/net/hub_carrier.dart` | The route through a server: names, held packets, who is here, rooms |
 | The direct route | `lib/net/p2p/` (`P2pCarrier`, `P2p`, `DeviceCard`, `P2pNode`) | Straight between a person's own devices and their friends', with no server in between: the way through when the relay can't carry something ([OPEN_NETWORK.md](open-network.md), section 2) |
 | Checking the relay | `lib/net/ledger.dart` (`Ledger`, `LedgerCheck`), `native/core/src/people/name_watch.rs` | What went to each friend and came from them, compared over direct links to find what the relay dropped or kept back; and friends' usernames asked of the relay again ([below](#checking-the-relay)) |
 | The local network route | `packages/uplink_routes/lib/lan/` (`LanCarrier`, `LanBeacon`, `LanWords`, `LanSockets`) | Straight between devices on one Wi-Fi or wired network, with no server and no internet ([below](#the-local-network-route)) |
@@ -407,7 +407,7 @@ one; Settings › Network takes its address.
    only for a host in its own names, and from a key that has signed in with v2 it takes no v1 again (kept across
    restarts), so a v1 signature an app of this build gives anywhere else is worth nothing at its own relay. A hub that
    says nothing of v2 is signed v1, as ever; Android's background check (`HubPeek.kt`) signs as the app does. A name
-   looked up on another relay itself (`lib/net/relay_ask.dart`) signs in there under a key made for that one question,
+   looked up on another relay itself (`native/core/src/relays/visit.rs`) signs in there under a key made for that one question,
    with no device's name, and takes nothing it is handed.
 2. `[1][a number: 4 bytes][to: 16 bytes][packet]` goes to that name as `[1][from: 16 bytes][packet]`, answered
    `{"ack": number, "here": true}`; or is kept (200 packets or 1 MB a person, seven days, in memory, and on the relay's disk too where its keeper set

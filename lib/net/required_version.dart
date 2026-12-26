@@ -7,6 +7,7 @@
 library;
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart';
 
 import '../app_version.dart' show appVersion;
 
@@ -22,28 +23,13 @@ class RequiredVersion extends ChangeNotifier {
   String? _minimum;
 
   /// Whether this copy is older than [minimum]: it may not go on until it is updated.
-  bool get behind => _minimum != null && _older(installed, _minimum!);
+  bool get behind => _minimum != null && versionBehind(installed, _minimum!);
 
   /// What a feed said: its least version [min] (null where it says none) and the version it [offers].
   void heard(String? min, {required String? offers}) {
-    String? next;
-    if (min != null && offers != null && _isVersion(min) && _isVersion(offers) && !_older(offers, min)) next = min;
+    final next = min == null || offers == null ? null : versionRequired(min, offers);
     if (next == _minimum) return;
     _minimum = next;
     notifyListeners();
-  }
-
-  static final _version = RegExp(r'^(\d+)\.(\d+)\.(\d+)$');
-  static bool _isVersion(String v) => _version.hasMatch(v);
-
-  /// Whether [a] is an older version than [b], part by part as numbers; false where either is not a version.
-  static bool _older(String a, String b) {
-    final x = _version.firstMatch(a), y = _version.firstMatch(b);
-    if (x == null || y == null) return false;
-    for (var i = 1; i <= 3; i++) {
-      final p = int.parse(x.group(i)!), q = int.parse(y.group(i)!);
-      if (p != q) return p < q;
-    }
-    return false;
   }
 }

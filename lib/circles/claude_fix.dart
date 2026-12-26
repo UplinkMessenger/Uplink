@@ -29,7 +29,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
-import 'package:uplink_crypto/forward_secrecy.dart' show FsStore;
+import 'package:uplink_crypto/stores.dart' show FsStore;
 import '../platform_info.dart';
 import '../voice/hangout.dart';
 import 'circles.dart';

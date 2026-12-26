@@ -1,223 +1,97 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart';
+import 'package:uplink_crypto/crypto.dart';
 
+import '../app_core.dart';
 import 'move_statement.dart';
 
-/// What taking a move statement did ([Moves.take]).
-enum MoveTake {
-  /// The first valid move heard for its old identity: from now on the old id is the new one here.
-  first,
+export 'package:uplink_core/uplink_core.dart' show MoveTook;
 
-  /// The same old id to the same new id, heard again (the same statement, or another one the person made again).
-  repeat,
-
-  /// A valid move for an old id already moved here to a different new id: the old id is contested, and neither new id
-  /// is taken as the old one's until this device's person picks one.
-  contested,
-
-  /// Not a move, or one that can't be taken: not valid, or naming as new an identity that has itself moved here.
-  refused,
-}
-
-/// The moves this device has heard (docs/security/compromise-recovery.md, section 2, the rules every reader applies; stage 1,
-/// the read side, which every build has before anyone can move):
-///
-/// - **first seen wins**: the first valid move for an old id is kept, by old id, for good;
-/// - a later one to the same new id is a repeat, one to another new id makes the old id **contested**: the first is
-///   kept, but nothing is taken from either new id as the old one's until the person picks one ([choose]);
-/// - **a move is final**: an old id that moved is never anyone again, whatever it signs afterwards, and no move may name
-///   it as new;
-/// - a new id can move later itself; [current] follows the chain, at most [maxHops] moves.
+/// Who started over with new keys, as far as this device has heard (native/core/src/net/moves.rs;
+/// docs/security/compromise-recovery.md, section 2). The first move heard for an account stands for good, and one to another
+/// account makes it contested: neither is taken for it until the person picks one ([choose]).
 ///
 /// What follows (friends folded, circles' bans, this device's own identity moved) is for those who listen.
 class Moves extends ChangeNotifier {
-  Moves({this.keep, DateTime Function()? now}) : _now = now ?? DateTime.now;
+  Moves({DateTime Function()? now}) : _now = now;
 
   /// The one the app uses; a test makes its own.
   static Moves instance = Moves();
 
-  /// Where what was heard is written, as [toJson]; null keeps it in memory only (a test).
-  void Function(String json)? keep;
+  final DateTime Function()? _now;
+  AppCore? _has;
+  final _all = <String, StartedOver>{};
 
-  final DateTime Function() _now;
-
-  /// The most moves [current] follows from one id: more is a loop someone made on purpose, or an absurd history.
-  static const maxHops = 8;
-
-  // Old id to the first move taken for it, and when this device heard it.
-  final Map<String, MoveStatement> _first = {};
-  final Map<String, int> _heard = {};
-  // Old id to the other new ids claimed for it after the first, each by its statement.
-  final Map<String, List<MoveStatement>> _others = {};
-  // Old id to when the last other claim for it was heard, in ms.
-  final Map<String, int> _contestedAt = {};
-  // Old id, once contested, to the new id this device's person picked.
-  final Map<String, String> _chosen = {};
-
-  /// Takes [json], a move statement heard from anywhere (the relay, a friend's `moved` envelope, a circle room, a home
-  /// record). [forOld] holds it to one old identity, where whoever passed it on said whose it is.
-  MoveTake take(Object? json, {String? forOld}) {
-    final m = json is MoveStatement ? json : MoveStatement.check(json, now: _now(), forOld: forOld);
-    if (m == null || (forOld != null && m.o != forOld)) return MoveTake.refused;
-    if (_first.containsKey(m.n)) return MoveTake.refused;
-    final had = _first[m.o];
-    if (had == null) {
-      _first[m.o] = m;
-      _heard[m.o] = _now().millisecondsSinceEpoch;
-      _changed();
-      return MoveTake.first;
-    }
-    if (had.n == m.n) return MoveTake.repeat;
-    final others = _others.putIfAbsent(m.o, () => []);
-    if (others.any((x) => x.n == m.n)) return MoveTake.contested;
-    others.add(m);
-    _contestedAt[m.o] = _now().millisecondsSinceEpoch;
-    _changed();
-    return MoveTake.contested;
+  /// The core they are in: the device's, or one of its own where no app runs here (a test).
+  Core get _core {
+    if (_has == null) follow(AppCore(now: _now));
+    return _has!.running;
   }
+
+  /// Shows those of [core], which begins with what was [kept] of them; a change is given to [keep]. Only the first time.
+  void follow(AppCore core, {String kept = '', void Function(String json)? keep}) {
+    if (_has != null) return;
+    _has = core;
+    core.running.add(CorePart(kept: {keptAs: kept}, keep: (_, json) => keep?.call(json), begin: (core) => unawaited(core.movesBegin())));
+    core.running.moved().listen((now) {
+      if (now.whole) _all.clear();
+      for (final it in now.moved) {
+        _all[it.old] = it;
+      }
+      if (now.whole && _all.isEmpty) return;
+      notifyListeners();
+    });
+  }
+
+  /// What they are kept under.
+  static const keptAs = 'net_moves';
+
+  /// Takes [json], a move statement heard from anywhere (the relay, a friend's `moved` envelope, a circle room): one that
+  /// was checked before ([MoveStatement]) is not held to the clock again. [forOld] holds it to one old identity, where
+  /// whoever passed it on said whose it is.
+  Future<MoveTook> take(Object? json, {String? forOld}) async => (await _core.movesHeard(said: [_said(json)], old: forOld, checked: json is MoveStatement)).single;
+
+  /// Takes several that were heard together, none of them checked before: all are known before anyone hears of one.
+  Future<List<MoveTook>> takeAll(Iterable<Object?> all) => _core.movesHeard(said: [...all.map(_said)], checked: false);
+  static String _said(Object? json) => json is MoveStatement ? json.it.json : jsonEncode(json);
 
   /// The first move taken for [old], or null where it hasn't moved here.
-  MoveStatement? of(String old) => _first[old];
+  MoveStatement? of(String old) => claims(old).firstOrNull;
 
-  /// When this device took [old]'s first move, or null.
-  DateTime? heardAt(String old) {
-    final at = _heard[old];
-    return at == null ? null : DateTime.fromMillisecondsSinceEpoch(at);
-  }
-
-  /// Whether [id] has moved here: it is no one now, whatever it signs.
-  bool retired(String id) => _first.containsKey(id);
+  /// When this device took [old]'s first move, and when another was last claimed for it; null where none was.
+  DateTime? heardAt(String old) => _time(_all[old]?.heardAt);
+  DateTime? contestedAt(String old) => _time(_all[old]?.contestedAt);
+  static DateTime? _time(int? at) => at == null || at == 0 ? null : DateTime.fromMillisecondsSinceEpoch(at);
 
   /// Every account that moved.
-  Iterable<String> get olds => _first.keys;
+  Iterable<String> get olds => _all.keys;
 
-  /// When another new id was last claimed for [old], or null where none was.
-  DateTime? contestedAt(String old) {
-    final at = _contestedAt[old];
-    return at == null ? null : DateTime.fromMillisecondsSinceEpoch(at);
-  }
+  /// Whether [id] has moved here: it is no one now, whatever it signs.
+  bool retired(String id) => _all.containsKey(id);
 
   /// Whether [old] has two or more new ids claimed and its person hasn't picked one.
-  bool contested(String old) => (_others[old]?.isNotEmpty ?? false) && !_chosen.containsKey(old);
+  bool contested(String old) => retired(old) && _all[old]!.next == null;
 
   /// Every move claimed for [old]: the first, then the others in the order heard.
-  List<MoveStatement> claims(String old) => [if (_first[old] != null) _first[old]!, ...?_others[old]];
-
-  /// The new id [old] went to, one move on: the first's, or the one picked once contested; null where it hasn't moved,
-  /// or is contested and unpicked.
-  String? next(String old) {
-    if (!_first.containsKey(old)) return null;
-    if (contested(old)) return null;
-    return _chosen[old] ?? _first[old]!.n;
-  }
-
-  /// The move that took [old] one step on ([next]'s), or null.
-  MoveStatement? nextMove(String old) {
-    final n = next(old);
-    if (n == null) return null;
-    return claims(old).where((m) => m.n == n).firstOrNull;
-  }
+  List<MoveStatement> claims(String old) => [for (final it in _all[old]?.claims ?? const <MoveIs>[]) MoveStatement(it)];
 
   /// Who [id] is now: itself where it hasn't moved, else the end of its chain of moves. Null where the chain stops at a
-  /// contested id (nobody may be taken as it until its person picks), loops, or runs past [maxHops].
-  String? current(String id) {
-    var at = id;
-    final seen = <String>{id};
-    for (var hop = 0; hop <= maxHops; hop++) {
-      if (!_first.containsKey(at)) return at;
-      final n = next(at);
-      if (n == null || !seen.add(n)) return null;
-      at = n;
-    }
-    return null;
-  }
+  /// contested id, or never ends.
+  String? current(String id) => retired(id) ? _all[id]!.now : id;
 
-  /// The key [current] ends at, where [id] has moved and the chain ends cleanly; null otherwise.
-  String? currentKey(String id) {
-    var at = id;
-    MoveStatement? last;
-    for (var hop = 0; hop <= maxHops; hop++) {
-      final m = nextMove(at);
-      if (m == null) break;
-      last = m;
-      at = m.n;
-    }
-    return last == null || current(id) != at ? null : last.newKeyHex;
-  }
-
-  /// Every old id whose chain ends at [id] (itself not included): the ids folded into it.
-  List<String> foldedInto(String id) => [for (final old in _first.keys) if (old != id && current(old) == id) old];
-
-  /// Records that this device's person, having compared a safety number, says [newId] is the one [old] really moved to.
-  /// The other claimant is for the friends layer to block.
-  void choose(String old, String newId) {
-    if (!claims(old).any((m) => m.n == newId)) throw ArgumentError('no move from $old to $newId was heard');
-    _chosen[old] = newId;
-    _changed();
-  }
-
-  /// The id [old]'s person picked, or null.
-  String? chosen(String old) => _chosen[old];
-
-  void _changed() {
-    keep?.call(jsonEncode(toJson()));
-    notifyListeners();
-  }
-
-  Map<String, Object> toJson() => {
-        'first': [for (final e in _first.entries) {'m': e.value.toJson(), 'at': _heard[e.key] ?? 0}],
-        'others': [for (final l in _others.values) for (final m in l) {'m': m.toJson(), 'at': _contestedAt[m.o] ?? 0}],
-        'chosen': Map<String, String>.of(_chosen),
+  /// The key [current] ends at, in hex, where [id] has moved and the chain ends; null otherwise.
+  String? currentKey(String id) => switch (_all[id]?.key) {
+        final key? => NetCrypto.hex(key),
+        null => null,
       };
 
-  /// Puts back what [toJson] wrote, checking every statement again. What doesn't parse is dropped.
-  void restore(String json) {
-    _first.clear();
-    _heard.clear();
-    _others.clear();
-    _contestedAt.clear();
-    _chosen.clear();
-    Object? j;
-    try {
-      j = jsonDecode(json);
-    } catch (_) {
-      return;
-    }
-    if (j is! Map) return;
-    // Kept statements are checked with no clock limit: one made ahead of a clock then is fine now.
-    final far = DateTime.utc(9999);
-    for (final e in (j['first'] as List? ?? const [])) {
-      if (e is! Map) continue;
-      final m = MoveStatement.check(e['m'], now: far);
-      if (m == null || _first.containsKey(m.o)) continue;
-      _first[m.o] = m;
-      _heard[m.o] = e['at'] is int ? e['at'] as int : 0;
-    }
-    for (final e in (j['others'] as List? ?? const [])) {
-      if (e is! Map) continue;
-      final m = MoveStatement.check(e['m'], now: far);
-      if (m == null || _first[m.o] == null || _first[m.o]!.n == m.n) continue;
-      final l = _others.putIfAbsent(m.o, () => []);
-      if (!l.any((x) => x.n == m.n)) l.add(m);
-      if (e['at'] is int) _contestedAt[m.o] = e['at'] as int;
-    }
-    final chosen = j['chosen'];
-    if (chosen is Map) {
-      for (final e in chosen.entries) {
-        if (e.key is String && e.value is String && claims(e.key as String).any((m) => m.n == e.value)) _chosen[e.key as String] = e.value as String;
-      }
-    }
-    notifyListeners();
-  }
+  /// How many old ids are remembered of one friend (Buddy.was).
+  static const maxHops = 8;
 
-  /// Forgets everything, for a test or an account signed out.
-  void clear() {
-    _first.clear();
-    _heard.clear();
-    _others.clear();
-    _contestedAt.clear();
-    _chosen.clear();
-    notifyListeners();
-  }
+  /// This device's person, having compared a safety number, says [newId] is the one [old] really moved to. False where no
+  /// such move was heard. The other claimant is for the friends layer to block.
+  Future<bool> choose(String old, String newId) => _core.moveChosen(old, newId);
 }

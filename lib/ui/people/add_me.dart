@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart';
 
 import '../../art/app_icon.dart';
 import '../../desktop/ui/qr.dart';
@@ -30,7 +31,7 @@ class AddMeSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final link = addMeLink(username, id: Net.instance.id, relay: relayHostForLinks(Net.instance.hubUrl));
+    final link = addMeLink(username, id: Net.instance.id, relay: relayForLinks(Net.instance.hubUrl));
     return PaneSection(
       title: 'Your add-me link',
       description: const Tr('Anyone who opens it, or scans the code, can send you a friend request. You still choose whether to accept.'),
@@ -61,7 +62,7 @@ void showAddMeCode(BuildContext context, String username) {
           SignMark(name: username, size: t.lenOf('13rem'), wait: 320),
           SizedBox(height: t.space(4)),
         ],
-        QrView(key: const ValueKey('add-me-code'), data: addMeLink(username, id: Net.instance.id, relay: relayHostForLinks(Net.instance.hubUrl)), size: t.lenOf(CallSign.on ? '7rem' : '15rem'), label: 'Your add-me link, as a QR code'),
+        QrView(key: const ValueKey('add-me-code'), data: addMeLink(username, id: Net.instance.id, relay: relayForLinks(Net.instance.hubUrl)), size: t.lenOf(CallSign.on ? '7rem' : '15rem'), label: 'Your add-me link, as a QR code'),
         SizedBox(height: t.space(3)),
         Text('@$username', style: pageText(t, t.fontSize('lg'), weight: 'bold', color: t.color('app-ink'))),
         Text('Scan to add me on Uplink', style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
@@ -107,7 +108,7 @@ void askToAdd(BuildContext context, String link, {String? acceptedCode}) {
   // The start of their account's name, where the link carries it: the relay's answer must be that key.
   final key = addLinkKey(link);
   // Which relay the link says they are on (lib/friends/add_link.dart): none named is Uplink's own.
-  final plan = addPlan(name, theirs: addLinkRelay(link), mine: relayHostForLinks(net.hubUrl), onDefault: net.onDefaultHub, hubUrl: net.hubUrl, hasKey: key != null, here: (host) => net.homes?.isHere(host) ?? false);
+  final plan = addPlan(name, theirs: addLinkRelay(link), mine: relayForLinks(net.hubUrl), onDefault: net.onDefaultHub, hubUrl: net.hubUrl, hasKey: key != null, here: (host) => net.homes?.isHere(host) ?? false);
   final welcome = me.locked;
   showChoices(context, title: friends ? 'You and @$name are friends already.' : 'Send @$name a friend request?', header: accepted
       ? StardustPass(

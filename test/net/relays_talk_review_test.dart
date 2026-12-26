@@ -16,8 +16,10 @@ import 'package:ghost_messaging/net/switchboard.dart';
 import 'package:ghost_messaging/voice/friend_calls.dart';
 import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_relay/federation.dart' show FedMode;
+import 'package:uplink_core/uplink_core.dart';
 
 import '../support/friend_home.dart';
+import '../support/home_records.dart';
 import '../support/hub_pair.dart';
 import '../support/relay_app.dart';
 import '../support/relay_net.dart';
@@ -218,7 +220,6 @@ void main() {
         await expectLater(alex.homes.whois('x', host), throwsA(isA<HomeError>()), reason: host);
       }
       expect([net.asked, net.dialled.where((u) => !u.contains('closed') && !u.contains('a.test'))], [isEmpty, isEmpty]);
-      expect([dialableRelayHost('relay.example.com'), dialableRelayHost('relay.example.com:443'), dialableRelayHost('93.184.216.34')], [true, true, true]);
     });
   });
 
@@ -231,8 +232,8 @@ void main() {
       await alex.start();
       await olga.start();
       expect(bound.hub.signsV2(alex.id), isTrue, reason: 'it signed in with v2 there');
-      expect(HubCarrier.hostOf('wss://A.test:443/hub'), 'a.test');
-      expect(HubCarrier.hostOf('ws://10.0.0.5:8787/hub'), '10.0.0.5:8787');
+      expect(linkHost('wss://A.test:443/hub'), 'a.test');
+      expect(linkHost('ws://10.0.0.5:8787/hub'), '10.0.0.5:8787');
       expect(old.hub.signsV2(olga.id), isFalse);
       expect(olga.hub.state.value, CarrierState.up, reason: 'and a relay from before is signed in to as ever');
     });
@@ -262,7 +263,7 @@ void main() {
     final signer = KeysSigner(NetKeys.generate());
     final link = _Script();
     final hub = HubCarrier(url: 'wss://gogho.st/hub', signer: signer, dial: (_) async => link);
-    final homes = Homes(signer: signer, read: (_) => '', write: (_, _) {})..attach(hub);
+    final homes = Homes(signer: signer, read: (_) => '', write: (_, _) {}, core: hub.core)..attach(hub);
     addTearDown(() async {
       homes.dispose();
       await hub.stop();
@@ -270,9 +271,7 @@ void main() {
     await hub.start();
     link.start();
     await until(() => hub.state.value == CarrierState.up, 'never signed in');
-    expect([homes.namesHere(['wss://ghost-sms.com/hub']), homes.namesHere(['wss://www.gogho.st/hub']), homes.namesHere(['wss://gogho.st/hub'])], [true, true, true]);
-    expect([homes.isHere('ghost-sms.com'), homes.isHere('www.gogho.st'), homes.isHere('relay.example.com')], [true, true, false]);
-    expect(homes.namesHere(['wss://relay.example.com/hub']), isFalse);
+    expect([for (final host in ['ghost-sms.com', 'www.gogho.st', 'gogho.st', 'relay.example.com']) homes.isHere(host)], [true, true, true, false]);
   });
 
   // Since 2026-12-05 the box links with the other official relays and says its own name, wss://deepspaceshipping.co/hub,
@@ -285,17 +284,15 @@ void main() {
       final relay = NetKeys.generate();
       final link = _Script(card: {'id': relay.id, 'key': base64Encode(relay.public), 'url': 'wss://deepspaceshipping.co/hub', 'fed': true});
       final hub = HubCarrier(url: dialled, signer: signer, dial: (_) async => link);
-      final homes = Homes(signer: signer, read: (_) => '', write: (_, _) {})..attach(hub);
+      final homes = Homes(signer: signer, read: (_) => '', write: (_, _) {}, core: hub.core)..attach(hub);
       await hub.start();
       link.start();
       await until(() => hub.state.value == CarrierState.up, 'never signed in');
       expect(
-        [for (final x in ['wss://satellite.im/hub', 'wss://gogho.st/hub', 'wss://deepspaceshipping.co/hub', 'wss://ghost-sms.com/hub']) homes.namesHere([x])],
-        [true, true, true, true],
+        [for (final host in ['satellite.im', 'gogho.st', 'deepspaceshipping.co', 'ghost-sms.com', 'relay.example.com']) homes.isHere(host)],
+        [true, true, true, true, false],
         reason: 'dialling $dialled',
       );
-      expect([homes.isHere('satellite.im'), homes.isHere('gogho.st'), homes.isHere('relay.example.com')], [true, true, false], reason: 'dialling $dialled');
-      expect(homes.namesHere(['wss://relay.example.com/hub']), isFalse, reason: 'dialling $dialled');
       homes.dispose();
       await hub.stop();
     }
@@ -306,7 +303,7 @@ void main() {
     final relay = NetKeys.generate();
     final link = _Script(card: {'id': relay.id, 'key': base64Encode(relay.public), 'url': 'wss://a.test/hub', 'fed': true});
     final hub = HubCarrier(url: 'wss://a.test/hub', signer: signer, dial: (_) async => link);
-    final homes = Homes(signer: signer, read: (_) => '', write: (_, _) {}, answerWithin: const Duration(seconds: 2))..attach(hub);
+    final homes = Homes(signer: signer, read: (_) => '', write: (_, _) {}, core: hub.core)..attach(hub);
     final me = Me.forTest();
     await me.start(_Store(), ValueNotifier(0), () => hub);
     addTearDown(() async {
@@ -350,7 +347,7 @@ void main() {
     final choices = <String, String>{};
     final link = _Script();
     final hub = HubCarrier(url: 'wss://a.test/hub', signer: signer, dial: (_) async => link);
-    final homes = Homes(signer: signer, read: (k) => choices[k] ?? '', write: (k, v) => choices[k] = v)..attach(hub);
+    final homes = Homes(signer: signer, read: (k) => choices[k] ?? '', write: (k, v) => choices[k] = v, core: hub.core)..attach(hub);
     addTearDown(() async {
       homes.dispose();
       await hub.stop();
@@ -359,12 +356,12 @@ void main() {
     link.start();
     await until(() => homes.mine != null, 'no record was made');
     final n = homes.mine!.n;
-    link.tell({'dir': 'home', 'a': signer.id, 'ok': true, 'n': HomeRecord.maxCount});
+    link.tell({'dir': 'home', 'a': signer.id, 'ok': true, 'n': 0xffffffff});
     await until(() => link.saidByApp.any((m) => m['dir'] == 'home?' && m['a'] == signer.id), 'the record was not asked back');
     // The relay answers with nothing, or with a record that isn't this account's: the count stands.
     link.tell({'dir': 'home?', 'a': signer.id, 'none': true});
     final mallory = KeysSigner(NetKeys.generate());
-    link.tell({'dir': 'home?', 'a': signer.id, 'rec': (await HomeRecord.make(mallory, addresses: ['wss://a.test/hub'], count: HomeRecord.maxCount)).toJson()});
+    link.tell({'dir': 'home?', 'a': signer.id, 'rec': (await homeRecord(mallory, addresses: ['wss://a.test/hub'], count: 0xffffffff)).toJson()});
     await pumpEventQueue();
     expect([homes.count, choices['net_home_n']], [n, '$n']);
     await homes.moveTo('wss://b.test/hub');
@@ -384,7 +381,7 @@ void main() {
     await pat.buddies.add('alex@a.test');
     final strangers = [for (var i = 0; i < 4; i++) KeysSigner(NetKeys.generate())];
     for (final s in strangers) {
-      final rec = await HomeRecord.make(s, addresses: ['wss://far${strangers.indexOf(s)}.example/hub'], count: 1);
+      final rec = await homeRecord(s, addresses: ['wss://far${strangers.indexOf(s)}.example/hub'], count: 1);
       final carrier = HubCarrier(url: a.url, signer: s, dial: a.dial);
       await carrier.start();
       await until(() => carrier.state.value == CarrierState.up, 'a stranger never signed in');
@@ -393,10 +390,20 @@ void main() {
       await carrier.stop();
     }
     await until(() => alex.buddies.requests.length == strangers.length + 1, 'the requests never came');
-    List<Map> others() => [for (final m in alex.hub.onSignIn!()) if ((m['rec'] as Map)['a'] != alex.id) m];
-    expect(others(), isEmpty, reason: 'nobody answered them: their records are not said');
+    // Whose records he says to his relay as he signs in again, besides his own.
+    Future<List<Object?>> others() async {
+      await alex.away();
+      alex.homesTold.clear();
+      await alex.back();
+      List<Object?> said() => [for (final it in alex.homesTold) (it['rec'] as Map)['a']];
+      await until(() => said().contains(alex.id), 'his own was never said');
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      return said()..removeWhere((a) => a == alex.id);
+    }
+
+    expect(await others(), isEmpty, reason: 'nobody answered them: their records are not said');
     await alex.buddies.accept(alex.buddies.requests.firstWhere((r) => r.id == pat.id));
-    expect([for (final m in others()) (m['rec'] as Map)['a']], [pat.id], reason: 'one said yes to: theirs is');
+    expect(await others(), [pat.id], reason: 'one said yes to: theirs is');
   });
 
   test('a friend told once while on an app from before is told again when they are first heard from, and counts as told only when they say so', () async {

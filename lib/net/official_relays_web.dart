@@ -2,6 +2,10 @@
 /// are not asked from it (official_relays.dart).
 library;
 
-import 'official_relays.dart';
+import 'official_relays.dart' show RelayAnswer;
 
-Future<List<({int ms, Map<String, Object?>? mesh})?>> askRelays(List<OfficialRelay> relays, {OfficialRelay? current, void Function(int, RelayAnswer?)? onAnswer}) async => [for (final _ in relays) null];
+Future<void> askRelays(List<Uri> urls, {required int current, required void Function(int, RelayAnswer?) onAnswer}) async {
+  for (var i = 0; i < urls.length; i++) {
+    onAnswer(i, null);
+  }
+}

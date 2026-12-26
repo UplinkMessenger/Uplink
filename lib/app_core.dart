@@ -1,5 +1,4 @@
-/// The app's core, running (native/core/src/running.rs), and what it asks of the app: somewhere to keep things, and the
-/// account's other devices.
+/// The app's core, running (native/core/src/running.rs), and what it asks of the app.
 library;
 
 import 'dart:async';
@@ -10,28 +9,63 @@ import 'package:uplink_crypto/packet.dart';
 
 import 'app_state.dart';
 import 'circles/circles.dart' show CirclesHost;
+import 'desktop/window_size.dart' show isUnderTest;
 import 'friends/buddies.dart';
 import 'friends/friends_host.dart';
+import 'net/added_relays.dart';
+import 'net/circle_fallback.dart';
+import 'net/homes.dart';
+import 'net/hub_carrier.dart';
+import 'net/moves.dart';
 import 'net/net.dart';
+import 'net/official_relays.dart';
 import 'net/own_room.dart';
+import 'net/switchboard.dart';
+import 'platform_info.dart';
 import 'sms.dart';
 import 'standalone/chats.dart';
+import 'voice/channels.dart' show Voice;
 
-class AppCore with PeopleHost, FriendsHost, CirclesHost {
+class AppCore with LinkHost, BoardHost, HomesHost, OwnRoomHost, RelaysHost, FallbackHost, PeopleHost, FriendsHost, CirclesHost {
   /// A test may give it a clock and timers of its own.
   AppCore({Net? network, DateTime Function()? now, Timer Function(Duration, void Function())? timer}) : _given = network, _now = now, _timer = timer;
 
   static final _of = Expando<AppCore>();
 
-  /// The device's core, which keeps the rail with [app]'s choices. It is the one with the conversations, where there are any.
+  /// The device's core, which keeps the rail, the relays and the moves with [app]'s choices. It is the one with the
+  /// conversations, where there are any.
   static AppCore of(AppState app) {
     if (_of[app] case final has?) return has;
-    final chats = UsernameChats.app?.seat;
-    return _of[app] = (chats == null || chats._hasRail ? AppCore() : chats)..keepRail(app);
+    final chats = UsernameChats.app?.seat, core = _of[app] = chats == null || chats._hasRail ? AppCore() : chats;
+    void Function(String) keep(String name) => (value) => app.set(name, value);
+    // No test reaches a relay.
+    if (isUnderTest) core.askRelay = (_) async => null;
+    core
+      ..keepRail(app)
+      ..inCall = (() => Voice.instance.session != null)
+      ..beginRelays(added: app.choice(AddedRelays.keptAs, ''), keep: keep(AddedRelays.keptAs), picks: !PlatformInfo.isWeb && !isUnderTest);
+    if (!isUnderTest) core.beginFallback(kept: app.choice(CircleFallback.keptAs, ''), keep: keep(CircleFallback.keptAs));
+    OfficialRelays.instance.follow(core);
+    AddedRelays.instance.follow(core);
+    CircleFallback.instance.follow(core);
+    Moves.instance.follow(core, kept: app.choice(Moves.keptAs, ''), keep: keep(Moves.keptAs));
+    return core;
+  }
+
+  /// Has the device's core do something, or one made for it alone where no app runs here (a test).
+  static Future<T> use<T>(Future<T> Function(AppCore core) what) async {
+    if (Net.instance.app case final app?) return what(of(app));
+    final core = AppCore();
+    try {
+      return await what(core);
+    } finally {
+      await core.running.end();
+    }
   }
 
   final Net? _given;
-  Net get _network => _given ?? Net.instance;
+  @override
+  Net get network => _given ?? Net.instance;
 
   /// The core itself, which each part of the app adds what it keeps to.
   @override
@@ -67,7 +101,7 @@ class AppCore with PeopleHost, FriendsHost, CirclesHost {
 
   /// The core, told whose account is signed in to here.
   Core get core {
-    final me = _network.id ?? '';
+    final me = network.id ?? '';
     if (me.isNotEmpty && me != _me) unawaited(running.signedIn(_me = me));
     return running;
   }
@@ -77,7 +111,7 @@ class AppCore with PeopleHost, FriendsHost, CirclesHost {
     if (_started) return;
     _started = true;
     unawaited(core.railSay());
-    _network.listen((r) {
+    network.listen((r) {
       if (!r.sealed || !Sms.ownNetwork || r.peer.id != Buddies.instance.me?.id) return;
       switch (r.envelope) {
         case Envelope(kind: OwnRoom.helloKind):
@@ -94,6 +128,6 @@ class AppCore with PeopleHost, FriendsHost, CirclesHost {
   Future<bool> sendMine({required String kind, required String body, required bool keep}) async {
     final said = jsonDecode(body) as Map<String, Object?>;
     if (tellMine(Envelope(kind: kind, body: said), keep: keep) case final told?) return told;
-    return Sms.ownNetwork && (await _network.sendMine(Envelope(kind: kind, body: said, ack: keep), room: keep ? 'kept' : 'live', relay: keep)).sent;
+    return Sms.ownNetwork && (await network.sendMine(Envelope(kind: kind, body: said, ack: keep), room: keep ? 'kept' : 'live', relay: keep)).sent;
   }
 }

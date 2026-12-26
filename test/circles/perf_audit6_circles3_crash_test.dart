@@ -29,7 +29,7 @@ import '../support/hub_pair.dart';
 const _joinKeys = ['circles_last_join', 'circles_seen', 'circles_system', 'circles_joins'];
 
 /// Where a device keeps its place in a room on the relay (lib/net/net.dart keeps it under this and where the rooms are).
-String _placeKey(String room) => 'hub_room_at|$room';
+const _place = 'hub_room_at|';
 
 /// The device's store stood in for: every choice as it was last handed over to be written, and all of them as they
 /// stood after each writing.
@@ -147,11 +147,9 @@ void main() {
       }
     });
 
-    Future<HubCarrier> signedIn(NetKeys keys, {int? Function(String room)? recall, void Function(String room, int at)? remember}) async {
+    Future<HubCarrier> signedIn(NetKeys keys, {Map<String, String> kept = const {}, void Function(String name, String at)? keep}) async {
       HubCarrier.device = (++devices).toRadixString(16).padLeft(32, '0');
-      final hub = HubCarrier(url: box.url, signer: KeysSigner(keys), dial: box.dial)
-        ..recallJoinedAt = recall
-        ..rememberJoinedAt = remember;
+      final hub = HubCarrier(url: box.url, signer: KeysSigner(keys), dial: box.dial, kept: kept, keep: keep);
       open.add(hub);
       await hub.start();
       await _until(() => hub.state.value == CarrierState.up, 'never connected');
@@ -214,9 +212,10 @@ void main() {
     /// nobody, and it asks the relay for nothing from before its place in the room.
     Future<({Circles circles, AppState app, HubCarrier hub, int Function() places})> started(AppState app) async {
       var places = 0;
-      final hub = await signedIn(lee, recall: (room) => int.tryParse(app.choice(_placeKey(room), '')), remember: (room, at) {
-        app.keep(_placeKey(room), '${at + HubCarrier.joinGrace}');
-        if (room == c.room) places++;
+      final hub = await signedIn(lee, kept: app.withPrefix(_place), keep: (name, at) {
+        // With the few seconds on it that a carrier takes off what it asks from.
+        app.keep(name, '${int.parse(at) + 5000}');
+        if (name.endsWith(c.room)) places++;
       });
       box.pairs.last.dropToHub = (said) => said is List<int> && said.isNotEmpty && said[0] == Hub.toRoom;
       final circles = Circles.forTest(app: app, signer: KeysSigner(lee), route: HubVoiceRoute(hub), name: 'Lee');
@@ -307,12 +306,10 @@ void main() {
     var devices = 0;
     Future<HubCarrier> signedIn(NetKeys keys) async {
       HubCarrier.device = (++devices).toRadixString(16).padLeft(32, 'd');
-      final hub = HubCarrier(url: box.url, signer: KeysSigner(keys), dial: box.dial)
-        ..recallJoinedAt = ((room) => int.tryParse(app.choice(_placeKey(room), '')))
-        ..rememberJoinedAt = ((room, at) {
-          app.keep(_placeKey(room), '$at');
-          if (at > 0) places.add({...disk.values});
-        });
+      final hub = HubCarrier(url: box.url, signer: KeysSigner(keys), dial: box.dial, kept: app.withPrefix(_place), keep: (name, at) {
+        app.keep(name, at);
+        if (int.parse(at) > 0) places.add({...disk.values});
+      });
       hubs.add(hub);
       await hub.start();
       await _until(() => hub.state.value == CarrierState.up, 'never connected');

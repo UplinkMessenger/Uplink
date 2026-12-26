@@ -11,12 +11,13 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' hide CircleInvite;
 
 import '../../art/app_icon.dart';
 import '../../circles/circles.dart';
 import '../../invites/link_relay.dart';
 import '../../net/net.dart' show Net;
-import '../../net/relay_choice.dart' show relayHostForLinks, relayInUseWords;
+import '../../net/relay_choice.dart' show relayInUseWords;
 import '../../circles/invite_word.dart';
 import '../../invites/invite_relay.dart' show InviteRelayError;
 import '../../kit/graphite.dart';
@@ -67,7 +68,7 @@ Future<void> joinCircleInvite(BuildContext context, CircleInvite i) async {
 /// use), what to say in place of joining; null where it names none or this one (lib/invites/link_relay.dart).
 String? circleLinkElsewhere(String link, {bool space = false}) {
   final net = Net.instance;
-  final theirs = LinkRelay.elsewhere(link, mine: relayHostForLinks(net.hubUrl), isHere: (host) => net.homes?.isHere(host) ?? false);
+  final theirs = LinkRelay.elsewhere(link, mine: relayForLinks(net.hubUrl), isHere: (host) => net.homes?.isHere(host) ?? false);
   return theirs == null ? null : LinkRelay.elsewhereWords(theirs, mine: relayInUseWords(net.hubUrl).replaceFirst('Your own relay: ', 'your own relay, '), space: space);
 }
 

@@ -40,11 +40,11 @@ import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/hub_link.dart';
 import 'package:ghost_messaging/net/official_relays.dart';
 import 'package:uplink_crypto/packet.dart' show Envelope;
-import 'package:ghost_messaging/net/relay_choice.dart' show relayHostForLinks;
 import 'package:ghost_messaging/site.dart';
 import 'package:ghost_messaging/souls/souls_send.dart';
 import 'package:ghost_messaging/stardust/stardust_bridge_api.dart';
 import 'package:image/image.dart' as img;
+import 'package:uplink_core/uplink_core.dart';
 
 import '../support/relay_words.dart';
 import 'live_kit.dart';
@@ -63,15 +63,21 @@ const _fictional = '+15550100199';
 /// connection of the same identity and device with a newer one (services/relay/lib/hub.dart, 4409), so two devices of one
 /// identity in this one process each need their own name (HubCarrier.device is one for the whole process).
 class _DeviceLink implements HubLink, HubLinkEnd {
-  _DeviceLink(this._link, this._device);
+  _DeviceLink(this._link, this._device, this._heard);
   final HubLink _link;
   final String _device;
+
+  /// Told what the relay says of where accounts live.
+  final void Function(Map<String, dynamic> said) _heard;
 
   @override
   int? get closeCode => switch (_link) { final HubLinkEnd end => end.closeCode, _ => null };
 
   @override
-  Stream<Object> get said => _link.said;
+  Stream<Object> get said => _link.said.map((it) {
+        if (it is String && it.contains('"home')) _heard(jsonDecode(it) as Map<String, dynamic>);
+        return it;
+      });
 
   @override
   void say(Object message) {
@@ -89,7 +95,10 @@ class _DeviceLink implements HubLink, HubLinkEnd {
 
 /// One device of a test identity on one relay: its hub connection, and where asked the app's own Me and Homes on it.
 class _Dev {
-  _Dev._(this.relay, this.keys, this.hub, this.device);
+  _Dev._(this.relay, this.keys, this.hub, this.device, this.homesSaid);
+
+  /// What the relay says of where accounts live.
+  final Stream<Map<String, dynamic>> homesSaid;
   final OfficialRelay relay;
   final NetKeys keys;
   final HubCarrier hub;
@@ -119,14 +128,15 @@ class _Dev {
 Future<_Dev> _up(OfficialRelay on, {NetKeys? keys, String? device, bool me = false, bool homes = false, bool keep = false, Duration within = const Duration(seconds: 20)}) async {
   final k = keys ?? NetKeys.generate();
   final name = device ?? 'e2e-${_random.nextInt(1 << 30).toRadixString(36)}';
-  final hub = HubCarrier(url: on.hub, signer: KeysSigner(k), dial: (url) async => _DeviceLink(await dialHub(url), name));
-  final d = _Dev._(on, k, hub, name);
+  final said = StreamController<Map<String, dynamic>>.broadcast();
+  final hub = HubCarrier(url: on.hub, signer: KeysSigner(k), dial: (url) async => _DeviceLink(await dialHub(url), name, said.add));
+  final d = _Dev._(on, k, hub, name, said.stream);
   if (!keep) addTearDown(d.stop);
   Completer<Map<String, dynamic>>? ownRecord;
   if (homes) {
-    final h = d._homes = Homes(signer: KeysSigner(k), read: (key) => d.choices[key] ?? '', write: (key, v) => d.choices[key] = v);
+    final h = d._homes = Homes(signer: KeysSigner(k), read: (key) => d.choices[key] ?? '', write: (key, v) => d.choices[key] = v, core: hub.core);
     ownRecord = Completer();
-    hub.homes.listen((m) {
+    d.homesSaid.listen((m) {
       if (m['dir'] == 'home' && m['a'] == k.id && !ownRecord!.isCompleted) ownRecord.complete(m);
     });
     h.attach(hub);
@@ -274,7 +284,7 @@ class _Mover {
 
   Future<void> on(OfficialRelay r) async {
     await hub?.stop();
-    final next = hub = HubCarrier(url: r.hub, signer: KeysSigner(keys), dial: (url) async => _DeviceLink(await dialHub(url), device));
+    final next = hub = HubCarrier(url: r.hub, signer: KeysSigner(keys), dial: (url) async => _DeviceLink(await dialHub(url), device, (_) {}));
     unawaited(next.start());
     await until(() => next.state.value == CarrierState.up, () => '${r.code}: ${next.problem}', within: const Duration(seconds: 20));
     if (!_started) {
@@ -485,16 +495,15 @@ void main() {
       final sydney = HomeRecord.check(rec.toJson(), forId: a.id)!;
       expect(sydney.h, [relay('syd').hub], reason: 'the record names Sydney as Sydney names itself');
       // Sydney keeps it, and says it back to its own holder (and to nobody else).
-      final back = await _ask(a.hub, {'dir': 'home?', 'a': a.id}, on: a.hub.homes);
+      final back = await _ask(a.hub, {'dir': 'home?', 'a': a.id}, on: a.homesSaid);
       expect(back['rec'], isA<Map>(), reason: 'Sydney holds no record of this account: $back');
       expect(HomeRecord.check(back['rec'], forId: a.id, forKey: a.key)?.n, rec.n);
       await a.me.claimUsername(name);
 
       final b = await _up(relay('fra'), homes: true);
-      expect(b.homes.onOfficial, isTrue);
       expect(b.homes.directoryHost, backendHost, reason: 'a plain username is asked of the box from another official relay');
       expect(b.hub.relay?.fed, isTrue, reason: 'Frankfurt says it talks to other relays');
-      final stranger = await _ask(b.hub, {'dir': 'home?', 'a': a.id}, on: b.hub.homes);
+      final stranger = await _ask(b.hub, {'dir': 'home?', 'a': a.id}, on: b.homesSaid);
       expect(stranger['none'], isTrue, reason: 'nobody is told another\'s record by asking for it');
 
       final found = await timed('Homes.whois from Frankfurt', () => b.homes.whois(name, backendHost));
@@ -654,8 +663,8 @@ void main() {
       final a = await _up(relay('syd'), me: true);
       _releaseAtEnd(a.keys);
       await a.me.claimUsername(name);
-      expect(relayHostForLinks(relay('syd').hub), isNull, reason: 'an official relay is never named in a link');
-      final link = addMeLink(name, id: a.id, relay: relayHostForLinks(relay('syd').hub));
+      expect(relayForLinks(relay('syd').hub), isNull, reason: 'an official relay is never named in a link');
+      final link = addMeLink(name, id: a.id, relay: relayForLinks(relay('syd').hub));
       expect(link, '$siteUrl/add/$name#${a.id}');
       expect([addLinkUsername(link), addLinkKey(link), addLinkRelay(link)], [name, a.id, null]);
 

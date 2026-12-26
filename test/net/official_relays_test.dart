@@ -13,13 +13,14 @@ import 'package:ghost_messaging/ui/network/relay_pill.dart';
 import 'package:ghost_messaging/ui/network/relay_web.dart';
 import 'package:glacier/glacier.dart';
 
+import '../support/relays.dart';
 import '../support/space_call_harness.dart';
 
 /// Uplink's official relays (lib/net/official_relays.dart), the title bar's pill that shows them with their pings
 /// (lib/ui/network/relay_pill.dart), and the web of them on Settings › Routes › Relay server (lib/ui/network/relay_web.dart).
 void main() {
   /// Every relay answering, a ping by its place in the list, linked with every other but Sydney with São Paulo.
-  Future<({int ms, Map<String, Object?>? mesh})?> ask(OfficialRelay r) async => (
+  Future<Meshed?> ask(OfficialRelay r) async => (
         ms: 20 + 30 * officialRelays.indexOf(r),
         mesh: {
           'id': r.code,
@@ -31,23 +32,32 @@ void main() {
         },
       );
 
-  test('the quiet pill measures one relay and a fresh map answers selection', () async {
+  /// An app whose relays have all been asked, answering so.
+  Future<OfficialRelays> asked([Future<Meshed?> Function(OfficialRelay relay)? how]) async {
+    final app = RelaysApp(ask: how ?? ask);
+    addTearDown(app.stop);
+    await app.look();
+    return app.official;
+  }
+
+  test('they are asked while a map shows them, and what they said is good for a while', () async {
     final probes = <String>[];
-    final relays = OfficialRelays(ask: (r) {
+    var now = DateTime(2026, 12, 6);
+    final app = RelaysApp(now: () => now, ask: (r) {
       probes.add(r.code);
       return ask(r);
-    })..current = () => officialRelays.last;
-    addTearDown(relays.dispose);
-    relays.addListener(() {});
-    await Future<void>.delayed(Duration.zero);
-    expect(probes, [officialRelays.last.code]);
-    expect(relays.statusOf(officialRelays.last)?.up, isTrue);
-    await relays.forSelection();
-    expect(probes, hasLength(officialRelays.length + 1));
-    await relays.forSelection();
-    expect(probes, hasLength(officialRelays.length + 1));
-    await relays.refresh();
-    expect(probes, hasLength(2 * officialRelays.length + 1));
+    });
+    addTearDown(app.stop);
+    app.official.addListener(() {});
+    await app.core.running.settled;
+    expect(probes, isEmpty, reason: 'a pill shows the one in use, and there is none');
+    await app.look();
+    expect(probes, unorderedEquals([for (final r in officialRelays) r.code]));
+    await app.look();
+    expect(probes, hasLength(officialRelays.length));
+    now = now.add(const Duration(seconds: 20));
+    await app.look();
+    expect(probes, hasLength(2 * officialRelays.length));
   });
 
   test('the box is Seattle, at deepspaceshipping.co and every name Uplink had for it; the others under it by code', () {
@@ -65,30 +75,33 @@ void main() {
   });
 
   test('a relay\'s /mesh read by code, links to relays not official passed over; each pair once', () async {
-    final links = OfficialRelays.linksFrom({
-      'links': [
-        {'url': 'wss://fra.deepspaceshipping.co/hub', 'up': true, 'ms': 88},
-        {'url': 'wss://relay.example.com/hub', 'up': true},
-        {'url': 'wss://nrt.deepspaceshipping.co/hub', 'up': false},
-      ],
-    });
+    final one = await asked((r) async => (
+          ms: 20,
+          mesh: r.home
+              ? {
+                  'links': [
+                    {'url': 'wss://fra.deepspaceshipping.co/hub', 'up': true, 'ms': 88},
+                    {'url': 'wss://relay.example.com/hub', 'up': true},
+                    {'url': 'wss://nrt.deepspaceshipping.co/hub', 'up': false},
+                  ],
+                }
+              : null,
+        ));
+    final links = one.statusOf(officialRelays.first)!.links;
     expect(links.keys, ['fra', 'nrt']);
     expect([links['fra']!.ms, links['nrt']!.up], [88, false]);
-    final relays = OfficialRelays(ask: ask);
-    await relays.refresh();
+    final relays = await asked();
     expect(relays.statusOf(officialRelays.first)!.ms, 20);
     expect(relays.links, hasLength(190));
     expect(relays.links.where((l) => !l.up).map((l) => '${l.a}-${l.b}'), ['sao-syd']);
-    final quiet = OfficialRelays(ask: (r) async => r.code == 'jnb' ? null : (ms: 50, mesh: null));
-    await quiet.refresh();
+    final quiet = await asked((r) async => r.code == 'jnb' ? null : (ms: 50, mesh: null));
     expect(quiet.statusOf(officialRelays.firstWhere((r) => r.code == 'jnb'))!.up, isFalse);
     expect(quiet.links, isEmpty, reason: 'relays from before say no links');
   });
 
   testWidgets('the pill says the relay in use and its ping; pressed, a popunder with the map, and a switch to hide it', (tester) async {
     final h = await SpaceHarness.load(tester);
-    final relays = OfficialRelays(ask: ask);
-    await tester.runAsync(relays.refresh);
+    final relays = (await tester.runAsync(asked))!;
     final app = AppState();
     final strip = Align(
       alignment: Alignment.topRight,
@@ -149,8 +162,7 @@ void main() {
     // navigator's overlay is under the pill, not over it (0.13.25: a press opened nothing in the real window, though
     // the test above, with the pill inside a page, passed). The window's own overlay over both is what it opens in.
     final h = await SpaceHarness.load(tester);
-    final relays = OfficialRelays(ask: ask);
-    await tester.runAsync(relays.refresh);
+    final relays = (await tester.runAsync(asked))!;
     final nav = GlobalKey<NavigatorState>();
     Widget window({required bool overlay}) {
       final state = AppState()..setTheme('light');
@@ -208,8 +220,7 @@ void main() {
 
   testWidgets('the web: every relay where it is, the links between them, the one in use said', (tester) async {
     final h = await SpaceHarness.load(tester);
-    final relays = OfficialRelays(ask: ask);
-    await tester.runAsync(relays.refresh);
+    final relays = (await tester.runAsync(asked))!;
     for (final (name, size) in [('phone', SpaceHarness.phone), ('mac', const Size(720, 500))]) {
       await h.shoot(tester, Padding(padding: const EdgeInsets.all(16), child: Align(alignment: Alignment.topCenter, child: RelayWeb(relays: relays))), 'relay-web-$name', size: size, dir: '../build/relays');
       for (final r in officialRelays) {

@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/net/switchboard.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/account/account.dart';
 import 'package:ghost_messaging/account/own_things.dart';
@@ -16,7 +17,6 @@ import 'package:ghost_messaging/files/files_store.dart' show FilesStore;
 import 'package:ghost_messaging/inbox/inbox.dart' show InboxNetwork;
 import 'package:ghost_messaging/me/me.dart' show Me, MemoryMeStore;
 import 'package:uplink_crypto/crypto.dart';
-import 'package:uplink_crypto/forward_secrecy.dart' show ForwardSecrecy;
 import 'package:ghost_messaging/net/hub_carrier.dart' show HubCarrier, KeysSigner;
 import 'package:uplink_crypto/packet.dart' show Envelope;
 import 'package:ghost_messaging/net/net.dart' show Net;
@@ -870,7 +870,7 @@ void main() {
       addTearDown(() async => Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null));
       await Me.instance.start(phone.store, ValueNotifier(0), () => hub);
       expect(Me.instance.username, 'maya');
-      phone.secrets[ForwardSecrecy.secretsName] = 'prekeys';
+      phone.secrets[Switchboard.secretsName] = 'prekeys';
       phone.secrets[CircleKeys.secretsName] = 'circle keys';
       expect(accounts.bytesKept, greaterThan(0));
 
@@ -905,7 +905,7 @@ void main() {
       final (phone, _) = await made();
       final laptop = Device(accounts, handles);
       await laptop.account.finish(await laptop.account.signInWithPassword('maya', 'correct horse battery'));
-      laptop.secrets[ForwardSecrecy.secretsName] = 'prekeys';
+      laptop.secrets[Switchboard.secretsName] = 'prekeys';
       laptop.secrets[CircleKeys.secretsName] = 'circle keys';
       final theirs = (await phone.account.devices()).firstWhere((d) => !d.here);
       await phone.account.removeDevice(theirs.id);
@@ -930,7 +930,7 @@ void main() {
       expect(await phone.account.devices(), hasLength(1));
       final mac = Device(accounts, handles);
       await mac.account.finish(await mac.account.signInWithPassword('maya', 'correct horse battery'));
-      mac.secrets[ForwardSecrecy.secretsName] = 'prekeys';
+      mac.secrets[Switchboard.secretsName] = 'prekeys';
       expect(await mac.account.signOut(everything: true), isTrue);
       expect(mac.wipes, ['signed-out']);
       expect(mac.secrets, isEmpty);

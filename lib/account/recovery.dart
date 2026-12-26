@@ -284,7 +284,7 @@ class Recovery extends ChangeNotifier {
       }
       if (!await _relay(s, mv)) return;
       // This device's own move, as every reader keeps it: the old id is no one here now either, and its circles fold it.
-      Moves.instance.take(mv);
+      await Moves.instance.take(mv);
       if (!await world.ready()) return;
       final old = KeysSigner(NetKeys.fromScalar(NetCrypto.unhex(s['oi'] as String)));
       final friends = {...(s['friends'] as List).cast<String>()};

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -47,8 +49,12 @@ class _Counted implements Carrier {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   List<Map<String, Object?>> peers = [];
+
+  /// What the device's secret store has under a name.
+  Future<String?> Function(String name) secret = (_) async => null;
   setUp(() {
     peers = [];
+    secret = (_) async => null;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async {
       switch (call.method) {
         case 'netIdentity':
@@ -57,11 +63,27 @@ void main() {
           return peers;
         case 'netSmsDrain':
           return const <Object>[];
+        case 'secretRead':
+          return secret((call.arguments as Map)['name'] as String);
       }
       return null;
     });
   });
   tearDown(() => Net.instance.shutdown());
+
+  test('no route starts before this device\'s own keys are read: what goes first is sealed with them', () async {
+    final keys = Completer<String?>(), hub = _Counted('hub');
+    secret = (name) async => name == 'fs_prekeys' ? keys.future : null;
+    final started = Net.instance.start(AppState(), carriers: [hub]);
+    await pumpEventQueue();
+    final wanted = Net.instance.want('me', true);
+    await pumpEventQueue();
+    expect([Net.instance.board!.locked, hub.starts], [true, 0]);
+    keys.complete(null);
+    await Future.wait([started, wanted]);
+    expect([Net.instance.board!.locked, hub.running], [false, true]);
+    await Net.instance.want('me', false);
+  });
 
   test('with nobody to reach nothing dials out, until something needs the relay server; then the hub alone does', () async {
     final hub = _Counted('hub'), sms = _Counted('sms');

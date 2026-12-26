@@ -4,6 +4,9 @@ import 'dart:async';
 import 'dart:convert' show base64Decode;
 import 'dart:io';
 
+import 'package:ghost_messaging/net/move_statement.dart';
+import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_crypto/signer.dart';
 import 'package:clock/clock.dart' as time;
 import 'package:flutter/gestures.dart' show kSecondaryButton, PointerDeviceKind;
 import 'package:flutter/rendering.dart' show RenderParagraph;
@@ -1795,7 +1798,7 @@ void main() {
     expect(find.text('Arrived'), findsNothing);
     phone.retryRead = true;
     Snoozed.instance.showOnOpen(Snoozed.text(9), 'sms:45');
-    Moves.instance.clear();
+    await Moves.instance.take(await MoveStatement.make(KeysSigner(NetKeys.generate()), KeysSigner(NetKeys.generate())));
     await settle(t);
     pending.complete();
     await settle(t);

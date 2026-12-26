@@ -33,7 +33,6 @@ import '../ui/common/text_scale.dart';
 import '../main.dart' show InkOverrides, ghostTypography, startAppInbox;
 import '../app/sounds.dart';
 import '../app/keys.dart';
-import '../net/circle_fallback.dart' show CircleFallback;
 import '../net/net.dart';
 import '../net/p2p/node_factory.dart';
 import '../sms.dart';
@@ -394,8 +393,8 @@ Future<VoidCallback> startDesktopServices(
   }
   // Woken from sleep, with routes of its own: the relay's connection is looked at at once, or as the window is shown.
   if (alone || own != null) {
-    final woken = WakeWatch(resume: Net.instance.resume, hub: () => Net.instance.hub?.state.value, every: CircleFallback.instance.every);
-    CircleFallback.instance.onTick = woken.look;
+    final woken = WakeWatch(resume: Net.instance.resume, hub: () => Net.instance.hub?.state.value);
+    Timer.periodic(woken.every, (_) => woken.look());
     AppSeen.follow();
     AppSeen.now.addListener(woken.look);
   }

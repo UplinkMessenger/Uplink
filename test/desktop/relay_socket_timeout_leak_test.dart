@@ -389,8 +389,11 @@ class _StubHub extends HubCarrier {
     return true;
   }
 
+  @override
   Future<void> dispose() async {
-    _upTimer?.cancel();
-    await _heard.close();
+    if (_heard.isClosed) return;
+    unawaited(_heard.close());
+    await stop();
+    await super.dispose();
   }
 }

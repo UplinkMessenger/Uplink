@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:uplink_crypto/forward_secrecy.dart' show FsStore;
+import 'package:uplink_crypto/stores.dart' show FsStore;
 import 'switchboard.dart' show RouteUse, Switchboard;
 
 /// Which route last carried something to each person, and which brought something from them, kept from one run of the

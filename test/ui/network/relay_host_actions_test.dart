@@ -9,11 +9,11 @@ import 'package:ghost_messaging/desktop/ui/qr.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/net/relay_choice.dart';
-import 'package:ghost_messaging/relay_host/address.dart';
 import 'package:ghost_messaging/relay_host/hosting.dart';
 import 'package:ghost_messaging/relay_host/words.dart';
 import 'package:ghost_messaging/ui/network/relay_host_section.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart';
 
 import '../../support/list_harness.dart';
 import '../../support/relay_actions.dart';
@@ -174,9 +174,9 @@ void main() {
       expect(phone.copied, [address]);
       await dismissToast(tester);
       await press(tester, find.text('Share the link').at(lan ? 0 : 1));
-      expect(shared, [relayLink(address)]);
+      expect(shared, [relayLinkTo(address)]);
       await press(tester, keyed('host-$kind-qr'));
-      expect(tester.widget<QrView>(keyed('host-code')).data, relayLink(address));
+      expect(tester.widget<QrView>(keyed('host-code')).data, relayLinkTo(address));
       await popPage(tester);
       expect(keyed('host-code'), findsNothing);
     });
@@ -187,7 +187,7 @@ void main() {
       host.directUrl = null;
       await tester.tap(keyed('host-$kind-qr'));
       await settle(tester);
-      expect(tester.widget<QrView>(keyed('host-code')).data, relayLink(address));
+      expect(tester.widget<QrView>(keyed('host-code')).data, relayLinkTo(address));
     });
   }
   testWidgets('Direct distinguishes disabled, awaiting an address, and missing helper', (tester) async {
@@ -267,7 +267,7 @@ void main() {
     await dismissToast(tester);
     final net = RelayChoices();
     addTearDown(net.dispose);
-    final pending = askToUseRelay(context, relayLink(_local), net: net);
+    final pending = askToUseRelay(context, relayLinkTo(_local), net: net);
     await settle(tester);
     expect(find.text('Check this relay?'), findsOneWidget);
     await popPage(tester);
@@ -285,7 +285,7 @@ void main() {
         relay: HubRelay(id: 'r', key: 'k', url: _local, fed: true),
       );
     addTearDown(net.dispose);
-    final pending = askToUseRelay(tester.element(keyed('host-via')), relayLink(_local), net: net);
+    final pending = askToUseRelay(tester.element(keyed('host-via')), relayLinkTo(_local), net: net);
     await settle(tester);
     expect(net.checked, isEmpty);
     await selectText(tester, 'Check it');

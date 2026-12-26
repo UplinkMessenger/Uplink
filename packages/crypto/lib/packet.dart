@@ -7,7 +7,7 @@ import 'crypto.dart';
 /// set up. It is the same envelope whichever route carries it, and its [id] is how a second copy arriving by
 /// another route is known for one.
 class Envelope {
-  Envelope({String? id, required this.kind, this.body = const {}, int? at, this.ack = true, this.fs})
+  Envelope({String? id, required this.kind, this.body = const {}, int? at, this.ack = true, this.nobodyWrote = false})
       : id = id ?? NetCrypto.hex(NetCrypto.randomBytes(8)),
         at = at ?? DateTime.now().millisecondsSinceEpoch;
 
@@ -25,44 +25,19 @@ class Envelope {
   /// Whether the sender wants to be told it arrived. Not for chatter (typing), nor for the telling itself.
   final bool ack;
 
-  /// The sending device's forward-secrecy key, as it offers it (packages/crypto/lib/forward_secrecy.dart, GMFB-26): `f` in the
-  /// bytes, which a build from before passes over. Null where it offers none.
-  final Map<String, dynamic>? fs;
-
-  /// Nothing anyone wrote: a friend's profile, what they're playing, a vouch, "typing", a receipt. A route that holds
-  /// packets for a closed app says so of it, so the app's check for something new while closed doesn't count it
-  /// (GMFB-132, tintin: "on android if there is a new version I get a notification that i have a new message from a
-  /// friend"; services/relay/lib/hub.dart toPeerQuiet). Anything not known to be so counts, as everything did.
-  bool get nobodyWrote => switch (kind) {
-        'buddy' => const {'me', 'bn', 'vo', 'ga'}.contains(body['s']),
-        'vouch' || 'home' || 'typing' || 'ack' || 'ping' => true,
-        _ => false,
-      };
-
-  /// Says only how something stands this moment, and is said again or lapses by itself: "typing", a receipt, a test of
-  /// a route, that a computer is ready for an assistant's tasks (`here`) and what it is doing in one, how a call on
-  /// another of the account's devices stands (`rcs`) and the asking after one (`rcq`). That it came is remembered as
-  /// ever, only written minutes later (SaveTimer.later). What has something done isn't one: an assistant's `ask`, a word
-  /// to a call (`rcc`).
-  bool get passing => switch (kind) {
-        'typing' || 'ack' || 'ping' => true,
-        'voice' => const {'rcs', 'rcq'}.contains(body['t']),
-        _ => kind.endsWith('-dm-live') || (kind.endsWith('-dm') && body.length == 1 && body.containsKey('here')),
-      };
-
-  /// This envelope with [bundle] as its [fs], the same in every other way.
-  Envelope withFs(Map<String, dynamic>? bundle) => Envelope(id: id, kind: kind, body: body, at: at, ack: ack, fs: bundle);
+  /// Nothing anyone wrote, though its [kind] doesn't say so: a route that holds packets for a closed app says it of this
+  /// one, and the app isn't woken for it. Known to its sender alone.
+  final bool nobodyWrote;
 
   /// The envelope as bytes: JSON, with a key only for what says something (`n` where no answer is asked for).
-  Uint8List encode() => Uint8List.fromList(utf8.encode(jsonEncode({'i': id, 'k': kind, 'a': at, if (body.isNotEmpty) 'b': body, if (!ack) 'n': 1, if (fs != null) 'f': fs})));
+  Uint8List encode() => Uint8List.fromList(utf8.encode(jsonEncode({'i': id, 'k': kind, 'a': at, if (body.isNotEmpty) 'b': body, if (!ack) 'n': 1})));
 
   static Envelope? decode(List<int> bytes) {
     try {
       final m = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
       final id = m['i'], kind = m['k'];
       if (id is! String || kind is! String || id.isEmpty || id.length > 64) return null;
-      final f = m['f'];
-      return Envelope(id: id, kind: kind, body: (m['b'] as Map?)?.cast<String, dynamic>() ?? const {}, at: (m['a'] as num?)?.toInt() ?? 0, ack: m['n'] != 1, fs: f is Map ? f.cast<String, dynamic>() : null);
+      return Envelope(id: id, kind: kind, body: (m['b'] as Map?)?.cast<String, dynamic>() ?? const {}, at: (m['a'] as num?)?.toInt() ?? 0, ack: m['n'] != 1);
     } catch (_) {
       return null;
     }
@@ -78,7 +53,7 @@ class Envelope {
 ///     [version and flags][from, 16 bytes][the envelope, sealed with the pair's key or as it is]
 ///     [version and flags | part][from, 16 bytes][which packet, 4 bytes][part number][how many][a piece of the above's last field]
 ///
-/// The flags: 1 sealed, 2 a part, 4 sealed for forward secrecy (packages/crypto/lib/forward_secrecy.dart, GMFB-26), whose last
+/// The flags: 1 sealed, 2 a part, 4 sealed for forward secrecy (native/core/src/packets/sealed.rs, GMFB-26), whose last
 /// field is laid out as that file says, 8 passed on by a device of the account it was for to the account's own name,
 /// unopened (never passed on again); 8 on a sealed packet that is not forward secret, sealed with the key of its own
 /// direction ([Packet.directed]). A build from before takes a forward-secret packet for an ordinary sealed one,
@@ -157,105 +132,4 @@ class Packet {
     if (count == 0 || index >= count) return null;
     return Packet._(from, sealed, Uint8List.fromList(bytes.sublist(partHead)), NetCrypto.hex(bytes.sublist(head, head + 4)), index, count, fs: fs, passed: passed, directed: directed);
   }
-}
-
-/// Puts a packet's parts back together as they arrive, in any order. Parts of a packet that never finishes are
-/// dropped after [keepFor], and no more than [maxOpen] unfinished packets are held: a route anyone can send over
-/// (SMS) must not be a way to fill the phone.
-///
-/// A part says who it is from and which packet it is a piece of, and nothing vouches for either until the whole is
-/// opened. So where two different pieces claim one place, both are kept ([mostRivals] at most) and every way of putting
-/// them together is handed back ([join], [mostWholes] at most) for whoever opens them to try: a forged piece then can't
-/// take a real one's place and lose the message (audit 2026-12-11, L7).
-///
-/// And a packet is not finished by having a piece for every place, only by opening: whoever tries the joinings says so
-/// ([opened]), and until then, or until [keepFor] is over, its pieces are kept and a piece that comes after is joined
-/// with them. A forged piece that fills the last place before the real one comes then loses nothing (second audit,
-/// 2026-12-12, L7).
-class PartJoiner {
-  PartJoiner({this.keepFor = const Duration(minutes: 10), this.maxOpen = 64, DateTime Function()? now}) : _now = now ?? DateTime.now;
-  final Duration keepFor;
-  final int maxOpen;
-  final DateTime Function() _now;
-  final Map<String, _Open> _open = {};
-
-  /// The most different pieces kept for one place, and the most ways of joining them handed back for one piece: of a
-  /// forward-secret packet, which costs a key agreement to try, and ([mostCheapWholes]) of any other, which costs one
-  /// pass of AES-GCM over a small packet. The second is every joining of five places with four rivals each, or of nine
-  /// with one forged piece each.
-  static const mostRivals = 4;
-  static const mostWholes = 16;
-  static const mostCheapWholes = 256;
-
-  /// Every whole packet the pieces make with [part] in its place, once there is a piece for every place: one, unless
-  /// two different pieces claimed the same place; none until then, and none for a piece that came before. The whole is
-  /// what [part] says it is (sealed, and how), so a copy of a real piece that says otherwise is one more rival, not the
-  /// last word. Only the joinings [part] is in are given: the others were given when their own last piece came.
-  ///
-  /// The pieces are kept until [opened] is told of one of them, or [keepFor] is over.
-  List<Packet> join(Packet part) {
-    if (!part.isPart) return [part];
-    final now = _now();
-    _open.removeWhere((_, o) => now.difference(o.since) > keepFor);
-    final key = _key(part);
-    var open = _open[key];
-    if (open == null) {
-      if (_open.length >= maxOpen) _open.remove(_open.keys.first);
-      open = _open[key] = _Open(part.count, now);
-    }
-    if (open.count != part.count) return const [];
-    final rivals = open.pieces[part.index] ??= [];
-    if (rivals.any((p) => _same(p, part)) || rivals.length >= mostRivals) return const [];
-    rivals.add(part);
-    if (open.pieces.length < open.count) return const [];
-    // Every choice of one piece for each other place, counted through like a number with a digit for each place; this
-    // piece's place stays this piece.
-    final wholes = <Packet>[];
-    final pick = List<int>.filled(open.count, 0);
-    pick[part.index] = rivals.length - 1;
-    final most = part.fs ? mostWholes : mostCheapWholes;
-    while (wholes.length < most) {
-      wholes.add(Packet._(part.from, part.sealed, Uint8List.fromList([for (var i = 0; i < open.count; i++) ...open.pieces[i]![pick[i]].payload]), null, 0, 1, fs: part.fs, passed: part.passed, directed: part.directed));
-      var i = 0;
-      while (i < open.count) {
-        if (i == part.index) {
-          i++;
-        } else if (++pick[i] == open.pieces[i]!.length) {
-          pick[i++] = 0;
-        } else {
-          break;
-        }
-      }
-      if (i == open.count) break;
-    }
-    return wholes;
-  }
-
-  /// One of the wholes [join] gave for [part] opened, or the packet is one nothing can be opened of (in the clear, or
-  /// from someone no key is held for): its pieces are let go of.
-  void opened(Packet part) {
-    if (part.isPart) _open.remove(_key(part));
-  }
-
-  static String _key(Packet part) => '${part.from}:${part.group}';
-
-  /// The same piece: the same bytes, said to be the same kind of packet.
-  static bool _same(Packet a, Packet b) {
-    if (a.sealed != b.sealed || a.fs != b.fs || a.passed != b.passed || a.directed != b.directed) return false;
-    final x = a.payload, y = b.payload;
-    if (x.length != y.length) return false;
-    for (var i = 0; i < x.length; i++) {
-      if (x[i] != y[i]) return false;
-    }
-    return true;
-  }
-}
-
-/// The pieces of one packet come so far (each place's, and its rivals), how many there are to be, and when the first
-/// came.
-class _Open {
-  _Open(this.count, this.since);
-  final int count;
-  final DateTime since;
-  final Map<int, List<Packet>> pieces = {};
 }

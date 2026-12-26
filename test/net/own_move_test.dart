@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_relay/accounts.dart';
 import 'package:ghost_relay/handles.dart';
 import 'package:uplink_routes/carrier.dart';
 import 'package:uplink_crypto/crypto.dart';
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/hub_link.dart';
 import 'package:ghost_messaging/net/move_statement.dart';
@@ -19,12 +21,14 @@ import '../account/account_flow_test.dart' show Device, FakeTexts;
 /// sections 4 and 7; stage 1, the read side: the relay says these once stage 2 is deployed).
 void main() {
   late KeysSigner me, next, friend, friendNext;
+  late AppCore core;
   setUp(() {
     me = KeysSigner(NetKeys.generate());
     next = KeysSigner(NetKeys.generate());
     friend = KeysSigner(NetKeys.generate());
     friendNext = KeysSigner(NetKeys.generate());
-    Moves.instance = Moves();
+    core = AppCore();
+    Moves.instance = Moves()..follow(core);
   });
   tearDown(() => Moves.instance = Moves());
 
@@ -47,6 +51,7 @@ void main() {
     final move = (await MoveStatement.make(me, next)).toJson();
     var dialled = 0;
     final hub = HubCarrier(
+      core: core,
       url: 'wss://relay.test/hub',
       signer: me,
       retry: const Duration(milliseconds: 10),
@@ -71,6 +76,7 @@ void main() {
   test('a refusal that says moved with someone else\'s move is an ordinary refusal: nothing is taken', () async {
     final theirs = (await MoveStatement.make(friend, friendNext)).toJson();
     final hub = HubCarrier(
+      core: core,
       url: 'wss://relay.test/hub',
       signer: me,
       retry: const Duration(seconds: 30),
@@ -87,15 +93,19 @@ void main() {
   test('a friend\'s move said by the relay as this device writes to them is taken, and why it didn\'t go is said', () async {
     final move = (await MoveStatement.make(friend, friendNext)).toJson();
     final hub = HubCarrier(
+      core: core,
       url: 'wss://relay.test/hub',
       signer: me,
       dial: (_) async => _Link([
         {'hello': 'ab' * 32},
         {'ok': true},
-        {'moved': friend.id, 'move': move},
-      ]),
+      ], onPacket: {'moved': friend.id, 'move': move}),
     );
     addTearDown(hub.stop);
+    final up = Completer<void>();
+    hub.state.addListener(() {
+      if (hub.state.value == CarrierState.up && !up.isCompleted) up.complete();
+    });
     final changed = Completer<void>();
     void moved() {
       if (!changed.isCompleted) changed.complete();
@@ -103,7 +113,10 @@ void main() {
     Moves.instance.addListener(moved);
     try {
       await hub.start();
+      await up.future;
+      unawaited(hub.send(Peer(id: friend.id), Uint8List(40)).then((_) {}, onError: (_) {}));
       await changed.future;
+      await pumpEventQueue();
     } finally {
       Moves.instance.removeListener(moved);
     }
@@ -129,18 +142,18 @@ void main() {
   });
 
   test('once this identity has moved, nothing is sent from it; nor to an id that moved', () async {
-    final board = Switchboard(me: me.id, peers: _NoPeers());
+    final board = Switchboard(core: core, me: me.id, peers: _NoPeers());
     final to = Peer(id: friend.id, key: friend.publicKey);
-    Moves.instance.take(await MoveStatement.make(friend, friendNext));
+    await Moves.instance.take(await MoveStatement.make(friend, friendNext));
     expect((await board.send(to, Envelope(kind: 'm'))).tried, ['they started over with new keys']);
-    Moves.instance.take(await MoveStatement.make(me, next));
+    await Moves.instance.take(await MoveStatement.make(me, next));
     final other = KeysSigner(NetKeys.generate());
     expect((await board.send(Peer(id: other.id, key: other.publicKey), Envelope(kind: 'm'))).tried, ['this account started over with new keys on another device']);
   });
 }
 
 class _Link implements HubLink {
-  _Link(List<Map<String, Object?>> said) {
+  _Link(List<Map<String, Object?>> said, {this.onPacket}) {
     scheduleMicrotask(() async {
       for (final m in said) {
         await Future<void>.delayed(const Duration(milliseconds: 5));
@@ -148,11 +161,15 @@ class _Link implements HubLink {
       }
     });
   }
+  /// What the relay says as a packet for someone comes.
+  final Map<String, Object?>? onPacket;
   final _said = StreamController<Object>();
   @override
   Stream<Object> get said => _said.stream;
   @override
-  void say(Object message) {}
+  void say(Object message) {
+    if (message is List<int> && onPacket != null) _said.add(jsonEncode(onPacket));
+  }
   @override
   Future<void> close() async {
     if (!_said.isClosed) await _said.close();
@@ -163,7 +180,7 @@ class _NoPeers implements PeerBook {
   @override
   Peer? byId(String id) => null;
   @override
-  dynamic noSuchMethod(Invocation i) => null;
+  Iterable<Peer> get people => const [];
 }
 
 /// A device whose relay says its account moved, as stage 2's relay answers acct-hello for the old account.

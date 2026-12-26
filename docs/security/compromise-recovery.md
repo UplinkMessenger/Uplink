@@ -11,10 +11,10 @@ built; `Recovery.on` turned on for everyone 2026-12-07 (stage 4); see "What stag
 Code it touches: `lib/account/account.dart` (words, identity, the account's list), `lib/account/handover.dart` (a new
 device signed in by QR), `lib/friends/handover.dart` and `lib/desktop/link/` (the paired computer),
 `lib/friends/buddies.dart` (friends by id and key), `lib/circles/circles.dart` and `native/core/src/circles/keys.rs`
-(`carryOver`, `sameAs`, epochs and inboxes), `packages/crypto/lib/forward_secrecy.dart` (prekeys), `lib/files/drive.dart` and
+(`carryOver`, `sameAs`, epochs and inboxes), `native/core/src/packets/prekeys.rs` (prekeys), `lib/files/drive.dart` and
 `lib/me/me.dart` (`mineKey`), `lib/account/strangers.dart` and `native/core/src/people/new_devices.rs` (A1, A2),
 `services/relay/lib/hub.dart` (the hello), `services/relay/lib/accounts.dart` (accounts), `services/relay/lib/handles.dart` (usernames),
-`lib/net/home_record.dart` and the relay's federation (where an account lives).
+`native/core/src/signed/home.rs` and the relay's federation (where an account lives).
 
 ## Why only a new identity heals
 
@@ -71,7 +71,7 @@ On the device the person trusts, Settings › Security › "I think a device of 
 4. **A new password**, required, not offered as optional: the old one may have been read on the copied device. The
    new backups are sealed with it and with the new words (`Account._put`).
 5. **Every derived key changes with the words**: `mineKey`, the cURL key, the drive's seed, `FileCard.seedOf`. Every
-   device-local secret is made fresh: forward-secrecy prekeys and their ML-KEM seeds (`ForwardSecrecy`, new store),
+   device-local secret is made fresh: forward-secrecy prekeys and their ML-KEM seeds (`native/core/src/packets/prekeys.rs`, new store),
    the circle inbox (`CircleKeys.wipe`, which already makes a new one), the hub device name (`HubCarrier.device`) and
    the account device id (`Account._newDevice`).
 
@@ -92,7 +92,7 @@ The old identity signs that it moved, and the new identity countersigns, so neit
      "d": the account device id it was made on (32 hex), or "" from a device not on the list,
      "so": old key's signature,  "sn": new key's signature}
 
-What each signs ([signedBytes], to be held to test vectors like `test/home_record_vectors.json`): the words
+What each signs (held to `test/vectors/move_v1.json`): the words
 `ghost-move v1` and a newline, then `o`, `ok`, `n`, `nk`, `t` and `d` as fixed or length-prefixed fields. `sn` signs the
 same bytes followed by `so`, so the new key agrees to this exact old signature. Both are P-256, as every identity
 signature is. It is about 400 bytes as JSON.
@@ -443,10 +443,10 @@ Matt answered the open questions the same day, each with the choice this design 
 
 Every build reads moves and nothing makes one; the relay doesn't say them until stage 2.
 
-- **The statement**: `lib/net/move_statement.dart` (`MoveStatement.make`, `check`), held to `test/vectors/move_v1.json`
-  (`test/net/move_statement_test.dart` writes it; the relay's tests are to read it in stage 2).
-- **The rules**: `lib/net/moves.dart` (`Moves`): first seen wins, repeats, contested, final, chains of up to 8; kept in
-  the app's choices (`net_moves`) and put back before any route starts (`lib/friends/people.dart`).
+- **The statement**: `native/core/src/signed/moves.rs`, held to `test/vectors/move_v1.json`, which the relay's tests read
+  too; `lib/net/move_statement.dart` has the two keys sign it.
+- **The rules**: `native/core/src/net/moves.rs`, shown by `lib/net/moves.dart` (`Moves`): first seen wins, repeats,
+  contested, final, chains of up to 8; kept with the app's choices (`net_moves`) and there before any route starts.
 - **Friends**: `Buddies.foldMoves` (`lib/friends/buddies.dart`) moves a friend's record to the new id and key, the old
   ids in `Buddy.was` (`w`), username, name and conversation kept, vouches and A2's devices for the old id dropped; a
   contested friend is `contested`, sent nothing, until `chooseMove` after comparing (the claimant not picked is
@@ -454,7 +454,7 @@ Every build reads moves and nothing makes one; the relay doesn't say them until 
   relay (`lib/net/hub_carrier.dart`: the hello refused with `moved`, and `{"moved", "move"}` to a sender). The lines in
   the conversation: `lib/ui/chat/thread.dart` (`moved`, `contested`), pressed to compare (`lib/ui/account/safety_number_ui.dart`,
   `showContestedFriend`).
-- **The routes**: `Switchboard` (`lib/net/switchboard.dart`) seals nothing to an id that moved and drops what comes from
+- **The routes**: the switchboard (`native/core/src/net/board.rs`) seals nothing to an id that moved and drops what comes from
   one (a `moved` envelope aside), and sends nothing once this device's own identity has moved.
 - **This device's own identity moved**: a notification once, and Settings › Me says to sign in again with the new
   words (`lib/ui/account/account_screens.dart`). Signing in again, and "This wasn't me", come with stages 2 and 3.

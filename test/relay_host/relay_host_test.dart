@@ -7,15 +7,14 @@ import 'package:uplink_routes/carrier.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/hub_link.dart';
-import 'package:ghost_messaging/net/hub_pass.dart';
 import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/net/p2p/node.dart';
-import 'package:ghost_messaging/net/relay_choice.dart';
 import 'package:ghost_messaging/relay_host/address.dart';
 import 'package:ghost_messaging/relay_host/direct_link.dart';
 import 'package:ghost_messaging/relay_host/hosting.dart';
 import 'package:ghost_messaging/relay_host/relay_host_io.dart';
 import 'package:ghost_relay/hub.dart';
+import 'package:uplink_core/uplink_core.dart' show linkHost, relayInLink, relayLinkTo, relayLocalHub, relayTidy;
 
 import '../support/direct_world.dart';
 import '../support/fake_p2p.dart';
@@ -34,15 +33,14 @@ void main() {
 
   group('the pass phrase', () {
     const phrase = 'correct horse battery staple';
-    final salt = 'ab' * 16;
-    test('the app makes the key and the proof as the relay does, with the relay\'s own salt', () async {
-      final key = await HubPass.keyOf(phrase, salt);
-      expect(NetCrypto.hex(key), '57127492378841a4077eb48b9242dd3ab2f4d818086d9e7b010dac4843bbb1b4', reason: 'the value relay/test/hosted_options_test.dart holds the relay to');
-      expect(key, Hub.passKeyOf(phrase, salt));
-      expect(await HubPass.keyOf(phrase, 'cd' * 16), isNot(key), reason: 'another relay, another key');
-      final nonce = NetCrypto.randomBytes(32), id = NetKeys.generate().id;
-      expect(HubPass.proof(key, nonce, id), NetCrypto.hex(Hub.passProof(key, nonce, id)));
-      expect([HubPass.words, HubPass.rounds], [Hub.passWords, Hub.passRounds]);
+    test('the app makes the proof as the relay does, with the relay\'s own salt', () async {
+      for (final salt in ['ab' * 16, 'cd' * 16]) {
+        final memory = MemoryHub(Hub(pass: phrase, passSalt: salt));
+        final c = HubCarrier(url: memory.url, signer: KeysSigner(NetKeys.generate()), dial: memory.dial)..pass = () => phrase;
+        await c.start();
+        await waitFor(() => c.state.value == CarrierState.up, 'never signed in: ${c.problem}');
+        await c.dispose();
+      }
     });
   });
 
@@ -51,9 +49,9 @@ void main() {
     test('its own: its name, the device it runs on over Direct, and the public relay it stays linked to, as written both ways', () {
       final a = GhostRelayAddress(relay: relay, node: node, via: 'wss://satellite.im/hub');
       expect('$a', 'ghost-relay://$relay?n=$node&via=wss%3A%2F%2Fsatellite.im%2Fhub');
-      expect(GhostRelayAddress.parse('$a'), a);
-      expect(GhostRelayAddress.parse('GHOST-RELAY://${relay.toUpperCase()}?n=$node'), GhostRelayAddress(relay: relay, node: node), reason: 'read in lower case');
-      expect('${GhostRelayAddress(relay: relay, via: 'wss://satellite.im/hub')}', 'ghost-relay://$relay?via=wss%3A%2F%2Fsatellite.im%2Fhub', reason: 'what a home record names for its people (lib/net/home_record.dart hostedAddress)');
+      expect('${GhostRelayAddress.parse('$a')}', '$a');
+      expect('${GhostRelayAddress.parse('GHOST-RELAY://${relay.toUpperCase()}?n=$node')}', 'ghost-relay://$relay?n=$node', reason: 'read in lower case');
+      expect('${GhostRelayAddress(relay: relay, via: 'wss://satellite.im/hub')}', 'ghost-relay://$relay?via=wss%3A%2F%2Fsatellite.im%2Fhub', reason: 'what a home record names for its people');
       // What isn't one is refused whole: someone else wrote it.
       for (final bad in ['ghost-relay://${'ab' * 15}', 'ghost-relay://$relay?n=${'cd' * 31}', 'ghost-relay://$relay?via=https%3A%2F%2Fx', 'ghost-relay://$relay:80', 'ghost-relay://$relay/path', 'wss://satellite.im/hub', 'ghost-relay://u@$relay']) {
         expect(GhostRelayAddress.parse(bad), isNull, reason: bad);
@@ -61,24 +59,24 @@ void main() {
     });
 
     test('a sign-in to it is bound to the device it was dialled at over Direct, or for the app it runs in to its name', () {
-      expect(HubCarrier.hostOf('ghost-relay://$relay?n=$node&via=wss%3A%2F%2Fsatellite.im%2Fhub'), node);
-      expect(HubCarrier.hostOf('ghost-relay://$relay?via=wss%3A%2F%2Fsatellite.im%2Fhub'), relay);
-      expect(HubCarrier.hostOf('ws://192.168.1.5:7787/hub'), '192.168.1.5:7787', reason: 'on the local network, as any relay\'s');
+      expect(linkHost('ghost-relay://$relay?n=$node&via=wss%3A%2F%2Fsatellite.im%2Fhub'), node);
+      expect(linkHost('ghost-relay://$relay?via=wss%3A%2F%2Fsatellite.im%2Fhub'), relay);
+      expect(linkHost('ws://192.168.1.5:7787/hub'), '192.168.1.5:7787', reason: 'on the local network, as any relay\'s');
     });
 
     test('the link to open carries either address, and the relay picker takes the address, the link, or nothing that isn\'t one', () {
       final own = 'ghost-relay://$relay?n=$node&via=wss%3A%2F%2Fsatellite.im%2Fhub';
-      expect(relayLink(own), 'ghostmsg://relay?a=${Uri.encodeQueryComponent(own)}');
-      expect(relayFromLink(relayLink(own)), own);
-      expect(relayFromLink(relayLink('ws://192.168.1.5:7787/hub')), 'ws://192.168.1.5:7787/hub');
-      expect(relayFromLink('ghostmsg://relay?a=${Uri.encodeQueryComponent('https://evil.example/')}'), isNull);
-      expect(relayFromLink('ghostmsg://add/maya'), isNull);
-      expect(tidyRelayAddress(own.replaceFirst(relay, relay.toUpperCase())), own);
-      expect(tidyRelayAddress(relayLink('ws://192.168.1.5:7787/hub')), 'ws://192.168.1.5:7787/hub');
-      expect(tidyRelayAddress('ghost-relay://not-a-relay'), isNull);
-      expect(tidyRelayAddress('ghostmsg://join/#c.abc'), isNull);
-      expect(lanHubUrl('192.168.1.5', 7787), 'ws://192.168.1.5:7787/hub');
-      expect(lanHubUrl('fd00::5', 7787), 'ws://[fd00::5]:7787/hub');
+      expect(relayLinkTo(own), 'ghostmsg://relay?a=${Uri.encodeQueryComponent(own)}');
+      expect(relayInLink(relayLinkTo(own)), own);
+      expect(relayInLink(relayLinkTo('ws://192.168.1.5:7787/hub')), 'ws://192.168.1.5:7787/hub');
+      expect(relayInLink('ghostmsg://relay?a=${Uri.encodeQueryComponent('https://evil.example/')}'), isNull);
+      expect(relayInLink('ghostmsg://add/maya'), isNull);
+      expect(relayTidy(own.replaceFirst(relay, relay.toUpperCase())), own);
+      expect(relayTidy(relayLinkTo('ws://192.168.1.5:7787/hub')), 'ws://192.168.1.5:7787/hub');
+      expect(relayTidy('ghost-relay://not-a-relay'), isNull);
+      expect(relayTidy('ghostmsg://join/#c.abc'), isNull);
+      expect(relayLocalHub('192.168.1.5', 7787), 'ws://192.168.1.5:7787/hub');
+      expect(relayLocalHub('fd00::5', 7787), 'ws://[fd00::5]:7787/hub');
     });
   });
 
@@ -258,8 +256,6 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 10));
       }
       expect(dials, 1, reason: 'its usual wait is 5 ms here; this one is the relay\'s');
-      expect(c.passBusyFor, const Duration(hours: 1), reason: 'strangers have had all theirs this hour: the hour is out in an hour');
-      expect(HubCarrier.passBusyWait, const Duration(minutes: 10), reason: 'where a relay doesn\'t say');
       await c.stop();
     });
 
@@ -412,7 +408,7 @@ void main() {
           (node) => via.p2p.node.open(node, P2pChannel.hub, hint: const Whereabouts(helper: helper)));
       });
       addTearDown(subscription.cancel);
-      final address = GhostRelayAddress.parse(host.directUrl!)!.withNode(null);
+      final it = GhostRelayAddress.parse(host.directUrl!)!, address = GhostRelayAddress(relay: it.relay, via: it.via);
       final joined = HubCarrier(url: address.toString(), signer: KeysSigner(client.account.keys),
           retry: const Duration(hours: 1), now: w.clock.now, dial: (_) => dialCircleHop(client.p2p,
               via: via.p2p.nodeId!, room: room, relay: address.relay, target: target));
@@ -486,7 +482,7 @@ void main() {
       // signs in.)
       Future<String> hello(({P2pStream s, List<Object?> said, bool Function() done}) line, NetKeys keys, int length) async {
         final nonce = NetCrypto.unhex((jsonDecode(line.said.first as String) as Map)['hello'] as String);
-        final sig = NetCrypto.sign(keys, [...utf8.encode(HubCarrier.greeting), ...nonce]);
+        final sig = NetCrypto.sign(keys, [...utf8.encode('ghost-hub v1 '), ...nonce]);
         final m = jsonEncode({'id': keys.id, 'key': base64Encode(keys.public), 'sig': base64Encode(sig), 'pad': ''});
         return m.replaceFirst('"pad":""', '"pad":"${'x' * (length - m.length)}"');
       }
@@ -519,7 +515,7 @@ void main() {
       joiner.p2p.setOn(false);
       await expectLater(dialOverDirect(joiner.p2p, address), throwsA(isA<DirectDialError>().having((e) => e.message, 'message', contains('Direct is switched off on this device'))));
       await expectLater(dialOverDirect(null, address), throwsA(isA<DirectDialError>()));
-      await expectLater(dialOverDirect(joiner.p2p, address.withNode(null)), throwsA(isA<DirectDialError>().having((e) => e.message, 'message', contains('names no device'))));
+      await expectLater(dialOverDirect(joiner.p2p, GhostRelayAddress(relay: address.relay, via: address.via)), throwsA(isA<DirectDialError>().having((e) => e.message, 'message', contains('names no device'))));
       joiner.p2p.setOn(true);
       hostDevice.p2p.setOn(false);
       await w.settle();

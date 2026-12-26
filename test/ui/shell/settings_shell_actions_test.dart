@@ -7,13 +7,13 @@ import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/app/keys.dart';
 import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/net/official_relays.dart';
-import 'package:ghost_messaging/relay_host/address.dart';
 import 'package:ghost_messaging/ui/people/profile_card.dart';
 import 'package:ghost_messaging/ui/network/relay_host_section.dart';
 import 'package:ghost_messaging/ui/network/relay_pill.dart';
 import 'package:ghost_messaging/ui/settings/settings.dart';
 import 'package:ghost_messaging/ui/shell/shell.dart';
 import 'package:ghost_messaging/ui/chat/thread.dart';
+import 'package:uplink_core/uplink_core.dart';
 
 import '../../support/list_harness.dart';
 import '../../support/profile_actions.dart';
@@ -87,7 +87,7 @@ void main() {
     await pickRelay(context, officialRelays.firstWhere((r) => r.home));
     await settle(tester);
     expect(find.text(marker), findsOneWidget);
-    final attempt = askToUseRelay(context, relayLink('ws://192.168.1.9:7787/hub'));
+    final attempt = askToUseRelay(context, relayLinkTo('ws://192.168.1.9:7787/hub'));
     await settle(tester);
     expect(find.text('Check this relay?'), findsOneWidget);
     await popPage(tester);

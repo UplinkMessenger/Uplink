@@ -18,14 +18,12 @@ import 'package:ghost_relay/place.dart' show RelayPlace;
 import 'package:ghost_relay/traffic.dart';
 import 'package:ghost_relay/public_relays.dart' show PublicConfig, PublicStore;
 import 'package:ghost_relay/ws_door.dart' show WireBudget, WireHold;
+import 'package:uplink_core/uplink_core.dart';
 
 import '../circles/circles.dart' show Circles;
 import '../account/account.dart' show AppAccountProfiles;
-import '../net/home_record.dart' show canonicalHub;
-import '../net/hub_carrier.dart';
 import '../net/hub_link.dart';
 import '../net/net.dart';
-import '../net/relay_choice.dart' show tidyRelayAddress;
 import '../net/p2p/node.dart';
 import '../net/p2p/p2p.dart';
 import '../platform_info.dart';
@@ -270,7 +268,7 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
 
   @override
   String get via {
-    final chosen = canonicalHub(_read(viaKey));
+    final chosen = relayCanonical(_read(viaKey));
     return chosen != null && chosen.endsWith('/hub') ? chosen : _defaultVia;
   }
 
@@ -493,7 +491,7 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
   }
 
   /// [via] as hubs' addresses are compared.
-  String get canonicalVia => canonicalHub(via) ?? via;
+  String get canonicalVia => relayCanonical(via) ?? via;
 
   @override
   String? get directUrl {
@@ -881,9 +879,9 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
       server.listen((r) => unawaited(_door(r).catchError((Object _) {})), onError: (Object _) {});
       final found = await _addresses();
       _doorAt = found.toSet();
-      _lanUrls = [for (final a in found) lanHubUrl(a, server.port)];
+      _lanUrls = [for (final a in found) relayLocalHub(a, server.port)];
       for (final url in _lanUrls) {
-        hub.names.add(HubCarrier.hostOf(url));
+        hub.names.add(linkHost(url));
       }
       _lanProblem = null;
     } catch (e) {
@@ -1127,13 +1125,13 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
     if (hub == null || server == null) return;
     final found = await _addresses();
     if (!identical(hub, _hub) || !identical(server, _server)) return;
-    final urls = [for (final a in found) lanHubUrl(a, server.port)];
+    final urls = [for (final a in found) relayLocalHub(a, server.port)];
     if (listEquals(urls, _lanUrls)) return;
     _doorAt = found.toSet();
     _lanUrls = urls;
     // A sign-in bound to a new address is taken there; the old ones stay names of its, which nobody else is reached by.
     for (final url in urls) {
-      hub.names.add(HubCarrier.hostOf(url));
+      hub.names.add(linkHost(url));
     }
     _notifyIfChanged();
   }
@@ -1182,8 +1180,8 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
 
   @override
   Future<String?> setVia(String typed) async {
-    final url = tidyRelayAddress(typed);
-    if (url == null || isGhostRelay(url) || (url.isNotEmpty && !url.startsWith('wss://') && !(viaPlain && url.startsWith('ws://')))) return 'The relay it stays linked to is a public relay\'s address, like relay.example.com.';
+    final url = relayTidy(typed);
+    if (url == null || relayIsHosted(url) || (url.isNotEmpty && !url.startsWith('wss://') && !(viaPlain && url.startsWith('ws://')))) return 'The relay it stays linked to is a public relay\'s address, like relay.example.com.';
     final chosen = url.isEmpty || url == _defaultVia ? '' : url;
     if (chosen == _read(viaKey)) return null;
     _write(viaKey, chosen);
