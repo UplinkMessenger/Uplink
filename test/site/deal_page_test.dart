@@ -29,10 +29,13 @@ void main() {
     for (final e in said.entries) {
       expect(FileKind.of('a.${e.key}').name, e.value, reason: '.${e.key}');
     }
-    // And every ending the app knows, read from its own list.
-    final app = File('lib/files/file_kinds.dart').readAsStringSync();
-    final list = app.substring(app.indexOf('_byEnding = <String, FileKind>{'), app.indexOf('/// The type (MIME)'));
-    final known = {for (final m in RegExp(r"'([a-z0-9]+)': \w+").allMatches(list)) m.group(1)!};
+    // Check the other direction too. The app now asks Kind::by_ending in the pinned core.
+    final app = File('native/core/src/shared_files/kinds.rs').readAsStringSync();
+    final start = app.indexOf('fn by_ending(');
+    expect(start, isNonNegative);
+    final list = app.substring(start, app.indexOf('fn by_type(', start));
+    final known = {for (final m in RegExp(r'"([^"]+)"').allMatches(list)) m.group(1)!};
+    expect(known, isNotEmpty);
     expect(said.keys.toSet(), known);
     for (final k in FileKind.values) {
       expect(viewer, contains("    ${k.name}: '<path"), reason: 'an icon for ${k.name}');
