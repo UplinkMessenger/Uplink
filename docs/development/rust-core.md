@@ -1,6 +1,6 @@
 # One Rust core under every screen
 
-**Status: draft, being worked on.** This page is the plan for moving what Uplink knows and does out of Dart into one Rust library, so that Flutter only draws and animates. The table at the end says how far it is.
+What Uplink knows and does is moving out of Dart into one Rust library, so that Flutter only draws and animates. This page is how that library works today and how far the move is. [The plan](rust-core-plan.md) says where it is going and in what order, and [the audit](../reports/rust-core-audit/README.md) what was found in the code before it began.
 
 ## Why
 
@@ -10,7 +10,7 @@
 
 ## How it works
 
-The core is one folder, [native/core](../../native/core/), with nothing in it that needs the rest of this repository: the crate, the Dart package that asks it ([dart](../../native/core/dart/)) and the worker a browser runs it in. In the app it is one library, `uplink_core`. Flutter builds it whenever it builds the app or runs a test ([its hook](../../native/core/dart/hook/build.dart)), for a Mac, Windows, Linux, Android and iPhone. A browser gets the same code as WebAssembly ([build-core-web.mjs](../../tool/build/build-core-web.mjs)).
+The core is one folder, [native/core](../../native/core/): the crate, the Dart package that asks it ([dart](../../native/core/dart/)) and the worker a browser runs it in. In the app it is one library, `uplink_core`. Flutter builds it whenever it builds the app or runs a test ([its hook](../../native/core/dart/hook/build.dart)), for a Mac, Windows, Linux, Android and iPhone. A browser gets the same code as WebAssembly ([build-core-web.mjs](../../tool/build/build-core-web.mjs)).
 
 | Piece | What it does |
 | --- | --- |
@@ -33,6 +33,14 @@ A call can fail in two ways. `CoreRefusal` is the world outside: a full disk, a 
 2. Run `make core`. It writes `core.g.dart` again and runs the core's tests. They fail if the file is out of date.
 3. Call it as `core.yourFunction(…)`, after `import 'package:uplink_core/uplink_core.dart' as core;`.
 4. Test what it answers in Rust. Test in Dart what the app does with it.
+
+### In a browser
+
+A page has to fetch the core before it can ask it anything, so every app built on it does three things. Uplink does them. Uplink Admin has to as soon as it takes this package.
+
+1. Awaits `core.open()` as it starts, before anything that signs, seals or reads a picture. On a computer or a phone this does nothing.
+2. Builds the core for the web and puts `uplink_core.wasm` and `uplink_core.js` beside its page. [build-core-web.mjs](../../tool/build/build-core-web.mjs) does both, and needs `rustup target add wasm32-unknown-unknown`.
+3. Lets the page run WebAssembly, with `'wasm-unsafe-eval'` in its content policy.
 
 ### Building and measuring
 
@@ -67,8 +75,10 @@ A fifth, `uplink-core`, is in the [SDK's repository](https://github.com/UplinkMe
 
 | Step | State |
 | --- | --- |
-| Read every part of the app and list what should move, with what it costs today | Working |
-| Measure the heaviest paths in Dart and in Rust | Next |
-| Design the core: its parts, its one interface, threads, storage, the browser | Next |
-| Have the design attacked, and mend it | Next |
-| Build the first pieces, deleting what they replace | Next |
+| Read every part of the app and list what should move, with what it costs today | Done: [the audit](../reports/rust-core-audit/README.md) |
+| Time the heaviest paths in Dart and in Rust | Done on a Mac. A middling Android phone, an iPhone and Chrome are still to do |
+| Design the core, have the design attacked, and mend it | Done: [the plan](rust-core-plan.md) |
+| One library with one door, in place of two libraries with a Dart copy each | Done |
+| Keys and seals | Done |
+| Delete what the audit found that nobody uses | Working |
+| The core learns to speak first | Next, once Matt has read the plan |

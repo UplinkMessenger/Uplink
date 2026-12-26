@@ -94,7 +94,8 @@ Where code is, testing, CI and releasing.
 | [App Store](development/app-store.md) | The iPhone and iPad build for the App Store |
 | [Incremental updates](development/incremental-updates.md) | Downloading only what changed |
 | [Performance profiler](development/performance-profiler.md) | Measuring a running build |
-| [One Rust core](development/rust-core.md) | The plan for one Rust library under every screen |
+| [One Rust core](development/rust-core.md) | The Rust library under every screen: how it works, how to add to it, how far the move is |
+| [The plan for one Rust core](development/rust-core-plan.md) | What moves out of Dart, in what order, and where it would be right to stop |
 
 ## Reports
 
@@ -102,6 +103,7 @@ Dated audits and measurements. Each says how things were on its day and is not k
 
 | Page | What it covers |
 | --- | --- |
+| [What should move to Rust](reports/rust-core-audit/README.md) | All of the code, read for one question, 25 December 2026 |
 | [Performance audit](reports/performance-audit.md) | Performance, 20 November 2026 |
 | [Performance audit 2](reports/performance-audit-2.md) | The running Mac app, 11 December 2026 |
 | [Performance audit 3](reports/performance-audit-3.md) | Performance, 16 December 2026 |
