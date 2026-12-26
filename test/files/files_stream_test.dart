@@ -1,6 +1,7 @@
 // A Files-space file played as it comes down (lib/files/file_stream.dart):
 // the loopback server's ranges against a relay of the test's own that keeps really sealed chunks.
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
@@ -133,6 +134,29 @@ void main() {
     }
     return out;
   }
+
+  final examples = jsonDecode(File('native/core/vectors/stream_v1.json').readAsStringSync()) as Map;
+
+  test('the player and the core agree on byte ranges', () {
+    for (final row in (examples['ranges'] as List).cast<List>()) {
+      final range = FileStream.rangeOf(row[0] as String, row[1] as int);
+      expect(range == null ? null : [range.$1, range.$2], row[2], reason: row[0] as String);
+    }
+  });
+
+  test('reopening a partial skips an incomplete slot and counts the short tail', () async {
+    final saved = examples['resume'] as Map;
+    final stream = streamOf();
+    expect(size, saved['size']);
+    expect(chunk, saved['chunk']);
+    await stream.cacheDir.create(recursive: true);
+    await File(stream.indexPath).writeAsBytes((saved['index'] as List).cast<int>());
+    await File(stream.dataPath).writeAsBytes(Uint8List(saved['length'] as int));
+    await stream.open();
+    expect(stream.haveBytes, saved['bytes']);
+    expect([for (final (a, b) in stream.held()) [(a * size).round(), (b * size).round()]], saved['held']);
+    expect(relay.asked, isEmpty);
+  });
 
   test('the Range header read as a file server reads it', () {
     expect(FileStream.rangeOf('bytes=0-99', 1000), (0, 99));
