@@ -96,8 +96,6 @@ final class VoiceFx: NSObject, ExternalAudioProcessingDelegate {
           }
         }
         result(Int(voicefx_queued_ms(self.fx)))
-      case "queued":
-        result(Int(voicefx_queued_ms(self.fx)))
       case "level":
         // The loudest the microphone has been since last asked, 0 to 1 (GMFB-20: the microphone test, with no meter).
         os_unfair_lock_lock(self.peakLock)

@@ -85,14 +85,6 @@ final class LocalAi: NSObject {
           let said = await LocalAi.summarize(text, kind: kind, instructions: instructions, language: language)
           DispatchQueue.main.async { result(said) }
         }
-      case "topic":
-        let text = args["text"] as? String ?? ""
-        let earlier = args["earlier"] as? [String] ?? []
-        let language = args["language"] as? String
-        Task {
-          let said = await LocalAi.topic(text, earlier: earlier, language: language)
-          DispatchQueue.main.async { result(said) }
-        }
       default:
         result(FlutterMethodNotImplemented)
       }
@@ -203,31 +195,6 @@ final class LocalAi: NSObject {
       if out.count == 3 { break }
     }
     return out
-  }
-
-  /// What a part of a conversation (a line a text, each starting with who sent it) is about, in one to three words, as
-  /// the chat's map names it (lib/topics/chat_topics.dart): one of [earlier], the chat's topics so far, where it is back on
-  /// one. Nil where it can't say.
-  static func topic(_ text: String, earlier: [String], language: String? = nil) async -> String? {
-    #if canImport(FoundationModels)
-    if #available(macOS 26.0, iOS 26.0, *) {
-      guard status() == "available", !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-      let before = earlier.isEmpty ? "" : " Topics earlier in this chat: \(earlier.joined(separator: ", ")). If the messages are about one of them, answer with that topic exactly."
-      let session = LanguageModelSession(instructions: """
-        You name what a stretch of a group chat is about, like a short heading, in one to three words (for example \
-        "New game", "Sam's dog", "Money"), in \(outputLanguage(language)).\(before) Answer with the topic only, no \
-        punctuation.
-        """)
-      do {
-        let r = try await session.respond(to: "Messages:\n\(String(text.prefix(4000)))", options: GenerationOptions(temperature: 0.2))
-        let line = r.content.split(separator: "\n").first.map(String.init)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return await checked(line, language: language)
-      } catch {
-        return nil
-      }
-    }
-    #endif
-    return nil
   }
 
   static func outputLanguage(_ code: String?) -> String {

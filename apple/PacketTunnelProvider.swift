@@ -4,7 +4,7 @@ import WireGuardKit
 import os
 
 /// The built-in VPN's tunnel (lib/vpn): WireGuard to one of the official relays, run by WireGuardKit. The app hands
-/// the tunnel its wg-quick text in the configuration it saves (Runner/VpnChannel.swift, providerConfiguration
+/// the tunnel its wg-quick text in the configuration it saves (VpnChannel.swift, providerConfiguration
 /// "config"), so a start from Settings or after a restart finds it there too. The app asks it for what it has sent and
 /// taken with the message "stats", answered as JSON {"rx": bytes, "tx": bytes}.
 ///

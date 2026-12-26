@@ -10,7 +10,7 @@ import Flutter
 #endif
 
 /// The built-in VPN (lib/vpn/tunnel.dart) over the system's own VPN: one NETunnelProviderManager whose provider is
-/// this app's tunnel (UplinkVpn/PacketTunnelProvider.swift), WireGuard to an official relay.
+/// this app's tunnel (PacketTunnelProvider.swift), WireGuard to an official relay.
 ///
 /// The `ghost/vpn` channel:
 /// - `prepare` → bool: installs the VPN configuration (the system asks the person once); on the Mac it first turns on

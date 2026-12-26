@@ -12,6 +12,7 @@ The folders `lib`, `test`, `tool`, `native`, `packages` and `assets` each have a
 | [assets](../../assets/) and [shaders](../../shaders/) | Runtime files declared in [pubspec.yaml](../../pubspec.yaml) |
 | [packages](../../packages/) | Local Dart packages including Glacier, icons, crypto, routing, plugin APIs and voice |
 | [Notes](https://github.com/UplinkMessenger/notes) | Markdown editor, merge library, renderer, fonts and editor tests, pinned in the [app manifest](../../pubspec.yaml) |
+| [apple](../../apple/) | Swift that the Mac's app and the iPhone's share, in both Xcode projects |
 | [native](../../native/) including [bridges](https://github.com/UplinkMessenger/bridges) | Native libraries and network helpers, built by the scripts in [tool](../../tool/) |
 | [sidecar/whatsapp](../../sidecar/whatsapp/) | One page, at the source address that installed copies of the WhatsApp helper give. Keep it |
 | [services/relay](https://github.com/UplinkMessenger/relay) | Dart relay server, also used when hosting inside the app |

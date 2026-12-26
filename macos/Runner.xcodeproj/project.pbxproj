@@ -128,11 +128,11 @@
 		5907F1C02F2A0B0C000000A3 /* Spotify.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Spotify.swift; sourceTree = "<group>"; };
 		5907F1C02F2A0B0C000000A5 /* SpotifySound.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpotifySound.swift; sourceTree = "<group>"; };
 		5907F1C02F2A0B0C000000B5 /* ScreenSound.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenSound.swift; sourceTree = "<group>"; };
-		5907F1C02F2A0B0C000000B1 /* MusicSink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicSink.swift; sourceTree = "<group>"; };
-		47D364DC2F0A0B0C0000CA9F /* LiveCaptions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveCaptions.swift; sourceTree = "<group>"; };
-		47D364DC2F0A0B0C00005C1F /* Scribe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Scribe.swift; sourceTree = "<group>"; };
-		47D364DC2F0A0B0C0000A1F1 /* LocalAi.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalAi.swift; sourceTree = "<group>"; };
-		47D364DC2F0A0B0C0000C0DF /* CallRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallRecorder.swift; sourceTree = "<group>"; };
+		5907F1C02F2A0B0C000000B1 /* MusicSink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MusicSink.swift; path = ../../apple/MusicSink.swift; sourceTree = "<group>"; };
+		47D364DC2F0A0B0C0000CA9F /* LiveCaptions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiveCaptions.swift; path = ../../apple/LiveCaptions.swift; sourceTree = "<group>"; };
+		47D364DC2F0A0B0C00005C1F /* Scribe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Scribe.swift; path = ../../apple/Scribe.swift; sourceTree = "<group>"; };
+		47D364DC2F0A0B0C0000A1F1 /* LocalAi.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LocalAi.swift; path = ../../apple/LocalAi.swift; sourceTree = "<group>"; };
+		47D364DC2F0A0B0C0000C0DF /* CallRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CallRecorder.swift; path = ../../apple/CallRecorder.swift; sourceTree = "<group>"; };
 		47D364DC2F0A0B0C0000CE1B /* KeychainItems.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainItems.swift; sourceTree = "<group>"; };
 		47D364DC2F0A0B0C0000C0E1 /* CallVideo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallVideo.swift; sourceTree = "<group>"; };
 		5D0E1C7A2F0B11AA000000B1 /* Sounds.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sounds.swift; sourceTree = "<group>"; };
@@ -144,9 +144,9 @@
 		9752FC545BDA37809A61C5CD /* Pods-RunnerTests.profile.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-RunnerTests.profile.xcconfig"; path = "Target Support Files/Pods-RunnerTests/Pods-RunnerTests.profile.xcconfig"; sourceTree = "<group>"; };
 		AA8BC862173F38DE23BB79D4 /* Pods-Runner.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner.debug.xcconfig"; path = "Target Support Files/Pods-Runner/Pods-Runner.debug.xcconfig"; sourceTree = "<group>"; };
 		E6150787EC84A3B252D46CAE /* Pods-Runner.profile.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner.profile.xcconfig"; path = "Target Support Files/Pods-Runner/Pods-Runner.profile.xcconfig"; sourceTree = "<group>"; };
-		5A1EAC000000000000000001 /* VpnChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VpnChannel.swift; sourceTree = "<group>"; };
+		5A1EAC000000000000000001 /* VpnChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = VpnChannel.swift; path = ../../apple/VpnChannel.swift; sourceTree = "<group>"; };
 		5A1E51612E0A000000000001 /* SignInPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignInPage.swift; sourceTree = "<group>"; };
-		5A1EAC000000000000000003 /* PacketTunnelProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PacketTunnelProvider.swift; sourceTree = "<group>"; };
+		5A1EAC000000000000000003 /* PacketTunnelProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PacketTunnelProvider.swift; path = ../../apple/PacketTunnelProvider.swift; sourceTree = "<group>"; };
 		5A1EAC000000000000000007 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		5A1EAC000000000000000008 /* UplinkVpn.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = UplinkVpn.entitlements; sourceTree = "<group>"; };
 		5A1EAC000000000000000009 /* UplinkVpn.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = UplinkVpn.xcconfig; sourceTree = "<group>"; };

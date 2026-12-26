@@ -55,6 +55,7 @@ The plan asks the five that decide its course. These are smaller, and nothing wa
 | **Groups of spaces.** Kept and synced, with no way to them | 155 of screens | [6](06-screens.md) |
 | **The workspace's Activity page.** No way in | 90 | [6](06-screens.md) |
 | **The live chat card for many circles at once** | 130 | [6](06-screens.md) |
+| **The Mac's VPN for the whole computer.** Built, and off until Apple's signing for it is set up | 708 | [2](02-network.md) |
 | **Stardust's move from version 1**, in the app and the relay. Does anyone still need it? | 718 | [3](03-spaces.md), [6](06-screens.md) |
 | **Half a stage of public relays** that nothing starts | 290 | [3](03-spaces.md) |
 | **`claude_fix.dart`**, which works on Uplink's own source. A plugin, a tool, or nothing? | 858 | [3](03-spaces.md) |

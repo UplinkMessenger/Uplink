@@ -1,7 +1,7 @@
 #!/bin/sh
 # How much memory the loops that read a file piece by piece hold while they run: an update's check
 # (UpdatesChannel.downloadRefused, 200 MB) and a call's recording put
-# together (CallRecorder.muxed, two voices of ten minutes). The functions are taken as they stand in macos/Runner, and
+# together (CallRecorder.muxed, two voices of ten minutes). The functions are taken as they stand in the app, and
 # each runs in a process of its own, on a queue as the app runs it; no app is built. Prints the largest rise of the
 # process's footprint, and stops where an answer is wrong.
 #
@@ -12,7 +12,7 @@ out=${1:-$(mktemp -d)}
 mkdir -p "$out"
 
 # A function of the class it is in, as written, from its first line to the brace that closes it.
-taken() { awk -v first="static func $2(" 'index($0, first) { on = 1 } on { sub(/^  private /, "  "); print } on && $0 == "  }" { exit }' "$here/macos/Runner/$1.swift"; }
+taken() { awk -v first="static func $2(" 'index($0, first) { on = 1 } on { sub(/^  private /, "  "); print } on && $0 == "  }" { exit }' "$here/$1.swift"; }
 
 {
   cat <<'SWIFT'
@@ -64,8 +64,8 @@ enum Taken {
   static let rate = 48000
 
 SWIFT
-  taken UpdatesChannel downloadRefused
-  taken CallRecorder muxed
+  taken macos/Runner/UpdatesChannel downloadRefused
+  taken apple/CallRecorder muxed
   cat <<'SWIFT'
 }
 

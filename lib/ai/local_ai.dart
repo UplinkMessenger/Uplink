@@ -22,7 +22,7 @@ typedef AiLine = ({bool mine, String who, String text, int at});
 ///
 /// - On an Android phone, replies by ML Kit's Smart Reply (android/.../SmartReplies.kt: a few megabytes inside the
 ///   app, on every phone, English only) and summaries by Gemini Nano where the phone has it (Summaries.kt).
-/// - On a Mac or an iPhone, both by Apple Intelligence's own model (macos/Runner/LocalAi.swift, macOS and iOS 26 on,
+/// - On a Mac or an iPhone, both by Apple Intelligence's own model (apple/LocalAi.swift, macOS and iOS 26 on,
 ///   where Apple Intelligence is on).
 /// - Without an available provider: [replies] and [summarize] answer null and
 ///   lib/plugins/replies.dart keeps to its own replies, worked out from the words.

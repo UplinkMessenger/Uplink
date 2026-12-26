@@ -13,7 +13,7 @@ import 'package:integration_test/integration_test.dart';
 
 /// A recording with video made by the app itself, on a Mac or on Windows, from a real connection (GMFB-42: "Stays In progress until a Mac
 /// has recorded a real call"): a browser sends this app a voice, a camera and a second picture standing in for a
-/// shared screen over WebRTC, and the recorder's native half (macos/Runner/CallRecorder.swift and CallVideo.swift, or
+/// shared screen over WebRTC, and the recorder's native half (apple/CallRecorder.swift and macos/Runner/CallVideo.swift, or
 /// windows/runner/call_recorder.cpp and call_video.cpp) is
 /// told what lib/voice/recorder.dart tells it in a call: the voice tapped, the picture begun, laid out three ways
 /// (a grid, a screen large, a grid of three), ended and put into the MP4 after the voices.

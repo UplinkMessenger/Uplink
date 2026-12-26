@@ -86,8 +86,8 @@ final class DeskChannels: NSObject, FlutterStreamHandler, NetServiceBrowserDeleg
         DeskSecurityKey.make(args) { result($0) }
       case "lockKeyAsk":
         DeskSecurityKey.ask(args) { result($0) }
-      // What the message field has on a Mac that the phone has from Android: pictures to choose, the Mac's own
-      // emoji, and a voice message to record and to play (DeskSound.swift).
+      // What the message field has on a Mac that the phone has from Android: pictures to choose, and a voice
+      // message to record and to play (DeskSound.swift).
       case "pickPictures":
         result(DeskChannels.pickPictures(most: args["most"] as? Int ?? 5))
       case "pasteImage":
@@ -102,10 +102,6 @@ final class DeskChannels: NSObject, FlutterStreamHandler, NetServiceBrowserDeleg
         result(nil)
       case "copyImage":
         result(DeskChannels.copyImage(path: args["path"] as? String ?? ""))
-      case "emoji":
-        // The Mac's own "Emoji & Symbols": what is chosen there is typed into the field the cursor is in.
-        NSApp.orderFrontCharacterPalette(nil)
-        result(nil)
       case "voiceStart":
         DeskSound.shared.start(most: args["bytes"] as? Int ?? 0) { result($0) }
       case "voiceLevel":
