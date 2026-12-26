@@ -131,6 +131,8 @@ void main() {
       _ => null,
     };
     Voice.instance.testApp = app;
+    Scheduled.instance.start(app);
+    Snoozed.instance.start(app);
     Voice.instance.clearRead();
     room = VoiceChannel(seed: 'd8' * 32, name: 'Studio', kind: SpaceKind.voice);
   });
@@ -323,8 +325,8 @@ void main() {
   testWidgets('Upcoming settings offer scheduled conversations without exposing their message text', (t) async {
     Voice.instance.own = [room];
     final time = now.add(const Duration(minutes: 25));
-    Scheduled.instance.add((kind: 'text', target: '1', who: 'Kai'), 'Private one', time);
-    Scheduled.instance.add((kind: 'space', target: room.seed, who: 'Studio'), 'Private two', time);
+    await Scheduled.instance.add((kind: 'text', target: '1', who: 'Kai'), 'Private one', time);
+    await Scheduled.instance.add((kind: 'space', target: room.seed, who: 'Studio'), 'Private two', time);
     await open(t, '[["upcoming",0,0,12,6]]');
     await tap(t, by('edit'));
     await options(t, 'upcoming');
@@ -510,7 +512,7 @@ void main() {
       ]);
     Voice.instance.putHangout(HangoutRoom(channel: room, route: FakeRoute(FakeHub(), 'me'), name: 'Me', store: store));
     final chat = Snoozed.space(room.room);
-    Snoozed.instance.snoozeMessage(chat, 'deleted', now.add(const Duration(hours: 3)), words: 'Expired message');
+    await Snoozed.instance.snoozeMessage(chat, 'deleted', now.add(const Duration(hours: 3)), words: 'Expired message');
     await open(t, '[["followUps",0,0,12,6]]', shell: true);
     expect(inside('followUps', 'Expired message'), findsNothing);
     await tap(t, inside('followUps', 'Open thread'));

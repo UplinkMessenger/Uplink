@@ -7,6 +7,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../../app_core.dart';
 import '../../art/app_icon.dart';
 import '../../kit/graphite.dart';
 import '../../kit/semantic_colors.dart';
@@ -22,7 +23,7 @@ const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 
 /// When a scheduled message goes, said as a person would: "Today, 6:00 PM", "Tomorrow, 9:00 AM", "Monday, 9:00 AM"
 /// within the week, else "Nov 30, 9:00 AM".
 String scheduleWhen(DateTime d, [DateTime? now]) {
-  now ??= Scheduled.now();
+  now ??= AppCore.clock();
   final today = DateTime(now.year, now.month, now.day);
   final ahead = DateTime(d.year, d.month, d.day).difference(today).inDays;
   final day = switch (ahead) {
@@ -36,7 +37,7 @@ String scheduleWhen(DateTime d, [DateTime? now]) {
 
 /// The times offered first: in an hour, this evening at 6 (before 5), tomorrow at 9, and Monday at 9 (from Friday on).
 List<(String, DateTime)> scheduleSuggestions([DateTime? now]) {
-  now ??= Scheduled.now();
+  now ??= AppCore.clock();
   final hour = DateTime(now.year, now.month, now.day, now.hour, now.minute).add(const Duration(hours: 1));
   final evening = DateTime(now.year, now.month, now.day, 18);
   final tomorrow = DateTime(now.year, now.month, now.day + 1, 9);
@@ -61,15 +62,16 @@ Future<void> openSendMenu(BuildContext context, {required ScheduleTarget? to, re
     for (final (label, at) in scheduleSuggestions()) Choice(label, Lucide.clock, () => _schedule(context, to, words, at, onScheduled), hint: scheduleWhen(at)),
     Choice('Pick a time…', LucideMore.calendarClock, () async {
       final at = await pickScheduleTime(context);
-      if (at != null && context.mounted) _schedule(context, to, words, at, onScheduled);
+      if (at != null && context.mounted) await _schedule(context, to, words, at, onScheduled);
     }),
   ]);
 }
 
-void _schedule(BuildContext context, ScheduleTarget to, String words, DateTime at, VoidCallback onScheduled) {
-  Scheduled.instance.add(to, words, at);
+Future<void> _schedule(BuildContext context, ScheduleTarget to, String words, DateTime at, VoidCallback onScheduled) async {
+  await Scheduled.instance.add(to, words, at);
+  if (!context.mounted) return;
   onScheduled();
-  if (context.mounted) toast(context, 'Scheduled for ${scheduleWhen(at)}');
+  toast(context, 'Scheduled for ${scheduleWhen(at)}');
 }
 
 /// A day and a time of one's own: the page's answer, or null where it was left.
@@ -88,7 +90,7 @@ class ScheduleTimePage extends StatefulWidget {
 }
 
 class _ScheduleTimePageState extends State<ScheduleTimePage> {
-  late DateTime _now = Scheduled.now();
+  late DateTime _now = AppCore.clock();
   late DateTime _at = widget.from ?? DateTime(_now.year, _now.month, _now.day, _now.hour + 1);
 
   /// The time chosen so far, moved to [day].
@@ -101,7 +103,7 @@ class _ScheduleTimePageState extends State<ScheduleTimePage> {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    _now = Scheduled.now();
+    _now = AppCore.clock();
     final today = DateTime(_now.year, _now.month, _now.day);
     Widget chip(String label, bool on, VoidCallback onPressed, {Key? key}) => GlacierPressable(
           key: key,
@@ -191,7 +193,7 @@ Future<void> showScheduledMessage(BuildContext context, ScheduledMessage message
         Choice('Change the time', Lucide.clock, () async {
           final at = await pickScheduleTime(context, from: message.when);
           if (at == null) return;
-          if (!Scheduled.instance.reschedule(message, at) && context.mounted) {
+          if (!await Scheduled.instance.reschedule(message, at) && context.mounted) {
             toast(context, 'That message is already sending or no longer scheduled.');
           }
         }),

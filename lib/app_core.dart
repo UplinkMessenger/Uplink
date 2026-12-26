@@ -8,6 +8,8 @@ import 'package:uplink_core/uplink_core.dart';
 import 'package:uplink_crypto/packet.dart';
 
 import 'app_state.dart';
+import 'chat/scheduled.dart';
+import 'chat/snooze.dart';
 import 'circles/circles.dart' show CirclesHost;
 import 'desktop/window_size.dart' show isUnderTest;
 import 'friends/buddies.dart';
@@ -32,10 +34,13 @@ class AppCore with LinkHost, BoardHost, HomesHost, OwnRoomHost, RelaysHost, Fall
 
   static final _of = Expando<AppCore>();
 
+  /// What time it is: a test puts its own clock here.
+  static DateTime Function() clock = DateTime.now;
+
   /// The device's core, which keeps the rail, the relays and the moves with [app]'s choices. It is the one with the
   /// conversations, where there are any.
   static AppCore of(AppState app) {
-    if (_of[app] case final has?) return has;
+    if (_of[app] case final has? when !has._ended) return has;
     final chats = UsernameChats.app?.seat, core = _of[app] = chats == null || chats._hasRail ? AppCore() : chats;
     void Function(String) keep(String name) => (value) => app.set(name, value);
     // No test reaches a relay.
@@ -69,7 +74,7 @@ class AppCore with LinkHost, BoardHost, HomesHost, OwnRoomHost, RelaysHost, Fall
 
   /// The core itself, which each part of the app adds what it keeps to.
   @override
-  late final running = Core(this, now: _now ?? DateTime.now, timer: _timer ?? _timersOf(Zone.current));
+  late final running = Core(this, now: _now ?? () => clock(), timer: _timer ?? _timersOf(Zone.current));
   final DateTime Function()? _now;
   final Timer Function(Duration, void Function())? _timer;
 
@@ -77,7 +82,15 @@ class AppCore with LinkHost, BoardHost, HomesHost, OwnRoomHost, RelaysHost, Fall
   static Timer Function(Duration, void Function()) _timersOf(Zone zone) => (after, then) => zone.run(() => Timer(after, then));
   String _me = '';
 
-  bool _hasRail = false;
+  /// For a test: it ends as with the app, whose choices are begun with anew by the next.
+  Future<void> end() {
+    _ended = true;
+    return running.end();
+  }
+
+  bool _ended = false;
+
+  bool _hasRail = false, _hasLater = false;
 
   /// Keeps the rail with [app]'s choices.
   void keepRail(AppState app) {
@@ -94,6 +107,25 @@ class AppCore with LinkHost, BoardHost, HomesHost, OwnRoomHost, RelaysHost, Fall
       ),
     );
   }
+
+  /// Keeps what waits for its time with [app]'s choices: [Scheduled], and [Snoozed].
+  void keepLater(AppState app) {
+    if (_hasLater) return;
+    _hasLater = true;
+    running.add(
+      CorePart(
+        kept: {for (final name in const [Scheduled.storeKey, Snoozed.storeKey]) name: app.choice(name, '')},
+        keep: app.keep,
+        begin: (core) => core.laterBegin().ignore(),
+      ),
+    );
+  }
+
+  @override
+  void plannedDue(ScheduledMessage message) => Scheduled.instance.send(message);
+  @override
+  void snoozeOver({required String chat, String? id, required String title, required String words}) =>
+      id == null ? Snoozed.woke(chat, title) : Snoozed.wokeMessage(chat, id, title, words);
 
   /// Whether it speaks to the account's other devices.
   bool get started => _started;

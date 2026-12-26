@@ -5,13 +5,14 @@ library;
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' show ChatKind, withRows;
 
 import '../ai/qwen.dart';
 import '../ai/summary_pacer.dart';
 import '../app/app_seen.dart';
 import '../app_state.dart';
 import '../claude/claude_network.dart' show ClaudeNetwork;
-import '../chat/edits.dart';
+import '../chat/open_chat.dart';
 import '../friends/buddies.dart' show Buddies;
 import '../inbox/inbox.dart';
 import '../inbox/merged_chats.dart';
@@ -20,10 +21,8 @@ import '../inbox/threads.dart';
 import '../inbox/workspaces.dart';
 import '../perf/profile.dart';
 import '../platform_info.dart';
-import '../chat/reactions.dart';
 import '../sms.dart';
 import '../chat/snooze.dart';
-import '../stardust/tips.dart' show foldTips;
 import '../ai/summaries.dart';
 import '../ui/chat/chat_rail.dart' show ChatRail, RailMark;
 import '../voice/channels.dart' show Voice;
@@ -323,14 +322,15 @@ class ChatMapWarmup {
         final page = await Sms.instance.messages(c.id, limit: _phone ? Summaries.most : 120);
         if (!allowed()) return;
         _readTexts[c.id] = stamp;
-        var messages = foldCorrections(page).messages;
-        if (app.foldReactions) {
-          if (c.people.isNotEmpty && c.people.every((p) => p.address.startsWith('@'))) messages = foldTips(messages).messages;
-          messages = foldReactions(messages).messages;
-        }
+        final byKey = {for (final m in page) m.key: m};
+        final shown = withRows(
+          kind: c.people.isNotEmpty && c.people.every((p) => p.address.startsWith('@')) ? ChatKind.friend : ChatKind.texts,
+          folds: app.foldReactions,
+          said: [for (final m in page.reversed) OpenChat.said(m, flat: false)],
+        );
         String sender(Message m) => c.people.where((p) => p.address == m.address).firstOrNull?.label ??
             (c.people.length == 1 ? c.people.first.label : m.address);
-        _prepare(key, [for (final m in messages) ChatMapData.text(m, sender(m))], allowed);
+        _prepare(key, [for (final key in shown) if (byKey[key] case final m?) ChatMapData.text(m, sender(m))], allowed);
       };
     }
     unawaited(_drain());

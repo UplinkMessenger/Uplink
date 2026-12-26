@@ -50,6 +50,7 @@ import 'package:ghost_messaging/plugins/ui.dart' show BrandFace, FilterButton, P
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/ai/qwen.dart';
 import 'package:ghost_messaging/ai/summaries.dart';
+import 'package:ghost_messaging/chat/snooze.dart';
 import 'package:ghost_messaging/chat/stickers.dart';
 import 'package:ghost_messaging/ui/look/background_picker.dart';
 import 'package:ghost_messaging/ui/chat/chat_settings.dart';
@@ -611,6 +612,8 @@ void main() {
     tester.view.padding = const FakeViewPadding(top: 48, bottom: 32);
     addTearDown(tester.view.reset);
     _answerChannel();
+    Snoozed.instance.start(AppState());
+    addTearDown(Snoozed.instance.reset);
     final sheet = (await tester.runAsync(() => loadTokenSheet(more: const ['assets/css/ink.css', 'assets/css/app.css'])))!;
     installSettingsStyles(sheet);
     for (final dark in [false, true]) {

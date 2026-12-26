@@ -16,6 +16,7 @@ import '../standalone/friend_directory.dart';
 import '../voice/voice.dart' show VoiceChannel;
 import '../friends/friends.dart';
 import '../sms.dart';
+import '../chat/sending.dart';
 import 'chat_links.dart';
 import 'inbox.dart';
 
@@ -54,13 +55,7 @@ class MergedChats extends InboxNetwork {
 
   /// Sends [words] to [address]'s conversation: to a friend over the internet, as their own page does, else as a text.
   /// Replaced in a test.
-  static Future<void> Function(String address, String words) sendWords = (address, words) async {
-    if (isFriend(address) && await Friends.instance.sendText(address, words)) return;
-    // Usernames have no carrier destination. Never hand unsealed words
-    // to the phone when the Uplink route fails or the friendship ends.
-    if (FriendDirectory.isUsername(address)) throw StateError('This Uplink friend cannot be reached');
-    await Sms.instance.send([address], words);
-  };
+  static Future<void> Function(String address, String words) sendWords = (address, words) => sendTo(core.Asks.together, [address], words, friend: isFriend(address));
 
   static const networkId = 'linked';
 

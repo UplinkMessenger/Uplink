@@ -1,11 +1,11 @@
 // Messages set to go later (lib/chat/scheduled.dart): picking a time, changing it, sending now and trying again.
 // However often it is asked for, a message is sent once, and a refused one is kept.
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/chat/scheduled.dart';
 import 'package:ghost_messaging/friends/friends.dart';
@@ -44,15 +44,17 @@ void main() {
   final confirm = find.byKey(const ValueKey('schedule-confirm'));
   late bool accepted;
   late int cleared;
+  late AppState app;
   setUp(() {
     ListPhone([]).install();
     final old = Scheduled.sender;
-    final clock = Scheduled.now;
-    Scheduled.now = () => now;
+    AppCore.clock = () => now;
     accepted = true;
     cleared = 0;
     sent.clear();
     service.reset();
+    app = AppState();
+    service.start(app);
     Scheduled.sender = (m) async {
       sent.add(m.text);
       return accepted;
@@ -60,7 +62,7 @@ void main() {
     addTearDown(() {
       service.reset();
       Scheduled.sender = old;
-      Scheduled.now = clock;
+      AppCore.clock = DateTime.now;
     });
   });
   Future<void> open(WidgetTester t, {ScheduleTarget? target = to, String text = ' New plans '}) async {
@@ -81,7 +83,7 @@ void main() {
           ),
         ),
       ),
-      AppState(),
+      app,
       size: const Size(580, 1050),
     );
   }
@@ -130,21 +132,21 @@ void main() {
 
   for (final outcome in ['reschedule', 'cancelled', 'delivered', 'in progress']) {
     testWidgets('Changing a scheduled message respects its delivery state ($outcome)', (t) async {
-      final entry = service.add(to, 'Plans', now.add(const Duration(hours: 1)));
+      final entry = await service.add(to, 'Plans', now.add(const Duration(hours: 1)));
       await open(t);
-      await tap(t, find.byKey(ValueKey('scheduled-${entry.id}')));
+      await tap(t, find.byKey(ValueKey('scheduled-$entry')));
       await tap(t, find.text('Change the time'));
       await tap(t, find.byKey(const ValueKey('schedule-day-2')));
       final gate = Completer<bool>();
       Future<bool>? pending;
-      if (outcome == 'cancelled') service.cancel(entry.id);
-      if (outcome == 'delivered') expect(await service.sendNow(entry.id), isTrue);
+      if (outcome == 'cancelled') await service.cancel(entry);
+      if (outcome == 'delivered') expect(await service.sendNow(entry), isTrue);
       if (outcome == 'in progress') {
         Scheduled.sender = (m) async {
           sent.add(m.text);
           return gate.future;
         };
-        pending = service.sendNow(entry.id);
+        pending = service.sendNow(entry);
         await t.pump();
       }
       await tap(t, confirm);
@@ -156,8 +158,7 @@ void main() {
       if (outcome == 'reschedule') {
         final update = service.all.single;
         expect(update.when, DateTime(2026, 12, 12, 15));
-        expect(update.target, entry.target);
-        expect(update.text, entry.text);
+        expect((update.target, update.text), (to.target, 'Plans'));
       } else {
         expect(service.all, isEmpty);
       }
@@ -168,13 +169,13 @@ void main() {
 
   testWidgets('Send now reports a refused delivery and keeps the message for retry', (t) async {
     accepted = false;
-    final entry = service.add(to, 'Plans', now.add(const Duration(days: 1)));
+    final entry = await service.add(to, 'Plans', now.add(const Duration(days: 1)));
     await open(t);
-    await t.longPress(find.byKey(ValueKey('scheduled-${entry.id}')));
+    await t.longPress(find.byKey(ValueKey('scheduled-$entry')));
     await settle(t);
     await tap(t, find.text('Send now'));
     expect(sent, ['Plans']);
-    expect(service.all.single.tries, 1);
+    expect(service.all.single.problem, isNotNull);
     expect(find.textContaining("Couldn't send it just now"), findsOneWidget);
     await close(t);
   });
@@ -185,11 +186,9 @@ void main() {
       sent.add(m.text);
       return gate.future;
     };
-    final entry = service.add(to, 'Only once', now);
-    final pass = service.sendDue();
-    final manual = service.sendNow(entry.id);
+    final entry = await service.add(to, 'Only once', now);
+    final manual = service.sendNow(entry);
     gate.complete(true);
-    await pass;
     expect(await manual, isTrue);
     expect(sent, ['Only once']);
     expect(service.all, isEmpty);
@@ -201,12 +200,12 @@ void main() {
       sent.add(m.text);
       return gate.future;
     };
-    service.add(to, 'First', now.subtract(const Duration(minutes: 1)));
-    final later = service.add(to, 'Cancelled', now);
-    final pass = service.sendDue();
-    service.cancel(later.id);
+    unawaited(service.add(to, 'First', now.subtract(const Duration(minutes: 1))));
+    final later = await service.add(to, 'Cancelled', now);
+    await service.cancel(later);
     gate.complete(true);
-    await pass;
+    await AppCore.of(app).running.settled;
+    await pumpEventQueue();
     expect(sent, ['First']);
     expect(service.all, isEmpty);
   });
@@ -220,29 +219,24 @@ void main() {
           sent.add(m.text);
           return m.text == 'Old profile' ? oldAttempt.future : nextAttempt.future;
         };
-        final firstApp = AppState();
-        service.start(firstApp);
-        final first = service.add(to, 'Old profile', now.add(const Duration(hours: 1)));
-        final old = service.sendNow(first.id);
+        final first = await service.add(to, 'Old profile', now.add(const Duration(hours: 1)));
+        final kept = app.choice(Scheduled.storeKey, '').replaceFirst('Old profile', 'New profile');
+        final old = service.sendNow(first);
+        await pumpEventQueue();
         expect(sent, ['Old profile']);
         if (reset) service.reset();
-        final replacement = AppState()
-          ..set(
-            Scheduled.storeKey,
-            jsonEncode([
-              {...first.toJson(), 'x': 'New profile'},
-            ]),
-          );
+        final replacement = AppState()..set(Scheduled.storeKey, kept);
         service.start(replacement);
-        final next = service.sendNow(first.id);
+        final next = service.sendNow(first);
+        await pumpEventQueue();
         expect(sent, ['Old profile', 'New profile']);
         oldAttempt.complete(oldSent);
         expect(await old, oldSent);
         final pending = service.all.single;
         expect(pending.text, 'New profile');
-        expect(pending.tries, 0);
+        expect(pending.problem, isNull);
         expect(replacement.choice(Scheduled.storeKey, ''), contains('New profile'));
-        final same = service.sendNow(first.id);
+        final same = service.sendNow(first);
         nextAttempt.complete(true);
         expect(await next, isTrue);
         expect(await same, isTrue);
@@ -258,14 +252,12 @@ void main() {
       sent.add(m.text);
       return gate.future;
     };
-    final app = AppState();
+    final first = await service.add(to, 'Waiting', now);
+    await pumpEventQueue();
+    expect(sent, ['Waiting']);
     service.start(app);
-    final first = service.add(to, 'Waiting', now);
-    final pass = service.sendDue();
-    service.start(app);
-    final manual = service.sendNow(first.id);
+    final manual = service.sendNow(first);
     gate.complete(true);
-    await pass;
     expect(await manual, isTrue);
     expect(sent, ['Waiting']);
     expect(service.all, isEmpty);
@@ -280,10 +272,10 @@ void main() {
       net.dispose();
     });
     Scheduled.sender = sendScheduled;
-    final entry = service.add((kind: 'inbox', target: 'telegram:work', who: 'Office'), 'Plans', now);
-    expect(await service.sendNow(entry.id), isFalse);
+    final entry = await service.add((kind: 'inbox', target: 'telegram:work', who: 'Office'), 'Plans', now);
+    expect(await service.sendNow(entry), isFalse);
     expect(net.sent, [('work', 'Plans')]);
-    expect(service.all.single.tries, 1);
+    expect(service.all.single.problem, isNotNull);
   });
 
   test('A failed scheduled username message stays pending without a phone fallback', () async {
@@ -299,10 +291,10 @@ void main() {
       },
     );
     Scheduled.sender = sendScheduled;
-    final entry = service.add((kind: 'text', target: '@maya', who: 'Maya'), 'Plans', now);
-    expect(await service.sendNow(entry.id), isFalse);
+    final entry = await service.add((kind: 'text', target: '@maya', who: 'Maya'), 'Plans', now);
+    expect(await service.sendNow(entry), isFalse);
     expect(friends.requested, ['@maya']);
     expect(attempted, isEmpty);
-    expect(service.all.single.tries, 1);
+    expect(service.all.single.problem, isNotNull);
   });
 }

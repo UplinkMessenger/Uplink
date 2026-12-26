@@ -63,10 +63,7 @@ Future<void> startOwnFriends(AppState app) {
   Account.instance.start(AppMeStore(app));
   // A start over with new keys made here and not finished (lib/account/recovery.dart): gone on with.
   unawaited(Recovery.instance.start());
-  // Messages scheduled from Send (lib/chat/scheduled.dart): sent as their times come, and any that came while closed.
-  Scheduled.instance.start(app);
-  // Conversations snoozed from Messages (lib/chat/snooze.dart): back at the top as their times come, with a notification.
-  startSnoozed(app);
+  startLater(app);
   return Future.wait<void>([rooms, _hearBuddies()]);
 }
 
@@ -174,10 +171,7 @@ Future<void> startPeople(AppState app) {
   Account.instance.start(AppMeStore(app));
   // A start over with new keys made here and not finished (lib/account/recovery.dart): gone on with.
   unawaited(Recovery.instance.start());
-  // Messages scheduled from Send (lib/chat/scheduled.dart): sent as their times come, and any that came while closed.
-  Scheduled.instance.start(app);
-  // Conversations snoozed from Messages (lib/chat/snooze.dart): back at the top as their times come, with a notification.
-  startSnoozed(app);
+  startLater(app);
   // Friends by username (lib/friends/buddies.dart): heard over the hub, so it is dialled while any are kept, and from
   // the moment there is a username of your own, so a first friend request reaches you.
   return Future.wait<void>([rooms, _hearBuddies()]);
@@ -204,6 +198,13 @@ void _checkRelay() {
 }
 
 void _namesSeen() => Net.instance.direct.value++;
+
+/// Messages scheduled from Send (lib/chat/scheduled.dart) go as their times come, and any that came while closed; and
+/// conversations snoozed from Messages are back at the top ([startSnoozed]).
+void startLater(AppState app) {
+  Scheduled.instance.start(app);
+  startSnoozed(app);
+}
 
 /// Snoozes (lib/chat/snooze.dart), each said when it ends: a notification on the phone that opens the app; on a computer,
 /// which has none of its own, in the app while it is open (GMFB-36).

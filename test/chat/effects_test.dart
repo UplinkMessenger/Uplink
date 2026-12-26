@@ -5,19 +5,26 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/chat/effects.dart';
 import 'package:ghost_messaging/chat/reactions.dart';
 import 'package:ghost_messaging/sms.dart';
+import 'package:uplink_core/uplink_core.dart' show reactionText;
 
-Message _m(String body, {bool picture = false}) => Message(
-      id: 1,
+import '../support/open_chat.dart';
+
+String _reacts(String emoji, Message to, {bool removed = false}) => reactionText(emoji: emoji, to: to.body, video: false, removed: removed);
+
+Message _m(String body, {bool picture = false, int id = 1}) => Message(
+      id: id,
       kind: picture ? 'mms' : 'sms',
       address: '+15550001111',
       body: body,
-      date: DateTime(2026, 11, 13),
+      date: DateTime(2026, 11, 13, 12, id),
       outgoing: false,
       state: 'received',
       attachments: picture ? const [Attachment(id: 1, type: 'image/jpeg')] : const [],
     );
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   test('a reaction is a screen effect only when its emoji is one of the effects\' own', () {
     // Every effect has one, each its own, and none is a reaction offered on a long press.
     expect(effectReactionEmoji.keys.toSet(), ScreenEffect.values.toSet());
@@ -25,18 +32,9 @@ void main() {
     for (final emoji in effectReactionEmoji.values) {
       expect(reactionChoices.contains(emoji), isFalse, reason: '$emoji is a plain reaction too');
     }
-    expect(effectForReaction('🎈'), ScreenEffect.balloons);
-    expect(effectForReaction('❄️'), ScreenEffect.snow);
-    expect(effectForReaction('❄'), ScreenEffect.snow, reason: 'with or without its colour mark');
-    for (final plain in reactionChoices) {
-      expect(effectForReaction(plain), isNull, reason: '$plain stays a plain reaction');
-    }
-    // It goes as any reaction does, and is read back as one, on the message it names.
-    final text = reactionText('🎈', _m('See you at 7'));
-    expect(text, 'Reacted 🎈 to “See you at 7”');
-    final read = parseReaction(text)!;
-    expect(read.emoji, '🎈');
-    expect(effectForReaction(read.emoji), ScreenEffect.balloons);
+    expect((effectReactionEmoji[ScreenEffect.balloons], effectReactionEmoji[ScreenEffect.snow]), ('🎈', '❄️'));
+    // It goes as any reaction does.
+    expect(_reacts('🎈', _m('See you at 7')), 'Reacted 🎈 to “See you at 7”');
   });
 
   test('effectFor: phrases anywhere, key emoji only alone', () {
@@ -79,23 +77,20 @@ void main() {
     expect(emojiOnly('123'), 0);
   });
 
-  test('reactionText is read back as the same reaction on the same message', () {
+  test('reactionText is read back as the same reaction on the same message', () async {
     for (final emoji in reactionChoices) {
       for (final body in ['See you at 7', 'Two lines\nof text', 'x' * 300]) {
         final target = _m(body);
         for (final removed in [false, true]) {
-          final r = parseReaction(reactionText(emoji, target, removed: removed));
-          expect(r, isNotNull, reason: '$emoji $removed ${body.length}');
-          expect(r!.emoji, emoji);
-          expect(r.removed, removed);
-          expect(quoteMatches(r.quote!, body), isTrue);
+          final row = (await drawn([_m(_reacts(emoji, target, removed: removed), id: 2), target])).single;
+          expect(row.look.reactions.map((r) => r.emoji), [if (!removed) emoji], reason: '$emoji $removed ${body.length}');
         }
       }
     }
-    expect(reactionText('❤️', _m('See you at 7')), 'Loved “See you at 7”');
-    expect(reactionText('🔥', _m('See you at 7')), 'Reacted 🔥 to “See you at 7”');
-    expect(reactionText('❤️', _m('See you at 7'), removed: true), 'Removed a heart from “See you at 7”');
-    expect(parseReaction(reactionText('👍', _m('', picture: true)))!.media, isTrue);
+    expect(_reacts('❤️', _m('See you at 7')), 'Loved “See you at 7”');
+    expect(_reacts('🔥', _m('See you at 7')), 'Reacted 🔥 to “See you at 7”');
+    expect(_reacts('❤️', _m('See you at 7'), removed: true), 'Removed a heart from “See you at 7”');
+    expect(reactionSnippet(_reacts('👍', _m('', picture: true))), 'Reacted 👍 to a picture');
   });
 
   test('an iPhone\'s "(sent with …)" names the effect and is taken off the words', () {

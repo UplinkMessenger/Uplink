@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart';
 
-import '../chat/reactions.dart' show isEmojiRun;
+import 'package:uplink_core/uplink_core.dart' show onlyEmoji;
 
 /// Reactions to messages in a space's or a circle's chat: who put which emoji on which message, as the room said it.
 ///
@@ -41,7 +41,7 @@ class SpaceReactions {
   /// Takes [person]'s word that [emoji] is [on] [message] at [at], with their [seal] where it came signed; true where it
   /// changed anything.
   bool take(String message, String person, String emoji, {required bool on, required int at, String? seal}) {
-    if (message.isEmpty || person.isEmpty || !isEmojiRun(emoji, max: 12)) return false;
+    if (message.isEmpty || person.isEmpty || !onlyEmoji(emoji, 12)) return false;
     final byPerson = _all.putIfAbsent(message, () => {});
     final mine = byPerson.putIfAbsent(person, () => {});
     final had = mine[emoji];

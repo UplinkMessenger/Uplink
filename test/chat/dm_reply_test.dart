@@ -3,14 +3,14 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/sms.dart' show Person;
-import 'package:ghost_messaging/chat/dm_reply.dart';
 import 'package:ghost_messaging/ui/chat/flat_line.dart' show FlatQuote, FlatLine;
 import 'package:ghost_messaging/ui/chat/thread.dart';
+import 'package:uplink_core/uplink_core.dart' show answerQuote, answerText, readAnswer;
 
 import '../support/list_harness.dart';
 
 // GMFB-93, @tintin, Windows 0.13.7: "When you right click the message you can't reply to users message in DM like you
-// can in servers/circles". A reply is written into the words, as people quote in a text (lib/chat/dm_reply.dart).
+// can in servers/circles". A reply is written into the words, as people quote in a text.
 
 List<String> _phone(List<Map<String, Object?>> messages) {
   final sent = <String>[];
@@ -43,16 +43,16 @@ List<String> _phone(List<Map<String, Object?>> messages) {
 void main() {
   group('the words', () {
     test('a reply quotes the first line of what it answers, cut short, and reads back', () {
-      expect(dmReplyBody('See you at eight', 'Yes!'), '> See you at eight\nYes!');
-      expect(dmReplyOf('> See you at eight\nYes!'), (quote: 'See you at eight', text: 'Yes!'));
+      expect(answerText('See you at eight', 'Yes!'), '> See you at eight\nYes!');
+      expect(readAnswer('> See you at eight\nYes!'), (quote: 'See you at eight', text: 'Yes!'));
       final long = 'a' * 200;
-      expect(dmReplyQuote(long).length, dmReplyMost);
-      expect(dmReplyQuote('first\nsecond'), 'first');
-      expect(dmReplyQuote(''), 'A picture or a file');
-      expect(dmReplyQuote('> older\nthe answer'), 'the answer', reason: 'a reply answered quotes its answer');
-      expect(dmReplyOf('> just a quote'), isNull);
-      expect(dmReplyOf('plain words'), isNull);
-      expect(dmReplyOf('>no space\nx'), isNull);
+      expect(answerQuote(long).length, 80);
+      expect(answerQuote('first\nsecond'), 'first');
+      expect(answerQuote(''), 'A picture or a file');
+      expect(answerQuote('> older\nthe answer'), 'the answer', reason: 'a reply answered quotes its answer');
+      expect(readAnswer('> just a quote'), isNull);
+      expect(readAnswer('plain words'), isNull);
+      expect(readAnswer('>no space\nx'), isNull);
     });
   });
 

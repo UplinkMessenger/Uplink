@@ -1511,7 +1511,7 @@ void main() {
     testWidgets('what is chosen in a thread\'s menu is done, though it was read elsewhere and is gone from the list', (t) async {
       final sixty = _Sixty();
       await home(t, sixty);
-      addTearDown(Snoozed.instance.reset);
+      Snoozed.instance.start(AppState());
       Finder choice(String label) => find.byKey(ValueKey('choice-$label'));
       Future<void> choose(int id, String label) async {
         await t.tapAt(t.getCenter(_key('card-text:$id')), buttons: kSecondaryMouseButton, kind: PointerDeviceKind.mouse);
@@ -1530,6 +1530,7 @@ void main() {
       await choose(5, 'Open thread');
       expect(tile, findsNothing, reason: 'its conversation is open over Home');
       expect(find.byType(ThreadScreen), findsOneWidget);
+      Snoozed.instance.reset();
       await t.pumpWidget(const SizedBox());
     });
 

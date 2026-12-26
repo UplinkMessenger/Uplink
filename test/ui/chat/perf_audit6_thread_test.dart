@@ -652,7 +652,7 @@ void main() {
     testWidgets('the reactions given are read out of their string once, not once a message', (tester) async {
       final app = AppState();
       final at = DateTime(2026, 12, 15, 12);
-      for (var i = 0; i < ReactionUsage.most; i++) {
+      for (var i = 0; i < 40; i++) {
         ReactionUsage.note(app, String.fromCharCode(0x1F600 + i), now: at.add(Duration(minutes: i)));
       }
       phone.messages[15] = _texts(15, 60, address: maya.address);
@@ -721,7 +721,7 @@ void main() {
     test('a screen of messages asking for their quick rows reads what was given once', () {
       final app = AppState();
       final at = DateTime(2026, 12, 15, 12);
-      for (var i = 0; i < ReactionUsage.most; i++) {
+      for (var i = 0; i < 40; i++) {
         ReactionUsage.note(app, String.fromCharCode(0x1F600 + i), now: at.add(Duration(minutes: i)));
       }
       ReactionUsage.debugParses = 0;
@@ -743,7 +743,7 @@ void main() {
     test('timing (noisy): the quick row asked for over and over', () {
       final app = AppState();
       final at = DateTime(2026, 12, 15, 12);
-      for (var i = 0; i < ReactionUsage.most; i++) {
+      for (var i = 0; i < 40; i++) {
         ReactionUsage.note(app, String.fromCharCode(0x1F600 + i), now: at.add(Duration(minutes: i)));
       }
       int run() {

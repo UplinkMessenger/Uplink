@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/ui/assistant/mcp_image_panel.dart';
 import '../../support/mcp_images.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/chat/effects.dart' show EffectSprites;
 import 'package:ghost_messaging/files/file_platform.dart';
 import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
@@ -18,7 +19,7 @@ import 'package:ghost_messaging/friends/file_card.dart';
 import 'package:ghost_messaging/friends/friend_files.dart';
 import 'package:ghost_messaging/friends/friends.dart';
 import 'package:ghost_messaging/friends/safety_number.dart';
-import 'package:uplink_core/uplink_core.dart' show NewDevices;
+import 'package:uplink_core/uplink_core.dart' show NewDevices, tipText;
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/net.dart' show Net;
 import 'package:ghost_messaging/platform_info.dart';
@@ -30,6 +31,7 @@ import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/net/moves.dart' show Moves;
 import 'package:ghost_messaging/stardust/pay_to_dm.dart';
 import 'package:ghost_messaging/sms.dart' show Message, Person;
+import 'package:ghost_messaging/standalone/chats.dart';
 import 'package:ghost_messaging/stardust/stardust_bridge_api.dart';
 import 'package:ghost_messaging/stardust/stardust_v2.dart';
 import 'package:ghost_messaging/stardust/tips.dart';
@@ -53,6 +55,7 @@ import 'package:ghost_messaging/wallet/wallet.dart' show Wallet;
 import 'package:glacier/glacier.dart' show TokenSheet;
 
 import '../../support/chat_vault.dart';
+import '../../support/chat_words.dart';
 import '../../support/list_harness.dart';
 import '../../support/profile_actions.dart';
 import '../../support/wallet_harness.dart' show mayaAddress;
@@ -243,9 +246,10 @@ void main() {
     AppState? app,
     bool flat = false,
     Future<bool> Function()? validate,
+    int thread = 9,
   }) async {
-    final phone = ListPhone([ListPhone.conversation(9, _person.address, 'See you', name: 'Maya')]);
-    phone.messages[9] = lines ?? [_line(1, 'See you')];
+    final phone = ListPhone([ListPhone.conversation(thread, _person.address, 'See you', name: 'Maya')]);
+    phone.messages[thread] = lines ?? [_line(1, 'See you')];
     phone.install();
     final sheet = await loadSheet(t);
     final tokens = flat
@@ -254,7 +258,7 @@ void main() {
     await pumpScreen(
       t,
       tokens,
-      ThreadScreen(thread: 9, people: const [_person], validateDraft: validate),
+      ThreadScreen(thread: thread, people: const [_person], validateDraft: validate),
       app ?? AppState(),
       size: const Size(540, 1000),
     );
@@ -371,6 +375,44 @@ void main() {
       },
     );
   }
+
+  testWidgets('A chat whose messages the core has loses one that is deleted, and gives back words that were refused', (t) async {
+    final chats = UsernameChats.app = UsernameChats(buddies: () => [_maya])..sendBy = (_, _) async => false;
+    addTearDown(() => UsernameChats.app = null);
+    await chats.open();
+    await chats.send(_person.address, 'Hi');
+    await open(t, thread: await chats.send(_person.address, 'See you'));
+    await t.longPress(find.text('See you'));
+    await settle(t);
+    await tap(t, find.text('Delete message'));
+    await settle(t);
+    await settle(t);
+    expect([find.text('See you').evaluate().length, find.text('Hi').evaluate().length], [0, 1]);
+    messages.refuseAt = 1;
+    final field = find.byType(EditableText);
+    await t.enterText(field, 'Tomorrow?');
+    await settle(t);
+    await tap(t, key('composer-send'));
+    expect(t.widget<EditableText>(field).controller.text, 'Tomorrow?');
+    expect(find.text('Tomorrow?'), findsOneWidget, reason: 'in the box, and no longer in the chat');
+    await close(t);
+  });
+
+  testWidgets('What comes sets off its effect over the chat, unless effects are off', (t) async {
+    final chats = UsernameChats.app = UsernameChats(buddies: () => [_maya])..sendBy = (_, _) async => false;
+    addTearDown(() => UsernameChats.app = null);
+    await chats.open();
+    final thread = await chats.send(_person.address, 'Hi');
+    final app = AppState()..setEffects(false);
+    await open(t, app: app, thread: thread);
+    for (final on in [false, true]) {
+      app.setEffects(on);
+      await chats.textIn(_person.address, 'pew pew', DateTime.now().millisecondsSinceEpoch);
+      await settle(t);
+      expect(EffectSprites.held, on ? 1 : 0, reason: 'the pictures of an effect are fetched as it is to play');
+    }
+    await close(t);
+  });
 
   testWidgets('A partial thread places recent account notices above the latest message', (t) async {
     final previousMoves = Moves.instance;
@@ -871,7 +913,7 @@ void main() {
       final id = 'e4' * 16;
       expect(tip.hashFor(id), tipHashInChat(_me, _maya.id, id));
       expect(await tip.said(25, id), isTrue);
-      expect(messages.sent.single, (_person.address, tipText(25, Message.from(_line(1, 'See you')), id)));
+      expect(messages.sent.single, (_person.address, tipText(amount: 25, on: 'See you', id: id)));
       Navigator.of(t.element(page)).pop();
       await settle(t);
       await close(t);
@@ -911,7 +953,7 @@ void main() {
       await settle(t);
       if (confirmed) {
         expect(book.paid(attempt.id)?.n, 25);
-        expect(messages.sent.single, (_person.address, tipText(25, Message.from(_line(1, 'See you')), attempt.id)));
+        expect(messages.sent.single, (_person.address, tipText(amount: 25, on: 'See you', id: attempt.id)));
       } else {
         expect(book.paid(attempt.id), isNull);
         expect(messages.sent, isEmpty);
@@ -966,8 +1008,8 @@ void main() {
     await open(
       t,
       lines: [
-        _line(3, tipText(500, target, elsewhere), mine: true),
-        _line(2, tipText(25, target, good), mine: true),
+        _line(3, tipText(amount: 500, on: target.body, id: elsewhere), mine: true),
+        _line(2, tipText(amount: 25, on: target.body, id: good), mine: true),
         source,
       ],
     );

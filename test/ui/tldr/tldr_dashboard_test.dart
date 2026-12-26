@@ -593,11 +593,10 @@ void main() {
   }
 
   testWidgets('older reminders remain actionable, respect source exclusions and do not copy expired text', (tester) async {
-    final z = Snoozed.instance;
-    addTearDown(z.reset);
-    z.snoozeMessage('text:3', 'sms:31', _now.add(const Duration(hours: 4)), words: 'Expired message');
-    z.snoozeMessage('text:5', 'sms:51', _now.add(const Duration(hours: 1)), words: 'Muted');
-    z.snoozeMessage('text:1', 'sms:13', _now.add(const Duration(hours: 1)), words: 'Outside filter');
+    final z = Snoozed.instance..start(AppState());
+    await z.snoozeMessage('text:3', 'sms:31', _now.add(const Duration(hours: 4)), words: 'Expired message');
+    await z.snoozeMessage('text:5', 'sms:51', _now.add(const Duration(hours: 1)), words: 'Muted');
+    await z.snoozeMessage('text:1', 'sms:13', _now.add(const Duration(hours: 1)), words: 'Outside filter');
     await extras(tester, '[["followUps",0,0,12,6,{"sources":["text:3","text:5"]}]]');
     expect(inside('followUps', 'Old Friend'), findsOneWidget);
     expect(inside('followUps', 'Open thread'), findsOneWidget);
@@ -608,6 +607,7 @@ void main() {
     await settle(tester);
     expect(z.followUpAt('text:3', 'sms:31'), isNull);
     expect(z.followUpAt('text:1', 'sms:13'), isNotNull);
+    z.reset();
     expect(tester.takeException(), isNull);
   });
 
@@ -770,7 +770,7 @@ void main() {
   });
 
   testWidgets('flag, snooze and finish one message with its original thread identity', (tester) async {
-    final z = Snoozed.instance;
+    final z = Snoozed.instance..start(AppState());
     addTearDown(z.reset);
     await extras(tester, '[["followUps",0,0,12,6,{"sources":["text:1"]}]]');
     Future<void> tap(Finder f) async {

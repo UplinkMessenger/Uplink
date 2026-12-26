@@ -6,7 +6,6 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../app_core.dart';
-import '../chat/dm_reply.dart';
 import '../chat/notes_to_self.dart';
 import '../friends/buddies.dart';
 import '../friends/friends.dart';
@@ -199,7 +198,7 @@ class UsernameChats {
   /// A row of the conversation list, in the shape the phone's own conversations have.
   Map<String, Object?> conversation(core.ChatLine chat) {
     final last = chat.last, now = DateTime.now().millisecondsSinceEpoch, at = _at(chat);
-    final said = last == null ? '' : dmReplyShown(last.body);
+    final said = last == null ? '' : core.messageLine(last.body);
     return {
       'id': chat.id,
       // Never later than now: a friend whose clock runs ahead wrote "tomorrow", and their conversation would stand over
@@ -226,12 +225,13 @@ class UsernameChats {
 
   /// The newest [limit] rows of a conversation (all of them at 0), newest first, in the shape of the phone's messages.
   Future<List<Map<String, Object?>>> messages(int thread, int limit) async {
-    final address = this[thread]?.address;
-    return [
-      for (final r in await _chats.chatRows(thread, limit))
-        {'id': r.id, 'kind': 'sms', 'address': address, 'body': r.body, 'date': r.at, 'outgoing': r.out, 'state': r.state.name, 'encrypted': true, 'via': 'net', 'notice': ?r.notice},
-    ];
+    final address = this[thread]?.address ?? '';
+    return [for (final r in await _chats.chatRows(thread, limit)) phoneRow(address, r)];
   }
+
+  /// A row of the conversation with [address], as the phone has its messages.
+  static Map<String, Object?> phoneRow(String address, core.ChatRow r) =>
+      {'id': r.id, 'kind': 'sms', 'address': address, 'body': r.body, 'date': r.at, 'outgoing': r.out, 'state': r.state.name, 'encrypted': true, 'via': 'net', 'notice': ?r.notice};
 
   /// What the friend wrote that nobody has read yet: how many, and the newest [most] of them, the oldest first.
   Future<core.ChatUnread> unread(int thread, int most) => _chats.chatUnread(thread, most);

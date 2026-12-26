@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/ui/chat/synced_draft.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/plugins/portable_sync.dart';
 import 'package:ghost_messaging/chat/snooze.dart';
@@ -165,7 +166,7 @@ void main() {
 
   test(
     'space reminders transfer only ids and deadlines, and only the origin alerts',
-    () {
+    () async {
       const sms = MethodChannel('ghost_messaging/sms');
       final messenger =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -175,33 +176,84 @@ void main() {
       final woke = Snoozed.wokeMessage;
       var alerts = 0;
       Snoozed.wokeMessage = (_, _, _, _) => alerts++;
-      Snoozed.now = () => clock;
+      AppCore.clock = () => clock;
       addTearDown(() {
-        Snoozed.now = DateTime.now;
+        AppCore.clock = DateTime.now;
         Snoozed.wokeMessage = woke;
         snoozed.reset();
         messenger.setMockMethodCallHandler(sms, null);
       });
       final at = clock.add(const Duration(hours: 1));
       snoozed.start(AppState());
-      snoozed.snoozeMessage(
+      await snoozed.snoozeMessage(
         'space:abc',
         '123',
         at,
         title: 'Private',
         words: 'Local words',
       );
-      snoozed.snooze('text:7', at);
+      await snoozed.snooze('text:7', at);
       final download = snoozed.spaceTimers;
       expect(download, {'space:abc#123': at.millisecondsSinceEpoch});
       snoozed.reset();
-      snoozed.start(AppState());
-      snoozed.mirror(download);
-      snoozed.snoozeMessage('space:abc', '456', at);
-      Snoozed.now = () => at;
-      snoozed.wakeDue();
+      final app = AppState();
+      snoozed.start(app);
+      await snoozed.mirror(download);
+      await snoozed.snoozeMessage('space:abc', '456', at);
+      AppCore.clock = () => at;
+      await AppCore.of(app).running.settled;
       expect(alerts, 1);
       expect(snoozed.remindersIn('space:abc'), hasLength(2));
     },
   );
+
+  testWidgets('a reminder set as another device\'s are taken over goes to the others too', (tester) async {
+    final at = DateTime.now().add(const Duration(hours: 1)).millisecondsSinceEpoch;
+    final snoozed = Snoozed.instance;
+    final app = AppState()..set('acct_address', 'a');
+    snoozed.start(app);
+    final record = _Record({
+      'space:theirs': {'n': 1, 'd': 'other', 'value': at},
+    }, () => snoozed.snooze('space:mine', DateTime.fromMillisecondsSinceEpoch(at)));
+    final sync = PortableSync.forTest(record, [])
+      ..start(app)
+      ..setEnabled(PortableTopic.reminders, true);
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect([record.items.keys, snoozed.spaceTimers.keys], [['space:theirs', 'space:mine'], unorderedEquals(['space:theirs', 'space:mine'])]);
+    sync.dispose();
+    snoozed.reset();
+  });
+}
+
+/// The account's record at its relay. [read] is done once it was read, and before what is in it is taken over.
+class _Record extends Fake implements Me {
+  _Record(this.items, this.read);
+  Map<String, Object?> items;
+  Future<void> Function()? read;
+  bool _was = false;
+  @override
+  void Function()? onPortableSync;
+  @override
+  void wake() {}
+  @override
+  int get syncGeneration {
+    if (_was) read?.call().ignore();
+    if (_was) read = null;
+    return 0;
+  }
+
+  @override
+  bool get ready => true;
+  @override
+  bool get syncV2 => true;
+  @override
+  Future<({String revision, String epoch, Map<String, Object?> value})> portableRead(int slot) async {
+    _was = true;
+    return (revision: '1', epoch: 'one', value: {'v': 1, 'items': {...items}});
+  }
+
+  @override
+  Future<void> portableWrite(int slot, String revision, Map<String, Object?> value) async => items = value['items'] as Map<String, Object?>;
 }

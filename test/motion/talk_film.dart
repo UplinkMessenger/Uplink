@@ -232,7 +232,7 @@ void main() {
 
   film('send-later', 'Unfold: a message waits its turn', (f) async {
     const to = (kind: 'space', target: 'film', who: 'General');
-    final list = Scheduled.instance..reset();
+    final list = Scheduled.instance..reset()..start(f.state);
     await f.open(size: const Size(700, 300), screen: Stage(child: (_) => Align(alignment: Alignment.bottomCenter, child: Padding(
       padding: const EdgeInsets.all(16),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [const ScheduledStrip(to: to), SpaceComposer(room: data.room)]),
@@ -241,11 +241,11 @@ void main() {
     final day = DateTime.now().add(const Duration(days: 1));
     await f.shoot('send-later', const Rect.fromLTWH(0, 60, 700, 240), () async {
       await f.roll(250);
-      final first = list.add(to, 'Good morning, everyone. Doors open at nine.', DateTime(day.year, day.month, day.day, 9));
+      final first = await list.add(to, 'Good morning, everyone. Doors open at nine.', DateTime(day.year, day.month, day.day, 9));
       await f.roll(800);
-      list.add(to, 'Last call for the photo.', DateTime(day.year, day.month, day.day, 17, 30));
+      await list.add(to, 'Last call for the photo.', DateTime(day.year, day.month, day.day, 17, 30));
       await f.roll(800);
-      list.cancel(first.id);
+      await list.cancel(first);
       await f.roll(800);
     });
     list.reset();

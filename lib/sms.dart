@@ -1,4 +1,3 @@
-import 'chat/dm_reply.dart';
 import 'app/native_client.dart';
 import 'platform_info.dart';
 import 'dart:async';
@@ -13,6 +12,7 @@ import 'analytics/analytics.dart';
 import 'store_build.dart';
 import 'net/required_version.dart';
 import 'package:flutter/services.dart';
+import 'package:uplink_core/uplink_core.dart' show messageLine;
 
 /// A person in a conversation: their number (or email address, for an MMS) and what the phone's contacts know of them.
 class Person {
@@ -160,8 +160,8 @@ class Conversation {
         id: (m['id'] as num).toInt(),
         date: DateTime.fromMillisecondsSinceEpoch((m['date'] as num).toInt()),
         people: [for (final p in (m['people'] as List? ?? const [])) Person.from(p as Map)],
-        // A reply (GMFB-93) by its answer, not the quote over it (lib/chat/dm_reply.dart).
-        snippet: dmReplyShown((m['snippet'] as String?) ?? ''),
+        // A reply (GMFB-93) by its answer, not the quote over it.
+        snippet: messageLine((m['snippet'] as String?) ?? ''),
         unread: m['unread'] == true,
         error: m['error'] == true,
         archived: m['archived'] == true,
@@ -283,7 +283,7 @@ class Message {
   });
 
   /// Reactions on it as the network keeps them (Google Messages' connection: each emoji, not who): drawn under it with
-  /// those folded from reaction texts, each emoji once ([foldReactions]).
+  /// those that came as texts, each emoji once.
   final List<String> reactions;
 
   /// Whether it had been read when it was read from the phone: an incoming one not yet looked at is false. Where the

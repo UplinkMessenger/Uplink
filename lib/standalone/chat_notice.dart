@@ -3,10 +3,9 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
-import 'package:uplink_core/uplink_core.dart' show ChatLine;
+import 'package:uplink_core/uplink_core.dart' show ChatLine, messageLine;
 
 import '../me/call_sign.dart';
-import '../chat/dm_reply.dart' show dmReplyShown;
 import '../friends/file_card.dart';
 import '../chat/reactions.dart' show reactionSnippet;
 import '../souls/souls_send.dart' show SoulsCard;
@@ -106,7 +105,7 @@ class ChatNotice {
   /// conversations.dart): a reply by its answer, a reaction as "Reacted ❤️ to “…”", a card of files, souls or a payment
   /// by its own words without the line that is for the app. Formatting marks are taken off where it is shown.
   static String words(String body) {
-    final shown = dmReplyShown(body);
+    final shown = messageLine(body);
     return reactionSnippet(shown) ?? FileCard.preview(walletPreview(SoulsCard.preview(shown)));
   }
 

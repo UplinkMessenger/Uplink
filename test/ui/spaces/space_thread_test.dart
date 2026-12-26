@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/chat/snooze.dart';
@@ -73,22 +74,25 @@ void main() {
 
   testWidgets('a snoozed message comes back pinned at the top of the chat; pressed, it is shown and the pin goes (GMFB-36)', (tester) async {
     var now = DateTime(2026, 11, 22, 14);
-    Snoozed.now = () => now;
-    Snoozed.instance.reset();
+    AppCore.clock = () => now;
+    final app = AppState();
+    Snoozed.instance
+      ..reset()
+      ..start(app);
     addTearDown(() {
       Snoozed.instance.reset();
-      Snoozed.now = DateTime.now;
+      AppCore.clock = DateTime.now;
     });
     final h = await SpaceHarness.load(tester);
     addTearDown(tester.view.reset);
     final room = h.room(threaded: true);
     final chat = Snoozed.space(room.channel.room);
-    Snoozed.instance.snoozeMessage(chat, '2', now.add(const Duration(hours: 1)), title: room.channel.name, words: 'Bring snacks 🍿');
-    Snoozed.instance.snoozeMessage(chat, 't1', now.add(const Duration(hours: 1)), title: room.channel.name, words: 'Which movie?');
+    await Snoozed.instance.snoozeMessage(chat, '2', now.add(const Duration(hours: 1)), title: room.channel.name, words: 'Bring snacks 🍿');
+    await Snoozed.instance.snoozeMessage(chat, 't1', now.add(const Duration(hours: 1)), title: room.channel.name, words: 'Which movie?');
     await h.shoot(tester, HangoutChat(room: room), 'snoozed-message', size: SpaceHarness.phone);
     expect(find.text('Back from snooze'), findsNothing);
     now = now.add(const Duration(hours: 2));
-    Snoozed.instance.wakeDue();
+    await AppCore.of(app).running.settled;
     await tester.pump();
     expect(find.text('Back from snooze'), findsNWidgets(2));
     expect(find.text('Bring snacks 🍿'), findsNWidgets(2), reason: 'the pin and the message');
@@ -110,8 +114,9 @@ void main() {
   });
 
   testWidgets('a message\'s menu has Snooze… with the conversation\'s times (GMFB-36)', (tester) async {
-    Snoozed.instance.reset();
-    addTearDown(Snoozed.instance.reset);
+    Snoozed.instance
+      ..reset()
+      ..start(AppState());
     final h = await SpaceHarness.load(tester);
     addTearDown(tester.view.reset);
     final room = h.room();
@@ -125,6 +130,7 @@ void main() {
     await tester.tap(find.text('Until tomorrow (9 AM)'));
     await tester.pump(const Duration(milliseconds: 300));
     expect(Snoozed.instance.messageUntil(Snoozed.space(room.channel.room), '3'), isNotNull);
+    Snoozed.instance.reset();
     // The toast's own timer is let run out.
     await tester.pump(const Duration(seconds: 10));
     await tester.pumpWidget(const SizedBox());

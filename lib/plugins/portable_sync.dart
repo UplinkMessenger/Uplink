@@ -6,6 +6,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
+import '../app_core.dart';
 import '../app_state.dart';
 import '../inbox/account_helper.dart';
 import '../inbox/inbox.dart';
@@ -522,7 +523,7 @@ class PortableSync extends ChangeNotifier {
     return changed;
   }
 
-  void _apply(PortableTopic t) {
+  Future<void> _apply(PortableTopic t) async {
     final d = _docs[t]!;
     final timers = Snoozed.instance;
     if (t == PortableTopic.reminders && !timers.loaded) return;
@@ -568,23 +569,28 @@ class PortableSync extends ChangeNotifier {
           case PortableTopic.reminders:
             if (!e.key.startsWith('space:') || e.key.length > 512) continue;
             if (value == null) {
-              timers.cancelSynced(e.key);
+              timers.unsnooze(e.key).ignore();
             } else if (value is int && e.value['d'] != _device) {
-              if (value <= Snoozed.now().millisecondsSinceEpoch) {
-                timers.cancelSynced(e.key);
+              if (value <= AppCore.clock().millisecondsSinceEpoch) {
+                timers.unsnooze(e.key).ignore();
               } else {
                 incoming[e.key] = value;
               }
             }
         }
       }
-      if (t == PortableTopic.reminders) timers.mirror(incoming);
+      if (t == PortableTopic.reminders) await timers.mirror(incoming);
+      if (!identical(_docs[t], d)) return;
       if (t == PortableTopic.connections) _connections();
-      d.observed.addAll(_snapshot(t));
+      final now = _snapshot(t);
+      // What the person put away meanwhile is news to the other devices.
+      if (t == PortableTopic.reminders) now.removeWhere((key, at) => incoming[key] != at);
+      d.observed.addAll(now);
       _save(t);
     } finally {
       _applying = false;
     }
+    if (t == PortableTopic.reminders) _changed();
   }
 
   static const draftLifetime = Duration(days: 7);
@@ -769,7 +775,7 @@ class PortableSync extends ChangeNotifier {
             d.merge(next);
             d.accepted = home.epoch;
             d.pending = !PortableDocument.same(next['items'], d.items);
-            _apply(t);
+            await _apply(t);
           }
           if (!valid()) return;
           if (old != null) _app!.keep(marker, old.source);
@@ -835,7 +841,8 @@ class PortableSync extends ChangeNotifier {
                     (t == _draftSlot && remote.revision != '0')) &&
                 !PortableDocument.same(next['items'], remote.value['items']);
             if (remote.revision != '0') d.accepted = remote.epoch;
-            _apply(t);
+            await _apply(t);
+            if (!valid()) return;
             if (d.pending) {
               final sent = jsonEncode(d.items);
               if (t == _draftSlot &&

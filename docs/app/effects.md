@@ -119,7 +119,8 @@ generate.
 
 ## Adding an effect
 
-In `lib/chat/effects.dart`: a name in `ScreenEffect`, its words in `_phrases` and its emoji in `_emoji`, a length in
-`_durations`, and something to draw until its overlay exists (a row in `_flights` is enough for one made of emoji).
+In the core's `src/open_chat/words.rs`: a name in `ScreenEffect`, and its reaction, words and emoji in `EFFECTS`. In
+`lib/chat/effects.dart`: a length in `_durations`, and something to draw until its overlay exists (a row in `_flights` is
+enough for one made of emoji).
 `test/chat/effects_test.dart` holds the triggers, and `test/screens_test.dart` draws a frame of each into
 `build/shots/6-effect-*.png`.

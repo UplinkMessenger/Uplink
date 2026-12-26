@@ -14,8 +14,10 @@ import 'package:ghost_messaging/stardust/stardust_v2.dart';
 import 'package:ghost_messaging/stardust/tips.dart';
 import 'package:ghost_messaging/ui/motion/motion.dart';
 import 'package:ghost_messaging/ui/wallet/tips_ui.dart';
+import 'package:uplink_core/uplink_core.dart' show ChatKind, tipText;
 
 import '../support/list_harness.dart';
+import '../support/open_chat.dart';
 
 /// Tips on messages (GMFB-161; lib/stardust/tips.dart, lib/ui/wallet/tips_ui.dart): the line a chat by username is told of a
 /// tip in, folded onto its message; a badge that counts only what the relay says was paid; and the tip page, drawn
@@ -76,45 +78,28 @@ void main() {
   final tip1 = 'a1' * 16, tip2 = 'b2' * 16, maya = 'c3' * 16, me = 'd4' * 16;
 
   group('the tip line', () {
-    test('says the amount, the message and the tip, and reads back', () {
-      final words = _m(1, 'Here is the chart for Friday');
-      final line = tipText(25, words, tip1);
-      expect(line, 'Tipped ✦25 to “Here is the chart for Friday” · tip $tip1');
-      expect(parseTip(line), (n: 25, quote: 'Here is the chart for Friday', id: tip1));
-      final picture = Message(id: 2, kind: 'sms', address: '@maya', body: '', date: DateTime(2026), outgoing: false, state: 'received', attachments: const [Attachment(id: 1, type: 'image/png')]);
-      expect(parseTip(tipText(5, picture, tip2)), (n: 5, quote: null, id: tip2));
+    String line(int n, String on, String id) => tipText(amount: n, on: on, id: id);
+    const chart = 'Here is the chart for Friday';
+
+    test('says the amount, the message and the tip, and is read back on that message', () async {
+      final words = line(25, chart, tip1);
+      expect(words, 'Tipped ✦25 to “Here is the chart for Friday” · tip $tip1');
+      final row = (await drawn([_m(2, words, outgoing: true), _m(1, chart)], kind: ChatKind.friend)).single;
+      expect(row.look.tips.single, (id: tip1, by: '', amount: 25), reason: 'yours');
+      final picture = Message(id: 1, kind: 'sms', address: '@maya', body: '', date: DateTime(2026), outgoing: false, state: 'received', attachments: const [Attachment(id: 1, type: 'image/png')]);
+      expect((await drawn([_m(2, line(5, '', tip2)), picture], kind: ChatKind.friend)).single.look.tips.single, (id: tip2, by: '@maya', amount: 5));
     });
 
-    test('anything else is not one', () {
-      expect(parseTip('Tipped ✦25 to “hi”'), isNull, reason: 'no tip id');
-      expect(parseTip('Tipped ✦0 to “hi” · tip $tip1'), isNull);
-      expect(parseTip('Loved “hi”'), isNull);
-      expect(parseTip('Tipped ✦25 to hi · tip $tip1'), isNull, reason: 'no quote');
-    });
-
-    test('folds onto the message it names, and one that names none stays a bubble', () {
-      final newestFirst = [
-        _m(4, tipText(5, _m(0, 'gone'), tip2), outgoing: true),
-        _m(3, tipText(25, _m(1, 'Here is the chart for Friday'), tip1), outgoing: true),
-        _m(2, 'and the levels'),
-        _m(1, 'Here is the chart for Friday'),
-      ];
-      final f = foldTips(newestFirst);
-      expect(f.messages.map((m) => m.id), [4, 2, 1]);
-      expect(f.tips.keys, ['sms:1']);
-      expect(f.tips['sms:1']!.single.by, '', reason: 'yours');
-    });
-
-    test('one tip said again on another message counts on the first alone', () {
-      final newestFirst = [
-        _m(5, tipText(25, _m(2, 'and the levels'), tip1)),
-        _m(4, tipText(25, _m(1, 'Here is the chart for Friday'), tip1)),
-        _m(2, 'and the levels', outgoing: true),
-        _m(1, 'Here is the chart for Friday', outgoing: true),
-      ];
-      final f = foldTips(newestFirst);
-      expect(f.messages.map((m) => m.id), [2, 1], reason: 'both lines folded away');
-      expect(f.tips.keys, ['sms:1']);
+    test('anything else is not one', () async {
+      for (final (words, reason) in [
+        ('Tipped ✦25 to “hi”', 'no tip id'),
+        ('Tipped ✦0 to “hi” · tip $tip1', 'nothing'),
+        ('Tipped ✦25 to hi · tip $tip1', 'no quote'),
+      ]) {
+        final rows = await drawn([_m(2, words), _m(1, 'hi')], kind: ChatKind.friend);
+        expect([for (final row in rows) row.look.tips.length], [0, 0], reason: reason);
+      }
+      expect(await drawn([_m(2, line(25, chart, tip1)), _m(1, chart)]), hasLength(2), reason: 'only a friend by username is tipped');
     });
   });
 

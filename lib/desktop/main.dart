@@ -388,6 +388,7 @@ Future<VoidCallback> startDesktopServices(
     } else {
       // Until the phone hands over its identity: the phone's friends, listed and added through it (buddies.dart).
       local.add(Buddies.instance.start());
+      startLater(state);
     }
     calls.attachHandover(watchDeskHandover(link, calls, own, ownDir, store.keychain, state));
   }

@@ -125,6 +125,24 @@ void main() {
     await settle(tester);
   });
 
+  testWidgets('a bubble puts nothing off to later, which the app beside it would not know of', (tester) async {
+    _phone();
+    await pumpScreen(tester, await loadSheet(tester), const BubbleConversation(thread: 4), AppState());
+    await settle(tester);
+    await tester.longPress(find.text('Bubbles would be nice'));
+    await settle(tester);
+    expect([find.text('Copy text').evaluate().length, find.text('Snooze…').evaluate().length], [1, 0]);
+    await tester.tapAt(const Offset(5, 5));
+    await settle(tester);
+    await tester.enterText(find.byType(EditableText), 'Later');
+    await settle(tester);
+    await tester.longPress(find.byKey(const ValueKey('composer-send')));
+    await settle(tester);
+    expect(find.text('Send later'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await settle(tester);
+  });
+
   testWidgets('a bubble with no conversation says so', (tester) async {
     final sheet = await loadSheet(tester);
     _phone();

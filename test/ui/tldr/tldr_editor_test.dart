@@ -406,17 +406,17 @@ void main() {
   });
 
   testWidgets('Up next reflects scheduled changes and does not expose the message body', (tester) async {
-    await open(tester);
-    final message = Scheduled.instance.add((kind: 'text', target: '123', who: 'Theo'),
+    Scheduled.instance.start(await open(tester));
+    final message = await Scheduled.instance.add((kind: 'text', target: '123', who: 'Theo'),
       'Personal reminder', DateTime.now().add(const Duration(hours: 1)));
     await settle(tester);
     expect(find.descendant(of: tile('upcoming'), matching: find.text('Theo')), findsOneWidget);
     expect(find.text('Personal reminder'), findsNothing);
-    await press(tester, 'upcoming-${message.id}');
+    await press(tester, 'upcoming-$message');
     expect(find.text('Change the time'), findsOneWidget);
     Navigator.of(tester.element(find.text('Change the time').first)).pop();
     await settle(tester);
-    Scheduled.instance.cancel(message.id);
+    Scheduled.instance.cancel(message);
     await settle(tester);
     expect(find.text('No scheduled messages'), findsOneWidget);
     checkPositions(tester);

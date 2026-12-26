@@ -19,6 +19,7 @@ import '../../ai/qwen.dart';
 import '../../ai/summary_pacer.dart';
 import '../../ai/summary_sync.dart';
 import '../../ai/tldr_cache.dart';
+import '../../app_core.dart' show AppCore;
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
 import '../../appearance/backgrounds.dart' show lookCorner;

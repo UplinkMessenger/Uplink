@@ -5,7 +5,7 @@ if [[ "${AREA:-}" == plugins && ! -d docs/plugins/examples ]]; then
   make examples
 fi
 case "${AREA:-}" in
-  chat) suites=(chat_pending_reconciliation thread_pending thread_actions) ;;
+  chat) suites=(open_chat thread_pending thread_actions) ;;
   settings) suites=(settings settings_modular settings_cache settings_navigation_actions settings_shell_actions) ;;
   inbox) suites=(inbox_{telegram,whatsapp,matrix,signal,account_helper,bluesky,mastodon} perf_audit6_inboxcore) ;;
   files) suites=(files_sha files_stream files_body_sha files_space file_cache_manager disk_cache) ;;

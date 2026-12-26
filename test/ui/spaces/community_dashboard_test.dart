@@ -145,7 +145,7 @@ void main() {
       expect(phone.lots, isEmpty);
       expect(helper.ops, isNot(contains('read')));
       expect(helper.ops, isNot(contains('history')));
-      bool scheduled(String target) => day.includes(ScheduledMessage(id: 's', kind: 'inbox', target: target, text: '', at: 0));
+      bool scheduled(String target) => day.includes((id: 's', kind: 'inbox', target: target, text: '', at: 0, who: '', stuck: false, problem: null));
       expect(scheduled('${n.id}:general'), isTrue);
       expect(scheduled('${n.id}:other0'), isFalse);
       expect(scheduled('${n.id}:dm'), service == slackService);
@@ -455,30 +455,32 @@ void main() {
     final (n, helper) = (await tester.runAsync(() => connected(discordService, elsewhere: 15)))!;
     Inbox.instance = Inbox.of([n]);
     final scope = TldrScope.workspace(n, n.workspaces.last)..setEnabled(app, true);
-    ScheduledMessage schedule(String target) => Scheduled.instance.add(
+    Scheduled.instance.start(app);
+    Future<String> schedule(String target) => Scheduled.instance.add(
         (kind: 'inbox', target: target, who: target), 'Later', DateTime.now().add(const Duration(days: 1)));
-    final own = schedule('discord:other11'), foreign = schedule('discord:general'), dm = schedule('discord:dm');
+    final own = await schedule('discord:other11'), foreign = await schedule('discord:general'), dm = await schedule('discord:dm');
     await pumpScreen(tester, await loadSheet(tester), const AppShell(), app, size: const Size(1360, 880), platform: 'desktop');
     AppShellState.live!.openWorkspace(n, scope.workspace!);
     await settle(tester);
     expect(_key('tldr-widget-dms'), findsNothing);
     expect(_key('tldr-widget-recent'), findsOneWidget);
-    expect(_key('tldr-upcoming-${own.id}'), findsOneWidget);
-    expect(_key('tldr-upcoming-${foreign.id}'), findsNothing);
-    expect(_key('tldr-upcoming-${dm.id}'), findsNothing);
+    expect(_key('tldr-upcoming-$own'), findsOneWidget);
+    expect(_key('tldr-upcoming-$foreign'), findsNothing);
+    expect(_key('tldr-upcoming-$dm'), findsNothing);
     await _press(tester, _key('tldr-sources'));
     await tester.enterText(find.byType(EditableText).last, 'other11');
     await settle(tester);
     expect(_key('tldr-source-other10'), findsNothing);
     await _press(tester, _key('tldr-source-other11'));
     await _press(tester, _key('tldr-sources-save'));
-    expect(_key('tldr-upcoming-${own.id}'), findsNothing);
+    expect(_key('tldr-upcoming-$own'), findsNothing);
     await _press(tester, _key('tldr-edit'));
     await _press(tester, _key('tldr-remove-recent'));
     await _press(tester, _key('tldr-save'));
     expect(_key('tldr-widget-recent'), findsNothing);
     expect(helper.ops, isNot(contains('read')));
     expect(tester.takeException(), isNull);
+    Scheduled.instance.reset();
   });
 
   testWidgets('desktop circles open on their own recap, preserve unread spaces and return to Home', (tester) async {

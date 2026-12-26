@@ -619,7 +619,7 @@ void _remind(BuildContext context, DashboardMessage m) {
     context,
     title: 'Follow up',
     choices: [
-      for (final o in Snoozed.choices(Snoozed.now()))
+      for (final o in Snoozed.choices(AppCore.clock()))
         Choice(
           o.label,
           Lucide.clock,

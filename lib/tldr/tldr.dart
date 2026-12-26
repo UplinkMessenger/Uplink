@@ -21,7 +21,7 @@ import '../l10n/words.dart';
 import '../ai/local_ai.dart';
 import '../chat/message_format.dart';
 import '../perf/profile.dart';
-import '../chat/scheduled.dart' show ScheduledMessage;
+import '../chat/scheduled.dart' show ScheduledMessage, Scheduling;
 import '../files/files_store.dart' show SpaceFile;
 import '../sms.dart';
 import '../chat/snooze.dart';

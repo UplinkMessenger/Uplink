@@ -342,8 +342,8 @@ void main() {
   testWidgets('suggested replies are editable and can be scheduled for this space exactly once', (tester) async {
     final h = await SpaceHarness.load(tester);
     final room = h.room();
+    Scheduled.instance.start(AppState());
     addTearDown(room.close);
-    addTearDown(Scheduled.instance.reset);
     final key = 'space:${room.channel.seed}';
     ComposerHandoff.put(key, 'Suggested reply');
     await pumpScreen(tester, h.sheet, Center(child: SpaceComposer(room: room)), AppState());
@@ -362,6 +362,7 @@ void main() {
     expect(pending.text, 'Agreed, see you tomorrow');
     expect(room.messages.map((m) => m.text), isNot(contains(pending.text)));
     expect(tester.widget<EditableText>(editor).controller.text, isEmpty);
+    Scheduled.instance.reset();
   });
 
   testWidgets('stopping an edit and a reply preserves the draft and its mention', (tester) async {

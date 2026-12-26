@@ -15,7 +15,6 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart' hide group;
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/art/app_icon.dart';
-import 'package:ghost_messaging/chat/dm_reply.dart' show dmReplyShown;
 import 'package:ghost_messaging/chat/notes_to_self.dart';
 import 'package:ghost_messaging/chat/reactions.dart' show reactionSnippet;
 import 'package:ghost_messaging/chat/scheduled.dart';
@@ -46,6 +45,7 @@ import 'package:ghost_messaging/ui/chat/sticker_picker.dart';
 import 'package:ghost_messaging/ui/chat/synced_draft.dart';
 import 'package:ghost_messaging/ui/chat/text_attachment.dart';
 import 'package:ghost_messaging/ui/chat/thread.dart';
+import 'package:uplink_core/uplink_core.dart' show messageLine;
 import 'package:ghost_messaging/ui/calls/voice.dart';
 import 'package:ghost_messaging/vault/vault_screen.dart' show VaultScreen;
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
@@ -335,6 +335,11 @@ void main() {
       return g;
     }
 
+    void sendsLater() {
+      Scheduled.instance.start(AppState());
+      addTearDown(Scheduled.instance.reset);
+    }
+
     for (final (ms, said) in [(100, 'We won'), (700, 'We won (sent with Loud effect)'), (1500, 'We won (sent with Slam effect)')]) {
       testWidgets('Send held for $ms ms says it louder or not', (t) async {
         await open(t, person: friend, draft: 'We won');
@@ -361,6 +366,7 @@ void main() {
     });
 
     testWidgets('slid away it is not sent, and slid onto the clock it is sent later', (t) async {
+      sendsLater();
       await open(t, person: friend, draft: 'We won');
       var g = await held(t, 700);
       await g.moveBy(const Offset(-220, -260));
@@ -380,6 +386,7 @@ void main() {
     });
 
     testWidgets('a text to a number has Send later alone', (t) async {
+      sendsLater();
       await open(t, draft: 'We won');
       await t.longPress(hold);
       await settle(t);
@@ -393,7 +400,7 @@ void main() {
       await open(t, person: friend, lines: lines);
       double size(String of) => t.renderObject<RenderParagraph>(find.descendant(of: find.text(of, findRichText: true), matching: find.byType(RichText), matchRoot: true).first).text.style!.fontSize!;
       expect(size('We won'), greaterThan(size('We won again') * 2.5));
-      expect(dmReplyShown('We won (sent with Slam effect)'), 'We won');
+      expect(messageLine('We won (sent with Slam effect)'), 'We won');
       expect(reactionSnippet('Loved “We won (sent with Slam effect)”'), 'Reacted ❤️ to “We won”');
       await choose(t, 'We won', 'Edit');
       expect(words(t), 'We won');
