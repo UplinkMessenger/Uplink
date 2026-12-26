@@ -33,6 +33,17 @@ InboxMessage post(String id, InboxCard card, {String text = 'Anonymous added in 
     InboxMessage(id: id, text: text, date: at ?? DateTime(2026, 12, 25, 17, 10), mine: mine, sender: 'Notion', cards: [card]);
 
 void main() {
+  test('the same bot card produces the same work item in both readers', () {
+    final cases = jsonDecode(File('native/core/vectors/work_cards_v1.json').readAsStringSync()) as List;
+    for (final row in cases.cast<List>()) {
+      final item = workFromCard(InboxCard.of(row[0] as Map));
+      expect(item == null ? null : [
+        item.link.key, item.title, item.where, item.words, item.state?.tone.name, item.owner?.name,
+        item.ownable, item.needs, [for (final field in item.fields) field.name],
+      ], row[1], reason: row[0].toString());
+    }
+  });
+
   test('work addresses and message order match the shared examples', () {
     final examples = jsonDecode(File('native/core/vectors/work_v1.json').readAsStringSync()) as Map;
     for (final row in (examples['addresses'] as List).cast<List>()) {
