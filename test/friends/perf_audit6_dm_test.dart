@@ -607,10 +607,10 @@ void main() {
         late int id;
         await event('ours is kept, on its way', () async => id = byName ? await own!.chats.textOut('@maya', 'On my way', at: _at(408).millisecondsSinceEpoch) : texts!.adds('On my way', _at(408), mine: true));
         Future<void> state(String to) async => byName ? await own!.chats.textState(id, to) : texts!.becomes(id, {'state': to});
-        for (final to in ['sent', 'delivered']) {
+        for (final (to, said) in const [('sent', 'Sent'), ('delivered', 'Delivered')]) {
           final c = await event('ours is $to', () => state(to));
           sees('ours is $to', c, keyOf(id));
-          expect(_ticks(keyOf(id), to), findsOneWidget);
+          expect(_ticks(keyOf(id), said), findsOneWidget);
         }
         // From the box: drawn at once, kept, handed on.
         friends.sends = (address, words) async {
@@ -631,7 +631,7 @@ void main() {
           await state('sent');
         });
         expect(_wrote('Written in the box'), findsOneWidget);
-        expect(_ticks(keyOf(id), 'sent'), findsOneWidget);
+        expect(_ticks(keyOf(id), 'Sent'), findsOneWidget);
         await event('read again with nothing new in it', () => Sms.instance.changes.add(thread));
         tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
         await event('back at the window with nothing new', () => tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed));
