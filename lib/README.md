@@ -55,7 +55,7 @@ What nearly every folder uses: `app_state.dart` (the person's choices), `sms.dar
 | [desktop](desktop/) | A computer's windows, storage and link to a phone |
 | [standalone](standalone/) | What lets a device run with no paired phone |
 | [web](web/) | What a browser needs in place of the system |
-| [compute](compute/) | Calls into the Rust library in [native/uplink_compute](../native/uplink_compute/) |
+| [core](core/) | The way into Uplink's [Rust core](../docs/development/rust-core.md), in [native/core](../native/core/) |
 | [api](api/) | Uplink's local API for scripts |
 | [l10n](l10n/) | The app's words, by language |
 | [perf](perf/), [analytics](analytics/), [feedback](feedback/), [dev](dev/) | Measuring the app and its use of memory, usage counts, feedback and developer pages |

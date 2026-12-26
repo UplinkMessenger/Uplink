@@ -201,9 +201,9 @@ class _Hit {
   String get keywords => row.command.keywords ?? '';
   late final String _messageKeywords = '$title ';
   String get _search => fold('$title\n$detail\n$keywords');
-  MatchFields get fields => MatchFields(fold(title), other: _search, title: title, group: kind.index, date: date?.millisecondsSinceEpoch ?? 0);
+  core.SearchRow get fields => foundBy(fold(title), about: _search, title: title, group: kind.index, at: date?.millisecondsSinceEpoch ?? 0);
 
-  SearchRow get searchRow => (title: title, detail: detail, keywords: keywords, date: date?.millisecondsSinceEpoch ?? 0);
+  core.SearchMessage get message => (at: date?.millisecondsSinceEpoch ?? 0, title: title, about: '$detail\n$keywords');
 
   factory _Hit.storedFile(
     BuildContext context,
@@ -470,13 +470,7 @@ class _PaletteIndex {
       );
       actions.insert(2, _Hit.destination(row));
     }
-    try {
-      recent.addAll(selectRows(destinations.where((h) => h.date != null), MatchMode.ranked, '',
-          (h) => MatchFields('', date: h.date!.microsecondsSinceEpoch), limit: 4).items);
-    } on SearchUnavailable {
-      // Opening the palette still allows its static navigation actions.
-      return;
-    }
+    recent.addAll(select(destinations.where((h) => h.date != null), Matching.ranked, '', (h) => foundBy('', at: h.date!.microsecondsSinceEpoch), limit: 4).items);
     if (recent.length < 4) {
       recent.addAll(destinations.where((h) => h.date == null).take(4 - recent.length));
     }
@@ -837,7 +831,7 @@ class _PaletteIndex {
 
   Iterable<_Hit> matchingText(Iterable<_Hit> rows, String query) {
     if (query.isEmpty) return rows;
-    return selectRows(rows, MatchMode.allMatches, query, (h) => h.fields).items;
+    return select(rows, Matching.every, query, (h) => h.fields).items;
   }
 
   Iterable<_Hit> matches(SearchSpec spec) {
@@ -849,7 +843,7 @@ class _PaletteIndex {
   }
 
   List<_Hit> rank(Iterable<_Hit> rows, String query, {int hidden = 0}) {
-    final result = selectRows(rows, MatchMode.ranked, query, (h) => h.fields, limit: CommandPalette.peopleMost);
+    final result = select(rows, Matching.ranked, query, (h) => h.fields, limit: CommandPalette.peopleMost);
     total = result.total + hidden;
     return result.items;
   }

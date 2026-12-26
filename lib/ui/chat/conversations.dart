@@ -17,7 +17,7 @@ import '../../appearance/backgrounds.dart' show inkOn, lookCorner, lookRim;
 import '../../circles/circles.dart';
 import '../../claude/claude_network.dart';
 import '../../chat/chat.dart';
-import '../../compute/palette.dart';
+import '../../app/finding.dart';
 import '../../files/drive.dart' show Drive;
 import '../../friends/buddies.dart' show Buddies;
 import '../../friends/file_card.dart';
@@ -241,7 +241,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   List<Conversation> saying(String query) {
     final q = fold(query.trim());
     if (q.isEmpty) return const [];
-    return filterInbox(every, q, (c) => MatchFields(_folded(c).$1));
+    return filterInbox(every, q, (c) => foundBy(_folded(c).$1));
   }
 
   @override
@@ -815,7 +815,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
                 _ => !(codes && inboxCode(c) != null) && sorted(c),
               })
             c,
-    ], q, (c) => MatchFields(c.title.toLowerCase(), other: c.snippet.toLowerCase(),
+    ], q, (c) => foundBy(c.title.toLowerCase(), about: c.snippet.toLowerCase(),
         group: c.network == MergedChats.networkId && merged.answers(c.id, q) ? 1 : 0));
     // Spaces: in Messages among the conversations, by their newest message (or now, while anyone is in the call), each
     // with a preview of it. A group's own is not one of them: its conversation stands for it.
@@ -823,7 +823,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     final spaces = _section != null ? const <(DateTime, Object)>[] : [
       for (final v in filterInbox(
         Voice.instance.channels.where((v) => v.hangout && v.circle == null && Voice.instance.archived(v) == widget.archived),
-        q, (v) => MatchFields(v.name.toLowerCase(), other: Voice.instance.lastMessage(v)?.summary.toLowerCase() ?? ''),
+        q, (v) => foundBy(v.name.toLowerCase(), about: Voice.instance.lastMessage(v)?.summary.toLowerCase() ?? ''),
       )) (_spaceDate(v), v as Object),
     ];
     // In a section its own conversations stand newest first whether pinned or not; in the main list the pinned ones
@@ -1089,7 +1089,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     // (docs/reports/performance-audit.md, finding 8): a search of thousands is then a look through strings made already.
     return filterInbox(list, q, (c) {
       final (said, names, numbers) = _folded(c);
-      return MatchFields(said, other: names, title: numbers);
+      return foundBy(said, about: names, title: numbers);
     }, digits: digits);
   }
 
@@ -1853,7 +1853,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
               if (!inbox.heldIds.contains(c.id) &&
                   !_plugins.hidesChat('${c.network}:${c.id}', searching: _query.isNotEmpty))
                 c,
-          ], _query.toLowerCase(), (c) => MatchFields(c.title.toLowerCase(), other: c.snippet.toLowerCase()))
+          ], _query.toLowerCase(), (c) => foundBy(c.title.toLowerCase(), about: c.snippet.toLowerCase()))
         : _section == circlesTab
             // Circles offered and not yet joined at the top (lib/ui/circles/circle_invite_card.dart), then each circle.
             ? _circlesTabRows()

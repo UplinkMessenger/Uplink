@@ -36,6 +36,7 @@ import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/standalone/chats.dart';
 
 import 'live_kit.dart';
+import '../support/peers_of.dart';
 
 /// What a friends test sets up once: the binding (the app's choices go through a platform channel, answered here with
 /// nothing), and the network let through.
@@ -380,7 +381,7 @@ class LiveFriend implements PeerBook, BuddiesPort, BuddiesAcross, BuddiesSigner,
     if (_peersOf != list) {
       _peersOf = list;
       _peers = {
-        for (final p in UsernameChats.peersOf(buddies.all, keys)) p['id']! as String: Peer(id: p['id']! as String, key: p['key']! as Uint8List, address: (p['address']! as String).isEmpty ? null : p['address']! as String),
+        for (final p in peersOf(buddies.all, keys)) p['id']! as String: Peer(id: p['id']! as String, key: p['key']! as Uint8List, address: (p['address']! as String).isEmpty ? null : p['address']! as String),
       };
     }
     return _peers[id];

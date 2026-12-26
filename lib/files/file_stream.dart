@@ -9,11 +9,11 @@ import 'package:flutter/foundation.dart';
 
 import 'package:uplink_crypto/crypto.dart';
 import 'package:uplink_crypto/file_seal.dart';
-import 'transfer_crypto.dart';
+import '../core/core.dart' as core;
 import 'file_sink.dart' show heldType;
 import 'files_api.dart';
 import 'files_model.dart';
-import 'file_digest.dart' show shaOfFileAside;
+import 'file_digest.dart' show shaOfFile;
 import 'received_file.dart' show markFromInternet;
 
 /// The sealed bytes [start] to [end] (inclusive) of a file's blob on the relay, as they come: FilesApi.read in the app.
@@ -509,8 +509,7 @@ class FileStream implements StreamedMedia {
       if (run.cancelled || _stopped) throw FilesError(-1, 'Stopped.');
     }
     if (run.cancelled || _stopped) throw FilesError(-1, 'Stopped.');
-    final open = OpenRun(key: file.key, prefix: file.prefix, fileId: file.id, size: file.size, first: first, sealed: sealed, chunkSize: _chunk);
-    final plain = sealed.length > 64 * 1024 ? await _openAside(open) : openFileRun(open);
+    final plain = await core.openPiece(file: file.sealed, first: first, sealed: sealed);
     if (run.cancelled || _stopped) throw FilesError(-1, 'Stopped.');
     if (plain == null) {
       const why = 'The file didn\'t open: it was changed on the way, or isn\'t whole.';
@@ -612,7 +611,7 @@ class FileStream implements StreamedMedia {
             _deleteQuietly(dataPath);
           }
           if (file.sha.isNotEmpty) {
-            final sha = await _shaAside(out.path);
+            final sha = await shaOfFile(out.path);
             if (sha != file.sha) throw FilesError(-2, 'The file came down different from what was added.');
           }
           await out.rename(assembledPath);
@@ -912,8 +911,6 @@ class _Changes extends ChangeNotifier {
 
 // The heavy work on isolates of their own, from functions at the top, so what crosses is the arguments and nothing of
 // the stream (its server and open files can't cross).
-Future<Uint8List?> _openAside(OpenRun run) => runAside(() => openFileRun(run));
-Future<String> _shaAside(String path) => shaOfFileAside(path);
 Future<void> _inOrderAside(String from, String to, Int32List slots, int size, int chunk) => runAside(() => _inOrder(from, to, slots, size, chunk));
 Future<void> _evictAside(String dirPath, List<String> keep, int limit, int ageMs) => runAside(() => _evictSync(dirPath, keep, limit, ageMs));
 

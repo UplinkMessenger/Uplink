@@ -10,6 +10,7 @@ import '../appearance/accent.dart';
 import '../account/account.dart';
 import '../app/app_seen.dart';
 import '../app_state.dart';
+import '../core/core.dart' as core;
 import '../desktop/notices.dart';
 import '../emoji/emoji_sets.dart';
 import '../files/files_store.dart' show FilesStore;
@@ -164,6 +165,7 @@ Future<void> _start(Browser b, void Function(AppState, Browser) startServices) a
   // The stylesheets wait on nothing the browser keeps: asked for now, and waited for beside the person's choices, where
   // what went wrong with them is said.
   final accentsReady = AccentSheets.load()..ignore();
+  final coreReady = core.open()..ignore();
   final BrowserStore kept;
   try {
     kept = await b.openStore();
@@ -171,6 +173,18 @@ Future<void> _start(Browser b, void Function(AppState, Browser) startServices) a
     return runApp(const WebNotice(
       words: 'This browser won\'t keep anything for this page.',
       more: 'Uplink keeps who you are and your conversations in the browser. A private window, or a browser set to keep nothing, has nowhere for them.',
+    ));
+  }
+  try {
+    await coreReady;
+  } catch (error) {
+    debugPrint('Uplink\'s core did not open: $error (node tool/build/build-core-web.mjs builds it)');
+    kept.close();
+    return runApp(WebNotice(
+      words: 'Part of Uplink didn\'t load.',
+      more: 'Check your connection, then try again.',
+      action: 'Try again',
+      onAction: () async => b.reload(),
     ));
   }
   // Kept through a browser running short of space, where it agrees to (each browser decides; a site visited often, or

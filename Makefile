@@ -29,6 +29,11 @@ test:
 web:
 	node tool/build/build-web.mjs $(ARGS)
 
+# The Rust core (native/core): lib/core/core.g.dart written again from it, and its own tests.
+.PHONY: core
+core:
+	cd native/core && cargo run --quiet --bin bindings && cargo test --quiet
+
 .PHONY: doctor check dev run-low-memory
 export AREA
 

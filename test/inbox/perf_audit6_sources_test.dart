@@ -14,7 +14,8 @@ import 'package:ghost_messaging/account/account.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/app/command_search.dart';
-import 'package:ghost_messaging/compute/search_factory.dart';
+import 'package:ghost_messaging/app/finding.dart';
+import 'package:ghost_messaging/core/core.dart' as core;
 import 'package:ghost_messaging/files/drive.dart';
 import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
@@ -86,27 +87,25 @@ class _Chats extends FakeNetwork {
   }
 }
 
-/// Keep the production worker. Fake time advances the source scan and its
-/// debounce, but the isolate needs real event-loop turns for each batch.
-class _AuditSearch implements MessageWorker {
-  _AuditSearch(SearchInput input) : _worker = platformSearch!(input);
+/// The core as the app has it, with the questions it has still to answer counted: fake time does not bring those.
+class _AuditSearch implements MessageSearch {
+  _AuditSearch(this.length, this.message) : _search = MessageSearch(length, message);
 
-  final MessageWorker _worker;
+  final MessageSearch _search;
+  @override
+  final int length;
+  @override
+  final core.SearchMessage Function(int) message;
   static int pending = 0;
 
   @override
-  FutureOr<MessageReply?> find(MessageQuery query) {
-    final result = _worker.find(query);
-    if (result is! Future<MessageReply?>) return result;
+  Future<core.SearchFound?> find(String typed) {
     pending++;
-    return result.whenComplete(() => pending--);
+    return _search.find(typed).whenComplete(() => pending--);
   }
 
   @override
-  void cancel() => _worker.cancel();
-
-  @override
-  void close() => _worker.close();
+  void close() => _search.close();
 }
 
 class _Account extends Account {
@@ -332,8 +331,8 @@ void main() {
     late AppShellState shell;
 
     setUp(() {
-      CommandPalette.debugSearchWorker = _AuditSearch.new;
-      addTearDown(() => CommandPalette.debugSearchWorker = null);
+      CommandPalette.debugMessageSearch = _AuditSearch.new;
+      addTearDown(() => CommandPalette.debugMessageSearch = null);
       app = AppState()
         ..setTheme('dark')
         ..set(NavStyle.pref, NavStyle.rail.name);

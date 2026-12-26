@@ -27,7 +27,8 @@
  *      app.satellite.im's headers, the pin of the Argon2id it carries). Not one of the release guards: a
  *      phone's or a computer's release doesn't wait on the web page (tool/lib/guards.mjs).
  *   2. Holds web/argon2id.js, as committed, to test/vectors/argon2id.json, every time (tool/web/check-argon2.mjs); and
- *      checks it is what tool/web/build-argon2.mjs builds, where tool/web's packages are installed.
+ *      checks it is what tool/web/build-argon2.mjs builds, where tool/web's packages are installed. Builds the core
+ *      (native/core) as WebAssembly, into web/ (tool/build/build-core-web.mjs).
  *   3. `flutter build web -t lib/web/main.dart`, with:
  *        --no-web-resources-cdn   Flutter's engine (CanvasKit) from the build's own folder, not from www.gstatic.com
  *        --csp                    no code made from text at run time, so the page's own policy can forbid it
@@ -64,6 +65,7 @@ import { fileURLToPath } from 'node:url';
 import { earlyFiles, loaderAsking, pageAsking } from '../lib/web_early.mjs';
 import { packWeb } from '../lib/web_pack.mjs';
 import { APP_HUB, connectFor, goodHub, pageWithHub, policyOf } from '../lib/web_site.mjs';
+import { buildCoreForWeb } from './build-core-web.mjs';
 import { posthogDefine } from './telegram-defines.mjs';
 import { checkArgon2 } from '../web/check-argon2.mjs';
 import { engineFonts, fontsDir, present } from '../web/fallback-fonts.mjs';
@@ -112,6 +114,9 @@ if (existsSync(join(ROOT, 'tool/web', 'node_modules', '@noble', 'hashes'))) {
   console.log('web/argon2id.js not checked against its script: its packages are not installed (npm ci in tool/web/). Its answers are checked above all the same.');
 }
 
+// And the core, which is no JavaScript: beside the page all the same.
+buildCoreForWeb();
+
 // 3. The bootstrap in web/ opts out of service
 // worker registration. Leave the deprecated Flutter PWA flag unset.
 const version = /^version:\s*(\S+?)\+(\d+)/m.exec(readFileSync(join(ROOT, 'pubspec.yaml'), 'utf8'));
@@ -121,7 +126,7 @@ const built = spawnSync(
   { cwd: ROOT, stdio: 'inherit' },
 );
 if (built.status !== 0) fail('flutter build web failed.');
-for (const needed of ['index.html', 'main.dart.js', 'flutter_bootstrap.js', 'argon2id.js', 'assets/FontManifest.json', 'canvaskit/canvaskit.wasm']) {
+for (const needed of ['index.html', 'main.dart.js', 'flutter_bootstrap.js', 'argon2id.js', 'uplink_core.js', 'uplink_core.wasm', 'assets/FontManifest.json', 'canvaskit/canvaskit.wasm']) {
   if (!existsSync(join(out, needed))) fail(`the build has no ${needed}.`);
 }
 // The hub named: the page's policy lets it speak to that one, beside its own address, and send there what it sends
@@ -210,7 +215,7 @@ const show = (name) => {
 const kept = JSON.parse(readFileSync(manifestPath, 'utf8')).flatMap((f) => f.fonts.map((x) => `assets/${x.asset}`));
 // What a browser asks for to draw the first screen: the page, the loader, the app, the engine (Chromium's build of
 // it; other browsers take canvaskit/canvaskit.wasm, a little bigger), the fonts on the list, and the emoji set in use.
-const first = ['index.html', 'flutter_bootstrap.js', named, 'canvaskit/chromium/canvaskit.js', 'canvaskit/chromium/canvaskit.wasm', 'assets/AssetManifest.bin.json', 'assets/FontManifest.json', ...kept, 'assets/assets/css/ink.css', 'assets/assets/css/app.css', 'assets/assets/art/ghost-mark.png'].filter((n) => sizes.has(n));
+const first = ['index.html', 'flutter_bootstrap.js', named, 'uplink_core.wasm', 'canvaskit/chromium/canvaskit.js', 'canvaskit/chromium/canvaskit.wasm', 'assets/AssetManifest.bin.json', 'assets/FontManifest.json', ...kept, 'assets/assets/css/ink.css', 'assets/assets/css/app.css', 'assets/assets/art/ghost-mark.png'].filter((n) => sizes.has(n));
 const emojiInUse = 'assets/assets/emoji/NotoColor.ttf';
 const sum = (names, key) => names.reduce((n, name) => n + (sizes.get(name)?.[key] ?? 0), 0);
 const all = [...sizes.keys()];

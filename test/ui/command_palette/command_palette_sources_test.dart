@@ -13,7 +13,6 @@ import 'package:ghost_messaging/account/account.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/art/app_icon.dart' show AppIcon, Lucide;
 import 'package:ghost_messaging/app/command_search.dart';
-import 'package:ghost_messaging/compute/native_search.dart' as native;
 import 'package:ghost_messaging/files/drive.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/circles/circles.dart';
@@ -1146,35 +1145,6 @@ void main() {
     };
     return () => batches;
   }
-
-  testWidgets('a failed matcher never consumes a scheduled run or opens a stale result', (t) async {
-    final previous = Account.instance;
-    Account.instance = _TestAccount()..change('account-a');
-    native.debugRejectPalette = true;
-    addTearDown(() {
-      native.debugRejectPalette = false;
-      Account.instance = previous;
-    });
-    final pref = 'local_search_v1_${paletteId(['|account-a'])}';
-    final library = SearchLibrary((raw) => app.keep(pref, raw));
-    library.searches.add(SavedSearch('Garage', SearchSpec('Parking', const [], kind: 'messages'))
-      ..configure(SearchTrigger.arrival, SearchEffect.digest)
-      ..enabledAt = 1);
-    library.commit();
-    await open(t);
-    await type(t, 'Parking');
-    expect(labels(), isEmpty);
-    expect(find.text('That did not work. Try again.', findRichText: true), findsOneWidget);
-    await key(t, LogicalKeyboardKey.enter);
-    expect(shell.paletteOpen, isTrue);
-    final saved = SearchLibrary((_) {}, raw: app.choice(pref, ''));
-    expect(saved.digest, isEmpty);
-    expect(saved.searches.single.processed, isEmpty);
-    native.debugRejectPalette = false;
-    await type(t, 'Parking garage');
-    expect(labels(), contains('Parking garage'));
-    await close(t);
-  });
 
   testWidgets('A large cached inbox search narrows to the newest result without marking conversations read', (t) async {
     manyChats();

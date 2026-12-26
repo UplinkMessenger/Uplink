@@ -32,7 +32,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
   /// everything; that one's [_PaletteIndex.generation] as it was begun; and whether there has been more news since.
   _PaletteIndex? _next;
   _MessageSession? _session;
-  bool _windowed = false, _workerFailed = false, _retainSession = false;
+  bool _windowed = false, _retainSession = false;
 
   /// The rows on the screen are not the answer to what is typed: a worker has that still to give, so none of them can be
   /// opened. Rows that are the answer stay ones to open while they are ranked again for news.
@@ -40,7 +40,6 @@ class _CommandPreviewState extends State<_CommandPreview> {
 
   /// Enter was pressed for what is typed before its answer came. It opens the answer's first row.
   bool _submitted = false;
-  int _requestId = 0;
   int _nextAt = 0;
   bool _again = false;
 
@@ -80,7 +79,6 @@ class _CommandPreviewState extends State<_CommandPreview> {
   Future<VoiceChannel?>? _drive;
   (_PaletteIndex, int)? _driveFor;
   String? _problem;
-  bool _unavailable = false;
   _Hit? get _selected => _cursor < 0 ? null : _hits[_cursor];
 
   /// The row that was chosen and is not among those found while its place is still being read.
@@ -166,7 +164,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
     // A source change invalidates a pending reply immediately, before the
     // 300 ms rebuild timer fires. One that has come is on the screen, and
     // stays there to be opened until the news has been read.
-    if (_session != null && _session!.reply == null) _retireSession();
+    if (_session != null && _session!.found == null) _retireSession();
     if (_reload?.isActive ?? false) return;
     _reload = Timer(const Duration(milliseconds: 300), () {
       if (!mounted || _scope?.results != null) return;
@@ -348,16 +346,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
     // intended for the old view must not open a row from the new one.
     if (!keep) _submitted = false;
     _retainSession = false;
-    List<_Hit>? results;
-    _unavailable = false;
-    try {
-      results = _results(keep: keep);
-    } on SearchUnavailable {
-      _unavailable = true;
-      _index.total = 0;
-      _retainSession = false;
-      results = const [];
-    }
+    final results = _results(keep: keep);
     if (!_retainSession) _retireSession();
     if (results == null) {
       if (!keep) _ranking = true;
@@ -372,7 +361,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
       return;
     }
     _ranking = false;
-    _windowed = _kind == _Kind.messages && _session?.reply != null && results.length > 16;
+    _windowed = _kind == _Kind.messages && _session?.found != null && results.length > 16;
     _reads = _index.asked || results.any((h) => h.content);
     _place(results, was, wanted, keep: keep, preserve: preserve);
     final token = (_index, _index.generation);
@@ -955,7 +944,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
               const SizedBox(height: 12),
               _line(
                 t,
-                _unavailable ? 'That did not work. Try again.'.t : _problem ??
+                _problem ??
                     (_choosing
                         ? 'No matching options'.t
                         : _advanced && !_index.deep && _scope == null

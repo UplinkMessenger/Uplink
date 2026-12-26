@@ -4,10 +4,9 @@ Libraries and programs the app uses that aren't written in Dart. The scripts in 
 
 | Folder | What it is | Language |
 | --- | --- | --- |
+| [core](core/) | [Uplink's core](../docs/development/rust-core.md): search, history, pictures, recordings, files and updates so far. Flutter builds it by itself ([hook/build.dart](../hook/build.dart)) | Rust |
 | [bridges](https://github.com/UplinkMessenger/bridges) | Helper programs that reach other chat networks, one folder each. Most are AGPL-3.0 | Go |
 | [p2p](https://github.com/UplinkMessenger/p2p) | Direct connections, Tor and post-quantum keys | Rust |
-| [uplink_compute](uplink_compute/) | Search, history and picture work too heavy for Dart | Rust |
-| [uplink-update](uplink-update/) | Compares an update with what is installed, so only the changed parts are downloaded | Rust |
 | [link-check](link-check/) | Checks that a link helper connects two devices. Not in the app | Rust |
 | [voicefx](https://github.com/UplinkMessenger/voicefx) | Noise removal and voice effects for calls | C and C++ |
 | [wireguardkit](wireguardkit/) | WireGuard for Apple devices, for the VPN | Swift and Go |

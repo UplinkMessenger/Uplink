@@ -27,8 +27,7 @@ import 'dart:convert';
 import 'dart:io';
 import '../analytics/analytics.dart';
 import '../platform_info.dart';
-import 'package:uplink_crypto/aside.dart';
-import '../compute/native_compute.dart' show nativeMixPcm;
+import '../core/core.dart' as core;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -585,10 +584,7 @@ class CallRecorder extends ChangeNotifier implements RecordingDesk {
       final paths = [for (final k in keys) '${t.dir}/${_safe(k)}.pcm'];
       final mix = '${t.dir}/mix.pcm';
       // The mix as its faders, mutes and solos were moved while it recorded; each voice's own track as recorded.
-      final moved = [for (final k in keys) this.mix.points(k)];
-      await runAside(() {
-        if (!nativeMixPcm(paths, mix, gains: moved)) mixPcm(paths, mix, gains: moved);
-      });
+      await core.mixVoices(voices: [for (final (i, k) in keys.indexed) (path: paths[i], gains: this.mix.points(k), alone: null)], header: 0, out: mix);
       folder().createSync(recursive: true);
       final out = '${folder().path}/${t.id}.mp4';
       final names = ['Everyone', for (final k in keys) t.names[k]!];

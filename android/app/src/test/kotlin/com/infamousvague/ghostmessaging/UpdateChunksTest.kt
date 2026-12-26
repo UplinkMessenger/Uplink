@@ -1,5 +1,5 @@
-// App updates fetched in changed pieces (UpdateChunks.kt), falling back on the whole file where a piece is wrong.
-// Its golden numbers are also in test/desktop/desk_update_chunks_test.dart, tool/ci/update_chunks.test.mjs and the Rust tests.
+// App updates fetched in changed pieces (UpdateChunks.kt), falling back on the whole file where a piece is wrong. By the
+// core itself, which app/build.gradle.kts builds for this computer before the tests.
 package com.infamousvague.ghostmessaging
 
 import com.sun.net.httpserver.HttpServer
@@ -33,23 +33,24 @@ class UpdateChunksTest {
     private fun sha256Hex(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
-    @Test
-    fun goldenVectorMatchesNodeAndDart() {
-        val data = deterministicBytes(200_000)
-        val map = UpdateChunks.chunkBytes(data)
-        val encoded = UpdateChunks.encode(map)
+    /** The map of [data], by the program that makes a release's. */
+    private fun mapOf(data: ByteArray): ByteArray {
+        val file = Files.createTempFile("package", ".apk").toFile().apply { writeBytes(data) }
+        try {
+            val made = ProcessBuilder(System.getProperty("uplink.core") + "/update_map", file.path).start()
+            return made.inputStream.readBytes().also { assertEquals(0, made.waitFor()) }
+        } finally {
+            file.delete()
+        }
+    }
 
-        assertEquals(5797898, UpdateChunks.gearTable[0])
-        assertEquals(3360335779L.toInt(), UpdateChunks.gearTable[255])
+    @Test
+    fun aMapReadsAsItWasMade() {
+        val data = deterministicBytes(200_000)
+        val map = UpdateChunks.parse(mapOf(data), expectedSize = data.size.toLong(), expectedSha256 = sha256Hex(data))
         assertEquals("963f21c518dd9b178077d6e9124a0a716d9b3b7115f994ee8eaf2c5f18c16652", map.fileSha256)
         assertEquals(listOf(72931, 39793, 68919, 18357), map.chunks.map { it.length })
-        assertEquals(208, encoded.size)
-        assertEquals("1c3ec3f7479a8838d7ad41d960a4558c365d6ee06f29243449dbe5df53e119db", sha256Hex(encoded))
-
-        val parsed = UpdateChunks.parse(encoded, expectedSize = data.size.toLong(), expectedSha256 = map.fileSha256)
-        assertEquals(4, parsed.chunks.size)
-        assertEquals(data.size.toLong(), parsed.fileSize)
-        assertEquals(map.fileSha256, parsed.fileSha256)
+        assertEquals(data.size.toLong(), map.fileSize)
     }
 
     @Test
@@ -69,18 +70,19 @@ class UpdateChunksTest {
     }
 
     @Test
-    fun nativeStagingUsesTheSameMap() {
-        org.junit.Assume.assumeTrue(java.lang.Boolean.getBoolean("uplink.test.native"))
+    fun thePiecesOfAPackageAlreadyHereAreTaken() {
         val dir = Files.createTempDirectory("android-ucm").toFile()
         try {
             val data = deterministicBytes(1200000)
-            val map = UpdateChunks.chunkBytes(data)
+            val map = mapOf(data)
             val base = File(dir, "old ü.apk").apply { writeBytes(data) }
             val partial = File(dir, "ghost-messaging-12.apk.part").apply { writeText("interrupted") }
             clearPartialApks(dir)
-            val flags = UpdateChunks.stageNative(partial, listOf(base), UpdateChunks.encode(map))
-            assertArrayEquals(ByteArray(map.chunks.size) { 1 }, flags)
+            val had = Core.stageUpdate(map, partial, listOf(base))
+            assertArrayEquals(ByteArray(UpdateChunks.parse(map).chunks.size) { 1 }, had)
             assertArrayEquals(data, partial.readBytes())
+            val said = runCatching { Core.stageUpdate(ByteArray(3), partial, listOf(base)) }.exceptionOrNull()
+            assertTrue("$said", said is IllegalStateException)
         } finally {
             dir.deleteRecursively()
         }
@@ -96,8 +98,8 @@ class UpdateChunksTest {
         val v1 = head + mid1 + tail
         val v2 = head + mid2 + tail
 
-        val map = UpdateChunks.chunkBytes(v2)
-        val encodedMap = UpdateChunks.encode(map)
+        val encodedMap = mapOf(v2)
+        val map = UpdateChunks.parse(encodedMap)
         val mapSha = sha256Hex(encodedMap)
 
         val mapStatus = AtomicInteger(200)

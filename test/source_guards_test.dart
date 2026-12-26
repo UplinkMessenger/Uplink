@@ -127,9 +127,8 @@ void main() {
       }
     }
     expect(choosers, {
-      'lib/compute/native_compute.dart',
-      'lib/compute/native_search.dart',
-      'lib/compute/classic.dart',
+      // The core (native/core): its library, or in a browser its WebAssembly.
+      'lib/core/door.dart',
       'lib/platform_info.dart',
       // The voice engine's own (it can't reach the app's): the same choice, for the package.
       'packages/uplink_voice/lib/src/platform_info.dart',
@@ -139,11 +138,9 @@ void main() {
       'packages/uplink_crypto/lib/gzip.dart',
       'packages/uplink_crypto/lib/argon2_browser.dart',
       'lib/inbox/td_json.dart',
-      'lib/files/apple_sha.dart',
       'lib/account/apple_seed.dart',
       // The account's secrets in Windows' DPAPI and Linux's Secret Service (the audit of 2026-12-14).
       'lib/desktop/system_vault.dart',
-      'lib/desktop/update_native.dart',
       'lib/voice/mpv_property.dart',
       'packages/uplink_voice/lib/call_sound.dart',
       'lib/web/browser.dart',
@@ -180,7 +177,7 @@ void main() {
       // for many; the browser's own WebCrypto in a browser, where Dart's arithmetic takes hundreds of ms each.
       'lib/voice/seal_check.dart',
     });
-    expect(halves.keys, containsAll(['lib/platform_info_io.dart', 'lib/platform_info_web.dart', 'packages/uplink_crypto/lib/aside_io.dart', 'packages/uplink_crypto/lib/aside_web.dart', 'packages/uplink_crypto/lib/fast_gcm_64.dart', 'packages/uplink_crypto/lib/fast_gcm_web.dart', 'packages/uplink_crypto/lib/gzip_io.dart', 'packages/uplink_crypto/lib/gzip_web.dart', 'lib/inbox/td_json_io.dart', 'lib/inbox/td_json_web.dart', 'lib/files/apple_sha_io.dart', 'lib/files/apple_sha_web.dart', 'lib/account/apple_seed_io.dart', 'lib/account/apple_seed_web.dart', 'lib/net/hub_link_io.dart', 'lib/net/hub_link_web.dart', 'lib/voice/mpv_property_io.dart', 'lib/voice/mpv_property_web.dart', 'packages/uplink_voice/lib/call_sound_none.dart', 'packages/uplink_voice/lib/call_sound_web.dart', 'packages/uplink_crypto/lib/argon2_browser_none.dart', 'packages/uplink_crypto/lib/argon2_browser_web.dart', 'lib/web/browser_none.dart', 'lib/web/browser_web.dart', 'lib/web/http_none.dart', 'lib/web/http_web.dart', 'lib/net/p2p/node_ffi_io.dart', 'lib/net/p2p/node_ffi_web.dart', 'packages/uplink_crypto/lib/file_seal_async_io.dart', 'packages/uplink_crypto/lib/file_seal_async_web.dart', 'lib/files/files_http_io.dart', 'lib/files/files_http_web.dart', 'lib/files/file_sink_none.dart', 'lib/files/file_sink_web.dart', 'lib/files/browser_files_none.dart', 'lib/files/browser_files_web.dart', 'lib/relay_host/relay_host_io.dart', 'lib/relay_host/relay_host_web.dart']));
+    expect(halves.keys, containsAll(['lib/platform_info_io.dart', 'lib/platform_info_web.dart', 'packages/uplink_crypto/lib/aside_io.dart', 'packages/uplink_crypto/lib/aside_web.dart', 'packages/uplink_crypto/lib/fast_gcm_64.dart', 'packages/uplink_crypto/lib/fast_gcm_web.dart', 'packages/uplink_crypto/lib/gzip_io.dart', 'packages/uplink_crypto/lib/gzip_web.dart', 'lib/inbox/td_json_io.dart', 'lib/inbox/td_json_web.dart', 'lib/core/door_io.dart', 'lib/core/door_web.dart', 'lib/account/apple_seed_io.dart', 'lib/account/apple_seed_web.dart', 'lib/net/hub_link_io.dart', 'lib/net/hub_link_web.dart', 'lib/voice/mpv_property_io.dart', 'lib/voice/mpv_property_web.dart', 'packages/uplink_voice/lib/call_sound_none.dart', 'packages/uplink_voice/lib/call_sound_web.dart', 'packages/uplink_crypto/lib/argon2_browser_none.dart', 'packages/uplink_crypto/lib/argon2_browser_web.dart', 'lib/web/browser_none.dart', 'lib/web/browser_web.dart', 'lib/web/http_none.dart', 'lib/web/http_web.dart', 'lib/net/p2p/node_ffi_io.dart', 'lib/net/p2p/node_ffi_web.dart', 'packages/uplink_crypto/lib/file_seal_async_io.dart', 'packages/uplink_crypto/lib/file_seal_async_web.dart', 'lib/files/files_http_io.dart', 'lib/files/files_http_web.dart', 'lib/files/file_sink_none.dart', 'lib/files/file_sink_web.dart', 'lib/files/browser_files_none.dart', 'lib/files/browser_files_web.dart', 'lib/relay_host/relay_host_io.dart', 'lib/relay_host/relay_host_web.dart']));
 
     final found = <String>[];
     for (final path in files) {
@@ -208,13 +205,10 @@ void main() {
   test('dart:ffi is named only by the halves a browser\'s build leaves out', () {
     // Each is the `_io` half of a pair chosen by a conditional export; its `_web` half is what a browser gets.
     const allowed = {
-      'lib/compute/native_compute_io.dart': 'Native compute operations (lib/compute/native_compute.dart)',
-      'lib/compute/native_search_io.dart': 'Rust command and inbox matching (lib/compute/native_search.dart)',
+      'lib/core/door_io.dart': 'the core (lib/core/door.dart)',
       'lib/inbox/td_json_io.dart': 'TDLib (lib/inbox/td_json.dart)',
-      'lib/desktop/update_native_io.dart': 'Package staging and SHA-256 (lib/desktop/update_native.dart)',
       'lib/desktop/system_vault_io.dart': 'Windows\' DPAPI and Linux\'s Secret Service, for the account\'s secrets (lib/desktop/system_vault.dart)',
       'lib/account/apple_seed_io.dart': 'CommonCrypto account seed reader (lib/account/apple_seed.dart)',
-      'lib/files/apple_sha_io.dart': 'CommonCrypto\'s SHA-256 (lib/files/apple_sha.dart)',
       'lib/net/p2p/node_ffi_io.dart': 'the direct network\'s core (lib/net/p2p/node_ffi.dart)',
       'lib/perf/cpu_source_io.dart': 'the system\'s count of the processor time the app has used, for the Performance plugin (lib/perf/cpu_source.dart)',
       'lib/net/tunnel/tor_core_io.dart': 'Tor in the direct network\'s core, for "Hide it from your relay too" (lib/net/tunnel/tor_core.dart)',
@@ -243,7 +237,7 @@ void main() {
       }
     }
     expect(files, greaterThan(300));
-    expect(found, isEmpty, reason: 'A build for a browser stops at dart:ffi wherever it is imported from: split the file as lib/files/apple_sha.dart is.\n${found.join('\n')}');
+    expect(found, isEmpty, reason: 'A build for a browser stops at dart:ffi wherever it is imported from: split the file as lib/account/apple_seed.dart is.\n${found.join('\n')}');
     // A pair split for the same build that names no dart:ffi of its own: mpv's properties (lib/voice/mpv_property.dart),
     // whose `_io` half reaches the library through media_kit's. Nothing above reads which way round it chooses, and
     // turned round it compiles everywhere and no player plays; so it is read here, as written.

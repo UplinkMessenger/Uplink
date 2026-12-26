@@ -4,7 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 
-import '../compute/native_compute.dart' show HistoryRead, nativeHistoryPage;
+import '../core/core.dart' as core;
 import 'chat_row.dart';
 
 /// How many rows are packed into one cold [ChatRowPage].
@@ -223,19 +223,18 @@ final class ChatRowPage {
   /// Keep only the newest [take] rows in the returned slice. If [readAt]
   /// is given, count all incoming messages strictly after that marker.
   HistoryRead readRows({required int take, int? readAt}) {
-    final limit = take.clamp(0, count);
-    final result = nativeHistoryPage(bytes, rawByteLength, count, compressed: compressed, take: limit, readAt: readAt);
-    if (result != null) return result;
-    final decoded = _jsonUtf8Decoder.convert(rawBytes()) as List;
-    return selectHistoryRows([for (final item in decoded) ChatRow.fromJson(item as Map)], limit, readAt);
+    final page = core.historyPage(page: bytes, inflated: compressed ? rawByteLength : 0, take: take.clamp(0, count), read: readAt);
+    return (total: page.total, rows: [for (final row in page.rows) ChatRow.of(row)]);
   }
 
   /// Decodes this page into JSON maps (for [ChatThread.toJson] without retaining [ChatRow]s).
   List<Object?> decodeJsonList() => (_jsonUtf8Decoder.convert(rawBytes()) as List).cast<Object?>();
 }
 
-/// Default on other platforms, and recovery for oversized pages or an
-/// unavailable native asset.
+/// The newest messages asked for, oldest first, and how many there were to choose from.
+typedef HistoryRead = ({int total, List<ChatRow> rows});
+
+/// The same as [ChatRowPage.readRows], of messages that are in no page.
 HistoryRead selectHistoryRows(List<ChatRow> rows, int take, int? readAt) {
   final found = readAt == null ? rows : [for (final r in rows) if (!r.out && r.notice == null && r.at > readAt) r];
   return (total: found.length, rows: found.length > take ? found.sublist(found.length - take) : found);

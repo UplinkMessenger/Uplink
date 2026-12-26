@@ -5,7 +5,6 @@ import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/ui/command_palette/command_palette.dart';
 import 'package:ghost_messaging/ui/shell/shell.dart';
 
-import '../../support/search_here.dart';
 import '../../support/search_pilot.dart';
 
 /// The search while messages go on arriving. It is read again beside what is on the screen, a chat each 4 ms, and
@@ -16,9 +15,7 @@ void main() {
   late Map<String, List<InboxMessage>> chats;
   setUp(() {
     chats = {for (var c = 0; c < many; c++) '$c': [item('m$c', c == 7 ? 'The lantern' : 'Word $c')]};
-    CommandPalette.debugSearchWorker = searchHere;
   });
-  tearDown(() => CommandPalette.debugSearchWorker = null);
   List<String> labels() => CommandPalette.live!.rows.map((r) => r.command.label).toList();
 
   testWidgets('what is typed is answered while messages keep coming', (t) async {

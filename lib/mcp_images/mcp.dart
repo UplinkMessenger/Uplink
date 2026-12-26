@@ -5,11 +5,10 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show compute;
 import 'package:http/http.dart' as http;
 
 import 'provider.dart';
-import 'sticker.dart';
+import '../core/core.dart' as core;
 
 enum McpImageKind {
   reaction(
@@ -350,11 +349,7 @@ Future<Uint8List> normalizeImage(Uint8List bytes, McpImageKind kind) async {
           if (kind == McpImageKind.sticker) {
             final pixels = await frame.image.toByteData(format: ui.ImageByteFormat.rawRgba);
             if (pixels != null) {
-              final sticker = await compute(stickerCutout, (
-                rgba: Uint8List.sublistView(pixels),
-                width: frame.image.width,
-                height: frame.image.height,
-              ));
+              final sticker = await core.stickerCutout(rgba: Uint8List.sublistView(pixels), width: frame.image.width, height: frame.image.height);
               if (sticker != null) return sticker;
             }
           }

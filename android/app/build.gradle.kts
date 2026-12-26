@@ -61,8 +61,6 @@ android {
     // and is otherwise the same.
     sourceSets { getByName("main") { jniLibs.srcDir("../../build/p2p/android") } }
 
-    sourceSets { getByName("main") { jniLibs.srcDir("../../build/uplink-update/android") } }
-
     // voicefx (native/voicefx): RNNoise and the microphone's gain, for calls (VoiceFx.kt).
     externalNativeBuild {
         cmake { path = file("src/main/cpp/CMakeLists.txt") }
@@ -96,6 +94,18 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+// The tests run on this computer's Java, so they need the core (native/core, Core.kt) built for it.
+val coreForTests = tasks.register<Exec>("coreForTests") {
+    workingDir = file("../../native/core")
+    commandLine("cargo", "build", "--quiet", "--release", "--locked", "--features", "jni")
+}
+tasks.withType<Test>().configureEach {
+    dependsOn(coreForTests)
+    val built = file("../../native/core/target/release").path
+    systemProperty("java.library.path", built)
+    systemProperty("uplink.core", built)
 }
 
 dependencies {

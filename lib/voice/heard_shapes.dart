@@ -10,8 +10,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-import 'package:uplink_crypto/aside.dart';
-import '../compute/native_compute.dart' show nativePcmReadings;
+import '../core/core.dart' as core;
 import '../files/media_inside.dart';
 import 'recording_playback.dart' show RecordingPlayback;
 import 'voice_shape.dart';
@@ -44,9 +43,9 @@ abstract final class HeardShapes {
       final got = await _channel.invokeMethod<Map>('decode', {'path': path, 'track': 0, 'out': raw});
       final rate = (got?['rate'] as num?)?.toInt() ?? RecordingPlayback.rate, channels = (got?['channels'] as num?)?.toInt() ?? 1;
       final each = math.max<int>(1, rate) * math.max<int>(1, channels);
-      final (readings, samples) = await runAside(() => _readings(raw, each));
-      if (readings.isEmpty) return null;
-      final shape = VoiceShape.of(readings, Duration(milliseconds: samples * 1000 ~/ each));
+      final sound = await core.waveform(path: raw, header: 0, step: math.max(1, each ~/ 10));
+      if (sound.peaks.isEmpty) return null;
+      final shape = VoiceShape.of(sound.peaks, Duration(milliseconds: sound.samples * 1000 ~/ each));
       _heard[key] = shape;
       while (_heard.length > _most) {
         _heard.remove(_heard.keys.first);
@@ -61,31 +60,6 @@ abstract final class HeardShapes {
       } on FileSystemException {
         // The system clears its own temporary folder.
       }
-    }
-  }
-
-  /// The loudest sample of each tenth of a second of [raw], 16-bit samples [each] of them to a second in all, a piece
-  /// at a time: never the whole sound at once.
-  static (List<double>, int) _readings(String raw, int each) {
-    final step = math.max(1, each ~/ 10);
-    final native = nativePcmReadings(raw, step);
-    if (native != null) return native;
-    final file = File(raw).openSync();
-    try {
-      final piece = Uint8List(step * 2), out = <double>[];
-      var samples = 0;
-      for (var n = 0; (n = file.readIntoSync(piece)) > 1;) {
-        final d = ByteData.sublistView(piece, 0, n - n % 2);
-        var peak = 0;
-        for (var i = 0; i < d.lengthInBytes; i += 2) {
-          peak = math.max(peak, d.getInt16(i, Endian.little).abs());
-        }
-        out.add(peak / 32768);
-        samples += d.lengthInBytes ~/ 2;
-      }
-      return (out, samples);
-    } finally {
-      file.closeSync();
     }
   }
 }

@@ -13,8 +13,7 @@ library;
 import 'dart:async';
 import 'dart:io';
 import '../platform_info.dart';
-import 'package:uplink_crypto/aside.dart';
-import '../compute/native_compute.dart' show nativeMixPcm, nativePcmReadings, useNativeCompute;
+import '../core/core.dart' as core;
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -97,12 +96,6 @@ class RecordingPlayback extends ChangeNotifier implements RecordingDesk {
   /// For a test: what makes a voice's player, where the platform's own can't be had.
   @visibleForTesting
   static VoicePlayer Function()? playerForTest;
-
-  /// Compare complete opens in the performance harness, including the workers and cache.
-  @visibleForTesting
-  bool debugDartWaveforms = false;
-  @visibleForTesting
-  int debugNativeWaveforms = 0;
 
   /// A recording opened from a file that is in no list here (a Files space's, a chat's: [recordingIn]): the voices
   /// decoded for it are deleted when it is closed. They are as big as the sound itself, about 6 MB a minute a voice,
@@ -192,48 +185,27 @@ class RecordingPlayback extends ChangeNotifier implements RecordingDesk {
         if (name.startsWith('save-') && !_savings.contains(name)) _delete(left);
       }
       final made = File(recording.path).lastModifiedSync();
-      final native = useNativeCompute && !debugDartWaveforms;
-      final prepared = <String, List<double>>{};
+      final prepared = <List<double>>[];
       for (var i = 0; i < keys.length; i++) {
         // Closed, and opened again since: the rest is for that one to decode.
         if (_disposed && _openings[recording.id] != this) break;
         final voice = '${dir.path}/${keys[i]}', f = File('$voice.wav');
         // Opened before, or begun: what is there of it is looked at first.
-        List<double>? peaks;
-        if (_endings.any((e) => File('$voice$e').existsSync())) {
-          peaks = await runAside(() {
-            _tidy(voice, made);
-            final path = '$voice.wav';
-            if (!native || !File(path).existsSync()) return null;
-            return nativePcmReadings(path, RecordingMeter.step, header: _wavHeader)?.$1;
-          });
-        }
+        if (_endings.any((e) => File('$voice$e').existsSync())) await _tidy(voice, made);
         making = voice;
-        // Its name until it is whole and on the disk, so that one the app's end cut off never stands for the voice.
-        final pcm = '$voice.part.wav';
+        final List<double> peaks;
         // Decoded before, from this same file: used as it is.
         if (!f.existsSync() || f.lastModifiedSync().isBefore(made) || f.lengthSync() == 0) {
           final raw = '${dir.path}/${keys[i]}.raw';
           final got = await _channel.invokeMethod<Map>('decode', {'path': recording.path, 'track': i + 1, 'out': raw});
           final fromRate = (got?['rate'] as num?)?.toInt() ?? rate;
           final channels = (got?['channels'] as num?)?.toInt() ?? 1;
-          peaks = await runAside(() {
-            if (native) {
-              final wave = nativePcmReadings(raw, RecordingMeter.step,
-                wav: (path: pcm, rate: fromRate, channels: channels, prefix: _wavPrefix));
-              if (wave != null) {
-                _delete(File(raw));
-                _keep(pcm, voice);
-                return wave.$1;
-              }
-            }
-            toMono48k(raw, pcm, fromRate: fromRate, channels: channels);
-            return null;
-          });
-          if (peaks == null) _delete(File(raw));
+          peaks = (await core.voiceWav(raw: raw, rate: fromRate, channels: channels, wav: f.path)).peaks;
+          _delete(File(raw));
+        } else {
+          peaks = (await core.waveform(path: f.path, header: _wavHeader, step: RecordingMeter.step)).peaks;
         }
-        if (!f.existsSync()) await runAside(() => _keep(pcm, voice));
-        if (peaks != null) prepared[f.path] = peaks;
+        prepared.add(peaks);
         _voices.add(f.path);
         _set(opening: (i + 1) / keys.length * 0.8);
       }
@@ -242,14 +214,7 @@ class RecordingPlayback extends ChangeNotifier implements RecordingDesk {
         _drop();
         return;
       }
-      // A worker can finish the peaks while it validates a cached WAV or
-      // writes a new one. Only the fallback still needs a separate pass.
-      debugNativeWaveforms = prepared.length;
-      final paths = [for (final p in _voices) if (!prepared.containsKey(p)) p];
-      if (paths.isNotEmpty) {
-        prepared.addAll(await runAside(() => {for (final p in paths) p: _dartWaveform(p, header: _wavHeader)}));
-      }
-      meter.load({for (var i = 0; i < keys.length; i++) keys[i]: prepared[_voices[i]]!});
+      meter.load({for (var i = 0; i < keys.length; i++) keys[i]: prepared[i]});
       length = _voices.fold<int>(0, (n, p) => math.max(n, (File(p).lengthSync() - _wavHeader) ~/ 2));
       for (final wav in _voices) {
         final player = playerForTest?.call() ?? VoicePlayer.make();
@@ -391,17 +356,14 @@ class RecordingPlayback extends ChangeNotifier implements RecordingDesk {
       final wavs = List.of(_voices);
       // The mix and the encoders read plain samples, and would take a WAV's header for sound.
       final paths = [for (final k in keys) '${work.path}/$k.pcm'];
-      final gains = [
-        for (final k in keys) mix.gain(k) == 1 ? const <GainPoint>[] : [(sample: 0, gain: mix.gain(k))],
-      ];
-      await runAside(() {
-        // Save the encoder's unmixed tracks while reading the WAVs for the mix.
-        if (nativeMixPcm(wavs, mixed, gains: gains, extracted: paths, header: _wavHeader)) return;
-        for (var i = 0; i < wavs.length; i++) {
-          _samplesOfWav(wavs[i], paths[i]);
-        }
-        mixPcm(paths, mixed, gains: gains);
-      });
+      await core.mixVoices(
+        voices: [
+          for (var i = 0; i < keys.length; i++)
+            (path: wavs[i], gains: mix.gain(keys[i]) == 1 ? const [] : [(sample: 0, gain: mix.gain(keys[i]))], alone: paths[i]),
+        ],
+        header: _wavHeader,
+        out: mixed,
+      );
       final out = '${CallRecorder.folder().path}/$id.mp4';
       await CallRecorder.makeMp4([mixed, ...paths], out, ['Everyone', ...recording.people], work: work.path);
       final r = Recording(
@@ -533,117 +495,6 @@ class _AvVoice implements VoicePlayer {
   }
 }
 
-/// [raw] (16-bit samples at [fromRate], [channels] interleaved) as 48 kHz mono 16-bit samples in [out]: the channels
-/// averaged, and the rate changed by taking the nearest sample (a recording is made at 48 kHz mono, so this is a copy
-/// wherever the decoder gives back what was made). A WAV of them where [out] is named one (`.wav`).
-void toMono48k(String raw, String out, {required int fromRate, required int channels}) {
-  final ch = math.max(1, channels);
-  final asMade = fromRate == RecordingPlayback.rate && ch == 1;
-  if (out.endsWith('.wav')) {
-    final plain = asMade ? raw : '$out.pcm';
-    try {
-      if (!asMade) toMono48k(raw, plain, fromRate: fromRate, channels: ch);
-      wrapWav(plain, out);
-    } finally {
-      if (!asMade) _delete(File(plain));
-    }
-    return;
-  }
-  if (asMade) {
-    File(raw).copySync(out);
-    return;
-  }
-  final src = ByteData.sublistView(File(raw).readAsBytesSync());
-  final frames = src.lengthInBytes ~/ (2 * ch);
-  final n = frames * RecordingPlayback.rate ~/ math.max(1, fromRate);
-  final dst = ByteData(n * 2);
-  for (var i = 0; i < n; i++) {
-    final at = math.min(frames - 1, i * fromRate ~/ RecordingPlayback.rate);
-    var v = 0;
-    for (var c = 0; c < ch; c++) {
-      v += src.getInt16((at * ch + c) * 2, Endian.little);
-    }
-    dst.setInt16(i * 2, v ~/ ch, Endian.little);
-  }
-  File(out).writeAsBytesSync(dst.buffer.asUint8List());
-}
-
-/// Hands [give] the file at [path], past a [header] of so many bytes, a piece at a time, [RecordingMeter.piece] bytes
-/// each but the last, all of them read into the same bytes: held whole, an hour of a voice is 346 MB.
-void _inPieces(String path, void Function(Uint8List piece) give, {int header = 0}) {
-  final file = File(path).openSync();
-  try {
-    file.setPositionSync(header);
-    final bytes = Uint8List(math.min(math.max(0, file.lengthSync() - header), RecordingMeter.piece));
-    for (var n = 0; (n = file.readIntoSync(bytes)) > 0;) {
-      give(Uint8List.sublistView(bytes, 0, n));
-    }
-  } finally {
-    file.closeSync();
-  }
-}
-
-/// The waveform of [pcm] (48 kHz mono 16-bit samples, after a [header] of so many bytes) as the live recording draws it:
-/// the loudest sample of each tenth of a second, 0 to 1.
-List<double> waveform(String pcm, {int header = 0}) =>
-    nativePcmReadings(pcm, RecordingMeter.step, header: header)?.$1 ?? _dartWaveform(pcm, header: header);
-
-List<double> _dartWaveform(String pcm, {required int header}) {
-  const step = RecordingMeter.step;
-  final out = <double>[];
-  _inPieces(pcm, (piece) {
-    final d = ByteData.sublistView(piece);
-    final n = d.lengthInBytes ~/ 2;
-    for (var at = 0; at < n; at += step) {
-      var peak = 0;
-      final end = math.min(n, at + step);
-      for (var i = at; i < end; i++) {
-        final v = d.getInt16(i * 2, Endian.little).abs();
-        if (v > peak) peak = v;
-      }
-      out.add(peak / 32768);
-    }
-  }, header: header);
-  return out;
-}
-
-Uint8List _wavPrefix(int length) {
-  final h = ByteData(_wavHeader);
-  void tag(int at, String s) {
-    for (var i = 0; i < 4; i++) {
-      h.setUint8(at + i, s.codeUnitAt(i));
-    }
-  }
-
-  // The 44-byte header of a plain PCM WAV: format 1, one channel, 48 kHz, 16 bits a sample.
-  tag(0, 'RIFF');
-  h.setUint32(4, 36 + length, Endian.little);
-  tag(8, 'WAVE');
-  tag(12, 'fmt ');
-  h.setUint32(16, 16, Endian.little);
-  h.setUint16(20, 1, Endian.little);
-  h.setUint16(22, 1, Endian.little);
-  h.setUint32(24, RecordingPlayback.rate, Endian.little);
-  h.setUint32(28, RecordingPlayback.rate * 2, Endian.little);
-  h.setUint16(32, 2, Endian.little);
-  h.setUint16(34, 16, Endian.little);
-  tag(36, 'data');
-  h.setUint32(40, length, Endian.little);
-  return h.buffer.asUint8List();
-}
-
-/// [pcm] (48 kHz mono 16-bit samples) as a WAV file at [wav], for a player.
-void wrapWav(String pcm, String wav) {
-  final prefix = _wavPrefix(File(pcm).lengthSync());
-  final sink = File(wav).openSync(mode: FileMode.write);
-  try {
-    sink.writeFromSync(prefix);
-    _inPieces(pcm, sink.writeFromSync);
-  } finally {
-    sink.closeSync();
-  }
-}
-
 /// The level of [file] (48 kHz mono 16-bit samples, after a [header] of so many bytes) at [sample]: the loudest sample
 /// and the average power of the twentieth of a second there, both 0 to 1; silence past its end.
 ({double peak, double rms}) levelAt(RandomAccessFile file, int sample, {int header = 0}) {
@@ -666,7 +517,7 @@ void wrapWav(String pcm, String wav) {
   return (peak: peak / 32768, rms: math.sqrt(sum / n) / 32768);
 }
 
-/// The bytes before the samples in a voice's WAV ([wrapWav]).
+/// The bytes before the samples in a voice's WAV.
 const _wavHeader = 44;
 
 void _delete(FileSystemEntity left) {
@@ -684,36 +535,19 @@ const _endings = ['.wav', '.pcm', '.raw', '.part.wav', '.part.wav.pcm'];
 /// Until 2026-12-22 its samples stayed there too: `.pcm`, copied from what the decoder wrote (`.raw`, deleted after), and
 /// the WAV made of them. Where the app ended before the WAV was whole, it is made of them here. With the `.raw` still
 /// there they had not all been copied, and a WAV may have been made since of those that had: nothing of it is used.
-void _tidy(String voice, DateTime made) {
+Future<void> _tidy(String voice, DateTime made) async {
   final wav = File('$voice.wav'), pcm = File('$voice.pcm'), raw = File('$voice.raw'), part = File('$voice.part.wav');
   final cut = raw.existsSync();
   bool since(File file) => file.existsSync() && !file.lastModifiedSync().isBefore(made);
   bool whole() => !cut && since(wav) && _wholeWav(wav.path);
   if (!cut && since(pcm) && pcm.lengthSync() > 0 && !(whole() && wav.lengthSync() == pcm.lengthSync() + _wavHeader)) {
-    try {
-      wrapWav(pcm.path, part.path);
-      _keep(part.path, voice);
-    } finally {
-      _delete(part);
-    }
+    await core.voiceWav(raw: pcm.path, rate: RecordingPlayback.rate, channels: 1, wav: wav.path);
   }
   // It has to go, or it would be taken for the voice; and the `.raw` last, as it is what tells of the others.
   if (wav.existsSync() && !whole()) wav.deleteSync();
   for (final left in [pcm, part, File('${part.path}.pcm'), raw]) {
     _delete(left);
   }
-}
-
-/// Makes [part], a WAV written whole, the one of [voice] once it is on the disk: one the power's end cut off must not
-/// stand for it either.
-void _keep(String part, String voice) {
-  final written = File(part).openSync(mode: FileMode.append);
-  try {
-    written.flushSync();
-  } finally {
-    written.closeSync();
-  }
-  File(part).renameSync('$voice.wav');
 }
 
 /// Whether there is as much sound in [wav] as its header says.
@@ -724,15 +558,5 @@ bool _wholeWav(String wav) {
     return data > 0 && ByteData.sublistView(file.readSync(_wavHeader)).getUint32(40, Endian.little) == data & 0xffffffff;
   } finally {
     file.closeSync();
-  }
-}
-
-/// The samples in [wav], at [pcm] without its header.
-void _samplesOfWav(String wav, String pcm) {
-  final sink = File(pcm).openSync(mode: FileMode.write);
-  try {
-    _inPieces(wav, sink.writeFromSync, header: _wavHeader);
-  } finally {
-    sink.closeSync();
   }
 }

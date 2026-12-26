@@ -1,13 +1,11 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 import 'dart:math' show min;
 import 'dart:typed_data';
 
-import 'package:pointycastle/digests/sha256.dart';
-
+import '../core/core.dart' as core;
+import '../files/file_digest.dart';
 import 'update_download.dart';
-import 'update_native.dart';
 
 /// Reference to a release artifact's optional content-defined chunk map (`UCMAP01`).
 class ChunkMapRef {
@@ -78,9 +76,6 @@ class UpdateChunkMap {
   static const int headerBytes = 64;
   static const int entryBytes = 36;
   static const int maxMapBytes = 4 << 20;
-  static const int defaultMinChunk = 16384;
-  static const int defaultAvgBits = 16;
-  static const int defaultMaxChunk = 262144;
   static const int _two32 = 4294967296;
 
   final int avgBits;
@@ -154,67 +149,6 @@ class UpdateChunkMap {
     );
   }
 
-  /// Encodes this map to binary `UCMAP01` bytes (used by tests and vector checks).
-  Uint8List encode() {
-    validateParams(minChunk: minChunk, avgBits: avgBits, maxChunk: maxChunk);
-    final out = Uint8List(headerBytes + chunks.length * entryBytes);
-    final data = ByteData.sublistView(out);
-    out.setRange(0, 8, magic);
-    out[8] = version;
-    out[9] = algoFastCdc32Sha256;
-    out[10] = avgBits;
-    out[11] = 0;
-    data.setUint32(12, minChunk, Endian.big);
-    data.setUint32(16, maxChunk, Endian.big);
-    data.setUint32(20, fileSize ~/ _two32, Endian.big);
-    data.setUint32(24, fileSize % _two32, Endian.big);
-    data.setUint32(28, chunks.length, Endian.big);
-    _writeHex(out, 32, fileSha256);
-
-    var at = headerBytes;
-    var total = 0;
-    for (final chunk in chunks) {
-      if (chunk.length <= 0 || chunk.length > maxChunk) {
-        throw FormatException('Invalid chunk length: ${chunk.length}');
-      }
-      data.setUint32(at, chunk.length, Endian.big);
-      _writeHex(out, at + 4, chunk.sha256Hex);
-      at += entryBytes;
-      total += chunk.length;
-    }
-    if (total != fileSize) {
-      throw FormatException('Chunk sum $total != fileSize $fileSize');
-    }
-    return out;
-  }
-
-  /// Chunks [bytes] in memory and produces a validated [UpdateChunkMap].
-  static UpdateChunkMap fromBytes(
-    Uint8List bytes, {
-    int minChunk = defaultMinChunk,
-    int avgBits = defaultAvgBits,
-    int maxChunk = defaultMaxChunk,
-  }) {
-    validateParams(minChunk: minChunk, avgBits: avgBits, maxChunk: maxChunk);
-    final cdc = FastCdc32(minChunk: minChunk, avgBits: avgBits, maxChunk: maxChunk);
-    final chunks = <ChunkEntry>[];
-    var pos = 0;
-    while (pos < bytes.length) {
-      final len = cdc.nextLength(bytes, pos, bytes.length - pos);
-      final slice = Uint8List.sublistView(bytes, pos, pos + len);
-      chunks.add(ChunkEntry(offset: pos, length: len, sha256Hex: _sha256Bytes(slice)));
-      pos += len;
-    }
-    return UpdateChunkMap(
-      avgBits: avgBits,
-      minChunk: minChunk,
-      maxChunk: maxChunk,
-      fileSize: bytes.length,
-      fileSha256: _sha256Bytes(bytes),
-      chunks: chunks,
-    );
-  }
-
   static void validateParams({required int minChunk, required int avgBits, required int maxChunk}) {
     if (avgBits < 12 || avgBits > 20) {
       throw FormatException('Invalid avgBits: $avgBits');
@@ -226,71 +160,6 @@ class UpdateChunkMap {
     if (maxChunk < avgChunk || maxChunk > maxMapBytes) {
       throw FormatException('Invalid maxChunk: $maxChunk');
     }
-  }
-}
-
-/// Deterministic FastCDC-32 normalized Gear rolling hash chunker (matches `tool/lib/update_chunks.mjs`).
-class FastCdc32 {
-  FastCdc32({required this.minChunk, required this.avgBits, required this.maxChunk})
-      : _avgChunk = 1 << avgBits,
-        _maskS = _topMask(avgBits + 1),
-        _maskL = _topMask(avgBits - 1),
-        _gear = gearTable;
-
-  static int _topMask(int bits) {
-    final shift = 32 - bits;
-    return (((1 << bits) - 1) << shift) & 0xffffffff;
-  }
-
-  final int minChunk;
-  final int avgBits;
-  final int maxChunk;
-  final int _avgChunk;
-  final int _maskS;
-  final int _maskL;
-  final Uint32List _gear;
-
-  static Uint32List? _cachedGear;
-
-  static Uint32List get gearTable {
-    final existing = _cachedGear;
-    if (existing != null) return existing;
-    final table = Uint32List(256);
-    final digest = SHA256Digest();
-    final out = Uint8List(digest.digestSize);
-    for (var block = 0; block < 32; block++) {
-      final seed = Uint8List.fromList(utf8.encode('uplink-cdc-gear-v1:$block'));
-      digest.reset();
-      digest.update(seed, 0, seed.length);
-      digest.doFinal(out, 0);
-      final view = ByteData.sublistView(out);
-      for (var i = 0; i < 8; i++) {
-        table[block * 8 + i] = view.getUint32(i * 4, Endian.little);
-      }
-    }
-    _cachedGear = table;
-    return table;
-  }
-
-  /// Returns the next chunk length in `buf[pos .. pos + avail)`.
-  int nextLength(Uint8List buf, int pos, int avail) {
-    if (avail <= minChunk) return avail;
-    final lim = min(avail, maxChunk);
-    final normal = min(lim, _avgChunk);
-    var h = 0;
-    var i = minChunk - 32;
-    for (; i < minChunk - 1; i++) {
-      h = (((h << 1) & 0xffffffff) + _gear[buf[pos + i]]) & 0xffffffff;
-    }
-    for (; i < normal; i++) {
-      h = (((h << 1) & 0xffffffff) + _gear[buf[pos + i]]) & 0xffffffff;
-      if ((h & _maskS) == 0) return i + 1;
-    }
-    for (; i < lim; i++) {
-      h = (((h << 1) & 0xffffffff) + _gear[buf[pos + i]]) & 0xffffffff;
-      if ((h & _maskL) == 0) return i + 1;
-    }
-    return lim;
   }
 }
 
@@ -360,7 +229,6 @@ List<ByteRange> planMissingRanges(
 
 const _requestTimeout = Duration(seconds: 20);
 const _readTimeout = Duration(seconds: 60);
-const _maxBaseSize = 500 << 20;
 
 /// Attempts to assemble the target artifact at [outFile] by reusing matching chunks from
 /// [baseFiles] and fetching only missing byte ranges from [artifactUrl].
@@ -394,15 +262,19 @@ Future<IncrementalOutcome> downloadIncrementalUpdate({
     return IncrementalOutcome.fallback('chunk map unavailable: $e');
   }
 
-  final flags = await stageUpdate([outFile.path, for (final base in baseFiles) base.path], mapBytes, map.chunks.length);
-  final out = await outFile.open(mode: flags == null ? FileMode.writeOnly : FileMode.writeOnlyAppend);
+  final Uint8List flags;
+  try {
+    if (outFile.existsSync()) outFile.deleteSync(); // Left by one that was cut off: the core writes a new file only.
+    flags = await core.stageUpdate(map: mapBytes, out: outFile.path, bases: [for (final base in baseFiles) base.path]);
+  } catch (e) {
+    return IncrementalOutcome.fallback('no pieces reused: $e');
+  }
+  final out = await outFile.open(mode: FileMode.writeOnlyAppend);
   var outClosed = false;
   var attemptedRanges = false;
   IncrementalOutcome fallback(String reason) => IncrementalOutcome.fallback(reason, retryWithoutRanges: attemptedRanges);
   try {
-    final filled = flags == null
-        ? await _stagePortable(map, baseFiles, out)
-        : [for (final flag in flags) flag == 1];
+    final filled = [for (final flag in flags) flag == 1];
     final ranges = planMissingRanges(map.chunks, filled, gapMergeBytes: gapMergeBytes);
     final plannedDownload = ranges.fold<int>(0, (sum, r) => sum + r.length);
     final netReused = bytes - plannedDownload;
@@ -501,7 +373,7 @@ Future<IncrementalOutcome> downloadIncrementalUpdate({
     if (!outFile.existsSync() || outFile.lengthSync() != bytes) {
       return fallback('assembled file size mismatch');
     }
-    final actualSha = await updateFileSha256(outFile);
+    final actualSha = await shaOfFile(outFile.path);
     if (actualSha != targetSha) {
       return fallback('assembled file SHA-256 mismatch');
     }
@@ -520,73 +392,6 @@ Future<IncrementalOutcome> downloadIncrementalUpdate({
       } catch (_) {}
     }
   }
-}
-
-Future<List<bool>> _stagePortable(UpdateChunkMap map, List<File> baseFiles, RandomAccessFile out) async {
-  // Build reverse lookup: chunk sha256 -> target chunk indices.
-  final wanted = <String, List<int>>{};
-  final wantedLengths = <int>{};
-  for (var i = 0; i < map.chunks.length; i++) {
-    final c = map.chunks[i];
-    (wanted[c.sha256Hex] ??= <int>[]).add(i);
-    wantedLengths.add(c.length);
-  }
-  final filled = List<bool>.filled(map.chunks.length, false);
-  final cdc = FastCdc32(minChunk: map.minChunk, avgBits: map.avgBits, maxChunk: map.maxChunk);
-
-  // Pass 1: stream each local base file once in bounded memory and copy matched chunks.
-  final scanBuf = Uint8List(map.maxChunk * 2);
-  for (final base in baseFiles) {
-    if (wanted.isEmpty) break;
-    if (!base.existsSync()) continue;
-    final baseSize = base.lengthSync();
-    if (baseSize <= 0 || baseSize > _maxBaseSize) continue;
-    RandomAccessFile? raf;
-    try {
-      raf = await base.open(mode: FileMode.read);
-      var bufLen = 0;
-      var pos = 0;
-      var fileOff = 0;
-      while (wanted.isNotEmpty) {
-        if (bufLen - pos < map.maxChunk && fileOff < baseSize) {
-          if (pos > 0) {
-            scanBuf.setRange(0, bufLen - pos, scanBuf, pos);
-            bufLen -= pos;
-            pos = 0;
-          }
-          while (bufLen < map.maxChunk && fileOff < baseSize) {
-            final n = await raf.readInto(scanBuf, bufLen, scanBuf.length);
-            if (n <= 0) break;
-            bufLen += n;
-            fileOff += n;
-          }
-        }
-        final avail = bufLen - pos;
-        if (avail == 0) break;
-        final len = cdc.nextLength(scanBuf, pos, avail);
-        if (wantedLengths.contains(len)) {
-          final slice = Uint8List.sublistView(scanBuf, pos, pos + len);
-          final key = _sha256Bytes(slice);
-          final indices = wanted.remove(key);
-          if (indices != null) {
-            for (final idx in indices) {
-              final entry = map.chunks[idx];
-              if (entry.length != len || filled[idx]) continue;
-              await out.setPosition(entry.offset);
-              await out.writeFrom(slice);
-              filled[idx] = true;
-            }
-          }
-        }
-        pos += len;
-      }
-    } catch (_) {
-      // Ignore an unreadable/corrupt local candidate and continue with any remaining bases.
-    } finally {
-      await raf?.close();
-    }
-  }
-  return filled;
 }
 
 Future<Uint8List> _fetchChunkMap(HttpClient client, ChunkMapRef ref) async {
@@ -608,31 +413,10 @@ Future<Uint8List> _fetchChunkMap(HttpClient client, ChunkMapRef ref) async {
   if (bytes.length != ref.bytes) {
     throw const UpdateProblem('Chunk map stopped short');
   }
-  if (_sha256Bytes(bytes) != ref.sha256) {
+  if (core.sha256(bytes) != ref.sha256) {
     throw const UpdateProblem('Chunk map SHA-256 mismatch');
   }
   return bytes;
-}
-
-String _sha256Bytes(Uint8List bytes) {
-  final digest = SHA256Digest();
-  final out = Uint8List(digest.digestSize);
-  digest.update(bytes, 0, bytes.length);
-  digest.doFinal(out, 0);
-  return _hexOf(out, 0, out.length);
-}
-
-Future<String> updateFileSha256(File file) async {
-  final native = await nativeUpdateDigest(file.path);
-  if (native != null) return native;
-  final digest = SHA256Digest();
-  final out = Uint8List(digest.digestSize);
-  await for (final chunk in file.openRead()) {
-    final b = chunk is Uint8List ? chunk : Uint8List.fromList(chunk);
-    digest.update(b, 0, b.length);
-  }
-  digest.doFinal(out, 0);
-  return _hexOf(out, 0, out.length);
 }
 
 const _hexChars = '0123456789abcdef';
@@ -645,11 +429,4 @@ String _hexOf(Uint8List bytes, int offset, int length) {
     chars[i * 2 + 1] = _hexChars.codeUnitAt(b & 0x0f);
   }
   return String.fromCharCodes(chars);
-}
-
-void _writeHex(Uint8List target, int offset, String hex) {
-  if (hex.length != 64) throw FormatException('Expected 64 hex chars, got ${hex.length}');
-  for (var i = 0; i < 32; i++) {
-    target[offset + i] = int.parse(hex.substring(i * 2, i * 2 + 2), radix: 16);
-  }
 }

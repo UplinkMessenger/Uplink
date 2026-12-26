@@ -1,13 +1,14 @@
 // Desktop updates that fetch only the changed parts of a file (lib/desktop/update_chunks.dart), with every way back to
-// a full download. The native engine's tests run only with UPLINK_UPDATE_TEST_LIBRARY defined, as pr-ci.yml does.
+// a full download.
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/core/core.dart' as core;
 import 'package:ghost_messaging/desktop/update_chunks.dart';
 import 'package:ghost_messaging/desktop/updates.dart';
-import 'package:ghost_messaging/desktop/update_native.dart';
+import 'package:ghost_messaging/files/file_digest.dart';
 import 'package:ghost_messaging/inbox/helper_store.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:pointycastle/digests/sha256.dart';
@@ -22,12 +23,14 @@ Uint8List _deterministicBytes(int length, [int seed = 0x12345678]) {
   return out;
 }
 
-String _sha256(Uint8List bytes) {
-  final d = SHA256Digest();
-  final out = Uint8List(d.digestSize);
-  d.update(bytes, 0, bytes.length);
-  d.doFinal(out, 0);
-  return out.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+/// The map a release publishes beside a package of these [bytes].
+Future<Uint8List> _mapOf(Uint8List bytes) async {
+  final dir = Directory.systemTemp.createTempSync('ucm-map');
+  try {
+    return await core.updateMap((File('${dir.path}/package')..writeAsBytesSync(bytes)).path);
+  } finally {
+    dir.deleteSync(recursive: true);
+  }
 }
 
 class _FakeHost implements UpdateHost {
@@ -42,7 +45,7 @@ class _FakeHost implements UpdateHost {
   Future<String> install(String path, {required String sha256, required int bytes}) async {
     final file = File(path);
     if (!file.existsSync() || file.lengthSync() != bytes) return 'size mismatch';
-    if (await fileSha256(file) != sha256.toLowerCase()) return 'hash mismatch';
+    if (await shaOfFile(file.path) != sha256.toLowerCase()) return 'hash mismatch';
     handed.add((path, sha256, bytes, file.lengthSync()));
     return 'ready';
   }
@@ -52,39 +55,28 @@ class _FakeHost implements UpdateHost {
 }
 
 void main() {
-  test('FastCDC-32 and UCMAP01 match the shared Node and Kotlin golden vector', () {
+  test('the map of a package is what tool/ and the phones make of the same bytes', () async {
     final data = _deterministicBytes(200000);
-    final map = UpdateChunkMap.fromBytes(data);
-    final encoded = map.encode();
-
-    expect(FastCdc32.gearTable[0], 5797898);
-    expect(FastCdc32.gearTable[255], 3360335779);
+    final encoded = await _mapOf(data);
+    final map = UpdateChunkMap.parse(encoded, expectedSize: data.length, expectedSha256: core.sha256(data));
     expect(map.fileSha256, '963f21c518dd9b178077d6e9124a0a716d9b3b7115f994ee8eaf2c5f18c16652');
     expect(map.chunks.map((c) => c.length).toList(), [72931, 39793, 68919, 18357]);
     expect(encoded.length, 208);
-    expect(_sha256(encoded), '1c3ec3f7479a8838d7ad41d960a4558c365d6ee06f29243449dbe5df53e119db');
-
-    final parsed = UpdateChunkMap.parse(encoded, expectedSize: data.length, expectedSha256: map.fileSha256);
-    expect(parsed.chunks.length, 4);
-    expect(parsed.fileSize, data.length);
-    expect(parsed.fileSha256, map.fileSha256);
+    expect(core.sha256(encoded), '1c3ec3f7479a8838d7ad41d960a4558c365d6ee06f29243449dbe5df53e119db');
   });
 
-  test('the native engine stages all matching chunks and hashes the result', () async {
-    final dir = Directory.systemTemp.createTempSync('ucm-native');
+  test('every piece already here is put in its place, and no file is written over', () async {
+    final dir = Directory.systemTemp.createTempSync('ucm');
     addTearDown(() => dir.deleteSync(recursive: true));
-    final data = _deterministicBytes(1200000);
-    final map = UpdateChunkMap.fromBytes(data);
-    final base = File('${dir.path}/old ü.zip')..writeAsBytesSync(data);
-    final partial = File('${dir.path}/new.zip.part');
-    final paths = [partial.path, base.path];
-    final flags = await stageUpdate(paths, map.encode(), map.chunks.length);
-    expect(flags, List.filled(map.chunks.length, 1));
-    expect(await nativeUpdateDigest(partial.path), map.fileSha256);
-    expect(await stageUpdate(paths, map.encode(), map.chunks.length), isNull, reason: 'never overwrite an existing file');
-  }, skip: !const bool.hasEnvironment('UPLINK_UPDATE_TEST_LIBRARY'));
+    final base = File('${dir.path}/old ü.zip')..writeAsBytesSync(_deterministicBytes(1200000));
+    final out = '${dir.path}/new.zip.part';
+    final map = await core.updateMap(base.path);
+    expect(await core.stageUpdate(map: map, out: out, bases: [base.path]), everyElement(1));
+    expect(await shaOfFile(out), UpdateChunkMap.parse(map).fileSha256);
+    await expectLater(core.stageUpdate(map: map, out: out, bases: [base.path]), throwsA(isA<core.CoreRefusal>()));
+  });
 
-  test('a network\'s helper is checked by the native engine on Windows and Linux before every start', () async {
+  test('a network\'s helper is checked before every start', () async {
     final root = Directory.systemTemp.createTempSync('helper-native');
     addTearDown(() => root.deleteSync(recursive: true));
     final helper = _deterministicBytes(3 << 20), sha = NetCrypto.hex(SHA256Digest().process(helper));
@@ -98,7 +90,6 @@ void main() {
             (File('$path.part')..parent.createSync(recursive: true)).writeAsBytesSync(helper);
           },
         );
-    final before = HelperStore.hashedInDart;
     for (final platform in ['linux-x64', 'windows-arm64']) {
       final store = on(platform);
       fetched = 0;
@@ -110,10 +101,8 @@ void main() {
       expect(fetched, 2, reason: 'changed, it is thrown away and fetched again');
       expect(listEquals(File(path).readAsBytesSync(), helper), isTrue);
     }
-    expect(HelperStore.hashedInDart, before);
     expect(await on('android-arm64').ensure('discord'), isNotNull);
-    expect(HelperStore.hashedInDart, before + 1, reason: 'a phone has no such library to ask yet');
-  }, skip: !const bool.hasEnvironment('UPLINK_UPDATE_TEST_LIBRARY'));
+  });
 
   test('ChunkMapRef.tryParse enforces same-origin, size bounds, and hex digest', () {
     final feed = Uri.parse('https://satellite.im/linux.json');
@@ -162,10 +151,9 @@ void main() {
       final tail = _deterministicBytes(1000 * 1024, 0x40404040);
       v1Bytes = Uint8List.fromList([...head, ...mid1, ...tail]);
       v2Bytes = Uint8List.fromList([...head, ...mid2, ...tail]);
-      final v2Map = UpdateChunkMap.fromBytes(v2Bytes);
-      v2MapBytes = v2Map.encode();
-      v2Sha = v2Map.fileSha256;
-      v2MapSha = _sha256(v2MapBytes);
+      v2MapBytes = await _mapOf(v2Bytes);
+      v2Sha = core.sha256(v2Bytes);
+      v2MapSha = core.sha256(v2MapBytes);
 
       artifactGets = 0;
       rangeGets = 0;
@@ -390,11 +378,9 @@ void main() {
       dir.deleteSync(recursive: true);
     });
 
-    Map<String, Object?> publishArtifact(String urlPath, Uint8List data, {required String version, required int build, NetKeys? signKey, String? signedAs}) {
-      final map = UpdateChunkMap.fromBytes(data);
-      final encodedMap = map.encode();
-      final mapSha = _sha256(encodedMap);
-      final mapUrl = 'chunks/${map.fileSha256}.ucm';
+    Future<Map<String, Object?>> publishArtifact(String urlPath, Uint8List data, {required String version, required int build, NetKeys? signKey, String? signedAs}) async {
+      final sha = core.sha256(data), encodedMap = await _mapOf(data);
+      final mapUrl = 'chunks/$sha.ucm';
       files['/$urlPath'] = data;
       files['/$mapUrl'] = encodedMap;
       final entry = <String, Object?>{
@@ -402,8 +388,8 @@ void main() {
         'versionCode': build,
         'url': urlPath,
         'bytes': data.length,
-        'sha256': map.fileSha256,
-        'chunks': {'url': mapUrl, 'bytes': encodedMap.length, 'sha256': mapSha},
+        'sha256': sha,
+        'chunks': {'url': mapUrl, 'bytes': encodedMap.length, 'sha256': core.sha256(encodedMap)},
       };
       if (signKey != null && signedAs != null) {
         final parsed = MacRelease.parse(jsonEncode(entry), feedUri)!;
@@ -420,7 +406,7 @@ void main() {
       final cacheDir = '${dir.path}/mac-updates';
 
       // v1 -> v2 (no prior cached package: full download, zero chunk map requests).
-      currentFeed = publishArtifact('ghost-messaging-mac.zip', v2, version: '0.15.13', build: 500);
+      currentFeed = await publishArtifact('ghost-messaging-mac.zip', v2, version: '0.15.13', build: 500);
       final host1 = _FakeHost(InstalledMac(version: '0.15.12', build: 499, dir: cacheDir));
       final u1 = MacUpdates(feed: feedUri, host: host1, every: const Duration(days: 1));
       addTearDown(u1.dispose);
@@ -434,7 +420,7 @@ void main() {
       fullRequests = 0;
       rangeRequests = 0;
       totalArtifactBytes = 0;
-      currentFeed = publishArtifact('ghost-messaging-mac.zip', v3, version: '0.15.14', build: 501);
+      currentFeed = await publishArtifact('ghost-messaging-mac.zip', v3, version: '0.15.14', build: 501);
       final host2 = _FakeHost(InstalledMac(version: '0.15.13', build: 500, dir: cacheDir));
       final u2 = MacUpdates(feed: feedUri, host: host2, every: const Duration(days: 1));
       addTearDown(u2.dispose);
@@ -457,7 +443,7 @@ void main() {
       final v3 = Uint8List.fromList([...shared, ..._deterministicBytes(210 * 1024, 0xbbbb)]);
 
       // Unsigned feed WITH chunks must still be refused before any chunk map or artifact request.
-      currentFeed = publishArtifact('ghost-messaging-setup.exe', v2, version: '0.15.13', build: 500);
+      currentFeed = await publishArtifact('ghost-messaging-setup.exe', v2, version: '0.15.13', build: 500);
       final unsignedHost = WindowsUpdateHost(env: {'LOCALAPPDATA': local}, exe: '$local\\Programs\\Ghost Messaging\\ghost_messaging.exe', build: 499, version: '0.15.12', launch: (_) async {}, quit: () {});
       final uUnsigned = MacUpdates(feed: feedUri, host: unsignedHost, every: const Duration(days: 1), keys: keys);
       addTearDown(uUnsigned.dispose);
@@ -468,7 +454,7 @@ void main() {
       expect(rangeRequests, 0);
 
       // Signed v1 -> v2 -> v3.
-      currentFeed = publishArtifact('ghost-messaging-setup.exe', v2, version: '0.15.13', build: 500, signKey: key, signedAs: UpdateSignature.windows);
+      currentFeed = await publishArtifact('ghost-messaging-setup.exe', v2, version: '0.15.13', build: 500, signKey: key, signedAs: UpdateSignature.windows);
       final h1 = WindowsUpdateHost(env: {'LOCALAPPDATA': local}, exe: '$local\\Programs\\Ghost Messaging\\ghost_messaging.exe', build: 499, version: '0.15.12', launch: (_) async {}, quit: () {});
       final u1 = MacUpdates(feed: feedUri, host: h1, every: const Duration(days: 1), keys: keys);
       addTearDown(u1.dispose);
@@ -478,7 +464,7 @@ void main() {
       fullRequests = 0;
       rangeRequests = 0;
       totalArtifactBytes = 0;
-      currentFeed = publishArtifact('ghost-messaging-setup.exe', v3, version: '0.15.14', build: 501, signKey: key, signedAs: UpdateSignature.windows);
+      currentFeed = await publishArtifact('ghost-messaging-setup.exe', v3, version: '0.15.14', build: 501, signKey: key, signedAs: UpdateSignature.windows);
       final h2 = WindowsUpdateHost(env: {'LOCALAPPDATA': local}, exe: '$local\\Programs\\Ghost Messaging\\ghost_messaging.exe', build: 500, version: '0.15.13', launch: (_) async {}, quit: () {});
       final u2 = MacUpdates(feed: feedUri, host: h2, every: const Duration(days: 1), keys: keys);
       addTearDown(u2.dispose);
@@ -513,10 +499,10 @@ void main() {
       final tarV2 = makeTar('v2', _deterministicBytes(120 * 1024, 0x11));
       final tarV3 = makeTar('v3', _deterministicBytes(120 * 1024, 0x22));
 
-      Map<String, Object?> linuxFeedFor(Uint8List tarBytes, String version, int build) {
-        final tarEntry = publishArtifact('ghost-messaging-linux-x64.tar.gz', tarBytes, version: version, build: build);
+      Future<Map<String, Object?>> linuxFeedFor(Uint8List tarBytes, String version, int build) async {
+        final tarEntry = await publishArtifact('ghost-messaging-linux-x64.tar.gz', tarBytes, version: version, build: build);
         final debDummy = _deterministicBytes(1100 * 1024, 0x99);
-        final root = publishArtifact('ghost-messaging-linux.deb', debDummy, version: version, build: build, signKey: key, signedAs: UpdateSignature.linuxDeb);
+        final root = await publishArtifact('ghost-messaging-linux.deb', debDummy, version: version, build: build, signKey: key, signedAs: UpdateSignature.linuxDeb);
         final tarMap = <String, Object?>{
           'url': tarEntry['url'],
           'bytes': tarEntry['bytes'],
@@ -531,7 +517,7 @@ void main() {
 
       final env = {'XDG_CACHE_HOME': '${dir.path}/xdg-cache'};
       // v1 -> v2
-      currentFeed = linuxFeedFor(tarV2, '0.15.13', 500);
+      currentFeed = await linuxFeedFor(tarV2, '0.15.13', 500);
       final h1 = LinuxUpdateHost(env: env, exe: '${app.path}/ghost-messaging', build: 499, version: '0.15.12', launch: (_) async {}, quit: () {});
       final u1 = MacUpdates(feed: feedUri, host: h1, part: h1.part, every: const Duration(days: 1), keys: keys);
       addTearDown(u1.dispose);
@@ -543,7 +529,7 @@ void main() {
       fullRequests = 0;
       rangeRequests = 0;
       totalArtifactBytes = 0;
-      currentFeed = linuxFeedFor(tarV3, '0.15.14', 501);
+      currentFeed = await linuxFeedFor(tarV3, '0.15.14', 501);
       final h2 = LinuxUpdateHost(env: env, exe: '${app.path}/ghost-messaging', build: 500, version: '0.15.13', launch: (_) async {}, quit: () {});
       final u2 = MacUpdates(feed: feedUri, host: h2, part: h2.part, every: const Duration(days: 1), keys: keys);
       addTearDown(u2.dispose);
@@ -559,7 +545,7 @@ void main() {
         final cache = Directory('${dir.path}/range-cache')..createSync();
         final data = _deterministicBytes(9 << 20);
         if (hasBase) File('${cache.path}/app-500.zip').writeAsBytesSync(Uint8List.sublistView(data, 0, 6 << 20));
-        currentFeed = publishArtifact('app.zip', data, version: '0.15.14', build: 501);
+        currentFeed = await publishArtifact('app.zip', data, version: '0.15.14', build: 501);
         wrongContentRange = true;
         final host = _FakeHost(InstalledMac(version: '0.15.13', build: 500, dir: cache.path));
         final updates = MacUpdates(feed: feedUri, host: host, every: const Duration(days: 1));
@@ -577,7 +563,7 @@ void main() {
       final cache = Directory('${dir.path}/retry-cache')..createSync();
       final previous = File('${cache.path}/app-500.zip')..writeAsBytesSync(_deterministicBytes(1200 * 1024));
       final newData = _deterministicBytes(1300 * 1024);
-      currentFeed = publishArtifact('app.zip', newData, version: '0.15.14', build: 501);
+      currentFeed = await publishArtifact('app.zip', newData, version: '0.15.14', build: 501);
       failChunkMaps = true;
       newData[0] ^= 1;
       final host = _FakeHost(InstalledMac(version: '0.15.13', build: 500, dir: cache.path));
@@ -599,7 +585,7 @@ void main() {
 
       // Case A: chunk map returns 404 -> falls back seamlessly to full download.
       failChunkMaps = true;
-      currentFeed = publishArtifact('ghost-messaging-mac.zip', v3, version: '0.15.14', build: 501);
+      currentFeed = await publishArtifact('ghost-messaging-mac.zip', v3, version: '0.15.14', build: 501);
       final hostA = _FakeHost(InstalledMac(version: '0.15.13', build: 500, dir: cacheDir));
       final uA = MacUpdates(feed: feedUri, host: hostA, every: const Duration(days: 1));
       addTearDown(uA.dispose);

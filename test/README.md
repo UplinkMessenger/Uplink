@@ -21,6 +21,6 @@ Besides those:
 | [live](live/) | Tests against real relays, off unless `UPLINK_LIVE=1` |
 | [site](site/) | What the app and the website must agree on. Skipped unless `make website` has cloned it |
 | [perf_live](perf_live/), [perf_audit](perf_audit/) | Measurements of the running app |
-| [native_compute](native_compute/) | The Rust library beside its Dart twin |
+| [core](core/) | The way between the app and its Rust core. What the core answers is tested in [native/core](../native/core/) |
 | [tool](tool/) | Tests of the scripts in [tool](../tool/) |
 | [motion](motion/), [studio](studio/) | Films and galleries made for review. They check nothing |

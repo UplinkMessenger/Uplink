@@ -3,6 +3,7 @@
 // build/shots is left as it is. Without it, nothing changes, but off a Mac (below).
 import 'dart:async';
 
+import 'package:ghost_messaging/core/core.dart' as core;
 import 'package:ghost_messaging/net/net.dart' show Net;
 import 'package:ghost_messaging/wallet/chains.dart' show OwnChain;
 
@@ -10,6 +11,8 @@ import 'support/test_config_io.dart' if (dart.library.js_interop) 'support/test_
 
 Future<void> testExecutable(FutureOr<void> Function() testMain) async {
   configurePlatformTests();
+  // test/core/ alone goes by way of the core's own threads.
+  core.debugCoreInline = true;
   // Direct's default is the device's kind (on a computer, off on a phone): under a test it is a phone's, whatever machine
   // runs the tests, unless a test says it is a computer (test/net/p2p_net_test.dart).
   Net.debugDirectByDefault = false;

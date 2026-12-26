@@ -1,3 +1,5 @@
+import '../core/core.dart' as core;
+
 /// One message in a conversation.
 class ChatRow {
   ChatRow({required this.id, required this.body, required this.at, required this.out, required this.state, this.notice, this.mid, this.kept});
@@ -48,6 +50,18 @@ class ChatRow {
         notice: _internChatRowNotice(j['n']),
         mid: j['m'] as String?,
         kept: (j['k'] as num?)?.toInt(),
+      );
+
+  /// One the core read.
+  factory ChatRow.of(core.HistoryRow r) => ChatRow(
+        id: r.id,
+        body: r.body,
+        at: r.at,
+        out: r.out,
+        state: internChatRowState(r.state),
+        notice: _internChatRowNotice(r.notice),
+        mid: r.mid,
+        kept: r.kept,
       );
 }
 

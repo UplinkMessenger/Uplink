@@ -8,7 +8,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 
 import 'package:uplink_crypto/aside.dart';
-import '../compute/native_compute.dart' show HistoryRead, nativeChronology, nativeHistoryUnread, nativePeerKeys, useNativeCompute;
+import '../core/core.dart' as core;
 
 import '../friends/buddies.dart';
 import '../friends/friends.dart';
@@ -288,7 +288,7 @@ class UsernameChats {
   Future<List<Map<String, Object>>> _resolve(NetKeys keys, List<Buddy> list, List<Buddy> eligible, List<(String, String)> missing) async {
     try {
       if (missing.isNotEmpty) {
-        final results = await _derive(keys.scalar, missing, useNativeCompute && !debugDartPeerKeys);
+        final results = await _derive(keys.scalar, missing);
         if (!identical(_identity, keys)) return [];
         if (!identical(_buildingFor, list)) return await peers(keys);
         _derived.addAll(results);
@@ -303,47 +303,10 @@ class UsernameChats {
     }
   }
 
-  @visibleForTesting
-  bool debugDartPeerKeys = false;
-
-  static Future<Map<(String, String), Uint8List>> _derive(Uint8List scalar, List<(String, String)> missing, bool native) => runAside(() async {
-    try {
-      if (native) {
-        if (_nativeKeys(scalar, missing) case final found?) return found;
-      }
-      final keys = NetKeys.fromScalar(scalar);
-      final result = <(String, String), Uint8List>{};
-      for (final id in missing) {
-        if (kIsWeb) await Future<void>.delayed(Duration.zero);
-        final key = _peerKey(keys, id.$1, id.$2);
-        if (key != null) result[id] = key;
-      }
-      return result;
-    } finally {
-      scalar.fillRange(0, scalar.length, 0);
-    }
-  });
-
-  /// Null where this copy of the app has no native library to ask, so the keys are worked out in Dart.
-  static Map<(String, String), Uint8List>? _nativeKeys(Uint8List scalar, List<(String, String)> missing) {
-    final result = <(String, String), Uint8List>{};
-    for (var start = 0; start < missing.length; start += 512) {
-      final ids = <(String, String)>[];
-      final publicKeys = <Uint8List>[];
-      for (final id in missing.getRange(start, min(start + 512, missing.length))) {
-        final pub = _publicKey(id.$1, id.$2);
-        if (pub == null) continue;
-        ids.add(id);
-        publicKeys.add(pub);
-      }
-      if (ids.isEmpty) continue;
-      final batch = nativePeerKeys(scalar, publicKeys);
-      if (batch == null) return null;
-      for (var i = 0; i < ids.length; i++) {
-        if (batch[i] case final key?) result[ids[i]] = key;
-      }
-    }
-    return result;
+  static Future<Map<(String, String), Uint8List>> _derive(Uint8List own, List<(String, String)> missing) async {
+    final public = {for (final id in missing) id: ?_publicKey(id.$1, id.$2)};
+    final made = await core.routeKeys(own, [...public.values]);
+    return {for (final (i, id) in public.keys.indexed) id: ?made[i]};
   }
 
   static bool _eligible(Buddy b) => b.state == 'yes' || b.state == 'asked' || b.state == 'invited';
@@ -357,25 +320,6 @@ class UsernameChats {
     }
     if (pub.length != 33 || NetCrypto.idOf(pub) != id) return null;
     return pub;
-  }
-
-  static Uint8List? _peerKey(NetKeys keys, String id, String encoded) {
-    final pub = _publicKey(id, encoded);
-    if (pub == null) return null;
-    final pair = NetCrypto.conversationKey(keys, pub);
-    return pair == null ? null : NetCrypto.netKey(pair);
-  }
-
-  /// Those the routes reach, sealed with [keys] (an iPhone's own; android Buddies.peers works it out on a phone):
-  /// friends who said yes, and those asked or asking, so a sealed yes can be opened.
-  static List<Map<String, Object>> peersOf(List<Buddy> list, NetKeys keys) {
-    final out = <Map<String, Object>>[];
-    for (final b in list) {
-      if (!_eligible(b)) continue;
-      final key = _peerKey(keys, b.id, b.key);
-      if (key != null) out.add({'id': b.id, 'address': b.state == 'yes' ? addressOf(b.username) : '', 'key': key});
-    }
-    return out;
   }
 
   // --- the conversations -----------------------------------------------------------------------------------------
@@ -992,11 +936,7 @@ class UsernameChats {
     }
     // In their places, once: put together and sorted by time (a stable sort keeps what was here before what came).
     final combined = [...targetRows, ...fresh];
-    final all = nativeChronology(combined, (row) => row.at) ?? combined;
-    if (identical(all, combined)) {
-      final order = {for (var i = 0; i < all.length; i++) all[i]: i};
-      all.sort((x, y) => x.at != y.at ? x.at.compareTo(y.at) : order[x]!.compareTo(order[y]!));
-    }
+    final all = [for (final i in core.oldestFirst([for (final row in combined) row.at])) combined[i]];
     if (fromPage >= 0) {
       t._replaceFromPage(fromPage, all);
     } else {
@@ -1495,8 +1435,7 @@ class ChatThread {
   /// the notification. Walk backwards in storage order. An older page may
   /// contain a late arrival, so timestamps never justify stopping early.
   HistoryRead notificationRows(int limit) {
-    if (!useNativeCompute) return selectHistoryRows(rows, limit, readAt);
-    final tail = nativeHistoryUnread(_tail, readAt, limit) ?? selectHistoryRows(_tail, limit, readAt);
+    final tail = selectHistoryRows(_tail, limit, readAt);
     final pages = _pages;
     if (pages == null || _coldNewestInAt <= readAt) return tail;
     final shown = tail.rows;

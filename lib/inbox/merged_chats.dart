@@ -5,8 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'dart:io' show Directory, File;
 
 import '../app_state.dart';
-import '../compute/native_compute.dart' show nativeChronology;
-import '../compute/palette.dart';
+import '../core/core.dart' as core;
+import '../app/finding.dart';
 import '../files/files_store.dart';
 import '../files/received_file.dart';
 import '../friends/file_card.dart';
@@ -175,7 +175,7 @@ class MergedChats extends InboxNetwork {
   /// finds the chat they are drawn in.
   bool answers(String person, String query) {
     return filterInbox(membersOf(person), query.toLowerCase(),
-        (m) => MatchFields((m.text?.title ?? m.chat!.title).toLowerCase())).isNotEmpty;
+        (m) => foundBy((m.text?.title ?? m.chat!.title).toLowerCase())).isNotEmpty;
   }
 
   static DateTime _dateOf(({String address, InboxNetwork? network, String chatId, InboxChat? chat, Conversation? text}) m) => m.text?.date ?? m.chat!.date;
@@ -392,18 +392,9 @@ class MergedChats extends InboxNetwork {
       }
     }
     // Oldest first, by when each was written; one network's own order kept where two share a moment.
-    final sorted = nativeChronology(all, (x) => x.date.microsecondsSinceEpoch);
-    if (sorted != null) {
-      _made[chatId] = (key, sorted);
-      return sorted;
-    }
-    final order = {for (final (i, x) in all.indexed) x.id: i};
-    all.sort((a, b) {
-      final c = a.date.compareTo(b.date);
-      return c != 0 ? c : order[a.id]!.compareTo(order[b.id]!);
-    });
-    _made[chatId] = (key, all);
-    return all;
+    final sorted = [for (final i in core.oldestFirst([for (final x in all) x.date.microsecondsSinceEpoch])) all[i]];
+    _made[chatId] = (key, sorted);
+    return sorted;
   }
 
   @override

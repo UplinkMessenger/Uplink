@@ -1,22 +1,23 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import '../compute/native_compute.dart' show nativeRestore;
+import '../core/core.dart' as core;
 import 'chats.dart';
 import 'history_codec.dart';
 
-/// Try the current standalone record on a storage worker. Any schema mismatch
-/// returns null so the caller can run its normal streaming decoder.
-(Map, int)? restorePackedHistory(String path) => nativeRestore(path, _unpack);
+/// The record of the chats in the file at [path], as jsonDecode gives it, but that each chat is made already; and the
+/// file's length. Null where the core leaves it to the loader that reads a file a piece at a time.
+Future<(Map, int)?> restorePackedHistory(String path) async {
+  final found = await core.restoreHistory(path);
+  return found == null ? null : (_chatsMade(found), found.length);
+}
 
-Map _unpack(Uint8List bytes) {
-  final suffix = bytes.length - 4;
-  final start = suffix - ByteData.sublistView(bytes).getUint32(suffix, Endian.little);
-  final record = jsonDecode(utf8.decode(Uint8List.sublistView(bytes, start, suffix))) as Map;
+Map _chatsMade(core.Restored found) {
+  final record = jsonDecode(found.record) as Map, bytes = found.pages;
   final threads = record['threads'] as List;
   var at = 0;
   Uint8List copy(int n) {
-    if (n <= 0 || at + n > start) throw const FormatException('Bad page length');
+    if (n <= 0 || at + n > bytes.length) throw const FormatException('Bad page length');
     at += n;
     return bytes.sublist(at - n, at);
   }
@@ -50,6 +51,6 @@ Map _unpack(Uint8List bytes) {
     }
     threads[i] = ChatThread.fromPacked(info, pages, packed['max_kept'] as int);
   }
-  if (at != start) throw const FormatException('Unconsumed history pages');
+  if (at != bytes.length) throw const FormatException('Unconsumed history pages');
   return record;
 }

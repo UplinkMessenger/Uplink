@@ -5,12 +5,9 @@ library;
 import 'dart:async';
 import 'dart:io';
 
-import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
-import 'package:uplink_crypto/aside.dart';
-import '../compute/native_compute.dart' show useNativeCompute;
-import '../files/file_digest.dart' show shaOfFileAside;
+import '../files/file_digest.dart' show shaOfFile;
 import '../platform_info.dart';
 import '../claude/local_models.dart' show Ollama;
 import 'qwen.dart' show Qwen;
@@ -106,10 +103,7 @@ Future<void> fetchInto(
 }
 
 /// The SHA-256 of [path]`.part`, in lower-case hex.
-// Even the streamed digest of the 16.7 GB weights would keep the UI isolate busy.
-Future<String> partSha256(String path) => useNativeCompute
-    ? shaOfFileAside('$path.part')
-    : runAside(() async => (await sha256.bind(File('$path.part').openRead()).first).toString());
+Future<String> partSha256(String path) => shaOfFile('$path.part');
 
 /// Puts [path]`.part` in place as [path].
 Future<void> keepPart(String path) async => File('$path.part').rename(path);

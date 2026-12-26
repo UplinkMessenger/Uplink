@@ -1,0 +1,100 @@
+// How long the core (native/core) takes over what the app asks of it, as the app asks: writing the request, the
+// answer, and reading it. Made-up data of the sizes a busy account has. The middle of many goes, in microseconds.
+//
+//   dart build cli --target=tool/perf/core_bench.dart --output=build/core_bench
+//   build/core_bench/bundle/bin/core_bench [part of a name]
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:ghost_messaging/core/core.dart' as core;
+
+const _words = ['harbor', 'invoice', 'lunch', 'train', 'maybe', 'the', 'and', 'tomorrow', 'photos', 'résumé', 'ok', 'really'];
+
+Future<void> main(List<String> args) async {
+  final chance = Random(7), folder = Directory.systemTemp.createTempSync('core_bench');
+  Uint8List noise(int length) => Uint8List.fromList([for (var i = 0; i < length; i++) chance.nextInt(256)]);
+  String line(int words) => [for (var i = 0; i < words; i++) _words[chance.nextInt(_words.length)]].join(' ');
+  String file(String name, List<int> bytes) => (File('${folder.path}/$name')..writeAsBytesSync(bytes)).path;
+
+  // Goes on for half a second, and says the middle.
+  Future<void> time(String what, Object? Function() go) async {
+    if (args.isNotEmpty && !what.contains(args.first)) return;
+    final took = <int>[], whole = Stopwatch()..start(), one = Stopwatch();
+    while (took.length < 5 || (whole.elapsedMilliseconds < 500 && took.length < 20000)) {
+      one
+        ..reset()
+        ..start();
+      final said = go();
+      if (said is Future) await said;
+      took.add(one.elapsedTicks);
+    }
+    took.sort();
+    final middle = took[took.length ~/ 2] * 1e6 / one.frequency;
+    stdout.writeln('${middle.toStringAsFixed(middle < 100 ? 2 : 0).padLeft(12)} µs  $what');
+  }
+
+  final tiny = file('tiny', [1]);
+  await time('a call that does next to nothing, at once', () => core.oldestFirst(const []));
+  await time('a call that does next to nothing, on the core\'s thread', () => core.checksum(path: tiny, most: 1));
+
+  final page = [for (var i = 0; i < 256; i++) {'i': i, 't': 1760000000000 + i * 60000, 'o': i.isOdd, 'b': line(12), 's': ''}];
+  final plain = utf8.encode(jsonEncode(page)), packed = Uint8List.fromList(ZLibCodec(raw: true).encode(plain));
+  await time('a page of 256 messages, unpacked, the newest 120', () => core.historyPage(page: packed, inflated: plain.length, take: 120));
+  final times = [for (var i = 0; i < 50000; i++) chance.nextInt(1 << 40)];
+  await time('50,000 dates put in order', () => core.oldestFirst(times));
+
+  final marks = [
+    for (var i = 0; i < 10000; i++)
+      (at: i * 90000, turn: i % 3 == 0, mine: i.isEven, asks: i % 11 == 0, day: i % 300 == 0, bookmark: i % 997 == 0, fold: 0),
+  ];
+  final words = [for (var i = 0; i < 405; i++) [for (var j = 0; j < 8; j++) chance.nextInt(300)]];
+  const rules = (fewest: 6, most: 60, reach: 400, turns: false);
+  await time('a chat of 10,000 messages cut into topics', () => core.topicSections(rules: rules, marks: marks, words: words));
+  final week = [for (var i = 0; i < 2000; i++) (text: line(14), room: 900)];
+  await time('2,000 lines cut for a summary', () => core.recapPieces(week));
+
+  final rows = [for (var i = 0; i < 1000; i++) (group: i % 4, at: i, title: line(3), text: line(14), about: line(2))];
+  await time('1,000 rows searched for two words', () => core.searchRows(rows: rows, matching: core.Matching.ranked, query: 'harbor train', words: ['harbor', 'train'], limit: 60));
+  final kept = [for (var i = 0; i < 50000; i++) (at: i, title: line(12), about: i % 30 == 0 ? line(2) : null)];
+  Future<int> open() async {
+    final search = await core.searchOpen();
+    for (var at = 0; at < kept.length; at += 1024) {
+      await core.searchAdd(search, kept.sublist(at, min(at + 1024, kept.length)));
+    }
+    return search;
+  }
+
+  await time('50,000 messages made ready to be searched', () async => core.searchClose(await open()));
+  final search = await open();
+  var ask = 0;
+  await time('50,000 messages searched for two words', () => core.searchFind(search: search, typed: 'harbor train', ask: ask++));
+
+  final picture = Uint8List(2048 * 2048 * 4);
+  for (var i = 0; i < picture.length; i++) {
+    picture[i] = i % 4 == 3 ? 255 : (i >> 6) ^ (i >> 14);
+  }
+  final photo = (await core.jpegWhole(rgba: picture, width: 2048, height: 2048, quality: 85))!;
+  await time('a small picture of a photo of 2048 × 2048', () => core.thumbnail(photo, 320));
+  await time('a photo of 2048 × 2048 written as a JPEG', () => core.jpegWhole(rgba: picture, width: 2048, height: 2048, quality: 85));
+  await time('a profile picture at its three sizes', () => core.profileSizes(Uint8List.sublistView(picture, 0, 800 * 800 * 4), 800));
+
+  const piece = 4 << 20;
+  final bytes = noise(piece), path = file('piece', bytes);
+  final space = (key: noise(32), prefix: noise(8), id: 'ab', size: piece, chunk: piece);
+  final sealed = (await core.sealPiece(file: space, path: path, first: 0, count: 1))!;
+  await time('4 MiB of a file sealed, with its checksum', () => core.sealPiece(file: space, path: path, first: 0, count: 1));
+  await time('4 MiB of a file opened', () => core.openPiece(file: space, first: 0, sealed: sealed.bytes));
+  await time('4 MiB of a file, its checksum', () => core.checksum(path: path, most: piece));
+  final short = Uint8List.sublistView(bytes, 0, 300);
+  await time('300 bytes, their checksum, at once', () => core.sha256(short));
+
+  final voice = file('voice', noise(48000 * 2 * 60 * 10)), wav = '${folder.path}/wav';
+  await time('ten minutes of a voice, its waveform', () => core.waveform(path: voice, header: 0, step: 4800));
+  await time('ten minutes of a voice, as a WAV', () => core.voiceWav(raw: voice, rate: 48000, channels: 1, wav: wav));
+  await time('three voices of ten minutes mixed', () => core.mixVoices(voices: [for (var i = 0; i < 3; i++) (path: voice, gains: const [], alone: null)], header: 0, out: '${folder.path}/mix'));
+
+  await core.searchClose(search);
+  folder.deleteSync(recursive: true);
+}

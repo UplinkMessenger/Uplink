@@ -12,7 +12,6 @@ import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/official_relays.dart';
 import 'package:ghost_messaging/sms.dart';
-import 'package:ghost_messaging/standalone/chats.dart';
 import 'package:ghost_messaging/standalone/standalone.dart';
 import 'package:ghost_messaging/standalone/store.dart';
 import 'package:ghost_messaging/ui/inbox/inbox_ui.dart';
@@ -20,6 +19,7 @@ import 'package:ghost_messaging/ui/chat/thread.dart' show ThreadScreen;
 
 import '../inbox/inbox_screens_test.dart' show FakeNetwork;
 import '../support/list_harness.dart';
+import '../support/peers_of.dart';
 
 void main() {
   testWidgets('one chat visible, events in another chat on the same network', (tester) async {
@@ -178,7 +178,7 @@ void main() {
       }
       samples.sort();
       final setup = <int>[];
-      final reference = UsernameChats.peersOf(people, me);
+      final reference = peersOf(people, me);
       for (var i = 0; i < 3; i++) {
         final clock = Stopwatch()..start();
         final peers = await calls.chats.peers(me);

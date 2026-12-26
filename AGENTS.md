@@ -15,7 +15,8 @@ From the repository root, run `make check AREA=<area>` for the relevant tests. R
 | chat | chat/, ui/chat/thread.dart |
 | settings | ui/settings/settings_model.dart, ui/settings/settings.dart and the feature panes |
 | inbox | inbox/inbox_network.dart for adapters, inbox/inbox.dart for registration |
-| files | files/ and the native library in native/uplink-update at the repository root |
+| files | files/ |
+| the Rust core | core/, with native/core at the repository root ([guide](docs/development/rust-core.md)). Run `make core` after changing it |
 | plugins | plugins/ and the pinned SDK examples under docs/plugins/ |
 | desktop | desktop/profile.dart, desktop/store.dart, desktop/remote.dart |
 | memory | standalone/, pictures_away.dart, sms.dart |

@@ -108,9 +108,9 @@ extension _QuickControls on _CommandPreviewState {
     if (_panel == _Panel.picker) return _values(_picker!, fold(_text.text.trim()));
     if (_panel != null) {
       final needle = fold(_text.text.trim());
-      if (_panel == _Panel.save || needle.isEmpty) return _panelRows().take(messageLimit).toList();
-      return selectRows(_panelRows(), MatchMode.phrase, needle,
-          (h) => MatchFields(h._search, group: h.id == 'quick:create-tag' ? 1 : 0), limit: messageLimit).items;
+      if (_panel == _Panel.save || needle.isEmpty) return _panelRows().take(MessageSearch.most).toList();
+      return select(_panelRows(), Matching.phrase, needle,
+          (h) => foundBy(h._search, group: h.id == 'quick:create-tag' ? 1 : 0), limit: MessageSearch.most).items;
     }
     final extra = <_Hit>[];
     if ((_kind == _Kind.actions || _kind == _Kind.all) && _scope == null && _chosen.isEmpty && _collection == null) {
@@ -142,7 +142,7 @@ extension _QuickControls on _CommandPreviewState {
       filters: _chosen,
       refs: refs,
       extra: extra,
-      rankMessages: messages && _canRankAside ? (subset) => _rankMessages(subset, keep: keep) : null,
+      rankMessages: messages && _ownMessages ? (subset) => _rankMessages(subset, keep: keep) : null,
     );
   }
 
@@ -167,12 +167,12 @@ extension _QuickControls on _CommandPreviewState {
       search: (rows) => _index.matchingText(rows, q),
       examples: examples,
     );
-    final values = selectRows(
+    final values = select(
       {..._index.options(key), ...chosen.where((v) => v.field == key)},
-      MatchMode.options,
+      Matching.choices,
       needle,
-      (v) => MatchFields(fold(v.label), other: v.id, title: v.label, group: chosen.contains(v) ? 0 : 1, date: counts[v] ?? 0),
-      limit: messageLimit,
+      (v) => foundBy(fold(v.label), about: v.id, title: v.label, group: chosen.contains(v) ? 0 : 1, at: counts[v] ?? 0),
+      limit: MessageSearch.most,
     );
     if (key == Facet.tag && values.total == 0 && needle.isEmpty) {
       return [
@@ -216,9 +216,9 @@ extension _QuickControls on _CommandPreviewState {
       final c = place.row.conversation;
       return c != null && !c.group && !c.unread && c.people.isNotEmpty && _index.visible(place);
     });
-    final candidates = needle.isEmpty ? eligible : selectRows(eligible, MatchMode.phrase, needle, (place) {
+    final candidates = needle.isEmpty ? eligible : select(eligible, Matching.phrase, needle, (place) {
       final person = place.row.conversation!.people.first;
-      return MatchFields(fold(person.label), other: person.address);
+      return foundBy(fold(person.label), about: person.address);
     }).items;
     for (final place in candidates) {
       final person = place.row.conversation!.people.first;

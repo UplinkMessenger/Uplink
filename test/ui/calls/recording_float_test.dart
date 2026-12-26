@@ -8,6 +8,7 @@ import 'package:flutter/services.dart' show FontLoader;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/core/core.dart' as core;
 import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent;
 import 'package:ghost_messaging/ui/calls/recording_float.dart';
 import 'package:ghost_messaging/ui/calls/recording_ui.dart' show RecordingBanner, RecordingStudio, RecordingsScreen, TranscriptScreen;
@@ -21,6 +22,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 
 import '../../support/list_harness.dart';
 import '../../support/space_call_harness.dart';
+import '../../support/voice_files.dart';
 
 /// The recording over the app (lib/ui/calls/recording_float.dart). Pictures in build/themes/recording.
 void main() {
@@ -310,7 +312,7 @@ void main() {
     });
   }
 
-  test('a saved recording\'s track decoded at another rate or in stereo becomes 48 kHz mono; its waveform and level read from it', () {
+  test('a saved recording\'s track decoded at another rate or in stereo becomes 48 kHz mono; its waveform and level read from it', () async {
     final dir = Directory.systemTemp.createTempSync('ghost-playback');
     addTearDown(() => dir.deleteSync(recursive: true));
     // A second of stereo at 24 kHz: left at 0.5, right at 0.25.
@@ -320,29 +322,15 @@ void main() {
       raw.setInt16(i * 4 + 2, 8192, Endian.little);
     }
     File('${dir.path}/t.raw').writeAsBytesSync(raw.buffer.asUint8List());
-    toMono48k('${dir.path}/t.raw', '${dir.path}/t.pcm', fromRate: 24000, channels: 2);
-    final pcm = File('${dir.path}/t.pcm').readAsBytesSync();
-    expect(pcm.length, 48000 * 2, reason: 'a second at 48 kHz, one channel');
-    expect(ByteData.sublistView(pcm).getInt16(1000 * 2, Endian.little), 12288, reason: 'the channels averaged');
-    // As made (48 kHz mono): a copy.
-    toMono48k('${dir.path}/t.pcm', '${dir.path}/same.pcm', fromRate: 48000, channels: 1);
-    expect(File('${dir.path}/same.pcm').readAsBytesSync(), pcm);
-    final wave = waveform('${dir.path}/t.pcm');
-    expect(wave, hasLength(10));
-    expect(wave.first, closeTo(0.375, 0.001));
-    final f = File('${dir.path}/t.pcm').openSync();
+    final wave = await core.voiceWav(raw: '${dir.path}/t.raw', rate: 24000, channels: 2, wav: '${dir.path}/t.wav');
+    expect(wave.peaks, List.filled(10, 0.375));
+    // A second at 48 kHz, one channel, the two averaged.
+    final voice = Uint8List.sublistView(Int16List(48000)..fillRange(0, 48000, 12288));
+    expect(File('${dir.path}/t.wav').readAsBytesSync(), wavOf(voice));
+    final f = File('${dir.path}/t.wav').openSync();
     addTearDown(f.closeSync);
-    expect(levelAt(f, 24000).peak, closeTo(0.375, 0.001));
-    expect(levelAt(f, 24000).rms, closeTo(0.375, 0.001));
-    expect(levelAt(f, 96000), (peak: 0.0, rms: 0.0), reason: 'past its end');
-    // A WAV for its player: the header says 48 kHz mono 16-bit and how much follows.
-    wrapWav('${dir.path}/t.pcm', '${dir.path}/t.wav');
-    final wav = ByteData.sublistView(File('${dir.path}/t.wav').readAsBytesSync());
-    expect(String.fromCharCodes(File('${dir.path}/t.wav').readAsBytesSync().sublist(0, 4)), 'RIFF');
-    expect(wav.getUint32(24, Endian.little), 48000);
-    expect(wav.getUint16(22, Endian.little), 1);
-    expect(wav.getUint32(40, Endian.little), 48000 * 2);
-    expect(wav.lengthInBytes, 44 + 48000 * 2);
+    expect(levelAt(f, 24000, header: 44), (peak: 0.375, rms: 0.375));
+    expect(levelAt(f, 96000, header: 44), (peak: 0.0, rms: 0.0), reason: 'past its end');
   });
 
   test('a recording mixed again in the mixer is kept with the one it came from', () {

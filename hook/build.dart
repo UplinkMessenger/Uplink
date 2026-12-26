@@ -1,5 +1,5 @@
-// Build the same locked compute crate for Flutter run, tests, and packaged
-// apps. Flutter bundles, signs and resolves the asset for the target ABI.
+// Builds the core (native/core) for `flutter run`, tests and packaged apps alike. Flutter bundles, signs and finds the
+// library; lib/core/door_io.dart calls it. A browser's is built by tool/build/build-core-web.mjs instead.
 import 'dart:io';
 
 import 'package:code_assets/code_assets.dart';
@@ -13,7 +13,7 @@ Future<void> main(List<String> args) => build(args, (input, output) async {
     Architecture.arm64 => 'aarch64',
     Architecture.x64 => 'x86_64',
     Architecture.arm => 'armv7',
-    _ => throw UnsupportedError('Unsupported search architecture: ${code.targetArchitecture}'),
+    _ => throw UnsupportedError('The core is not built for: ${code.targetArchitecture}'),
   };
   final target = switch (os) {
     OS.macOS => '$cpu-apple-darwin',
@@ -23,13 +23,12 @@ Future<void> main(List<String> args) => build(args, (input, output) async {
     OS.linux => '$cpu-unknown-linux-gnu',
     OS.android when cpu == 'armv7' => 'armv7-linux-androideabi',
     OS.android => '$cpu-linux-android',
-    _ => throw UnsupportedError('Unsupported search platform: $os'),
+    _ => throw UnsupportedError('The core is not built for: $os'),
   };
-  final crate = input.packageRoot.resolve('native/uplink_compute/');
+  final crate = input.packageRoot.resolve('native/core/');
   for (final file in ['Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml']) {
     output.dependencies.add(crate.resolve(file));
   }
-  // Watch every module, including the independent operation bindings.
   await for (final file in Directory.fromUri(crate.resolve('src/')).list(recursive: true)) {
     if (file is File && file.path.endsWith('.rs')) output.dependencies.add(file.uri);
   }
@@ -41,7 +40,7 @@ Future<void> main(List<String> args) => build(args, (input, output) async {
     final triple = cpu == 'armv7' ? 'armv7a-linux-androideabi' : target;
     final clang = cc.resolve('$triple${code.android.targetNdkApi}-clang${Platform.isWindows ? '.cmd' : ''}');
     env['CARGO_TARGET_${target.toUpperCase().replaceAll('-', '_')}_LINKER'] = clang.toFilePath();
-    flags.addAll(['-C', 'link-arg=-Wl,-z,max-page-size=16384', '-C', 'link-arg=-Wl,-soname,libuplink_compute.so']);
+    flags.addAll(['-C', 'link-arg=-Wl,-z,max-page-size=16384', '-C', 'link-arg=-Wl,-soname,libuplink_core.so']);
   } else if (os == OS.iOS || os == OS.macOS) {
     final v = os == OS.iOS ? code.iOS.deploymentVersion : code.macOS.deploymentVersion;
     env[os == OS.iOS ? 'IPHONEOS_DEPLOYMENT_TARGET' : 'MACOSX_DEPLOYMENT_TARGET'] = '${v.major}.${v.minor}.${v.patch}';
@@ -49,18 +48,18 @@ Future<void> main(List<String> args) => build(args, (input, output) async {
 
   final proc = await Process.run(
     'cargo',
-    ['rustc', '--release', '--locked', '--lib', '--target', target, '--', ...flags],
+    ['rustc', '--quiet', '--release', '--locked', '--lib', '--target', target, '--', ...flags],
     workingDirectory: crate.toFilePath(),
     environment: env,
   );
   if (proc.exitCode != 0) {
-    throw StateError('Native compute build failed for $target. Check rustup target add $target.\n${proc.stderr}');
+    throw StateError('The core did not build for $target. It may need: rustup target add $target\n${proc.stderr}');
   }
-  final library = os.dylibFileName('uplink_compute');
+  final library = os.dylibFileName('uplink_core');
   output.assets.code.add(
     CodeAsset(
       package: input.packageName,
-      name: 'compute/native_search_io.dart',
+      name: 'core/door_io.dart',
       file: out.resolve('$target/release/$library'),
       linkMode: DynamicLoadingBundled(),
     ),

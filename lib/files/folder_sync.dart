@@ -54,8 +54,7 @@ import '../platform_info.dart';
 import '../voice/channels.dart' show Voice;
 import '../voice/voice.dart' show SpaceKind, VoiceChannel;
 import 'drive.dart';
-import 'file_digest.dart' show shaOfFileAside;
-import 'files_store.dart' hide shaOfFileAside;
+import 'files_store.dart';
 
 /// A file in the drive, as a pass sees it: its path from the drive's top ("Papers/lease.pdf").
 class DriveFile {
@@ -511,10 +510,6 @@ class FolderSyncEngine {
     return true;
   }
 
-  /// The SHA-256 of the file at [path]: worked out on another isolate, but for a small file, which takes no longer than
-  /// the isolate would.
-  static Future<String> shaOf(String path) async => (await File(path).length()) > 256 * 1024 ? shaOfFileAside(path) : (await crypto.sha256.bind(File(path).openRead()).first).toString();
-
   ({int size, int modified})? _stat(String path) {
     try {
       if (FileSystemEntity.typeSync(path, followLinks: false) != FileSystemEntityType.file) return null;
@@ -536,7 +531,7 @@ class FolderSyncEngine {
     try {
       await File(from).copy(part.path);
       if (part.lengthSync() != f.size) throw const SyncSkip('didn\'t come down whole');
-      if (f.sha.isNotEmpty && (await shaOf(part.path)) != f.sha.toLowerCase()) throw const SyncSkip('didn\'t come down whole');
+      if (f.sha.isNotEmpty && (await shaOfFile(part.path)) != f.sha.toLowerCase()) throw const SyncSkip('didn\'t come down whole');
       final there = _stat(to);
       final type = FileSystemEntity.typeSync(to, followLinks: false);
       if (replacing == null ? type != FileSystemEntityType.notFound : (there == null || there.size != replacing.size || there.modified != replacing.modified)) {
@@ -767,7 +762,7 @@ class FolderSyncEngine {
       final after = _stat(_local(p));
       if (after == null || after.size != l.size || after.modified != l.modified) throw const SyncSkip('changed while syncing');
       if (free != null) free = free! - l.size;
-      state.entries[p] = SyncEntry(size: l.size, modified: l.modified, id: f?.id ?? '', sha: (f != null && f.sha.isNotEmpty) ? f.sha.toLowerCase() : await shaOf(_local(p)), kept: kept, at: f?.at ?? -1);
+      state.entries[p] = SyncEntry(size: l.size, modified: l.modified, id: f?.id ?? '', sha: (f != null && f.sha.isNotEmpty) ? f.sha.toLowerCase() : await shaOfFile(_local(p)), kept: kept, at: f?.at ?? -1);
       r.up++;
       // Only once the newer is known to be there.
       if (replaces != null && f != null && f.id != replaces.id) {
@@ -787,7 +782,7 @@ class FolderSyncEngine {
         switch (what) {
           case 'up':
             // Its time changed but not what is in it: in step, with nothing sent.
-            if (d != null && s != null && s.id == d.id && s.sha.isNotEmpty && l!.size == s.size && (await shaOf(_local(p))) == s.sha) {
+            if (d != null && s != null && s.id == d.id && s.sha.isNotEmpty && l!.size == s.size && (await shaOfFile(_local(p))) == s.sha) {
               state.entries[p] = SyncEntry(size: l.size, modified: l.modified, id: s.id, sha: s.sha, kept: s.kept, at: d.at);
               break;
             }
@@ -797,22 +792,22 @@ class FolderSyncEngine {
           case 'down':
             if (!_makeParents(p)) throw const SyncSkip('under a link');
             final got = await _bring(d!, _local(p));
-            state.entries[p] = SyncEntry(size: got.size, modified: got.modified, id: d.id, sha: d.sha.isNotEmpty ? d.sha.toLowerCase() : await shaOf(_local(p)), at: d.at);
+            state.entries[p] = SyncEntry(size: got.size, modified: got.modified, id: d.id, sha: d.sha.isNotEmpty ? d.sha.toLowerCase() : await shaOfFile(_local(p)), at: d.at);
             r.down++;
             moved++;
             await retire(p, s?.id, d.id);
           case 'replace':
             // The local file is replaced only where its content is the one recorded; else both are kept.
-            if ((await shaOf(_local(p))) != s!.sha) continue both;
+            if ((await shaOfFile(_local(p))) != s!.sha) continue both;
             final got = await _bring(d!, _local(p), replacing: l);
-            state.entries[p] = SyncEntry(size: got.size, modified: got.modified, id: d.id, sha: d.sha.isNotEmpty ? d.sha.toLowerCase() : await shaOf(_local(p)), at: d.at);
+            state.entries[p] = SyncEntry(size: got.size, modified: got.modified, id: d.id, sha: d.sha.isNotEmpty ? d.sha.toLowerCase() : await shaOfFile(_local(p)), at: d.at);
             r.down++;
             moved++;
             await retire(p, s.id, d.id);
           both:
           case 'both':
             // The same content on both sides is in step, with nothing moved.
-            if (l!.size == d!.size && d.sha.isNotEmpty && (await shaOf(_local(p))) == d.sha.toLowerCase()) {
+            if (l!.size == d!.size && d.sha.isNotEmpty && (await shaOfFile(_local(p))) == d.sha.toLowerCase()) {
               state.entries[p] = SyncEntry(size: l.size, modified: l.modified, id: d.id, sha: d.sha.toLowerCase(), at: d.at);
               break;
             }
@@ -845,7 +840,7 @@ class FolderSyncEngine {
             moved++;
           case 'remove here':
             // Its content is checked first: changed without its size or time showing it, it goes up instead.
-            if (s!.sha.isEmpty || (await shaOf(_local(p))) != s.sha) {
+            if (s!.sha.isEmpty || (await shaOfFile(_local(p))) != s.sha) {
               await up(p, l!);
               moved++;
               break;

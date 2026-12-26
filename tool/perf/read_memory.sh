@@ -1,6 +1,6 @@
 #!/bin/sh
 # How much memory the loops that read a file piece by piece hold while they run: an update's check
-# (UpdatesChannel.downloadRefused, 200 MB), a helper's (DeskChannels.helperSha256, 51 MB) and a call's recording put
+# (UpdatesChannel.downloadRefused, 200 MB) and a call's recording put
 # together (CallRecorder.muxed, two voices of ten minutes). The functions are taken as they stand in macos/Runner, and
 # each runs in a process of its own, on a queue as the app runs it; no app is built. Prints the largest rise of the
 # process's footprint, and stops where an answer is wrong.
@@ -65,7 +65,6 @@ enum Taken {
 
 SWIFT
   taken UpdatesChannel downloadRefused
-  taken DeskChannels helperSha256
   taken CallRecorder muxed
   cat <<'SWIFT'
 }
@@ -81,11 +80,6 @@ case "update":
   let most = rise(on: .global(qos: .userInitiated)) { why = Taken.downloadRefused(zip, sha256: args[3], bytes: bytes) }
   if let why { stop(why) }
   say("largest rise of memory held while a \(bytes / 1_000_000) MB update is checked", most)
-case "helper":
-  var found = ""
-  let most = rise(on: DispatchQueue(label: "helper-checks", qos: .utility)) { found = (try? Taken.helperSha256(args[2])) ?? "" }
-  if found != args[3] { stop("another digest") }
-  say("largest rise of memory held while a 51 MB helper is checked", most)
 default:
   let to = args[4]
   var why: String? = "not run"
@@ -99,11 +93,9 @@ SWIFT
 swiftc -swift-version 5 -O "$out/main.swift" -o "$out/read_memory" 2> "$out/swiftc.log" || { cat "$out/swiftc.log"; exit 1; }
 
 [ -f "$out/update" ] || head -c 200000000 /dev/urandom > "$out/update"
-[ -f "$out/helper" ] || head -c 51000000 /dev/urandom > "$out/helper"
 [ -f "$out/one" ] || head -c 57600000 /dev/urandom > "$out/one"
 [ -f "$out/two" ] || head -c 57600000 /dev/urandom > "$out/two"
 sha() { shasum -a 256 "$1" | cut -d ' ' -f 1; }
 "$out/read_memory" update "$out/update" "$(sha "$out/update")"
-"$out/read_memory" helper "$out/helper" "$(sha "$out/helper")"
 "$out/read_memory" recording "$out/one" "$out/two" "$out/made.mp4"
 [ -n "$1" ] || rm -rf "$out"

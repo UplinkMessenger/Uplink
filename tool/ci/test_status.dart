@@ -209,7 +209,7 @@ String areaOf(String path) {
   return _areaWords[words.first] ?? _areaFolders[folder] ?? _areaWords[folder] ?? 'app';
 }
 
-const _wholeFolders = {'browser', 'native_compute', 'perf_audit', 'discord_clone', 'motion', 'studio'};
+const _wholeFolders = {'browser', 'perf_audit', 'discord_clone', 'motion', 'studio'};
 
 /// The folders of test/ whose name is no file's first word.
 const _areaFolders = <String, String>{

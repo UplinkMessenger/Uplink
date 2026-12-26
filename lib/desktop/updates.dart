@@ -11,6 +11,7 @@ import 'package:uplink_crypto/crypto.dart';
 import '../net/required_version.dart';
 import '../net/tunnel/tunnel.dart' show directClient;
 import 'linux_voice.dart' show findProgram;
+import '../files/file_digest.dart';
 import 'update_chunks.dart';
 import 'update_download.dart';
 import 'update_keys.dart';
@@ -559,7 +560,7 @@ class MacUpdates extends ChangeNotifier {
     final baseFiles = candidates.length > 2 ? candidates.sublist(0, 2) : candidates;
 
     // If this exact verified release is already cached, reuse it without hitting the network.
-    if (file.existsSync() && file.lengthSync() == release.bytes && await fileSha256(file) == release.sha256) {
+    if (file.existsSync() && file.lengthSync() == release.bytes && await shaOfFile(file.path) == release.sha256) {
       _progress = 1;
       notifyListeners();
       return file;
@@ -711,7 +712,7 @@ class WindowsUpdateHost implements UpdateHost {
   Future<String> install(String path, {required String sha256, required int bytes}) async {
     final file = File(path);
     if (!file.existsSync() || file.lengthSync() != bytes) return 'The installer is not the size the release says';
-    if (await fileSha256(file) != sha256.toLowerCase()) {
+    if (await shaOfFile(file.path) != sha256.toLowerCase()) {
       try {
         file.deleteSync();
       } catch (_) {}
@@ -734,9 +735,6 @@ class WindowsUpdateHost implements UpdateHost {
     return 'restarting';
   }
 }
-
-/// A file's SHA-256, in lower-case hex, read a piece at a time.
-Future<String> fileSha256(File file) => updateFileSha256(file);
 
 /// How this Linux copy was put on the computer, which decides how it updates (GMFB-32).
 enum LinuxInstall {
@@ -896,7 +894,7 @@ class LinuxUpdateHost implements UpdateHost {
   Future<String> install(String path, {required String sha256, required int bytes}) async {
     final file = File(path);
     if (!file.existsSync() || file.lengthSync() != bytes) return 'The download is not the size the release says';
-    if (await fileSha256(file) != sha256.toLowerCase()) {
+    if (await shaOfFile(file.path) != sha256.toLowerCase()) {
       try {
         file.deleteSync();
       } catch (_) {}
@@ -978,7 +976,7 @@ class LinuxUpdateHost implements UpdateHost {
     final deb = _deb, tool = pkexec;
     if (deb == null || tool == null || !File(deb).existsSync()) return 'The update is gone; it is fetched again later';
     // Checked again: it has lain in a folder of the person's since it was, and is about to be installed as root.
-    if (await fileSha256(File(deb)) != _debSha) {
+    if (await shaOfFile(deb) != _debSha) {
       _deb = null;
       return 'The download is not the one the release describes';
     }

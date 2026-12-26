@@ -44,4 +44,4 @@ Saved searches, personal tags, reminders and rule history are local to this devi
 
 ## Check performance
 
-Run `flutter test --no-pub tool/perf/command_search_bench.dart` to compare a full sort with retaining the best 60 results, and a full scan with indexed filtering. It checks both pairs for identical results and prints median and p95 times for 1,000 and 10,000 synthetic candidates. The timings exclude index construction, data loading and painting.
+[tool/perf/core_bench.dart](../../tool/perf/core_bench.dart) times the search itself, in [the Rust core](../development/rust-core.md): 1,000 mixed rows, and 50,000 messages.

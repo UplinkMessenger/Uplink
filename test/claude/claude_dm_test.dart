@@ -1432,16 +1432,24 @@ void main() {
     });
 
     test('a picture is made ready for Claude: as it is where it fits, smaller where it is larger than Claude reads', () async {
-      final small = Uint8List.fromList(img.encodeJpg(img.Image(width: 64, height: 48)));
-      expect(ClaudeAgent.readyPicture(small)!.bytes, same(small));
-      expect(ClaudeAgent.readyPicture(small)!.mime, 'image/jpeg');
-      expect(ClaudeAgent.readyPicture(Uint8List.fromList(utf8.encode('not a picture'))), isNull);
-      final big = Uint8List.fromList(_png(4000, 3000));
-      final ready = ClaudeAgent.readyPicture(big)!;
-      final out = img.decodeImage(ready.bytes)!;
-      expect(math.max(out.width, out.height), lessThanOrEqualTo(ClaudeAgent.pictureEdge));
-      expect((out.width / 28).ceil() * (out.height / 28).ceil(), lessThanOrEqualTo(ClaudeAgent.picturePatches));
-      expect(ready.bytes.length, lessThanOrEqualTo(ClaudeAgent.pictureBytes));
+      final file = File('${(await Directory.systemTemp.createTemp('claude-ready')).path}/a picture');
+      addTearDown(() => file.parent.delete(recursive: true));
+      Future<(String, Uint8List)?> ready(List<int> bytes) async {
+        file.writeAsBytesSync(bytes);
+        final block = (await ClaudeAgent.pictureBlock(file.path))?['source'] as Map?;
+        return block == null ? null : ('${block['media_type']}', base64Decode('${block['data']}'));
+      }
+
+      final small = img.encodeJpg(img.Image(width: 64, height: 48));
+      final (kind, same) = (await ready(small))!;
+      expect(kind, 'image/jpeg');
+      expect(same, small);
+      expect(await ready(utf8.encode('not a picture')), isNull);
+      final (_, big) = (await ready(_png(4000, 3000)))!;
+      final out = img.decodeImage(big)!;
+      expect(math.max(out.width, out.height), lessThanOrEqualTo(2576));
+      expect((out.width / 28).ceil() * (out.height / 28).ceil(), lessThanOrEqualTo(4784));
+      expect(big.length, lessThanOrEqualTo(1100 * 1024));
       expect((out.width / out.height - 4 / 3).abs(), lessThan(0.01));
     });
 

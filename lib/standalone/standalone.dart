@@ -369,8 +369,7 @@ class StandaloneCalls implements SmsCalls {
   }
 
   static Future<(Map, int)> _decodeFileAside(String path) => runAside(() async {
-    final packed = restorePackedHistory(path);
-    if (packed != null) return packed;
+    if (await restorePackedHistory(path) case final made?) return made;
     final file = File(path);
     final record = await file.openRead().transform(utf8.decoder).transform(const JsonDecoder(_reviveThread)).single;
     return (record as Map, await file.length());

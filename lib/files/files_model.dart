@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 
 import 'package:uplink_crypto/crypto.dart';
+import '../core/core.dart' as core;
 import '../voice/seal_check.dart';
 import 'file_kinds.dart';
 
@@ -52,6 +53,9 @@ class SpaceFile {
 
   /// How many plain bytes each sealed chunk holds: a power of two from 4 KB to 4 MB, 256 KB unless the entry says.
   final int chunk;
+
+  /// What the core seals and opens it by.
+  core.SealedFile get sealed => (key: key, prefix: prefix, id: id, size: size, chunk: chunk);
 
   /// Who added it: their hub id (as the relay signed it, not as they said), and the name they gave.
   final String by;

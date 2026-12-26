@@ -2,11 +2,10 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show compute, visibleForTesting;
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:image/image.dart' as img;
 
-import 'package:uplink_crypto/aside.dart';
-import '../compute/native_compute.dart' show nativePictureJpeg, nativeProfileImage, useNativeCompute;
+import '../core/core.dart' as core;
 import '../platform_info.dart';
 import 'pictures.dart';
 
@@ -104,37 +103,24 @@ class ProfilePicture {
 /// [crop] is the square of it to keep, as shares of its width and height (0 to 1 each way; lib/ui/people/picture_crop.dart);
 /// the middle square where none is given.
 Future<ProfilePicture?> profilePictureOf(Uint8List bytes, {ui.Rect? crop}) async {
-  if (useNativeCompute && !opensWhole) {
-    final picture = await _profileFromOneCrop(bytes, crop);
-    if (picture != null) return picture;
-  }
-  return profilePictureInDart(bytes, crop: crop);
-}
-
-// Leave EXIF, first-frame compositing, HEIC and the fractional crop to Flutter.
-// At most 640x640 pixels cross to the worker, even for a large phone photo.
-Future<ProfilePicture?> _profileFromOneCrop(Uint8List bytes, ui.Rect? crop) async {
+  // How it is turned, its first frame, a HEIC and the crop's fractions are the engine's; at most 640x640 pixels go on
+  // to the core, even of a phone's photo.
   ui.Image? image;
-  late final int side;
-  ByteData? rgba;
   try {
     final square = await _openSquare(bytes, crop, ProfilePictures.fullSide);
     image = square.image;
-    side = square.from.width.round().clamp(ProfilePictures.sharpSide, ProfilePictures.fullSide);
-    rgba = await _pixels(image, square.from, side, side);
+    final side = square.from.width.round().clamp(ProfilePictures.sharpSide, ProfilePictures.fullSide);
+    final rgba = await _pixels(image, square.from, side, side);
+    if (rgba == null) return null;
+    final made = await core.profileSizes(Uint8List.sublistView(rgba), side);
+    if (made == null) return null;
+    return ProfilePicture(sharp: base64Encode(made.sharp), small: base64Encode(made.small), full: base64Encode(made.full));
   } catch (_) {
     return null;
   } finally {
     image?.dispose();
   }
-  return rgba == null ? null : _profileOnWorker(Uint8List.sublistView(rgba), side);
 }
-
-Future<ProfilePicture?> _profileOnWorker(Uint8List rgba, int side) => runAside(() {
-  final jpg = nativeProfileImage(rgba, side);
-  if (jpg == null) return null;
-  return ProfilePicture(sharp: base64Encode(jpg.sharp), small: base64Encode(jpg.small), full: base64Encode(jpg.full));
-});
 
 Future<({ui.Image image, ui.Rect from})> _openSquare(Uint8List bytes, ui.Rect? crop, int largest) async {
   final image = await _opened(bytes, (width, height) {
@@ -157,70 +143,10 @@ Future<({ui.Image image, ui.Rect from})> _openSquare(Uint8List bytes, ui.Rect? c
   return (image: image, from: from);
 }
 
-@visibleForTesting
-Future<ProfilePicture?> profilePictureInDart(Uint8List bytes, {ui.Rect? crop}) async {
-  final sharp = await _square(bytes, sizes: const [ProfilePictures.sharpSide, 224, 192, 160, 128], qualities: const [84, 74, 64], most: ProfilePictures.sharpMost, crop: crop);
-  if (sharp == null) return null;
-  final small = await _square(bytes, sizes: const [128, 112, 96, 80, 64], qualities: const [72, 60], most: ProfilePictures.smallMost, crop: crop);
-  final full = await _square(bytes, sizes: const [ProfilePictures.fullSide, 512, 384], qualities: const [90, 82], most: ProfilePictures.fullMost, crop: crop, larger: false);
-  return ProfilePicture(sharp: sharp, small: small ?? '', full: full ?? '');
-}
-
-/// The middle square of [bytes] as a base64 JPEG of at most [most] characters: the first of [sizes] (pixels a side,
-/// largest first) that fits at one of [qualities] (best first). Null where it can't be read or none fits.
-///
-/// [crop]: the part to keep, as shares of the picture ([profilePictureOf]). [larger] false: never made larger than the
-/// part kept is, and null where it is smaller than every one of [sizes].
-Future<String?> _square(Uint8List bytes, {required List<int> sizes, required List<int> qualities, required int most, ui.Rect? crop, bool larger = true}) async {
-  ui.Image? image;
-  try {
-    final square = await _openSquare(bytes, crop, sizes.first);
-    image = square.image;
-    final from = square.from;
-    for (final size in sizes) {
-      if (!larger && size > from.width + 0.5) continue;
-      final rgba = await _pixels(image, from, size, size);
-      if (rgba == null) continue;
-      final pixels = img.Image.fromBytes(width: size, height: size, bytes: rgba.buffer, numChannels: 4, order: img.ChannelOrder.rgba);
-      for (final q in qualities) {
-        final b64 = base64.encode(img.encodeJpg(pixels, quality: q, chroma: img.JpegChroma.yuv420));
-        if (b64.length <= most) return b64;
-      }
-    }
-    return null;
-  } catch (_) {
-    return null;
-  } finally {
-    image?.dispose();
-  }
-}
-
-@visibleForTesting
-bool forceDartPictureJpegs = false;
-
-bool get _useNativeJpeg => useNativeCompute && !opensWhole && !forceDartPictureJpegs;
-
-// Preserve Flutter's exact crop and alpha decisions for every candidate size.
-// One worker call tries every quality for that size and encodes only the winner.
+/// [rgba] as a base64 JPEG of at most [most] characters, at the best of [qualities] that fits.
 Future<String?> _packetJpeg(ByteData rgba, int width, int height, List<int> qualities, int most) async {
-  final bytes = Uint8List.sublistView(rgba);
-  if (_useNativeJpeg) {
-    return runAside(() {
-      final jpg = nativePictureJpeg(bytes, width, height, qualities, most: most);
-      if (jpg == null) return _packetInDart(bytes, width, height, qualities, most);
-      return jpg.isEmpty ? null : base64Encode(jpg);
-    });
-  }
-  return _packetInDart(bytes, width, height, qualities, most);
-}
-
-String? _packetInDart(Uint8List rgba, int width, int height, List<int> qualities, int most) {
-  final pixels = img.Image.fromBytes(width: width, height: height, bytes: rgba.buffer, bytesOffset: rgba.offsetInBytes, numChannels: 4, order: img.ChannelOrder.rgba);
-  for (final q in qualities) {
-    final b64 = base64.encode(img.encodeJpg(pixels, quality: q, chroma: img.JpegChroma.yuv420));
-    if (b64.length <= most) return b64;
-  }
-  return null;
+  final jpg = await core.jpegWithin(rgba: Uint8List.sublistView(rgba), width: width, height: height, qualities: Uint8List.fromList(qualities), most: most ~/ 4 * 3);
+  return jpg == null ? null : base64Encode(jpg);
 }
 
 /// [bytes] (any picture Flutter decodes) as a profile's banner picture (GMFB-34): a band [ProfilePictures.bannerShape]
@@ -235,7 +161,7 @@ Future<String?> bannerPictureOf(Uint8List bytes, {ui.Rect? crop, int most = Prof
   const widths = [ProfilePictures.bannerWide, 420, 360, 300, 240, 192];
   ui.Image? image;
   try {
-    // Opened near the size wanted, as a profile picture is ([_square]).
+    // Opened near the size wanted, as a profile picture is ([_openSquare]).
     image = await _opened(bytes, (width, _) {
       final across = crop == null ? width : (crop.width * width).clamp(1.0, width);
       return across > widths.first * 2 ? widths.first * 2 / across : 1.0;
@@ -410,8 +336,8 @@ Future<CutPicture?> cutPictureOf(Uint8List bytes, {ui.Rect? crop, required doubl
         if (png == null) return null;
         return CutPicture(bytes: png.buffer.asUint8List(png.offsetInBytes, png.lengthInBytes), kind: 'png', width: width, height: height);
       }
-      // Off the page's own thread: a banner 3840 across is five million pixels to squeeze.
-      final jpg = await compute(_useNativeJpeg ? _nativeJpegOf : _jpegOf, (rgba: Uint8List.sublistView(rgba), width: width, height: height, quality: quality));
+      final jpg = await core.jpegWhole(rgba: Uint8List.sublistView(rgba), width: width, height: height, quality: quality);
+      if (jpg == null) return null;
       return CutPicture(bytes: jpg, kind: 'jpg', width: width, height: height);
     } finally {
       made.dispose();
@@ -422,13 +348,6 @@ Future<CutPicture?> cutPictureOf(Uint8List bytes, {ui.Rect? crop, required doubl
     image?.dispose();
   }
 }
-
-typedef _CutPixels = ({Uint8List rgba, int width, int height, int quality});
-
-Uint8List _nativeJpegOf(_CutPixels of) => nativePictureJpeg(of.rgba, of.width, of.height, [of.quality]) ?? _jpegOf(of);
-
-Uint8List _jpegOf(_CutPixels of) =>
-    img.encodeJpg(img.Image.fromBytes(width: of.width, height: of.height, bytes: of.rgba.buffer, bytesOffset: of.rgba.offsetInBytes, numChannels: 4, order: img.ChannelOrder.rgba), quality: of.quality);
 
 /// Keep a banner that already fits byte-for-byte, including its frame deltas and exact timing.
 /// For a crop, let the engine composite disposal/blending before cutting each frame. Only the

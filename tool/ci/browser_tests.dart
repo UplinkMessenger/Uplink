@@ -33,6 +33,9 @@ Future<void> main(List<String> args) async {
   final root = Directory.current.path;
   final paths = unitPaths(root).where(browserOnly).toList();
   if (!paths.contains(sound)) throw StateError('No Web Audio test found');
+  // The core, which test/browser/flutter_test_config.dart opens before each of them.
+  final core = await Process.run('node', ['tool/build/build-core-web.mjs', '--tests']);
+  if (core.exitCode != 0) throw StateError('The core did not build for a browser:\n${core.stderr}');
   final chrome =
       Platform.environment['CHROME_EXECUTABLE'] ??
       (Platform.isMacOS ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : 'google-chrome');

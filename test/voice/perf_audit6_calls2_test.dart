@@ -37,6 +37,7 @@ import 'package:glacier/glacier.dart';
 import '../support/circle_sample.dart' show sampleCircle, sampleCircleView;
 import '../support/list_harness.dart';
 import '../support/space_call_harness.dart';
+import '../support/voice_files.dart';
 import '../support/spotify_stand_ins.dart' hide settle;
 import '../support/spotify_stand_ins.dart' as spotify show settle;
 
@@ -141,6 +142,20 @@ int _apart(Uint8List a, Uint8List b) {
 // --- the call and the recording made up for the count -----------------------------------------------------------------
 
 const _people = {'me': 'Matt', 'a1b2c3d4': 'Maya Chen', 'e5f6a7b8': 'Theo', 'c9d0e1f2': 'Sam Ortiz'};
+
+/// [voice] at 48 kHz and in one channel: its channels averaged, and of its samples the one before each moment.
+Uint8List _oneOf48(Uint8List voice, {required int rate, required int channels}) {
+  final from = ByteData.sublistView(voice), frames = voice.length ~/ (2 * channels), out = ByteData(frames * 48000 ~/ rate * 2);
+  for (var i = 0; i < out.lengthInBytes ~/ 2; i++) {
+    final frame = math.min(frames - 1, i * rate ~/ 48000);
+    var sum = 0;
+    for (var c = 0; c < channels; c++) {
+      sum += from.getInt16((frame * channels + c) * 2, Endian.little);
+    }
+    out.setInt16(i * 2, sum ~/ channels, Endian.little);
+  }
+  return out.buffer.asUint8List();
+}
 
 /// How loud voice [i] is in step [s] of its waveform: up and down, the same every run.
 double _loud(int s, int i) => 0.08 + 0.7 * ((s * 37 + i * 53) % 97) / 97;
@@ -690,7 +705,7 @@ void main() {
 
       expect(p.length, said[0].length ~/ 2);
       for (final (i, k) in p.keys.indexed) {
-        expect(p.meter.levels[k], waveform(plain[i]), reason: 'the waveform of voice ${i + 1}');
+        expect(p.meter.levels[k], peaksOf(said[i]), reason: 'the waveform of voice ${i + 1}');
       }
       final files = [for (final f in plain) File(f).openSync()];
       for (final at in [for (var i = 0; i < 48; i++) p.seconds * i / 48, (p.length - 1) / RecordingPlayback.rate, p.seconds]) {
@@ -739,11 +754,8 @@ void main() {
       void onceEach([RecordingPlayback? p]) {
         expect(kept(), {for (final i in [0, 1]) 'v${i + 1}.wav': said[i].length + 44});
         for (final i in [0, 1]) {
-          final wav = File('$folder/v${i + 1}.wav').readAsBytesSync(), plain = '${dir.path}/plain$i.pcm';
-          expect(listEquals(Uint8List.sublistView(wav, 44), said[i]), isTrue, reason: 'voice ${i + 1}');
-          wrapWav((File(plain)..writeAsBytesSync(said[i])).path, '${dir.path}/plain$i.wav');
-          expect(listEquals(wav, File('${dir.path}/plain$i.wav').readAsBytesSync()), isTrue, reason: 'voice ${i + 1}, header and all');
-          if (p != null) expect(p.meter.levels['v${i + 1}'], waveform(plain));
+          expect(listEquals(File('$folder/v${i + 1}.wav').readAsBytesSync(), wavOf(said[i])), isTrue, reason: 'voice ${i + 1}');
+          if (p != null) expect(p.meter.levels['v${i + 1}'], peaksOf(said[i]));
         }
       }
 
@@ -753,7 +765,7 @@ void main() {
         ..closeSync();
       void twice(String voice, Uint8List bytes) {
         write('$voice.pcm', bytes);
-        wrapWav('$voice.pcm', '$voice.wav');
+        write('$voice.wav', wavOf(bytes));
       }
 
       // Until 2026-12-22 the decoder's file (.raw) was copied to .pcm and deleted, and the .wav made of that, for each voice
@@ -785,9 +797,7 @@ void main() {
           write('$v.part.wav', s, 0.6);
         }, true),
         ('ended before its WAV had its name', (v, s) {
-          write('$v.pcm', s);
-          wrapWav('$v.pcm', '$v.part.wav');
-          File('$v.pcm').deleteSync();
+          write('$v.part.wav', wavOf(s));
         }, true),
         ('ended while it was brought to 48 kHz', (v, s) {
           write('$v.raw', s);
@@ -828,12 +838,7 @@ void main() {
       test('two channels of another rate become one of 48 kHz, as they did', () async {
         wrote = (rate: 44100, channels: 2);
         final plain = [
-          for (final i in [0, 1])
-            () {
-              final raw = File('${dir.path}/$i.raw')..writeAsBytesSync(said[i]);
-              toMono48k(raw.path, '${dir.path}/$i.mono', fromRate: 44100, channels: 2);
-              return File('${dir.path}/$i.mono').readAsBytesSync();
-            }(),
+          for (final voice in said) _oneOf48(voice, rate: 44100, channels: 2),
         ];
         final p = await open(), had = said;
         addTearDown(() => said = had);

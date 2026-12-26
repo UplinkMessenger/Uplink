@@ -1,10 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:uplink_crypto/aside.dart';
-import '../compute/native_compute.dart' show nativeEncodedUnits, useNativeCompute;
 
 /// How many characters of what a network keeps have been made back into maps by this isolate ([readKept]), counted in a
 /// test (test/inbox/perf_audit6_inbox4_test.dart).
@@ -149,13 +147,26 @@ class KeptWriter {
 
   /// Writes [data] as JSON beside [path] and moves it into place; how long it is.
   static int putWhole(String path, Object? data) {
-    final at = File(path);
-    at.parent.createSync(recursive: true);
-    if (useNativeCompute) return _SnapshotSink.write(path, data);
-    final tmp = File('$path.tmp'), text = jsonEncode(data);
-    tmp.writeAsStringSync(text);
-    tmp.renameSync(path);
-    return text.length;
+    File(path).parent.createSync(recursive: true);
+    // A write at once can come while one is under way elsewhere: each has a file of its own.
+    final beside = File('$path.${DateTime.now().microsecondsSinceEpoch}.tmp')..createSync(exclusive: true);
+    try {
+      final sink = _FileSink(beside.openSync(mode: FileMode.write));
+      try {
+        JsonUtf8Encoder(null, null, 64 << 10).startChunkedConversion(sink).add(data);
+      } finally {
+        sink.file.closeSync();
+      }
+      beside.renameSync(path);
+      return sink.length;
+    } catch (_) {
+      try {
+        beside.deleteSync();
+      } on FileSystemException {
+        // What went wrong before it is what is told.
+      }
+      rethrow;
+    }
   }
 
   /// How much has been written by every one of them, in characters, for a test that counts it; only where asserts run.
@@ -192,46 +203,20 @@ class KeptWriter {
   }
 }
 
-/// Write JSON in bounded UTF-8 chunks, without a second full copy of all the
-/// messages as one Dart String. KeptLog's thresholds still use String.length.
-class _SnapshotSink implements Sink<List<int>> {
-  _SnapshotSink(this.out);
-  final RandomAccessFile out;
-  int units = 0;
+/// Writes JSON as it is made, so all the messages are never held as one text too.
+class _FileSink implements Sink<List<int>> {
+  _FileSink(this.file);
+  final RandomAccessFile file;
 
-  static int write(String path, Object? data) {
-    // A synchronous flush can overlap a worker. Give each encoder its own file.
-    final temp = File('$path.${DateTime.now().microsecondsSinceEpoch}.tmp')..createSync(exclusive: true);
-    try {
-      final sink = _SnapshotSink(temp.openSync(mode: FileMode.write));
-      try {
-        JsonUtf8Encoder(null, null, 64 << 10).startChunkedConversion(sink).add(data);
-      } finally {
-        sink.out.closeSync();
-      }
-      temp.renameSync(path);
-      return sink.units;
-    } catch (_) {
-      try {
-        temp.deleteSync();
-      } on FileSystemException {
-        // Preserve the original encoding or I/O error.
-      }
-      rethrow;
-    }
-  }
+  /// How long it is as String.length counts, which is what KeptLog goes by.
+  int length = 0;
 
   @override
   void add(List<int> data) {
-    out.writeFromSync(data);
-    final counted = data is Uint8List ? nativeEncodedUnits(data) : null;
-    if (counted != null) {
-      units += counted;
-    } else {
-      for (final b in data) {
-        if (b < 0x80 || b >= 0xc0) units++;
-        if (b >= 0xf0) units++;
-      }
+    file.writeFromSync(data);
+    for (final b in data) {
+      if (b < 0x80 || b >= 0xc0) length++;
+      if (b >= 0xf0) length++;
     }
   }
 

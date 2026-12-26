@@ -24,10 +24,9 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
-import 'package:image/image.dart' as img;
 
 import 'package:uplink_crypto/aside.dart';
-import '../compute/native_compute.dart' show nativeAssistantPicture, useNativeCompute;
+import '../core/core.dart' as core;
 import '../platform_info.dart';
 import 'openai.dart';
 import 'claude_browser.dart' show ClaudeBrowsing;
@@ -571,14 +570,7 @@ class ClaudeAgent {
   /// The kinds of picture Claude reads, by their file's ending: as they are, or turned into a JPEG first (HEIC).
   static const pictureEndings = {'png', 'jpg', 'jpeg', 'gif', 'webp', 'heic', 'heif', 'bmp', 'tif', 'tiff'};
 
-  /// The longest side of a picture Claude reads as it is, and the most of its 28-pixel patches.
-  static const pictureEdge = 2576, picturePatches = 4784;
-
-  /// The most a picture weighs once made ready (before base64).
-  static const pictureBytes = 1100 * 1024;
-
-  /// The picture at [path] as an image block for Claude: made smaller where it is larger than Claude reads
-  /// ([pictureEdge], [picturePatches]) or heavier than [pictureBytes], as a JPEG where a PNG would be too heavy; null
+  /// The picture at [path] as an image block for Claude: no larger than Claude reads, and light enough to send. Null
   /// where it isn't a picture this can read.
   static Future<Map<String, Object?>?> pictureBlock(String path) async {
     var file = path;
@@ -586,16 +578,15 @@ class ClaudeAgent {
     final lower = path.toLowerCase();
     try {
       if ((lower.endsWith('.heic') || lower.endsWith('.heif') || lower.endsWith('.tif') || lower.endsWith('.tiff')) && PlatformInfo.isMacOS) {
-        // The Mac's own converter: the image package reads no HEIC.
+        // The Mac's own converter: the core reads no HEIC.
         made = '${Directory.systemTemp.path}/uplink-claude-${DateTime.now().microsecondsSinceEpoch}.jpg';
         final r = await Process.run('sips', ['-s', 'format', 'jpeg', path, '--out', made]);
         if (r.exitCode != 0) return null;
         file = made;
       }
-      final bytes = await File(file).readAsBytes();
-      final out = await runAside(() => readyPicture(bytes));
-      if (out == null) return null;
-      return {'type': 'image', 'source': {'type': 'base64', 'media_type': out.mime, 'data': base64Encode(out.bytes)}};
+      final ready = await core.assistantPicture(file);
+      if (ready == null) return null;
+      return {'type': 'image', 'source': {'type': 'base64', 'media_type': ready.mime, 'data': base64Encode(ready.picture)}};
     } catch (_) {
       return null;
     } finally {
@@ -605,65 +596,6 @@ class ClaudeAgent {
         } catch (_) {}
       }
     }
-  }
-
-  /// [bytes] as a picture Claude reads: as they are where they fit, else smaller, or a JPEG; null where they aren't a
-  /// picture.
-  @visibleForTesting
-  static ({Uint8List bytes, String mime})? readyPicture(Uint8List bytes) {
-    if (useNativeCompute) {
-      final result = nativeAssistantPicture(bytes, pictureBytes);
-      if (result != null) {
-        final mime = _mimeOf(result);
-        if (mime != null) return (bytes: result, mime: mime);
-      }
-    }
-    return readyPictureInDart(bytes);
-  }
-
-  @visibleForTesting
-  static ({Uint8List bytes, String mime})? readyPictureInDart(Uint8List bytes) {
-    final mime = _mimeOf(bytes);
-    final img.Image? image;
-    try {
-      image = img.decodeImage(bytes, frame: 0);
-    } catch (_) {
-      return null;
-    }
-    if (image == null) return null;
-    final w = image.width, h = image.height;
-    var scale = math.min(1.0, pictureEdge / math.max(w, h));
-    while (scale > 0.05 && (w * scale / 28).ceil() * (h * scale / 28).ceil() > picturePatches) {
-      scale *= 0.97;
-    }
-    if (scale >= 1 && mime != null && bytes.length <= pictureBytes) return (bytes: bytes, mime: mime);
-    var pic = scale < 1
-        ? img.copyResize(image, width: math.max(1, (w * scale).round()), height: math.max(1, (h * scale).round()), interpolation: img.Interpolation.average)
-        : image;
-    if (mime == 'image/png' || mime == 'image/gif' || pic.hasAlpha) {
-      final png = img.encodePng(pic);
-      if (png.length <= pictureBytes) return (bytes: png, mime: 'image/png');
-    }
-    if (pic.hasAlpha) {
-      // A JPEG has no see-through: on white, as a page would show it.
-      final ground = img.Image(width: pic.width, height: pic.height)..clear(img.ColorRgb8(255, 255, 255));
-      pic = img.compositeImage(ground, pic);
-    }
-    Uint8List jpg = img.encodeJpg(pic, quality: 85);
-    for (final q in const [70, 55]) {
-      if (jpg.length <= pictureBytes) break;
-      jpg = img.encodeJpg(pic, quality: q);
-    }
-    return (bytes: jpg, mime: 'image/jpeg');
-  }
-
-  /// A picture's kind from its first bytes, as Claude takes them; null for any other.
-  static String? _mimeOf(Uint8List b) {
-    if (b.length > 8 && b[0] == 0x89 && b[1] == 0x50 && b[2] == 0x4E && b[3] == 0x47) return 'image/png';
-    if (b.length > 3 && b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF) return 'image/jpeg';
-    if (b.length > 6 && b[0] == 0x47 && b[1] == 0x49 && b[2] == 0x46) return 'image/gif';
-    if (b.length > 12 && b[0] == 0x52 && b[1] == 0x49 && b[2] == 0x46 && b[3] == 0x46 && b[8] == 0x57 && b[9] == 0x45 && b[10] == 0x42 && b[11] == 0x50) return 'image/webp';
-    return null;
   }
 
   /// The most a PDF weighs that Claude is shown whole.
