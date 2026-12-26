@@ -2,7 +2,6 @@
 // core itself, which app/build.gradle.kts builds for this computer before the tests.
 package com.infamousvague.ghostmessaging
 
-import com.sun.net.httpserver.HttpServer
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -10,13 +9,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import java.net.HttpURLConnection
-import java.net.InetSocketAddress
+import java.net.InetAddress
+import java.net.ServerSocket
 import java.net.URL
 import java.nio.file.Files
 import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.concurrent.thread
 
 class UpdateChunksTest {
 
@@ -42,6 +43,35 @@ class UpdateChunksTest {
         } finally {
             file.delete()
         }
+    }
+
+    private class Reply(val status: Int, val body: ByteArray, val headers: List<String> = emptyList())
+
+    /** A server on this computer that gives [answer]'s reply to each path and `Range` asked, until it is closed. */
+    private fun served(answer: (path: String, range: String?) -> Reply): ServerSocket {
+        val server = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+        thread(isDaemon = true) {
+            while (true) {
+                val socket = try { server.accept() } catch (_: java.io.IOException) { break }
+                thread(isDaemon = true) {
+                    // Whoever asked may leave before all of it is read.
+                    runCatching {
+                        socket.use {
+                            val asked = generateSequence(it.getInputStream().bufferedReader()::readLine).takeWhile(String::isNotEmpty).toList()
+                            val range = asked.firstOrNull { line -> line.startsWith("Range:", ignoreCase = true) }?.substringAfter(':')?.trim()
+                            val reply = answer(asked.first().split(" ")[1], range)
+                            val head = listOf("HTTP/1.1 ${reply.status} -", "Content-Length: ${reply.body.size}", "Connection: close") + reply.headers
+                            it.getOutputStream().run {
+                                write((head.joinToString("\r\n") + "\r\n\r\n").toByteArray())
+                                write(reply.body)
+                                flush()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return server
     }
 
     @Test
@@ -109,44 +139,23 @@ class UpdateChunksTest {
         val bytesServed = AtomicLong(0L)
         val rangeCount = AtomicInteger(0)
 
-        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        server.createContext("/chunks/${map.fileSha256}.ucm") { ex ->
-            val st = mapStatus.get()
-            if (st != 200) {
-                ex.sendResponseHeaders(st, -1)
-            } else {
-                val payload = if (corruptMap.get()) encodedMap.copyOf().also { it[0] = 0 } else encodedMap
-                ex.sendResponseHeaders(200, payload.size.toLong())
-                ex.responseBody.use { it.write(payload) }
-            }
-            ex.close()
-        }
-        server.createContext("/app.apk") { ex ->
-            val range = ex.requestHeaders.getFirst("Range")
-            if (range == null || ignoreRange.get()) {
-                bytesServed.addAndGet(v2.size.toLong())
-                ex.sendResponseHeaders(200, v2.size.toLong())
-                ex.responseBody.use { it.write(v2) }
-            } else {
-                rangeCount.incrementAndGet()
-                val parts = range.removePrefix("bytes=").split("-").map { it.toInt() }
-                val start = parts[0]
-                val end = parts[1]
-                val slice = v2.copyOfRange(start, end + 1)
-                if (corruptRangeOnce.compareAndSet(true, false)) {
-                    slice[0] = (slice[0].toInt() xor 0xFF).toByte()
+        val server = served { path, range ->
+            when {
+                path != "/app.apk" && mapStatus.get() != 200 -> Reply(mapStatus.get(), ByteArray(0))
+                path != "/app.apk" -> Reply(200, if (corruptMap.get()) encodedMap.copyOf().also { it[0] = 0 } else encodedMap)
+                range == null || ignoreRange.get() -> Reply(200, v2).also { bytesServed.addAndGet(v2.size.toLong()) }
+                else -> {
+                    rangeCount.incrementAndGet()
+                    val (start, end) = range.removePrefix("bytes=").split("-").map { it.toInt() }
+                    val slice = v2.copyOfRange(start, end + 1)
+                    if (corruptRangeOnce.compareAndSet(true, false)) slice[0] = (slice[0].toInt() xor 0xFF).toByte()
+                    bytesServed.addAndGet(slice.size.toLong())
+                    Reply(206, slice, listOf("ETag: \"v2\"", "Content-Range: bytes $start-$end/${v2.size}"))
                 }
-                bytesServed.addAndGet(slice.size.toLong())
-                ex.responseHeaders.add("ETag", "\"v2\"")
-                ex.responseHeaders.add("Content-Range", "bytes $start-$end/${v2.size}")
-                ex.sendResponseHeaders(206, slice.size.toLong())
-                ex.responseBody.use { it.write(slice) }
             }
-            ex.close()
         }
-        server.start()
         try {
-            val baseUrl = "http://127.0.0.1:${server.address.port}"
+            val baseUrl = "http://127.0.0.1:${server.localPort}"
             val opener: (String) -> HttpURLConnection = { u ->
                 (URL(u).openConnection() as HttpURLConnection).apply {
                     connectTimeout = 5_000
@@ -215,7 +224,7 @@ class UpdateChunksTest {
             corruptRangeOnce.set(true)
             assertFalse(runFallback().usedIncremental)
         } finally {
-            server.stop(0)
+            server.close()
             dir.deleteRecursively()
         }
     }
