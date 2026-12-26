@@ -100,6 +100,7 @@ Where code is, testing, CI and releasing.
 | [Performance profiler](development/performance-profiler.md) | Measuring a running build |
 | [One Rust core](development/rust-core.md) | The Rust library under every screen: how it works, how to add to it, how far the move is |
 | [The plan for one Rust core](development/rust-core-plan.md) | What moves out of Dart, in what order, and where it would be right to stop |
+| [Taking a part of the move to Rust](development/rust-core-handoff.md) | What belongs in the core, who has which part, and how one is moved and handed back |
 
 ## Reports
 
