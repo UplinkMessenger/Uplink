@@ -1158,12 +1158,12 @@ void main() {
       // Settings' list: no band since the Marketplace has it; and a row for each optional plugin that is on and has
       // something to set, under Plugin settings at its foot (Matt, 2026-12-12, GMFB-174), one switched off not among them.
       await _shoot(tester, sheet, const SettingsScreen(), '12-plugins-settings-list', dark: dark, prefs: const {'plugin_humancheck': 'on', 'plugin_voicechanger': 'on'});
-      expect(find.byKey(const ValueKey('plugins-entry')), findsNothing);
+      expect(find.byKey(const ValueKey('plugins-band')), findsNothing);
       Finder row(String label) => find.byWidgetPredicate((w) => w is SettingsSectionRow && w.label == label, skipOffstage: false);
       expect(row('Human check'), findsOneWidget);
       expect(row('Voice changer'), findsOneWidget);
       await _shoot(tester, sheet, const SettingsScreen(), '12-plugins-settings-list-off', dark: dark, prefs: const {'plugin_humancheck': 'off', 'plugin_voicechanger': 'on'});
-      expect(find.byKey(const ValueKey('plugins-entry')), findsNothing);
+      expect(find.byKey(const ValueKey('plugins-band')), findsNothing);
       expect(row('Human check'), findsNothing);
       expect(row('Voice changer'), findsOneWidget);
       // Kinds of text's own page: each kind, said in a line.

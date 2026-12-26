@@ -29,7 +29,7 @@ void main() {
     var layout = daily;
     for (final s in daily.slots) {
       expect(layout.add(s.id), same(layout));
-      layout = layout.remove(s.id);
+      layout = layout.removeSlot(s.key);
       verify(layout);
     }
     expect(TldrLayout.decode(layout.encode()).slots, isEmpty);
@@ -57,7 +57,7 @@ void main() {
     expect(larger.slots[1], const TldrSlot(id: TldrWidget.mentions, x: 8, y: 0, w: 4, h: 6));
     expect(larger.rows, 11);
     expect(daily.slots.first.w, 7);
-    expect(daily.remove(TldrWidget.dms).add(TldrWidget.chats).slots[3].x, 4);
+    expect(daily.removeSlot(TldrWidget.dms.name).add(TldrWidget.chats).slots[3].x, 4);
   });
 
   test('a stacked reorder keeps each width and moves by reading position', () {
@@ -82,7 +82,7 @@ void main() {
         final slot = layout.slots[random.nextInt(layout.slots.length)];
         switch (random.nextInt(8)) {
           case 0:
-            layout = layout.remove(slot.id);
+            layout = layout.removeSlot(slot.key);
             before.remove(slot.id);
           case 1:
             layout = layout.move(slot, 0, delta(), stacked: true);

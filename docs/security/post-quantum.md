@@ -119,8 +119,8 @@ them. So that is what changes:
 **What else in "spaces" was looked at:**
 
 - **Spaces' chat, call setup and Files spaces in a circle**: under epoch keys, symmetric, so post-quantum once the key
-  is handed out post-quantum. Files spaces' entries are under epoch keys since `CircleKeys.files` came on
-  (2026-12-06); until a circle has its first key, they and everything else in it are under its seed's keys.
+  is handed out post-quantum. Files spaces' entries are under epoch keys since
+  2026-12-06; until a circle has its first key, they and everything else in it are under its seed's keys.
 - **Seeds**: a circle's seed, and a space's, is symmetric too. It reaches people in an invite link, or in a circle's
   manifest (sealed under the circle's key), or in a message. A link sent in an Uplink message is covered as that
   message is (post-quantum between friends since 0.13.18); a link passed some other way is as safe as that way. A

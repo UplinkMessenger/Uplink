@@ -113,10 +113,7 @@ object Updater {
 
     fun currentVersion(context: Context): String = packageInfo(context).versionName ?: "?"
 
-    fun currentCode(context: Context): Long {
-        val info = packageInfo(context)
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong()
-    }
+    fun currentCode(context: Context): Long = packageInfo(context).longVersionCode
 
     private fun packageInfo(context: Context): PackageInfo = context.packageManager.getPackageInfo(context.packageName, 0)
 
@@ -484,13 +481,11 @@ object Updater {
     /** The download is this app, at the release's version, signed by the installed app's certificate. */
     private fun verifyArchive(context: Context, file: File, release: Release) {
         val pm = context.packageManager
-        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) PackageManager.GET_SIGNING_CERTIFICATES else @Suppress("DEPRECATION") PackageManager.GET_SIGNATURES
-        @Suppress("DEPRECATION")
-        val archive = pm.getPackageArchiveInfo(file.path, flags) ?: throw IllegalStateException("The download is not an app.")
+        val archive = pm.getPackageArchiveInfo(file.path, PackageManager.GET_SIGNING_CERTIFICATES) ?: throw IllegalStateException("The download is not an app.")
         if (archive.packageName != context.packageName) throw IllegalStateException("The download is another app (${archive.packageName}).")
-        val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) archive.longVersionCode else @Suppress("DEPRECATION") archive.versionCode.toLong()
+        val code = archive.longVersionCode
         if (code != release.code) throw IllegalStateException("The download is version $code, not ${release.code}.")
-        val ours = signers(pm.getPackageInfo(context.packageName, flags))
+        val ours = signers(pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES))
         val theirs = signers(archive)
         // An archive whose signers this Android cannot read is left to the installer, which checks them itself.
         if (theirs.isNotEmpty() && ours.isNotEmpty() && theirs != ours) throw IllegalStateException("The download is not signed by this app's key.")
@@ -498,11 +493,7 @@ object Updater {
 
     /** The SHA-256 of each certificate a package is signed with, as hex. */
     private fun signers(info: PackageInfo): Set<String> {
-        val sigs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            info.signingInfo?.let { if (it.hasMultipleSigners()) it.apkContentsSigners else it.signingCertificateHistory }
-        } else {
-            @Suppress("DEPRECATION") info.signatures
-        }
+        val sigs = info.signingInfo?.let { if (it.hasMultipleSigners()) it.apkContentsSigners else it.signingCertificateHistory }
         return sigs.orEmpty().filterNotNull().map { MessageDigest.getInstance("SHA-256").digest(it.toByteArray()).toHex() }.toSet()
     }
 

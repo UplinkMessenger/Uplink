@@ -1,4 +1,4 @@
-import '../automod/automod.dart' show automodCheckName;
+import 'package:ghost_relay/automod/automod.dart' show automodCheckName;
 import 'dart:async';
 import '../l10n/words.dart';
 import '../platform_info.dart';
@@ -869,12 +869,8 @@ class Me extends ChangeNotifier {
   String get goodListsKey => _goodListsKey.isNotEmpty && _goodListsKey == _app?.choice('kept_key', '') ? _goodListsKey : '';
   String _goodListsKey = '';
 
-  /// Whether what the relay keeps was found sealed with another key than this device's.
-  bool get listsLocked => _listsLocked;
-  bool _listsLocked = false;
   void _listsOpened(bool opened) {
     final was = goodListsKey;
-    _listsLocked = !opened;
     _goodListsKey = opened ? _app?.choice('kept_key', '') ?? '' : '';
     if (goodListsKey != was) onListsKey?.call();
   }
@@ -888,7 +884,6 @@ class Me extends ChangeNotifier {
     if (app == null || !RegExp(r'^[0-9a-f]{64}$').hasMatch(hex) || goodListsKey.isNotEmpty || app.choice('kept_key', '') == hex) return false;
     app.keep(listsKeyBefore, app.choice('kept_key', ''));
     app.set('kept_key', hex);
-    _listsLocked = false;
     return true;
   }
 

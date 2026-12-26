@@ -25,7 +25,6 @@ import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.ParcelFileDescriptor
-import android.provider.Telephony
 import java.io.File
 
 /** Notifications: one per conversation, its newest messages in it, with Reply and Mark as read. */

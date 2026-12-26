@@ -363,9 +363,20 @@ void main() {
       final peer = NetCrypto.hex(NetCrypto.randomBytes(16));
       a.fs.heard(peer, b1.fs.bundle!.toJson());
       clock.pass(ForwardSecrecy.useFor - const Duration(minutes: 1));
-      expect(a.fs.canSealTo(peer), isTrue);
+      expect(a.fs.targets(peer), isNotEmpty);
       clock.pass(const Duration(minutes: 2));
-      expect(a.fs.canSealTo(peer), isFalse);
+      expect(a.fs.targets(peer), isEmpty);
+    });
+
+    test('an old copy goes for a week to a device that said it can\'t do forward secrecy; none to one that can\'t say which it is', () async {
+      final peer = NetCrypto.hex(NetCrypto.randomBytes(16));
+      a.fs.sawOld(peer, device: b1.device);
+      clock.pass(ForwardSecrecy.oldDeviceFor - const Duration(minutes: 1));
+      expect(a.fs.needsOld(peer), isTrue);
+      clock.pass(const Duration(minutes: 2));
+      expect(a.fs.needsOld(peer), isFalse);
+      a.fs.sawOld(peer);
+      expect(a.fs.needsOld(peer), isFalse);
     });
 
     test('signing out deletes it all', () async {
@@ -374,7 +385,7 @@ void main() {
       await b1.fs.wipe();
       expect(b1.fs.heldPrekeys, isEmpty);
       expect(b1.secrets.kept[ForwardSecrecy.secretsName], '');
-      expect(b1.fs.canSealTo(peer), isFalse);
+      expect(b1.fs.targets(peer), isEmpty);
     });
   });
 
@@ -403,8 +414,8 @@ void main() {
       var d = await a.say(bob, 'hi bob');
       expect(d.acked, isTrue);
       expect(_isFs(bus.carried.first), isFalse, reason: 'nothing heard of Bob\'s devices yet');
-      expect(b.dev.fs.canSealTo(alice.id), isTrue, reason: 'Alice\'s prekey came with it');
-      expect(a.dev.fs.canSealTo(bob.id), isTrue, reason: 'Bob\'s came with his answer');
+      expect(b.dev.fs.targets(alice.id), isNotEmpty, reason: 'Alice\'s prekey came with it');
+      expect(a.dev.fs.targets(bob.id), isNotEmpty, reason: 'Bob\'s came with his answer');
       final before = bus.carried.length;
       d = await a.say(bob, 'now forward secret');
       expect(d.acked, isTrue);
@@ -428,7 +439,7 @@ void main() {
       expect(b.words, ['new to old 0', 'new to old 1', 'new to old 2']);
       expect(a.words, ['old to new 0', 'old to new 1', 'old to new 2']);
       expect(bus.carried.any(_isFs), isFalse);
-      expect(a.dev.fs.canSealTo(bob.id), isFalse);
+      expect(a.dev.fs.targets(bob.id), isEmpty);
     });
 
     test('lost and out of order: each packet opens on its own', () async {
@@ -745,48 +756,17 @@ void main() {
       expect(bus.held[bob.id]?.where((h) => Packet.parse(h.$2)!.passed), isNotEmpty);
     });
 
-    test('an old build on the account, before 2026-12-20: once it is heard from, what goes to the account is sealed the old way so it can read it', () async {
-      final until = ForwardSecrecy.oldBuildsCopiedUntil;
-      ForwardSecrecy.oldBuildsCopiedUntil = DateTime.now().add(const Duration(days: 30));
-      addTearDown(() => ForwardSecrecy.oldBuildsCopiedUntil = until);
-      final a = await phone(alice, [bob]);
-      final phoneB = await phone(bob, [alice]), oldTablet = await phone(bob, [alice], fs: false);
-      await phoneB.say(alice, 'from the phone');
-      await _tick();
-      expect(a.dev.fs.canSealTo(bob.id), isTrue);
-      await oldTablet.say(alice, 'from the tablet');
-      await _tick();
-      expect(a.dev.fs.needsOld(bob.id), isTrue);
-      final before = bus.carried.length;
-      await a.say(bob, 'to everyone of bob\'s');
-      await _tick();
-      expect(_isFs(bus.carried[before]), isFalse);
-      expect(oldTablet.words, contains('to everyone of bob\'s'));
-      expect(phoneB.words, contains('to everyone of bob\'s'));
-      // And the phone's copies to its own devices, once the tablet has sent one of its own.
-      await oldTablet.board.send(oldTablet.mine, Envelope(kind: 'mine', body: {'t': 'tablet copy'}));
-      await _tick();
-      final mark = bus.carried.length;
-      await phoneB.board.send(phoneB.mine, Envelope(kind: 'mine', body: {'t': 'phone copy'}));
-      await _tick();
-      expect(_isFs(bus.carried[mark]), isFalse);
-      expect(oldTablet.got.map((r) => r.envelope.body['t']), contains('phone copy'));
-      // A week without hearing it: forward secret again.
-      clock.pass(ForwardSecrecy.oldDeviceFor + const Duration(hours: 1));
-      expect(a.dev.fs.needsOld(bob.id), isFalse);
-    });
-
-    test('a replayed old packet with no prekey doesn\'t turn forward secrecy off', () async {
-      final until = ForwardSecrecy.oldBuildsCopiedUntil;
-      ForwardSecrecy.oldBuildsCopiedUntil = DateTime.now().add(const Duration(days: 30));
-      addTearDown(() => ForwardSecrecy.oldBuildsCopiedUntil = until);
+    test('a replayed old packet with no prekey doesn\'t pass for a device without forward secrecy there now', () async {
       final a = await phone(alice, [bob]);
       final phoneB = await phone(bob, [alice]), oldTablet = await phone(bob, [alice], fs: false);
       await phoneB.say(alice, 'p');
       await _tick();
+      final seen = <String>[];
+      a.dev.fs.onUnnamedOld = seen.add;
       final mark = bus.carried.length;
       await oldTablet.say(alice, 'from the tablet');
       await _tick();
+      expect(seen, contains(bob.id), reason: 'as it was sent, it does');
       final old = bus.carried[mark];
       // Alice starts with a clean slate (as if a week had gone by), and the old packet is played to her again later.
       await a.dev.fs.wipe();
@@ -795,23 +775,21 @@ void main() {
       await _tick();
       clock.pass(const Duration(minutes: 30));
       await a.restart();
+      seen.clear();
+      a.dev.fs.onUnnamedOld = seen.add;
       await a.board.start();
       a.hub.take(old, from: bob.id);
       await _tick();
-      expect(a.dev.fs.needsOld(bob.id), isFalse, reason: 'its time is half an hour gone: not fresh');
+      expect(seen, isEmpty, reason: 'its time is half an hour gone: not fresh');
       // And not fresh in the same run either: the same envelope id twice.
       clock.t = DateTime.now();
       a.hub.take(old, from: bob.id);
       await _tick();
-      expect(a.dev.fs.needsOld(bob.id), isFalse, reason: 'seen before');
+      expect(seen, isEmpty, reason: 'seen before');
     });
 
-    // D9: no old-sealed copy for a build from before forward secrecy from then.
-    test('an old build on the account, from 2026-12-20: it gets no old copy, the account\'s other devices forward secret only', () async {
-      expect(ForwardSecrecy.oldBuildsCopiedUntil, DateTime.utc(2026, 12, 20), reason: 'as it ships');
-      final until = ForwardSecrecy.oldBuildsCopiedUntil;
-      ForwardSecrecy.oldBuildsCopiedUntil = DateTime.now().subtract(const Duration(days: 1));
-      addTearDown(() => ForwardSecrecy.oldBuildsCopiedUntil = until);
+    // D9: no old-sealed copy for a build from before forward secrecy.
+    test('an old build on the account: it gets no old copy, the account\'s other devices forward secret only', () async {
       final a = await phone(alice, [bob]);
       final phoneB = await phone(bob, [alice]), oldTablet = await phone(bob, [alice], fs: false);
       await phoneB.say(alice, 'from the phone');
@@ -828,10 +806,7 @@ void main() {
       expect(oldTablet.words, isNot(contains('forward secret only')));
     });
 
-    test('from 2026-12-20, a friend with only a build from before, no device of theirs offering a prekey, is still sent the old way', () async {
-      final until = ForwardSecrecy.oldBuildsCopiedUntil;
-      ForwardSecrecy.oldBuildsCopiedUntil = DateTime.now().subtract(const Duration(days: 1));
-      addTearDown(() => ForwardSecrecy.oldBuildsCopiedUntil = until);
+    test('a friend with only a build from before, no device of theirs offering a prekey, is sent the old way', () async {
       final a = await phone(alice, [bob]);
       final oldB = await phone(bob, [alice], fs: false);
       await oldB.say(alice, 'old only');

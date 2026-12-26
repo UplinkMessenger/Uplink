@@ -8,8 +8,8 @@ import org.junit.Test
 /**
  * Verifies cold/warm MMS sender resolution on the final message page ([Store.finalizeMessagesPage],
  * [Store.MmsSenderLookup]): senders are only resolved for incoming MMS surviving hidden-message filtering and page
- * slicing, compatible batch reads are chunked at 100 with counters, and unsupported/incomplete providers fall back
- * cleanly to per-message queries without repeated failed probes.
+ * slicing, compatible batch reads are chunked at 100, and unsupported/incomplete providers fall back cleanly to
+ * per-message queries without repeated failed probes.
  */
 class StoreMmsSenderTest {
     private fun sms(id: Long, date: Long, address: String = "+15550000001") = mapOf<String, Any?>(
@@ -82,14 +82,8 @@ class StoreMmsSenderTest {
         // Only IDs 1 and 4 were queried (in 1 batch call), never hidden 3, outgoing 2, or off-page 5/6.
         assertEquals(listOf(listOf(1L, 4L)), queriedBatch)
         assertTrue(queriedSingle.isEmpty())
-        val coldStats = lookup.stats()
-        assertEquals(0, coldStats.cacheHits)
-        assertEquals(1, coldStats.batchQueries)
-        assertEquals(0, coldStats.singleQueries)
-        assertEquals(0, coldStats.batchFallbacks)
 
         // Second load with the same page hits the warm cache with zero provider queries.
-        lookup.resetStats()
         val warmPage = Store.finalizeMessagesPage(
             messages = mutableListOf(mms(1, 850), mms(4, 750)),
             hidden = emptySet(),
@@ -98,14 +92,23 @@ class StoreMmsSenderTest {
             senders = lookup,
         )
         assertEquals(listOf("+1555000001", "+1555000004"), warmPage.map { it["address"] })
-        val warmStats = lookup.stats()
-        assertEquals(2, warmStats.cacheHits)
-        assertEquals(0, warmStats.batchQueries)
-        assertEquals(0, warmStats.singleQueries)
+        assertEquals(1, queriedBatch.size)
+        assertTrue(queriedSingle.isEmpty())
+
+        // New messages on a later page are still read in one batch: nothing made the lookup fall back.
+        Store.finalizeMessagesPage(
+            messages = mutableListOf(mms(7, 700), mms(8, 600)),
+            hidden = emptySet(),
+            originals = emptyMap(),
+            limit = 5,
+            senders = lookup,
+        )
+        assertEquals(listOf(listOf(1L, 4L), listOf(7L, 8L)), queriedBatch)
+        assertTrue(queriedSingle.isEmpty())
     }
 
     @Test
-    fun chunksBatchQueriesAtHundredAndCountsQueries() {
+    fun chunksBatchQueriesAtHundred() {
         val chunks = ArrayList<Int>()
         val lookup = Store.MmsSenderLookup(
             queryBatch = { ids ->
@@ -122,10 +125,6 @@ class StoreMmsSenderTest {
         assertEquals("+155500125", page.first()["address"])
         assertEquals("+1555001", page.last()["address"])
         assertEquals(listOf(100, 25), chunks)
-        val stats = lookup.stats()
-        assertEquals(2, stats.batchQueries)
-        assertEquals(0, stats.singleQueries)
-        assertEquals(0, stats.batchFallbacks)
     }
 
     @Test
@@ -154,7 +153,6 @@ class StoreMmsSenderTest {
         assertEquals(listOf("+15551110001", "+15551110002", "+15551110003"), first.map { it["address"] })
         assertEquals(1, batchAttempts)
         assertEquals(listOf(1L, 2L, 3L), singleIds)
-        assertEquals(1, lookup.stats().batchFallbacks)
 
         // Second cold page with brand-new MMS IDs skips batch probing completely.
         val second = Store.finalizeMessagesPage(
@@ -167,9 +165,6 @@ class StoreMmsSenderTest {
         assertEquals(listOf("+15551110004", "+15551110005"), second.map { it["address"] })
         assertEquals(1, batchAttempts)
         assertEquals(listOf(1L, 2L, 3L, 4L, 5L), singleIds)
-        assertEquals(1, lookup.stats().batchQueries)
-        assertEquals(5, lookup.stats().singleQueries)
-        assertEquals(1, lookup.stats().batchFallbacks)
     }
 
     @Test
@@ -198,7 +193,6 @@ class StoreMmsSenderTest {
         assertEquals(listOf("+155522200010", "+155522200011"), first.map { it["address"] })
         assertEquals(1, batchAttempts)
         assertEquals(listOf(11L), singleIds)
-        assertEquals(1, lookup.stats().batchFallbacks)
 
         // Subsequent cold page goes straight to per-message queries.
         val second = Store.finalizeMessagesPage(
@@ -238,6 +232,5 @@ class StoreMmsSenderTest {
         assertEquals("", second.single()["address"])
         assertEquals(0, batchAttempts)
         assertEquals(2, singleAttempts)
-        assertEquals(0, lookup.stats().cacheHits)
     }
 }

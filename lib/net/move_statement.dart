@@ -112,15 +112,4 @@ class MoveStatement {
   }
 
   Map<String, Object> toJson() => {'v': 1, 'o': o, 'ok': base64Encode(ok), 'n': n, 'nk': base64Encode(nk), 't': t, 'd': d, 'so': base64Encode(so), 'sn': base64Encode(sn)};
-
-  /// Whether [other] is this same statement (a repeat heard another way).
-  bool same(MoveStatement other) => other.o == o && other.n == n && other.t == t && other.d == d && _eq(other.so, so) && _eq(other.sn, sn);
-
-  static bool _eq(List<int> a, List<int> b) {
-    if (a.length != b.length) return false;
-    for (var i = 0; i < a.length; i++) {
-      if (a[i] != b[i]) return false;
-    }
-    return true;
-  }
 }

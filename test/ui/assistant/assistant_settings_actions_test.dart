@@ -11,7 +11,6 @@ import 'package:ghost_messaging/circles/claude.dart';
 import 'package:ghost_messaging/circles/claude_fix.dart';
 import 'package:ghost_messaging/claude/assistant.dart';
 import 'package:ghost_messaging/claude/claude_agent.dart';
-import 'package:ghost_messaging/claude/claude_dm.dart';
 import 'package:ghost_messaging/claude/claude_network.dart';
 import 'package:ghost_messaging/claude/claude_runner.dart';
 import 'package:ghost_messaging/claude/local_models.dart';
@@ -245,10 +244,6 @@ void main() {
     addTearDown(m.dispose);
     final summary = claudeSettingsSections().firstWhere((s) => s.id == 'claude').summary!;
     expect(summary(m), 'Runs tasks on this computer');
-    expect(
-      ClaudeTaskStatus.values.map(claudeStatusWords),
-      unorderedEquals(['Waiting for a computer', 'Working', 'Waiting for your answer', 'Done', 'Failed', 'Stopped']),
-    );
     await screen(t, const SettingsSectionScreen('claude'));
     final n = ClaudeNetwork.instance;
     await tap(t, find.text(ClaudeNetwork.effortShort('low')));

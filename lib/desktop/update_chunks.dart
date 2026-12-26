@@ -170,7 +170,6 @@ class IncrementalOutcome {
     required this.usedIncremental,
     this.reusedBytes = 0,
     this.downloadedBytes = 0,
-    this.rangesFetched = 0,
     this.fallbackReason,
     this.retryWithoutRanges = false,
   });
@@ -178,12 +177,10 @@ class IncrementalOutcome {
   const IncrementalOutcome.completed({
     required int reusedBytes,
     required int downloadedBytes,
-    required int rangesFetched,
   }) : this._(
           usedIncremental: true,
           reusedBytes: reusedBytes,
           downloadedBytes: downloadedBytes,
-          rangesFetched: rangesFetched,
         );
 
   const IncrementalOutcome.fallback(String reason, {bool retryWithoutRanges = false})
@@ -192,7 +189,6 @@ class IncrementalOutcome {
   final bool usedIncremental;
   final int reusedBytes;
   final int downloadedBytes;
-  final int rangesFetched;
   final String? fallbackReason;
   final bool retryWithoutRanges;
 }
@@ -382,7 +378,6 @@ Future<IncrementalOutcome> downloadIncrementalUpdate({
     return IncrementalOutcome.completed(
       reusedBytes: netReused,
       downloadedBytes: plannedDownload,
-      rangesFetched: ranges.length,
     );
   } catch (e) {
     return fallback('incremental transfer failed: $e');

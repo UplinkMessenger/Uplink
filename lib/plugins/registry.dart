@@ -240,10 +240,9 @@ class PluginRegistry with ChangeNotifier {
   /// The App Store build ships fewer (lib/store_build.dart, [StoreBuild.leavesOutPlugin]).
   static PluginRegistry instance = PluginRegistry([for (final p in shippedPlugins) if (!StoreBuild.leavesOutPlugin(p.id)) p], onError: logPluginError);
 
-  /// The ids and section ids of the plugins the app ships with: never replaced or uninstalled, and never a pack's
-  /// (a pack's start with x: lib/plugins/pack/format.dart).
+  /// The ids of the plugins the app ships with: never replaced or uninstalled, and never a pack's (a pack's start with
+  /// x: lib/plugins/pack/format.dart).
   static final Set<String> shippedIds = {for (final p in shippedPlugins) p.id};
-  static final Set<String> shippedSectionIds = {for (final p in shippedPlugins) for (final s in p.sections) s.id};
 
   static bool _supported(GhostPlugin plugin) => plugin is! UplinkPlugin ||
       (plugin.apiVersion == UplinkPlugin.currentApi && plugin.scopes.isNotEmpty && !plugin.scopes.contains(PluginScope.server));

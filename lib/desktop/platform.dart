@@ -249,13 +249,6 @@ class MacPlatform {
     }
   }
 
-  /// Opens the Mac's own "Emoji & Symbols": what is chosen there is typed where the cursor is.
-  static Future<void> emoji() async {
-    try {
-      await _system.invokeMethod('emoji');
-    } catch (_) {}
-  }
-
   /// Starts recording a voice message with the Mac's microphone, which stops itself at [bytes]: `ok`, or `denied`
   /// where macOS was told no, or an `error` in words.
   static Future<Map> voiceStart(int bytes) async {

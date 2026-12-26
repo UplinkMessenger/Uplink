@@ -24,7 +24,6 @@ import 'package:glacier/glacier.dart';
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
 import 'package:uplink_plugin_sdk/plugin_icon.dart';
-import '../../kit/graphite.dart';
 import '../../kit/settings_kit.dart';
 import '../../market/listing_plugin.dart';
 import '../../market/market_state.dart';
@@ -1017,46 +1016,4 @@ Future<void> _help(BuildContext context, String support) async {
   showChoices(context, title: support, choices: [
     Choice('Copy its address', Lucide.copy, () => unawaited(copyWithFeedback(context, support, 'Address copied'))),
   ]);
-}
-
-/// Plugins' band at the head of its page, the way to Discover: the band, short, with a few of the plugins' tiles on it
-/// and how many are added. Ringed in the ink where [selected].
-class PluginsEntry extends StatelessWidget {
-  const PluginsEntry({super.key, required this.registry, required this.onOpen, this.selected = false, this.extra = const []});
-
-  final PluginRegistry registry;
-  final VoidCallback onOpen;
-  final bool selected;
-
-  /// Plugins from other developers counted and drawn after the registry's: the stuck packs and the listings.
-  final List<GhostPlugin> extra;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    final store = AppStore(AppState.of(context));
-    final all = [for (final p in registry.plugins) if (!p.home.inSettings) p, ...extra];
-    final featured = [for (final id in featuredPlugins) ...all.where((p) => p.id == id && p.source == PluginSource.builtIn)];
-    final added = registry.plugins.where((p) => !p.home.inSettings && !p.circleOnly && registry.isOn(p, store)).length;
-    final radius = isBevelChrome(t) ? 0.0 : t.radius('lg') * 1.2;
-    return GlacierPressable(
-      key: const ValueKey('plugins-entry'),
-      onPressed: onOpen,
-      semanticLabel: 'Plugins, $added of ${all.length} added',
-      selected: selected,
-      builder: (context, state) => GlacierFocusRing(
-        visible: state.focused,
-        radius: radius,
-        child: AnimatedScale(
-          duration: const Duration(milliseconds: 140),
-          scale: !t.graphite && state.pressed && !isBevelChrome(t) ? 0.985 : 1,
-          child: DecoratedBox(
-            position: DecorationPosition.foreground,
-            decoration: BoxDecoration(borderRadius: BorderRadius.circular(radius), border: selected ? Border.all(color: t.color('app-ink'), width: 2) : null),
-            child: ExcludeSemantics(child: PluginsBand(plugins: [...featured, ...all.where((p) => !featured.contains(p))], added: added, line: pluginsLine(), wide: false, compact: true)),
-          ),
-        ),
-      ),
-    );
-  }
 }

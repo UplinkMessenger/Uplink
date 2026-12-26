@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -720,9 +721,9 @@ void main() {
 
       p.setFader('v1', 0.5);
       final made = await p.save();
-      mixPcm(plain, '${dir.path}/mix.pcm', gains: [[(sample: 0, gain: 0.5)], const []]);
       expect(handed, hasLength(3));
-      expect(listEquals(handed[0], File('${dir.path}/mix.pcm').readAsBytesSync()), isTrue, reason: 'the mix, byte for byte');
+      // The first voice at half, the second as it was said: known by its SHA-256.
+      expect('${sha256.convert(handed[0])}', 'a9bbeea1df30c37811ab2dc5bc63ed77713a8a1fe1240d87d31df7c192eec4c7', reason: 'the mix, byte for byte');
       for (final i in [0, 1]) {
         expect(listEquals(handed[i + 1], said[i]), isTrue, reason: 'voice ${i + 1} as it was said, and nothing before it');
       }
@@ -1170,6 +1171,19 @@ void main() {
     Widget old(BuildContext context, {required double level, required double corner, required bool ringed, required Widget child}) {
       final ink = context.tokens.online;
       final face = VoiceFace(size: 44, child: child);
+      // The line: over a square's edge, just outside a squircle.
+      const width = 2.5;
+      final out = corner > 0 ? width : 0.0;
+      Widget lined(Color color) => Stack(clipBehavior: Clip.none, children: [
+        face,
+        Positioned(
+          left: -out,
+          top: -out,
+          right: -out,
+          bottom: -out,
+          child: IgnorePointer(child: DecoratedBox(decoration: BoxDecoration(borderRadius: BorderRadius.circular(corner > 0 ? corner + out : 0), border: Border.all(color: color, width: width)))),
+        ),
+      ]);
       return SizedBox.square(
         dimension: 44,
         child: VoiceRipples(
@@ -1177,7 +1191,7 @@ void main() {
           color: ink,
           reach: 22 * 0.6,
           corner: corner,
-          builder: (context, strength) => strength <= 0.05 && !ringed ? face : TalkingLine(corner: corner, color: strength > 0.05 ? ink.withValues(alpha: (0.4 + strength * 0.6).clamp(0, 1)) : ink, width: 2.5, child: face),
+          builder: (context, strength) => strength <= 0.05 && !ringed ? face : lined(strength > 0.05 ? ink.withValues(alpha: (0.4 + strength * 0.6).clamp(0, 1)) : ink),
         ),
       );
     }

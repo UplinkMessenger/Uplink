@@ -172,12 +172,6 @@ class RelayHandover {
 
   Future<void> setHome(RelaySide home) => _writeJson(homeName, {'v': 1, 'home': home.name, 'at': _now().millisecondsSinceEpoch});
 
-  /// Whether this side may start the relay now: it is home, and it holds the lock or takes it within [wait].
-  Future<bool> mayRun({Duration wait = Duration.zero}) async {
-    if (await home() != side) return false;
-    return wait == Duration.zero ? take() : takeWithin(wait);
-  }
-
   /// Hands [settings] and [pass] to the other side (handover.json), replacing anything handed before that it hasn't
   /// read.
   Future<void> give(Map<String, String> settings, String? pass) => _writeJson(handedName, {

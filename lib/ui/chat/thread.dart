@@ -3438,15 +3438,14 @@ class _Bubble extends StatelessWidget {
               ? Row(mainAxisSize: MainAxisSize.min, children: [
                   AppIcon(Lucide.lock, size: 14, strokeWidth: 2.2, wash: false, color: ink),
                   SizedBox(width: t.space(2)),
-                  Flexible(child: Text(body, style: pageText(t, t.fontSize('sm') * app.textScale * size, color: ink, height: 1.35).copyWith(fontStyle: FontStyle.italic))),
+                  Flexible(child: Text(body, style: pageText(t, t.fontSize('sm') * size, color: ink, height: 1.35).copyWith(fontStyle: FontStyle.italic))),
                 ])
               : wordsLanding(shown, ink: ink, child: LinkedText(
                   body,
                   ink: ink,
-                  // Settings › Appearance › Text size.
                   style: loud == 0
-                      ? pageText(t, t.chatTextSize * app.textScale * (t.graphite ? 1.0 : size), color: ink, height: 1.35)
-                      : loudStyle(t, body, loud, t.chatTextSize * app.textScale * (t.graphite ? 1.0 : size), ink),
+                      ? pageText(t, t.chatTextSize * (t.graphite ? 1.0 : size), color: ink, height: 1.35)
+                      : loudStyle(t, body, loud, t.chatTextSize * (t.graphite ? 1.0 : size), ink),
                   // An "@username" pressed opens who it is on Uplink.
                   mentions: handleMentions(body),
                   after: [if (shown != null) translationMark(shown!, ink)],

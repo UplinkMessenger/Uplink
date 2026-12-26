@@ -43,7 +43,7 @@ void main() {
     }
     final now = DateTime.now().millisecondsSinceEpoch;
     expect(fs.heard('11' * 16, {'d': 'aa' * 16, 'p': '01020304', 'k': base64Encode(off), 'm': now}), isFalse);
-    expect(fs.canSealTo('11' * 16), isFalse);
+    expect(fs.targets('11' * 16), isEmpty);
     expect(fs.heard('11' * 16, {'d': 'aa' * 16, 'p': '01020304', 'k': base64Encode(NetKeys.generate().public), 'm': now}), isTrue);
     await fs.flush();
   });
@@ -114,7 +114,7 @@ void main() {
       final j = PartJoiner();
       Packet? whole;
       for (final x in Packet.split(Packet.wrap(from: a.id, sealed: true, directed: true, payload: List.filled(400, 1)), 133)!) {
-        whole = j.add(Packet.parse(x)!);
+        whole = j.join(Packet.parse(x)!).singleOrNull;
       }
       expect(whole!.directed, isTrue);
       final f = Packet.parse(Packet.wrap(from: a.id, sealed: true, fs: true, passed: true, payload: [1]))!;

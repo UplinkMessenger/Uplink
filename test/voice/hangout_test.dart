@@ -609,7 +609,7 @@ void main() {
       // Each heard signed by its writer, and kept so.
       expect([for (final m in a.messages) (m.handable, SpaceSeals.signer(m.seal))], [(true, owner.id), (true, owner.id)]);
       expect(SpaceSeals.signer(a.messages.last.editSeal), owner.id);
-      expect(a.messages.last.mentionsOf(ann.id), isTrue);
+      expect(a.messages.last.mentions.map((x) => x.id), contains(ann.id));
 
       // The relay's month is past (or the circle's key has changed since): nothing of it kept. The owner is gone.
       hub.kept.clear();
@@ -619,7 +619,7 @@ void main() {
       await b.open();
       await settled([a, b]);
       expect(lines(b), 'Pizza or tacos? (owner) | Welcome, @Ann and everyone (owner)');
-      expect(b.messages.last.mentionsOf(ann.id), isTrue);
+      expect(b.messages.last.mentions.map((x) => x.id), contains(ann.id));
       expect(b.tally(b.messages.first).counts, [1, 1]);
       expect(reacted(b, b.messages.last), ['👍 ${owner.id}', '🔥 ${ann.id}']);
 
@@ -1194,8 +1194,8 @@ void main() {
         expect(m.text, '@Ann are you in?');
         expect(m.mentions, [Mention(0, 4, ann.id)]);
       }
-      expect(a.messages.single.mentionsOf(ann.id), isTrue);
-      expect(b.messages.single.mentionsOf(bob.id), isFalse);
+      expect(a.messages.single.mentions.map((x) => x.id), contains(ann.id));
+      expect(b.messages.single.mentions.map((x) => x.id), isNot(contains(bob.id)));
       // Someone coming in later gets it with its mention, from the history.
       final c = cat.room(channel);
       await c.open();
@@ -1205,8 +1205,7 @@ void main() {
 
     test('a mention that the words do not show is not believed, and a build from before reads the name as words', () {
       final m = HangoutMessage.fromJson({'id': 'a', 'x': 'hey @Ann', 'at': 1, 'n': 'Bob', 'mn': [[4, 4, ann.id], [0, 3, cat.id], [4, 40, cat.id]]}, bob.id)!;
-      expect(m.mentions, [Mention(4, 4, ann.id)], reason: 'only the one at an @ in the words');
-      expect(m.mentionsOf(cat.id), isFalse, reason: 'Cat is named nowhere in the words: no hidden call');
+      expect(m.mentions, [Mention(4, 4, ann.id)], reason: 'only the one at an @ in the words, so no hidden call to Cat');
       final sent = HangoutMessage(id: 'b', from: bob.id, name: 'Bob', text: 'hey @Ann', at: 1, mentions: const [Mention(4, 4, 'aa')]);
       final wire = sent.toJson();
       expect(wire['x'], 'hey @Ann', reason: 'what a build from before reads');

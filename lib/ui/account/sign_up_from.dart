@@ -18,7 +18,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import '../../art/app_icon.dart';
 import '../../inbox/inbox.dart';
 import '../../inbox/signal.dart';
 import '../../inbox/telegram.dart';
@@ -30,7 +29,6 @@ import '../../me/picture_make.dart';
 import '../common/common.dart';
 import '../inbox/inbox_ui.dart' show inboxMark, openInboxSignIn;
 import '../people/me.dart' show NetworkMark;
-import '../people/profile_card.dart' show ProfileFace;
 import '../../l10n/words.dart';
 
 /// What an account someone has said of them, for a new profile.
@@ -242,43 +240,6 @@ class _SignUpFromSectionState extends State<SignUpFromSection> {
           children: [for (final id in sources) row(id)],
         );
       },
-    );
-  }
-}
-
-/// What was filled in, shown above the form: the picture, the name and status, where it came from, and a way to undo.
-class SignUpFilled extends StatelessWidget {
-  const SignUpFilled({super.key, required this.profile, required this.onClear});
-  final SignUpProfile profile;
-  final VoidCallback onClear;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    final p = profile;
-    final face = ProfileFace(name: p.name.isNotEmpty ? p.name : p.username, picture: p.picture?.sharp, size: t.lenOf('3rem'));
-    return PaneSection(
-      key: const ValueKey('sign-up-filled'),
-      children: [
-        SettingRowBox(
-          child: Padding(
-            padding: EdgeInsets.all(t.space(3)),
-            child: Row(children: [
-              face,
-              SizedBox(width: t.space(3)),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                  Text(p.name.isNotEmpty ? p.name : (p.username.isNotEmpty ? '@${p.username}' : 'From ${p.from}'),
-                      maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'semibold', color: t.color('app-ink'))),
-                  if (p.status.isNotEmpty) Text(p.status, maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2'))),
-                  Text('From ${p.from}', style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
-                ]),
-              ),
-              IconTap(key: const ValueKey('sign-up-filled-clear'), icon: Lucide.x, label: 'Don\'t use this', onPressed: onClear),
-            ]),
-          ),
-        ),
-      ],
     );
   }
 }

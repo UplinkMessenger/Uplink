@@ -329,7 +329,7 @@ class BackgroundPreview extends StatelessWidget {
               borderRadius: BorderRadius.circular(lookCorner(t, '1.15rem', most: 1)),
               border: t.messageStroke(out) ?? (background.isNone && bubbleNeedsRim(out ? mine : theirs, t.color('glacier-bg')) ? Border.all(color: t.color('app-rule')) : null),
             ),
-            child: Text(text, style: pageText(t, t.fontSize('md') * app.textScale, color: out ? onMine : t.color('app-ink'), height: 1.35)),
+            child: Text(text, style: pageText(t, t.fontSize('md'), color: out ? onMine : t.color('app-ink'), height: 1.35)),
           ),
         );
     return Semantics(

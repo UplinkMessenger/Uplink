@@ -9,7 +9,6 @@ import '../../desktop/ui/qr.dart';
 import '../../kit/settings_kit.dart';
 import '../../net/net.dart';
 import '../../net/relay_choice.dart';
-import '../../platform_info.dart';
 import '../../relay_host/address.dart';
 import '../../relay_host/hosting.dart';
 import '../../relay_host/words.dart';
@@ -19,58 +18,9 @@ import 'host_relay_public.dart';
 import 'network.dart' show movingWords, relayLimitsWords;
 import '../../l10n/words.dart';
 
-/// Settings › Routes › Host a relay on this device (lib/relay_host; docs/network/open-network.md, section 5): the switch,
-/// said before it is pressed (what the host sees, how long it runs, the firewall's question, what a local network
-/// sees, and that satellite.im won't take its
-/// link yet); while it runs, how it stands and its limits, this app on it, its addresses on the network (with a QR code
-/// and a link to open) and over Direct, its port, its pass phrase, its link to satellite.im, and what its folder keeps. None
-/// on an iPhone or in a browser, which can't host one.
-List<Widget> relayHostSections(BuildContext context, Net net) {
-  final host = net.relayHost;
-  if (host == null) return const [];
-  Widget icon(LucideIcon i) => AppIcon(i, size: 18);
-  final up = host.state == HostState.up;
-  return [
-    PaneSection(
-      title: 'Host a relay',
-      description: Text(host.on ? hostSeesWords : hostOffHint),
-      footer: host.on ? const Text(keptWords) : null,
-      children: [
-        SettingRow(
-          key: const ValueKey('host-on'),
-          icon: icon(Lucide.hardDrive),
-          label: hostLabel,
-          hint: Text(host.on ? hostStateWords(host) : 'Off'),
-          control: GlacierSwitch(checked: host.on, onCheckedChange: (v) => v ? askToHost(context, host) : askToStopHosting(context, host), ariaLabel: hostLabel),
-        ),
-        if (host.on && host.problem != null) SettingRow(key: const ValueKey('host-problem'), icon: icon(Lucide.circleAlert), label: host.problem!),
-        if (host.on) SettingRow(key: const ValueKey('host-limits'), icon: icon(Lucide.info), label: 'What it holds', hint: const Text(hostLimitsWords)),
-        if (host.on) SettingRow(key: const ValueKey('host-via'), icon: icon(Lucide.globe), label: viaWords(host.viaLink, host.via)),
-        if (host.on) SettingRowBox(child: RelayHostViaBox(host: host)),
-        if (up && host.inUse)
-          SettingRow(key: const ValueKey('host-in-use'), icon: icon(Lucide.check), label: 'This app uses it', hint: const Tr('To leave it, go back to Uplink\'s relay above, or switch it off.'))
-        else if (up && host.phone)
-          SettingRow(key: const ValueKey('host-use-not'), icon: icon(Lucide.info), label: 'Not for this app on a phone', hint: const Text(phoneNotHereWords))
-        else if (up && host.viaLink.kind != ViaKind.stays)
-          // Only once its public relay lets it stay (found in the second review, 2026-11-23: offered whatever it said).
-          SettingRow(key: const ValueKey('host-use-not'), icon: icon(Lucide.info), label: 'Not for this app yet', hint: const Text(hostedNotLinkedWords))
-        else if (up)
-          SettingRow(
-            key: const ValueKey('host-use'),
-            icon: icon(Lucide.check),
-            label: 'Use it for this app',
-            hint: Text('In place of ${relayInUseWords(net.hubUrl).replaceFirst('Your own relay: ', '')}.'),
-            onPress: () => askToUseHere(context, host, net),
-          ),
-      ],
-    ),
-    ...relayHostMoreSections(context, net),
-  ];
-}
-
-/// How the relay on this device is reached, while it is on: devices on this network, Direct, its pass phrase; and with
-/// [via], the public relay it stays linked to. Settings › Host Relay's dashboard draws them under its own sections.
-List<Widget> relayHostMoreSections(BuildContext context, Net net, {bool via = false}) {
+/// How the relay on this device is reached, while it is on: the public relay it stays linked to, devices on this
+/// network, Direct and its pass phrase. Settings › Host Relay's dashboard draws them under its own sections.
+List<Widget> relayHostMoreSections(BuildContext context, Net net) {
   final host = net.relayHost;
   if (host == null) return const [];
   Widget icon(LucideIcon i) => AppIcon(i, size: 18);
@@ -81,7 +31,7 @@ List<Widget> relayHostMoreSections(BuildContext context, Net net, {bool via = fa
   final local = addresses.firstOrNull;
   final direct = host.on && host.directBuilt && host.directOn ? host.directUrl : null;
   return [
-    if (host.on && via)
+    if (host.on)
       PaneSection(
         title: 'Linked to',
         children: [
@@ -161,74 +111,6 @@ List<Widget> relayHostMoreSections(BuildContext context, Net net, {bool via = fa
 void _copy(BuildContext context, String text, String said) {
   unawaited(Clipboard.setData(ClipboardData(text: text)));
   toast(context, said);
-}
-
-/// What is said before it is switched on, in order: what the host sees, how long it runs, what a local network sees
-/// and the firewall's question (where it opens a door there), and its link to satellite.im, which satellite.im doesn't take
-/// yet.
-List<String> hostOnWords(RelayHosting host, {String? os}) {
-  final system = os ?? PlatformInfo.operatingSystem;
-  final viaHost = Uri.tryParse(host.via)?.host ?? host.via;
-  final firewall = firewallWords(system, host.port == 0 ? 7787 : host.port);
-  return [
-    hostSeesWords,
-    hostRunsWords(phone: system == 'android'),
-    if (host.lan) lanSeenWords,
-    if (host.lan && firewall.isNotEmpty) firewall,
-    'It stays linked to $viaHost, so friends on other relays can reach its people. $viaHost doesn\'t take links from relays hosted from an app yet: until it does, the people on yours reach only each other.',
-  ];
-}
-
-/// Asks before switching it on, then switches it on.
-Future<void> askToHost(BuildContext context, RelayHosting host) async {
-  var yes = false;
-  await showChoices(
-    context,
-    title: '$hostLabel?',
-    header: _words(context, hostOnWords(host)),
-    choices: [Choice('Host it', Lucide.hardDrive, () => yes = true, hint: 'Off again whenever you like.')],
-  );
-  if (!yes) return;
-  await host.setOn(true);
-  if (!context.mounted) return;
-  toast(context, host.state == HostState.up ? 'The relay on this device is running' : host.problem ?? 'It couldn\'t start', tone: host.state == HostState.up ? GlacierToastTone.neutral : GlacierToastTone.danger);
-}
-
-/// What switching it off does: this app back to its relay before where it uses this one, everyone on it seeing it
-/// gone, and what its folder keeps.
-List<String> hostOffWords(RelayHosting host) => [
-      if (host.inUse) 'This app goes back to ${relayInUseWords(host.usedBefore.isEmpty ? Net.defaultHub : host.usedBefore)} first.',
-      whenItStopsWords,
-      keptWords,
-    ];
-
-Future<void> askToStopHosting(BuildContext context, RelayHosting host) async {
-  var yes = false;
-  await showChoices(
-    context,
-    title: 'Stop hosting the relay on this device?',
-    header: _words(context, hostOffWords(host)),
-    choices: [Choice('Stop hosting', Lucide.hardDrive, () => yes = true, danger: true)],
-  );
-  if (!yes) return;
-  await host.setOn(false);
-  if (context.mounted) toast(context, 'The relay on this device is off');
-}
-
-/// Asks before this app moves onto it, saying what it means for the account's other devices and its friends.
-Future<void> askToUseHere(BuildContext context, RelayHosting host, Net net) async {
-  var yes = false;
-  final viaHost = Uri.tryParse(host.via)?.host ?? host.via;
-  await showChoices(
-    context,
-    title: 'Use the relay on this device for this app?',
-    header: _words(context, [movingWords(net.hubUrl), moveHereWords(viaHost)]),
-    choices: [Choice('Use it', Lucide.check, () => yes = true)],
-  );
-  if (!yes) return;
-  final problem = await host.useHere();
-  if (!context.mounted) return;
-  toast(context, problem ?? 'This app uses the relay on this device', tone: problem == null ? GlacierToastTone.neutral : GlacierToastTone.danger);
 }
 
 Widget _words(BuildContext context, List<String> paragraphs) {

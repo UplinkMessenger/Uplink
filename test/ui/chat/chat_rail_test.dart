@@ -834,7 +834,7 @@ void main() {
         LocalAi.debugCalls = (method, args) async {
           if (method != 'summarize') return null;
           asked.add(args['text'] as String);
-          return nameTopic(args['text'] as String, const []);
+          return nameTopic(args['text'] as String);
         };
       });
       tearDown(() {

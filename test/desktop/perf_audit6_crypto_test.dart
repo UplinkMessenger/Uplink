@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/automod/automod.dart';
+import 'package:ghost_relay/automod/automod.dart';
 import 'package:ghost_messaging/automod/automod_signed.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:uplink_crypto/crypto.dart';
@@ -30,8 +30,6 @@ Future<void> _until(bool Function() ok, String what, {int seconds = 30}) async {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  CircleKeys.enabled = true;
-  CircleKeys.makes = true;
 
   group('crypto3: signatures checked', () {
     test('50 spaces with a signed description made, then a new roster taken in each', () async {

@@ -167,7 +167,6 @@ flutter:
     - assets/cosmetics/effects/
     - assets/cosmetics/frames/
     - assets/cosmetics/nameplates/
-    - assets/cosmetics/packs/
     - assets/emoji/emoji.tsv
   fonts:
     - family: Inter Variable

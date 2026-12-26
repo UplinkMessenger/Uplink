@@ -144,7 +144,7 @@ class _CustomCssEditorState extends State<CustomCssEditor> {
                 SettingRow(
                   key: const ValueKey('custom-css-apply'),
                   icon: _icon(Lucide.check),
-                  label: on && !_changed ? 'In use' : 'Use it',
+                  label: on && !_changed ? 'In use' : 'Use it'.t,
                   disabled: on && !_changed,
                   onPress: _apply,
                 ),

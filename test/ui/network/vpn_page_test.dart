@@ -11,7 +11,6 @@ import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/official_relays.dart';
 import 'package:ghost_messaging/ui/network/vpn_page.dart';
 import 'package:ghost_messaging/ui/wallet/wallet_screen.dart' show WalletScreen;
-import 'package:ghost_messaging/vpn/tunnel.dart';
 import 'package:ghost_messaging/vpn/vpn.dart';
 import 'package:ghost_messaging/wallet/wallet.dart';
 import 'package:glacier/glacier.dart';

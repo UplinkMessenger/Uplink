@@ -57,14 +57,12 @@ void main() {
       expect(await app.runner(), RelaySide.window);
     });
 
-    test('only the home side may run it, waiting for the other to let it go', () async {
+    test('a side waits for the other to let it go', () async {
       final d = folder();
       final app = seat(d, RelaySide.app), window = seat(d, RelaySide.window);
-      expect(await window.mayRun(), isFalse, reason: 'Uplink is home');
-      expect(await app.mayRun(), isTrue);
-      await window.setHome(RelaySide.window);
-      expect(await window.mayRun(), isFalse, reason: 'Uplink holds it still');
-      final waiting = window.mayRun(wait: const Duration(seconds: 5));
+      expect(await app.take(), isTrue);
+      expect(await window.takeWithin(const Duration(milliseconds: 300)), isFalse, reason: 'Uplink holds it still');
+      final waiting = window.takeWithin(const Duration(seconds: 5));
       await Future<void>.delayed(const Duration(milliseconds: 300));
       await app.release();
       expect(await waiting, isTrue);

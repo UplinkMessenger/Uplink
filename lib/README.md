@@ -20,7 +20,7 @@ What nearly every folder uses: `app_state.dart` (the person's choices), `sms.dar
 | [emoji](emoji/), [mcp_images](mcp_images/) | Emoji search, and pictures made by a connected image service |
 | [invites](invites/) | Invites kept sealed for someone who isn't on Uplink yet |
 | [notes](notes/) | The one note shared by an account's devices |
-| [automod](automod/), [safety](safety/) | Word rules for spaces, and reporting a person or message |
+| [automod](automod/), [safety](safety/) | Word rules for spaces (the words are read by the relay's [automod](../services/relay/lib/automod/)), and reporting a person or message |
 
 ## Accounts and other apps
 

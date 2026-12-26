@@ -212,7 +212,7 @@ void main() {
       Packet? whole;
       for (final p in pieces.reversed) {
         expect(whole, isNull);
-        whole = joiner.add(Packet.parse(p)!);
+        whole = joiner.join(Packet.parse(p)!).singleOrNull;
       }
       expect(whole!.payload, payload);
       expect([whole.from, whole.sealed, whole.isPart], [from, true, false]);
@@ -225,10 +225,10 @@ void main() {
       final joiner = PartJoiner(now: () => now, maxOpen: 2);
       final from = NetKeys.generate().id;
       final pieces = Packet.split(Packet.wrap(from: from, sealed: true, payload: NetCrypto.randomBytes(300)), 133)!;
-      expect(joiner.add(Packet.parse(pieces[0])!), isNull);
+      expect(joiner.join(Packet.parse(pieces[0])!), isEmpty);
       now = now.add(const Duration(minutes: 11));
       for (final p in pieces.skip(1)) {
-        expect(joiner.add(Packet.parse(p)!), isNull, reason: 'its first piece was dropped ten minutes on');
+        expect(joiner.join(Packet.parse(p)!), isEmpty, reason: 'its first piece was dropped ten minutes on');
       }
     });
 

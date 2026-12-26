@@ -888,7 +888,7 @@ Future<List<_SignIn>> _signIns() => _signInsOnce ??= () async {
     }();
 Future<List<_SignIn>>? _signInsOnce;
 
-/// The app's own asking of every relay (OfficialRelays, io.askRelay: on isolates of their own, the least of four
+/// The app's own asking of every relay (OfficialRelays, io.askRelays: on isolates of their own, the least of four
 /// times), once for the whole run.
 Future<OfficialRelays> _measured() => _measuredOnce ??= () async {
       final r = OfficialRelays();

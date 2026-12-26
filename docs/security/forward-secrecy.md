@@ -6,14 +6,13 @@ works with one account on several devices and with builds from before it.
 
 > **Status.** The friends half (friends and an account's own devices) is on; from 2026-12-20 (D9) a build from
 > before it beside newer devices is no longer sent old-sealed copies (see "When it falls back to the old sealing"). The
-> circle half is in switches, all four on. `CircleKeys.enabled` (taking part) since 2026-11-26: every device holds an inbox and says it, takes a key
-> handed to it, asks for one it lacks, and opens and seals under a circle's newest key. `CircleKeys.makes` (making a
-> new key at a ban or kick) since 0.13.13 (2026-12-04): banning or kicking someone gives the circle a new key they
-> aren't handed. `CircleKeys.renews` (a new key each week where something is said) since 2026-12-06 (Matt: "Turn on
-> B5"): circles heal within about a week of a device being copied. The gaps for chat and calls (step 2 of "Switching it
-> on") were closed on 2026-11-28. Files spaces
-> under epochs, the last step, are on too: `CircleKeys.files` since 2026-12-06 (Matt: "Turn them on"). See "Switching it
-> on" below. A device using the account that isn't on its list is
+> circle half came on in steps, and every build does all of it. Taking part, since 2026-11-26: every device holds an
+> inbox and says it, takes a key handed to it, asks for one it lacks, and opens and seals under a circle's newest key.
+> Making a new key at a ban or kick, since 0.13.13 (2026-12-04): banning or kicking someone gives the circle a new key
+> they aren't handed. A new key each week where something is said, since 2026-12-06 (Matt: "Turn on B5"): circles heal
+> within about a week of a device being copied. The gaps for chat and calls (step 2 of "How it came on") were closed on
+> 2026-11-28. Files spaces under epochs, the last step, since 2026-12-06 (Matt: "Turn them on"). See "How it came on"
+> below. A device using the account that isn't on its list is
 > warned of since 2026-12-05 (see "A device that isn't on your list").
 
 Post-quantum (ML-KEM-768 beside P-256) is in docs/security/post-quantum.md: for friends since 0.13.18, and for handing out
@@ -170,10 +169,10 @@ them).
   which the device reads. The id's other devices still get the forward-secret packet. The copies stop as soon as it
   offers a prekey. This applies to friends and to the account's own id (copies to a sibling).
 
-  **No copy for a build from before** (the first way) from the start of 2026-12-20, UTC, by the sender's clock (D9;
-  Matt, 2026-12-06, picked "2026-12-20"; `ForwardSecrecy.oldBuildsCopiedUntil`, in builds from 0.13.25). Until then it
-  gets the copy for 7 days too, and that copy opens with the two accounts' long-term keys, so while an account has such
-  a device, a copy taken of either side reads everything sent to it, and never stops. From then a build from before 2026-11-22 on an account whose other devices take forward-secret
+  **No copy for a build from before** (the first way; D9, `ForwardSecrecy.needsOld`), since the start of 2026-12-20, UTC
+  (Matt, 2026-12-06, picked "2026-12-20"; builds up to 0.13.24 go on sending it one for 7 days). Such a copy opens with
+  the two accounts' long-term keys, so while one goes out, a copy taken of either side reads everything sent to that
+  account, and never stops. So a build from before 2026-11-22 on an account whose other devices take forward-secret
   packets **gets nothing sent to that account** by updated friends or by its own updated siblings, until it updates;
   what it sends is still read, and it is still warned of as a device that may be new (see "A friend's new device"). An
   account none of whose devices has offered a prekey (a build from before alone) still gets everything the old way,
@@ -198,26 +197,22 @@ step.
 - A new device, or one the sender hasn't heard of, answers with `fsk` and passes the packet on to the siblings it
   knows, as described above. The sender sends again, sealed for it too, whatever it hasn't had acknowledged.
 - A build from before on one of the account's devices never offers a prekey. What it gets sealed for its siblings it
-  can't open, and it can't pass on or ask, so that is lost to that old device; the siblings still get it. Until
-  2026-12-20 everything to the account also goes as an old-sealed copy for a week once it has sent anything; from then
-  no longer (D9, above), so it reads nothing new until it updates.
+  can't open, and it can't pass on or ask, so that is lost to that old device; the siblings still get it. It is sent
+  no old-sealed copy (D9, above), so it reads nothing new until it updates.
 - Device sync of history (GMFB-21) keeps working. Copies go to the account's own id, sealed to the siblings'
   prekeys, or also the old way while a sibling whose forward secrecy hasn't loaded has said so.
 
 ## Circles: a new key when someone is put out
 
-Taking part (`CircleKeys.enabled`) and making a new key (`CircleKeys.makes`, checked in `Circles.rotateKey`) are both
-on, `makes` since 0.13.13 (2026-12-04).
+Every device takes part, and the owner's and the admins' devices make a new key (`Circles.rotateKey`).
 
-### Switching it on
+### How it came on
 
 Making a key locks every build from before taking part out of that circle at its first removal, and that can't be
-undone for a circle. So, in steps:
+undone for a circle. So it came on in steps:
 
-1. **Every device takes part, none makes a key** (2026-11-26, `enabled` on, `makes` off). Devices that update hold
-   inboxes and can take and read a key the day one is made. Nothing changes for anyone meanwhile. Tested:
-   `test/circles/circle_keys_test.dart`, "a device that doesn't make keys changes nothing at a ban, and still takes and reads a
-   key a device that does made".
+1. **Every device takes part, none makes a key** (2026-11-26). Devices that updated held
+   inboxes and could take and read a key the day one was made. Nothing changed for anyone meanwhile.
 2. **Close the gaps for chat and calls** (2026-11-28, done):
    - *A brand-new device sealing with the seed's key.* Every new key is named in the manifest too (`ke`, signed by the
      owner or an admin, published right after the boxes; `CircleManifest.keyEpoch`). A device can't see a circle's
@@ -231,10 +226,9 @@ undone for a circle. So, in steps:
    - *Packets under an old key taken forever.* See "Nothing under an older key is taken" below.
 
    Tested in `test/circles/circle_keys_test.dart` (the tests after "GMFB-26, step 2").
-3. **Switch `makes` on** once nearly every device has updated past step 1 (Matt's call: it is the moment older builds
-   stop reading a circle that bans someone). Done in 0.13.13 (2026-12-04; Matt: "switch on next release").
-4. **Files spaces** under epochs (D10, 2026-12-06): built behind `CircleKeys.files`, off at first, **on** since
-   2026-12-06 (Matt: "Turn them on"). See "Files spaces" below.
+3. **A ban or kick makes a new key**, once nearly every device had updated past step 1 (Matt's call: it is the moment
+   older builds stop reading a circle that bans someone). Done in 0.13.13 (2026-12-04; Matt: "switch on next release").
+4. **Files spaces** under epochs (D10, 2026-12-06; Matt: "Turn them on"). See "Files spaces" below.
 
 ### Epochs
 
@@ -312,7 +306,7 @@ epoch key they've held, so earlier messages still open.
   every inbox. Nothing changes on the wire, so builds from before seal to whatever inbox they last heard, which is
   kept long enough.
 - The inbox is said to be kept by the relay at most once a day per circle, and again as soon as it is new. Otherwise it is said live, so the room's
-  300 kept packets don't fill with inboxes. At most 8 inboxes are kept for one id.
+  5,000 kept packets don't fill with inboxes. At most 8 inboxes are kept for one id.
 - A device that knows of a newer epoch than it holds a key for asks with `k?`, its inbox and `ke` (the newest epoch it
   holds). It learns of newer epochs from kept `rk` and `kb` messages, from a packet it can't open, or from a header
   hint (below). A device that holds the keys answers with a `kb` box for **every** epoch after `ke`, oldest first, so
@@ -342,9 +336,8 @@ epoch key they've held, so earlier messages still open.
 
 ### A new key each week
 
-Matt, 2026-12-05, of the gap "Keys heal after a device is broken into": "Yes, B5 next". Behind
-`CircleKeys.renews`, built off and staged as `makes` was, and **on** since 2026-12-06 (Matt: "Turn on B5"). It needs
-`makes` on too, and an owner's or admin's device online with the circle's room open: a circle whose owner and admins
+Matt, 2026-12-05, of the gap "Keys heal after a device is broken into": "Yes, B5 next". On since 2026-12-06 (Matt:
+"Turn on B5"). It needs an owner's or admin's device online with the circle's room open: a circle whose owner and admins
 are all away gets its new key when one of them next comes. Code: `CircleKeys.renewDue`, `CircleKeys.noteSaid`,
 `Circles.lookRenewKeys`, with HangoutRoom noting messages. Tests: `test/circles/circle_keys_test.dart`, "a new key each week".
 
@@ -386,14 +379,13 @@ device set to Standard, or past 2,000 devices). Measured on 2026-12-06:
   isolate of their own (`runAside`), not the screens', so 2,000 boxes take a few seconds in the background.
 - **On members' devices:** one box opened each, and a new manifest.
 
-**Builds from before `enabled`** (2026-11-26) can't read anything under an epoch's key. With `renews` on, they stop
+**Builds from before taking part** (2026-11-26) can't read anything under an epoch's key. They stop
 reading every circle where anything is said within about a week, not only the circles that ban someone: what is said
 there after the first new key reaches them as nothing, and what they write, sealed with the seed's key alone, is
 dropped by everyone else from two minutes after the change (see "Nothing under an older key is taken"). Once they update, they ask and are given the keys
 and read on from there; what was said under keys from while they were behind is read only as far as the relay still
-keeps it (a month). This is why it shipped off, and why switching it on was Matt's call. A build from after `enabled`
-without `renews` (0.13.x before this was switched on) takes the new keys like any other and never makes one on the
-schedule.
+keeps it (a month). This is why it shipped off, and why switching it on was Matt's call. A build that takes part but
+is from before the schedule came on (0.13.x) takes the new keys like any other and never makes one on the schedule.
 
 ### Renew this circle's key
 
@@ -402,10 +394,9 @@ owner and its admins have **Renew this circle's key** on the circle's Overview (
 lib/ui/circles/circle_settings.dart; an admin whose roles don't let them change the circle sees the Overview for it).
 Pressed, it makes a new key at once with the schedule's own machinery (`Circles.renewKeyNow`, which runs `rotateKey`):
 handed sealed to each member's device that may have it (`mayHaveKey`), named in the manifest, and one at a time per
-circle, shared with the schedule (`renewingKey`). It is **not** behind `CircleKeys.renews`: a press always makes one,
-on any build that makes keys (`CircleKeys.makes`). Use it after a member's device was lost or taken, or whenever the
+circle, shared with the schedule (`renewingKey`). A press always makes one, whatever the schedule says. Use it after a member's device was lost or taken, or whenever the
 owner wants a copy of an old key to stop reading. Messages from before stay readable to members, who keep every epoch
-key they held. Builds from before `enabled` stop reading the circle until they update, as at a ban. Tests:
+key they held. Builds from before taking part (2026-11-26) stop reading the circle until they update, as at a ban. Tests:
 `test/circles/circle_keys_test.dart` ("the owner renews the key with a press"), `test/ui/circles/circle_settings_test.dart` ("renew this
 circle's key", right to left in ar, fa, he and ur).
 
@@ -417,12 +408,12 @@ nonces) and its small picture travel in that entry; the file's chunks are sealed
 So whoever opens the entries opens the files. Until now the entries were sealed with the space's files key alone, made
 from the seed, which someone put out still holds.
 
-- **Writing** (`FilesStore._sealEntry`): in a circle's Files space with `CircleKeys.files` on, an entry (an add, a
+- **Writing** (`FilesStore._sealEntry`): in a circle's Files space, an entry (an add, a
   rename, a move, a removal, a roster) is sealed like the space's chat, under the circle's newest key held, for the
-  purpose `files`, from the space's files key (`CircleKeys.seal`). A circle with no key yet, or the switch off: the old
+  purpose `files`, from the space's files key (`CircleKeys.seal`). A circle with no key yet: the old
   way. Where a newer key is known than this device holds, nothing is sealed under an older one: it asks for the key and
   the write waits as for a relay away ("Waiting for keys…"), then goes by itself.
-- **Reading** (`FilesStore._openEntry`), on every build with this, switch on or off: under whichever of the circle's
+- **Reading** (`FilesStore._openEntry`): under whichever of the circle's
   keys the entry names, old ones too, or the old way. Members keep every epoch key they held, and are handed all of
   them when they ask, from the first after the newest they hold (unless they were kicked and came back), so files
   from before a new key stay readable, thumbnails with them. A device that was boxed a new key before it ever asked
@@ -512,7 +503,7 @@ signs it again.
 - A build from before keeps sealing with the seed's keys. Newer builds open what it sends until the circle's key first
   changes; after that (past the 2 minutes) they **drop** it in spaces and calls, as they would anything under the seed.
 - After a change, a build from before **can't read** what newer builds post in the circle's room or its spaces'
-  chat, can't be heard in them, and can't set up a call with newer builds. Once it updates, it asks and is given the key. Messages the relay kept (7 days, 300 per room) then open when
+  chat, can't be heard in them, and can't set up a call with newer builds. Once it updates, it asks and is given the key. Messages the relay kept (30 days, 5,000 per room) then open when
   it next joins the room.
 - Browser guests in a circle space (`website/public/join`) don't know about epochs, so after a change they can't read the
   space's chat.
@@ -545,7 +536,7 @@ signs it again.
 - **Traffic recorded before this release,** and anything sealed the old way. That includes:
   - the old-sealed copy sent for up to a week to an account (yours included) with a device whose Keychain wasn't
     unlocked yet (it said so with `nofs`); copies stop once it offers a prekey. Anyone who recorded the old copy can
-    open it with the long-term key. Until 2026-12-20 a build from before on the account gets such a copy too (D9);
+    open it with the long-term key. A build from before on the account gets no such copy (D9);
   - everything to and from an account whose only devices are builds from before, and what those builds send;
   - acknowledgements and `fsk` (which hold no content);
   - data texts (SMS route).
@@ -563,11 +554,11 @@ signs it again.
   identity shuts such a device out.
 - **Circles heal only partly after a device is copied.** A copy holds every key the circle had, and the device's
   inbox as it was then. A new inbox is made each week (see "Inboxes"), so a key made after the members hear the new
-  one is closed to the copy. With `CircleKeys.renews` on (since 2026-12-06), a new key comes within about a week of
+  one is closed to the copy. Since 2026-12-06 a new key comes within about a week of
   talk while an owner or admin is online (see "A new key each week"), so a copy reads a circle for at most about two
   weeks: until its inbox is made anew, then the next key after that. A quiet circle, or one whose owner and admins
   are away, gets no new key until talk resumes and one of them comes, and an owner or admin can make one at once
-  (Renew this circle's key). Before it was on, a new key was made only when someone was put out or that button was
+  (Renew this circle's key). Before that, a new key was made only when someone was put out or that button was
   pressed. And someone who uses the copied identity to say an inbox of their
   own is handed keys like any device of the member's.
 - **Circles are not forward secret.** Members keep every epoch key they held, and a stolen member's device opens
@@ -706,6 +697,6 @@ saves passed-on packets from bouncing back. The app works without it.
   the 38-day window for a stolen device. The multi-device hand-off would need to change for either one.
 - Rotating a circle's seed and links, so a banned member can't come back through an old link.
 - Epochs for browser guests.
-- Scheduled circle rotation (`CircleKeys.renews`, on) doesn't count calls with no messages in a space as talk, and
+- Scheduled circle rotation doesn't count calls with no messages in a space as talk, and
   needs an owner or admin online.
 - A way to see, in Settings, which friends' devices get forward-secret messages.

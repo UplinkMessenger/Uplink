@@ -298,21 +298,12 @@ abstract final class StardustCalls {
   /// `Stardust.sendToApp(bytes32 code, uint256 amount)`: burns whole tokens from the caller for the app to credit.
   static final Uint8List sendToApp = selector('sendToApp(bytes32,uint256)');
 
-  /// `StardustBridge.isUsed(bytes32 id)`: whether a voucher has been claimed or cancelled.
-  static final Uint8List isUsed = selector('isUsed(bytes32)');
-
-  /// `StardustBridge.statusOf(bytes32 id)`: 0 open, 1 claimed, 2 cancelled.
-  static final Uint8List statusOf = selector('statusOf(bytes32)');
-
   /// The call data of `sendToApp(code, amount)`: [code] the 32-byte deposit code the relay gave, [amount] in the
   /// token's units. Throws where [amount] is nothing or not whole Stardust, which the token would refuse.
   static String sendToAppCall(List<int> code, BigInt amount) {
     if (amount <= BigInt.zero || !StardustUnits.isWhole(amount)) throw ArgumentError.value(amount, 'amount', 'not a whole number of Stardust');
     return hexOf([...sendToApp, ...Eip712.bytes32(code), ...Eip712.uint(amount)]);
   }
-
-  /// The call data of `isUsed(id)`, for an `eth_call` to the bridge.
-  static String isUsedCall(List<int> id) => hexOf([...isUsed, ...Eip712.bytes32(id)]);
 
   /// Bytes as JSON-RPC's call data writes them: "0x" and lower-case hex.
   static String hexOf(List<int> bytes) => '0x${NetCrypto.hex(bytes)}';

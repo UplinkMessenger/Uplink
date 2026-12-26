@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:uplink_crypto/crypto.dart';
+import 'package:ghost_messaging/vpn/tunnel.dart';
 import 'package:ghost_messaging/vpn/vpn.dart';
 
 /// The authority (`/vpn`) and its nodes (`/node-<code>`) as services/relay/lib/vpn_authority.dart and vpn_node.dart answer.
@@ -91,4 +93,67 @@ class FakeAuthority {
     }
     return say({'ok': false, 'error': 'not_found'}, 404);
   }
+}
+
+/// A tunnel that only says what it was told: [allow] answers [prepare], [failUp] makes [up] throw, and
+/// [say] stands for the platform saying a state of its own (a network lost).
+class FakeVpnTunnel implements VpnTunnel {
+  FakeVpnTunnel({this.allow = true});
+
+  bool allow;
+  Object? failUp;
+
+  /// Thrown by [prepare] where set (a platform's error, such as a build with no tunnel).
+  Object? failPrepare;
+  VpnTunnelState current = VpnTunnelState.off;
+  ({int rx, int tx}) counted = (rx: 0, tx: 0);
+
+  /// Each config brought up, in order, and how many times it was brought down.
+  final List<({String config, String name})> ups = [];
+  int downs = 0, prepares = 0;
+
+  final _states = StreamController<VpnTunnelState>.broadcast(sync: true);
+
+  void say(VpnTunnelState s) {
+    current = s;
+    _states.add(s);
+  }
+
+  @override
+  Future<bool> prepare() async {
+    prepares++;
+    if (failPrepare != null) throw failPrepare!;
+    return allow;
+  }
+
+  @override
+  Future<void> up(String config, {required String name}) async {
+    if (failUp != null) throw failUp!;
+    ups.add((config: config, name: name));
+    say(VpnTunnelState.on);
+  }
+
+  @override
+  Future<void> down() async {
+    downs++;
+    say(VpnTunnelState.off);
+  }
+
+  @override
+  Future<VpnTunnelState> state() async => current;
+
+  @override
+  Future<({int rx, int tx})?> stats() async => counted;
+
+  @override
+  Stream<VpnTunnelState> get states => _states.stream;
+}
+
+/// A vault in memory.
+class MemoryVpnVault implements VpnVault {
+  String? kept;
+  @override
+  Future<String?> read() async => kept;
+  @override
+  Future<void> write(String value) async => kept = value;
 }

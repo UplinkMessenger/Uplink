@@ -1,25 +1,16 @@
 package com.infamousvague.ghostmessaging
 
-import android.app.Activity
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.Color
 import android.media.MediaMetadataRetriever
 import android.net.Uri
-import android.os.Bundle
 import android.util.Log
-import android.view.Gravity
-import android.view.ViewGroup
-import android.widget.FrameLayout
-import android.widget.MediaController
-import android.widget.TextView
-import android.widget.VideoView
 import java.io.ByteArrayOutputStream
 
 /**
  * A video in a picture message (Matt, 2026-11-14: "mp4 files are not loading it just shows up as a string of text
- * for the filename"): a picture of where it starts and how long it runs, for the conversation to draw, and a screen
- * that plays it. A video was drawn as its file's name and nothing else.
+ * for the filename"): a picture of where it starts and how long it runs, for the conversation to draw. A video was
+ * drawn as its file's name and nothing else.
  */
 object Video {
     private const val TAG = "GhostMessaging"
@@ -102,67 +93,4 @@ fun videoFile(context: Context, part: Long, ending: String?): String? {
         } catch (_: Exception) { f.delete(); return null }
     }
     return f.absolutePath
-}
-
-/**
- * Plays the video in a message's part, the whole screen: Android's own player and its own controls (play, pause,
- * where it has got to), over black. It is read from where the message keeps it; nothing is copied anywhere.
- */
-class VideoActivity : Activity() {
-    companion object {
-        const val PART = "part"
-    }
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        val part = intent.getLongExtra(PART, -1)
-        val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
-        setContentView(root)
-        if (part < 0) { finish(); return }
-        val video = VideoView(this)
-        root.addView(video, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER))
-        val controls = MediaController(this)
-        controls.setAnchorView(video)
-        video.setMediaController(controls)
-        video.setOnPreparedListener {
-            video.start()
-            // The controls show as it starts, so there is something to hold: they hide themselves after a moment.
-            controls.show(2500)
-        }
-        video.setOnErrorListener { _, what, extra ->
-            Log.w("GhostMessaging", "video play: $what/$extra")
-            root.removeView(video)
-            root.addView(TextView(this).apply {
-                text = "This video can't be played on this phone."
-                setTextColor(Color.WHITE)
-                textSize = 16f
-                gravity = Gravity.CENTER
-            }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-            true
-        }
-        if (!GmWeb.isPart(part)) {
-            video.setVideoURI(Uri.parse("content://mms/part/$part"))
-            return
-        }
-        // From Google Messages' connection: brought down first (a moment, for a long one), then played from the file.
-        val waiting = TextView(this).apply {
-            text = "Getting the video…"
-            setTextColor(Color.WHITE)
-            textSize = 16f
-            gravity = Gravity.CENTER
-        }
-        root.addView(waiting, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        Thread {
-            val f = GmWeb.file(applicationContext, part)
-            runOnUiThread {
-                if (isFinishing) return@runOnUiThread
-                if (f == null) {
-                    waiting.text = "This video couldn't be brought down from Google Messages."
-                } else {
-                    root.removeView(waiting)
-                    video.setVideoURI(Uri.fromFile(f))
-                }
-            }
-        }.start()
-    }
 }

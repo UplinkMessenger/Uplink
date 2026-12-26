@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_voice/mp4_names.dart';
 import 'package:ghost_messaging/voice/recorder.dart';
 import 'package:integration_test/integration_test.dart';
@@ -41,7 +42,7 @@ void main() {
       paths.add(p);
     }
     final mix = '${dir.path}/mix.pcm';
-    mixPcm(paths, mix);
+    await core.mixVoices(voices: [for (final path in paths) (path: path, gains: const [], alone: null)], header: 0, out: mix);
     final out = '${dir.path}/test.mp4';
     await channel.invokeMethod('mux', {
       'out': out,

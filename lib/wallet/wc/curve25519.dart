@@ -94,9 +94,14 @@ abstract final class Ed25519 {
   static final BigInt _d = (-BigInt.from(121665) * _inv(BigInt.from(121666))) % _p;
   static final BigInt _sqrtM1 = _two.modPow((_p - BigInt.one) >> 2, _p);
   static final _Point _zero = (BigInt.zero, BigInt.one, BigInt.one, BigInt.zero);
+
+  /// The point every key is a multiple of: y is 4/5, and x the even one of the two that go with it.
   static final _Point _b = () {
     final y = (BigInt.from(4) * _inv(BigInt.from(5))) % _p;
-    final x = _recoverX(y, false)!;
+    final x2 = ((y * y - BigInt.one) * _inv((_d * y * y + BigInt.one) % _p)) % _p;
+    var x = x2.modPow((_p + BigInt.from(3)) >> 3, _p);
+    if ((x * x - x2) % _p != BigInt.zero) x = (x * _sqrtM1) % _p;
+    if (x.isOdd) x = _p - x;
     return (x, y, BigInt.one, (x * y) % _p);
   }();
 
@@ -119,33 +124,12 @@ abstract final class Ed25519 {
     return q;
   }
 
-  static BigInt? _recoverX(BigInt y, bool odd) {
-    if (y >= _p) return null;
-    final x2 = ((y * y - BigInt.one) * _inv((_d * y * y + BigInt.one) % _p)) % _p;
-    if (x2 == BigInt.zero) return odd ? null : BigInt.zero;
-    var x = x2.modPow((_p + BigInt.from(3)) >> 3, _p);
-    if ((x * x - x2) % _p != BigInt.zero) x = (x * _sqrtM1) % _p;
-    if ((x * x - x2) % _p != BigInt.zero) return null;
-    if (x.isOdd != odd) x = _p - x;
-    return x;
-  }
-
   static Uint8List _encode(_Point p) {
     final zi = _inv(p.$3);
     final x = (p.$1 * zi) % _p, y = (p.$2 * zi) % _p;
     final out = _bytes(y, 32);
     if (x.isOdd) out[31] |= 0x80;
     return out;
-  }
-
-  static _Point? _decode(List<int> bytes) {
-    if (bytes.length != 32) return null;
-    final b = Uint8List.fromList(bytes);
-    final odd = b[31] & 0x80 != 0;
-    b[31] &= 0x7f;
-    final y = _le(b);
-    final x = _recoverX(y, odd);
-    return x == null ? null : (x, y, BigInt.one, (x * y) % _p);
   }
 
   static (BigInt a, Uint8List prefix) _expand(List<int> seed) {
@@ -172,20 +156,5 @@ abstract final class Ed25519 {
     final h = _hashMod([rs, public, message]);
     final s = (r + h * a) % _l;
     return Uint8List.fromList([...rs, ..._bytes(s, 32)]);
-  }
-
-  /// Whether [signature] is [publicKey]'s over [message].
-  static bool verify(List<int> publicKey, List<int> message, List<int> signature) {
-    if (signature.length != 64) return false;
-    final a = _decode(publicKey), r = _decode(signature.sublist(0, 32));
-    if (a == null || r == null) return false;
-    final s = _le(signature.sublist(32));
-    if (s >= _l) return false;
-    final h = _hashMod([signature.sublist(0, 32), publicKey, message]);
-    final left = _encode(_mul(s, _b)), right = _encode(_add(r, _mul(h, a)));
-    for (var i = 0; i < 32; i++) {
-      if (left[i] != right[i]) return false;
-    }
-    return true;
   }
 }

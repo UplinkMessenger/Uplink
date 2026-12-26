@@ -76,10 +76,10 @@ void main() {
     expect(me.links['discord'], 'maya', reason: 'linked, as Settings › Me links it');
   });
 
-  testWidgets('the choices and what was filled in, drawn', (tester) async {
+  testWidgets('the choices, drawn; and what an inbox\'s account fills in', (tester) async {
     final h = await SpaceHarness.load(tester);
     Me.instance.seed(ways: {'discord': 'signin'});
-    final picture = await tester.runAsync(() async => signUpFromInbox('Telegram', InboxProfile(network: 'telegram', id: '1', name: 'Maya Chen', username: 'maya', bio: 'Building things')));
+    final filled = await tester.runAsync(() async => signUpFromInbox('Telegram', InboxProfile(network: 'telegram', id: '1', name: 'Maya Chen', username: 'maya', bio: 'Building things')));
     await h.shoot(
       tester,
       Builder(
@@ -89,8 +89,6 @@ void main() {
             finder: SettingsFinder(),
             child: ListView(padding: const EdgeInsets.all(24), children: [
               SignUpFromSection(onFilled: (_) {}),
-              const SizedBox(height: 24),
-              SignUpFilled(profile: picture!, onClear: () {}),
             ]),
           ),
         ),
@@ -98,7 +96,6 @@ void main() {
       'sign-up-from',
     );
     expect(find.text('Sign up with Discord'), findsOneWidget);
-    expect(find.text('Maya Chen'), findsOneWidget);
-    expect(find.text('From Telegram'), findsOneWidget);
+    expect((filled!.from, filled.name, filled.username, filled.bio, filled.picture), ('Telegram', 'Maya Chen', 'maya', 'Building things', null));
   });
 }

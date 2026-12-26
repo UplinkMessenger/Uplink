@@ -10,6 +10,7 @@ library;
 import 'dart:async';
 import 'dart:io';
 
+import '../socket_within.dart';
 import 'socks.dart';
 
 /// Opens the WebSocket to the hop for a connection to [to]: dart:io's, never through the tunnel itself.
@@ -84,61 +85,20 @@ class HopBridge {
         ..onError((Object _) => appGone = true)
         ..onDone(() => appGone = true);
       try {
-        ws = await _dialWithTimeout(hopFor(ask.host));
+        ws = await socketWithin(_dial(hopFor(ask.host)), _dialTimeout, givenUp: _closing.future, late: 'hop dial timed out');
       } catch (e) {
         if (_closed || appGone) return await _end(app, null);
         problem = _words(e);
         socksAnswer(app, e is WebSocketException && e.httpStatusCode == 403 ? 2 : 4);
         return await _end(app, null);
       }
-      if (_closed || appGone) return await _end(app, ws);
+      if (ws == null || _closed || appGone) return await _end(app, ws);
       problem = null;
       socksAnswer(app, 0);
     } catch (_) {
       return _end(app, ws);
     }
     await _carry(app, bytes, ws);
-  }
-
-  /// Dials [uri] within [_dialTimeout]; if it times out or this bridge closes first, any late-completing WebSocket is
-  /// closed and any late error is swallowed.
-  Future<WebSocket> _dialWithTimeout(Uri uri) async {
-    final connecting = _dial(uri);
-    final done = Completer<WebSocket?>();
-    final timer = Timer(_dialTimeout, () {
-      if (!done.isCompleted) done.completeError(TimeoutException('hop dial timed out', _dialTimeout));
-    });
-    unawaited(_closing.future.then((_) {
-      if (!done.isCompleted) done.complete(null);
-    }));
-    unawaited(connecting.then<void>(
-      (ws) {
-        if (!done.isCompleted && !_closed) {
-          done.complete(ws);
-        } else {
-          _closeWs(ws);
-        }
-      },
-      onError: (Object e, StackTrace st) {
-        if (!done.isCompleted) done.completeError(e, st);
-      },
-    ));
-    try {
-      final ws = await done.future;
-      if (ws == null || _closed) {
-        if (ws != null) _closeWs(ws);
-        throw const SocketException('hop bridge closed');
-      }
-      return ws;
-    } finally {
-      timer.cancel();
-    }
-  }
-
-  static void _closeWs(WebSocket ws) {
-    try {
-      unawaited(ws.close().catchError((Object _) {}));
-    } catch (_) {}
   }
 
   /// Carries bytes between [app] and [ws] until either ends.

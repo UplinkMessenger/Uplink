@@ -991,19 +991,6 @@ Color circleAdminInk(Tokens t) => t.colorOf(Role.defaultColor(Role.admin)!);
 /// A circle hue as words are drawn in it on this page: the look's own reading of it, as a settings row's icon.
 Color circleHueInk(Tokens t, String hue) => settingsHue(t.child(attrs: {'hue': hue}));
 
-/// A circle's settings: the full-screen page with its own sidebar (lib/ui/circles/circle_settings.dart). Kept by this
-/// name for whoever opens it.
-class CircleSettingsScreen extends StatelessWidget {
-  const CircleSettingsScreen({super.key, required this.seed, this.qr = false});
-  final String seed;
-
-  /// Opened on the invite link with the QR code showing (a picture of it).
-  final bool qr;
-
-  @override
-  Widget build(BuildContext context) => CircleSettingsPage(seed: seed, qr: qr, section: qr ? CircleSettingsSection.invite : CircleSettingsSection.overview);
-}
-
 /// Asks for a line of words (a name, a heading), then gives it to [then].
 void askCircleWords(BuildContext context, {required String title, String initial = '', String? hint, required void Function(String words) then}) {
   unawaited(push<void>(context, (_) => _WordsPage(title: title, initial: initial, hint: hint, then: then)));

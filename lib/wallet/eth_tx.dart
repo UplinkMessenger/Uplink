@@ -86,21 +86,12 @@ class Eip1559Tx {
 
   /// Signed with [scalar]: the bytes `eth_sendRawTransaction` takes, 0x02 and the RLP of the fields, y-parity, r, s.
   Uint8List signedWith(List<int> scalar) {
-    final sig = signDigest(scalar, signingHash);
-    return Uint8List.fromList([2, ...rlp([..._fields, sig.v, sig.r, sig.s])]);
+    final sig = AccountCrypto.signHash(scalar, signingHash);
+    return Uint8List.fromList([2, ...rlp([..._fields, sig[64] - 27, _int(sig.sublist(0, 32)), _int(sig.sublist(32, 64))])]);
   }
 }
 
 /// The hash a raw transaction is known by: Keccak-256 of its bytes, in lower-case hex.
 String txHashOf(List<int> raw) => hexOf(keccak256(raw));
-
-// --- signing a hash ------------------------------------------------------------------------------------------------
-
-/// [scalar]'s ECDSA signature over the 32-byte [hash] on secp256k1: r, the low s, and the recovery id v (0 or 1). k is
-/// RFC 6979's, as every Ethereum library's is, so the same hash signs the same.
-({BigInt r, BigInt s, int v}) signDigest(List<int> scalar, List<int> hash) {
-  final sig = AccountCrypto.signHash(scalar, hash);
-  return (r: _int(sig.sublist(0, 32)), s: _int(sig.sublist(32, 64)), v: sig[64] - 27);
-}
 
 BigInt _int(List<int> b) => b.fold(BigInt.zero, (v, x) => (v << 8) | BigInt.from(x & 0xff));

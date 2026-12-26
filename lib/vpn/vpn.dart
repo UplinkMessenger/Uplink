@@ -205,15 +205,6 @@ class _DeviceVault implements VpnVault {
   Future<void> write(String value) => Sms.instance.secretKeep(name, value);
 }
 
-/// A vault in memory: a test's.
-class MemoryVpnVault implements VpnVault {
-  String? kept;
-  @override
-  Future<String?> read() async => kept;
-  @override
-  Future<void> write(String value) async => kept = value;
-}
-
 /// One request: dart:io's HttpClient, the page's own fetch in a browser, or a test's.
 typedef VpnTransport = Future<({int status, Map<String, String> headers, Uint8List body})> Function(String method, Uri url, Map<String, String> headers, List<int> body, {required int most});
 

@@ -49,7 +49,6 @@ import '../app_state.dart';
 import '../inbox/inbox.dart';
 import '../market/market_state.dart';
 import '../me/me.dart';
-import 'package:uplink_crypto/crypto.dart';
 import 'catalog.dart' show featureHomes;
 import 'networks.dart';
 import 'pack/format.dart' show compareVersions, packIdOf;
@@ -146,17 +145,6 @@ abstract final class PluginSyncList {
         'entries': kept?['entries'] ?? const <String, Object?>{},
         'plugins': encode(list),
       };
-
-  /// [whole] sealed with the account's key, as Me.curlKeep seals it.
-  static Uint8List seal(List<int> key, Map<String, Object?> whole) => NetCrypto.seal(key, utf8.encode(jsonEncode(whole)));
-
-  /// The list in a blob sealed with [key]; null where it doesn't open with that key.
-  static Map<String, SyncedPlugin>? open(List<int> key, List<int> sealed) {
-    final clear = NetCrypto.open(key, sealed);
-    if (clear == null) return null;
-    final whole = jsonDecode(utf8.decode(clear));
-    return whole is Map ? parse(whole['plugins']) : {};
-  }
 }
 
 /// A plugin as this device has it now, for applying a line.

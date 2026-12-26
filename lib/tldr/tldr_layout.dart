@@ -257,8 +257,6 @@ class TldrLayout {
     }
   }
 
-  TldrLayout remove(TldrWidget id) => _arrange(slots.where((s) => s.id != id).toList());
-
   TldrLayout add(TldrWidget id, {bool another = false}) {
     if (!canAdd(id) || !another && has(id)) return this;
     var instance = 0;

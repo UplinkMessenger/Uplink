@@ -15,7 +15,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/automod/automod.dart' show AutomodRules;
+import 'package:ghost_relay/automod/automod.dart' show AutomodRules;
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/voice/hangout.dart';

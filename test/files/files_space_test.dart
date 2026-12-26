@@ -637,15 +637,11 @@ void main() {
         c = (await circles.make(name: 'Book club'))!;
         inCircle = VoiceChannel(seed: space.seed, name: 'Drop box', kind: SpaceKind.files, owner: space.owner, circle: c.seed);
       });
-      tearDown(() async {
-        CircleKeys.files = true; // as it ships
-        await circles.clear();
-      });
+      tearDown(() => circles.clear());
 
       Future<CircleInbox> inboxOf(CircleKeys k, KeysSigner who) async => CircleKeys.inboxOf(c.seed, who.id, await k.inboxSaid(c.seed, who))!;
 
       test('files from before a new key and after it read by a member; someone put out, holding the seed, reads none after', () async {
-        expect(CircleKeys.files, isTrue, reason: 'on as it ships (Matt, 2026-12-06: "Turn them on")');
         final mayaKeys = CircleKeys.fresh(), samKeys = CircleKeys.fresh(), eveKeys = CircleKeys.fresh();
         final eve = KeysSigner(NetKeys.generate());
         // Epoch 1, Sam and Eve both handed it.
@@ -707,24 +703,6 @@ void main() {
         await until(() => b.of(inCircle).files.isNotEmpty);
         expect(b.of(inCircle).files.values.single.name, 'first.txt');
         expect(b.of(inCircle).waitingForKey, isFalse);
-      });
-
-      test('switched off, entries go up the old way and are still read by a device that has it on', () async {
-        final mayaKeys = CircleKeys.fresh(), samKeys = CircleKeys.fresh();
-        final one = (await mayaKeys.rotate(c, maya, [await inboxOf(samKeys, sam)]))!;
-        expect(samKeys.take(c, sam.id, one.single), isTrue);
-        CircleKeys.files = false;
-        final a = device(maya, 'Maya')..circleKeys = mayaKeys;
-        a.upload(inCircle, [fileOf('plain.txt', bytesOf(50, 7)).path]);
-        await until(() => a.of(inCircle).files.values.any((f) => f.name == 'plain.txt'), reason: '${a.transfers.lastOrNull?.error}');
-        // A device with no circle keys at all (a build from before) reads it.
-        final plain = device(sam, 'Plain');
-        await plain.open(space);
-        expect(plain.of(space).files.values.single.name, 'plain.txt');
-        CircleKeys.files = true;
-        final b = device(sam, 'Sam')..circleKeys = samKeys;
-        await b.open(inCircle);
-        expect(b.of(inCircle).files.values.single.name, 'plain.txt');
       });
     });
 

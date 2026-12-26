@@ -15,9 +15,9 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import 'package:ghost_relay/automod/automod.dart';
 import 'package:uplink_crypto/crypto.dart';
 import '../voice/roles.dart';
-import 'automod.dart';
 
 /// Whether [sig] is [by]'s over [bytes], by the key they go by. [remembered] (NetCrypto.verifyOnce) for what is asked
 /// again and again of the same bytes: not a space's approvals, of which 2,000 would push out all else that is.

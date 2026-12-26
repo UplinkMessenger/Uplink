@@ -542,7 +542,7 @@ class DeskSessionTest {
         val desk = E2eCrypto.newKeyPair()
         val deskPublic = E2eCrypto.publicBytes(desk.public)
         val secret = ByteArray(16).also { random.nextBytes(it) }
-        val offer = DeskCrypto.parseOffer(DeskCrypto.offerText(DeskCrypto.Offer(deskPublic, secret, "Matt's MacBook", "both", "")))!!
+        val offer = DeskCrypto.parseOffer(offerText(DeskCrypto.Offer(deskPublic, secret, "Matt's MacBook", "both", "")))!!
         // The phone scans it: its own key pair, and the pairing's key.
         val phone = E2eCrypto.newKeyPair()
         val phonePublic = E2eCrypto.publicBytes(phone.public)

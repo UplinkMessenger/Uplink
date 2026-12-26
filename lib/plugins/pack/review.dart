@@ -4,9 +4,9 @@ library;
 
 import 'dart:convert';
 
+import 'package:ghost_relay/market_team_protocol.dart';
 import 'package:uplink_plugin_kit/review.dart';
 import 'package:uplink_crypto/account_crypto.dart';
-import '../../market/team_protocol.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'format.dart' show packTextOk;
 

@@ -861,8 +861,6 @@ List<Widget> routesLoraPage(BuildContext context, SettingsModel m) {
   ];
 }
 
-/// Settings › Routes › Host a relay on this device (lib/relay_host).
-
 /// Settings › Routes › Checking the relay: what comparing over direct links found, and the name watch, which needs no
 /// direct route.
 List<Widget> routesCheckPage(BuildContext context, SettingsModel m) {

@@ -16,11 +16,8 @@ import 'inbox.dart';
 /// A contact's chat, or a group, is never taken out; "Not spam" puts a chat back for good. Everything is looked at on
 /// the device; nothing is reported, blocked or deleted.
 class ScamSign {
-  const ScamSign(this.id, this.says, this.pattern, {this.coldOnly = false});
+  const ScamSign(this.id, this.says, this.pattern);
   final String id;
-
-  /// A sign that counts only where a stranger wrote and was never answered ([InboxChat.cold]); none does for now.
-  final bool coldOnly;
 
   /// How the row in Spam says it, after "Looks like a scam:".
   final String says;
@@ -106,7 +103,7 @@ String? _nameSign(String title) {
 /// Remembered for a chat as it stands (its name, its newest words, who it is from): the list asks for every chat at
 /// every build, and the signs are a dozen patterns run over the words (docs/reports/performance-audit.md, finding 2).
 String? scamOf(InboxChat chat) {
-  final key = '${chat.network}\u001f${chat.id}\u001f${chat.title}\u001f${chat.snippet}\u001f${chat.flag}\u001f${chat.group}${chat.lastFromMe}${chat.service}${chat.stranger}${chat.cold}';
+  final key = '${chat.network}\u001f${chat.id}\u001f${chat.title}\u001f${chat.snippet}\u001f${chat.flag}\u001f${chat.group}${chat.lastFromMe}${chat.service}${chat.stranger}';
   if (_scams.containsKey(key)) return _scams[key];
   if (_scams.length >= 4000) _scams.clear();
   return _scams[key] = _scamOf(chat);
@@ -122,7 +119,7 @@ String? _scamOf(InboxChat chat) {
   if (!chat.stranger) return null;
   final signs = [
     ?_nameSign(chat.title),
-    for (final s in scamSigns) if ((!s.coldOnly || chat.cold) && s.matches(chat.snippet)) s.says,
+    for (final s in scamSigns) if (s.matches(chat.snippet)) s.says,
   ];
   return signs.isEmpty ? null : 'Looks like a scam: ${signs.join(', ')}';
 }

@@ -9,7 +9,7 @@ library;
 import 'dart:convert';
 import 'dart:typed_data';
 
-import '../plugins/pack/pack.dart' show PackApproval, PackRetirement, PackRevocation, packTextOk;
+import '../plugins/pack/pack.dart' show PackApproval, PackRevocation, packTextOk;
 
 String _text(Object? v, [String or = '']) => v is String ? v : or;
 String? _maybe(Object? v) => v is String ? v : null;
@@ -360,34 +360,6 @@ class SubmitDraft {
         changed: _texts(j['changed']).toSet(),
         at: _int(j['at']),
       );
-}
-
-/// The revocations and retirements in a [RevokedList] read as records, for showing (never trusted: the installer
-/// verifies each before it counts).
-extension RevokedRecords on RevokedList {
-  List<PackRevocation> get revocations {
-    final out = <PackRevocation>[];
-    for (final m in revoked) {
-      try {
-        out.add(PackRevocation.fromJson(m));
-      } on FormatException {
-        // Left out.
-      }
-    }
-    return out;
-  }
-
-  List<PackRetirement> get retirements {
-    final out = <PackRetirement>[];
-    for (final m in retired) {
-      try {
-        out.add(PackRetirement.fromJson(m));
-      } on FormatException {
-        // Left out.
-      }
-    }
-    return out;
-  }
 }
 
 // --- the review (routes 14 to 21)

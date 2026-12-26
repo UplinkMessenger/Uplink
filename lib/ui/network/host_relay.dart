@@ -1221,7 +1221,7 @@ class _HostRelayDashboardState extends State<HostRelayDashboard> {
             onPress: () => setState(() => _reach = !_reach),
           ),
         ]),
-        if (_reach) ...relayHostMoreSections(context, Net.instance, via: true),
+        if (_reach) ...relayHostMoreSections(context, Net.instance),
       ];
 }
 

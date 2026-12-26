@@ -296,7 +296,7 @@ void main() {
     Inbox.instance = Inbox.of([n]);
     final a = TldrScope.workspace(n, n.workspaces.first);
     final b = TldrScope.workspace(n, n.workspaces.last);
-    final home = TldrLayout.daily.remove(TldrWidget.mentions).encode();
+    final home = TldrLayout.daily.removeSlot(TldrWidget.mentions.name).encode();
     app.set(TldrLayout.preference, home);
     await pumpScreen(tester, await loadSheet(tester), const AppShell(), app, size: const Size(1440, 920), platform: 'desktop');
     final shell = AppShellState.live!;

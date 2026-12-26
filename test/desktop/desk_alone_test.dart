@@ -240,7 +240,6 @@ void main() {
   // app opens, and Settings › Your phone links one whenever it is wanted.
   testWidgets('with a username the app opens at once, no phone offered; Settings › Your phone links one later', (tester) async {
     final o = await open(tester, username: 'matt');
-    expect(find.byType(LinkOffer), findsNothing);
     expect(find.byType(DeskShell), findsOneWidget);
     final shell = tester.element(find.byType(AppShell).hitTestable());
     expect(shell.tokens.attrs['theme-preset'], 'orbit');

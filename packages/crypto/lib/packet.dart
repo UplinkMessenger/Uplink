@@ -187,15 +187,6 @@ class PartJoiner {
   static const mostWholes = 16;
   static const mostCheapWholes = 256;
 
-  /// The whole packet once [part] is its last missing piece; null until then. Where pieces rivalled each other this is
-  /// only the first way of joining them, and the packet is done with whether or not that was the right one: [join]
-  /// gives them all, and keeps the pieces until one [opened].
-  Packet? add(Packet part) {
-    final whole = join(part).firstOrNull;
-    if (whole != null) opened(part);
-    return whole;
-  }
-
   /// Every whole packet the pieces make with [part] in its place, once there is a piece for every place: one, unless
   /// two different pieces claimed the same place; none until then, and none for a piece that came before. The whole is
   /// what [part] says it is (sealed, and how), so a copy of a real piece that says otherwise is one more rival, not the

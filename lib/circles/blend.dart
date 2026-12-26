@@ -337,7 +337,7 @@ class BlendInvite {
 
 }
 
-/// A blend's invite offered to this device and not yet answered: a friend sent it in the app (CircleBlends.sendInvites),
+/// A blend's invite offered to this device and not yet answered: a friend sent it in the app (CircleBlends.sendInvite),
 /// or its link was opened from outside. It waits, to be taken up by one of this device's circles or put off, until it
 /// is one or the other (as a circle's invite does, CircleInvite).
 @immutable

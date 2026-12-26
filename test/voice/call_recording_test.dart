@@ -10,6 +10,7 @@ import 'package:ghost_messaging/plugins/plugin.dart';
 import 'package:ghost_messaging/plugins/record_call.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/plugins/scribe.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_voice/mp4_names.dart';
 import 'package:ghost_messaging/voice/recorder.dart';
 import 'package:ghost_messaging/voice/recording_playback.dart';
@@ -216,7 +217,7 @@ void main() {
 
     final a = File('${dir.path}/a.pcm')..writeAsBytesSync(pcm([1000, -2000, 30000, 5]));
     final b = File('${dir.path}/b.pcm')..writeAsBytesSync(pcm([1000, -2000, 30000]));
-    mixPcm([a.path, b.path], '${dir.path}/mix.pcm');
+    await core.mixVoices(voices: [for (final f in [a, b]) (path: f.path, gains: const [], alone: null)], header: 0, out: '${dir.path}/mix.pcm');
     final d = ByteData.sublistView(File('${dir.path}/mix.pcm').readAsBytesSync());
     expect([for (var i = 0; i < d.lengthInBytes ~/ 2; i++) d.getInt16(i * 2, Endian.little)], [2000, -4000, 32767, 5]);
   });

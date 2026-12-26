@@ -4,7 +4,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/automod/automod.dart';
+import 'package:ghost_relay/automod/automod.dart';
 import 'package:ghost_messaging/automod/automod_ai.dart';
 import 'package:ghost_messaging/automod/automod_signed.dart';
 import 'package:uplink_crypto/crypto.dart';

@@ -37,6 +37,9 @@ import 'circle.dart';
 /// back) asks for it (`k?`, with its inbox); a member's device that has it answers with a box for that inbox and the
 /// signed header. The key in a box is taken only where it matches the commitment in a header signed by the owner or an
 /// admin, so nobody can hand out a key of their own making.
+///
+/// **Older builds.** One from before 2026-11-26 holds no inbox: the first key a circle makes shuts it out until it
+/// updates. One from before 0.13.23 opens no entry of a Files space written after that key.
 class CircleKeys {
   CircleKeys({required FsStore secrets, String? device})
       : _secrets = secrets,
@@ -51,37 +54,6 @@ class CircleKeys {
 
   /// The app's own, set by Circles as it starts; HangoutRoom seals a circle space's chat with it.
   static CircleKeys? app;
-
-  /// Whether this device takes part in circle keys at all: holds an inbox and says it, takes a key handed to it, asks
-  /// for one it lacks, and opens and seals what a circle's newest key covers. On since 2026-11-26 (GMFB-26, step 1 of
-  /// docs/security/forward-secrecy.md's "Switching it on"), so that by the time keys are made every device that has updated can
-  /// read them. Off, every circle is sealed with its seed's keys and nothing of this is said in its rooms, as before.
-  static bool enabled = true;
-
-  /// Whether this device makes a circle a new key when someone is put out of it ([Circles.rotateKey]). Off: while
-  /// builds from before [enabled] are about, a new key would lock them out of the circle at its first removal, and
-  /// that can't be undone for a circle. On since 0.13.13 (GMFB-26 step 3): a build from before [enabled] came on
-  /// (2026-11-26) is locked out of a circle at its first removal.
-  static bool makes = true;
-
-  /// Whether this device, as a circle's owner or an admin, makes the circle a new key when its newest is
-  /// [renewEveryFor] old and something has been said under it since ([renewDue], [Circles.lookRenewKeys]; Matt,
-  /// 2026-12-05, of "Keys heal after a device is broken into": "Yes, B5 next"). With it, a copy of a member's device
-  /// reads what is said in the circle only until the next new key after its inbox was made anew ([renewInbox]), at
-  /// most a week or so, where until now it read until someone was put out. On since 2026-12-06;
-  /// built off and staged as [makes] was, since the first new key a circle has locks out of it every build from before
-  /// [enabled] (2026-11-26), and with this every circle where anything is said gets one within a week.
-  static bool renews = true;
-
-  /// Whether this device seals what it writes to a circle's Files space's log under the circle's newest key, as its
-  /// chat is (D10, Matt, 2026-12-06, of "Keys heal after a device is broken into"; step 4 of docs/security/forward-secrecy.md's
-  /// "Switching it on"). Each file's own key and its small picture travel in its log entry, so someone put out, who
-  /// still holds the seed, can't open the entries written after and so neither the files added after. Every build
-  /// with this opens entries either way, under any key of the circle it holds, old ones too, so files from before
-  /// stay readable. Built off and staged as [makes] was, since builds from before this (before 0.13.23) can't open an
-  /// entry under an epoch's key and so don't see files added to a circle's Files space after its first key. On since
-  /// 2026-12-06.
-  static bool files = true;
 
   final FsStore _secrets;
 
@@ -161,7 +133,7 @@ class CircleKeys {
   final Map<String, int> _saidKept = {};
 
   /// When this device last said its inbox in each circle's room to be kept by the relay (ms): once a day at most, else
-  /// live, so its 300 kept packets aren't filled with inboxes (review finding 8).
+  /// live, so its 5,000 kept packets aren't filled with inboxes (review finding 8).
   final Map<String, int> _keptInbox = {};
 
   /// Told the seed of a circle whose newest key this device lacks and needs (a space's packet it couldn't open), so its
@@ -455,7 +427,7 @@ class CircleKeys {
 
   // --- a new key on a schedule ---------------------------------------------------------------------------------------
 
-  /// How often a circle with [devices] member devices heard (their inboxes) is given a new key ([renews]): weekly up to
+  /// How often a circle with [devices] member devices heard (their inboxes) is given a new key ([renewDue]): weekly up to
   /// 1,000, every two weeks up to 10,000, monthly past that. Each new key is a box for each device, kept by the relay,
   /// made on the admin's device on an isolate of its own: about 1,700 bytes post-quantum (an EC key and an ML-KEM
   /// encapsulation), about 240 on P-256 alone (an older build, or past [pqBoxesMost] devices). So 1,000 devices are
@@ -479,13 +451,14 @@ class CircleKeys {
     }
   }
 
-  /// Whether this device should give [seed]'s circle a new key now, on the schedule ([renews]): something has been
+  /// Whether this device should give [seed]'s circle a new key now, on the schedule (B5: a copy of a member's device then
+  /// reads the circle only until the next key after its inbox was made anew, [renewInbox]): something has been
   /// said under its newest key since it was made, and that key is [renewEveryFor] old for its [devices], plus [wait]
   /// (this device's turn among the owner and admins here, so they don't all make one at once; two at once settle as
   /// any two do, [shouldChangeAgain]). Not while two keys of one epoch are being settled. The caller checks that this
   /// device may change the circle.
   bool renewDue(String seed, {required int devices, Duration wait = Duration.zero}) {
-    if (!renews || !makes || split(seed)) return false;
+    if (split(seed)) return false;
     final said = _said[seed];
     if (said == null) return false;
     final n = newest(seed);
@@ -626,14 +599,8 @@ class CircleKeys {
     return out;
   }
 
-  /// The newest key held for [c], boxed for [to] alone, with its signed header: an answer to `k?`. Null where none.
-  Map<String, Object?>? handOn(Circle c, CircleInbox to) {
-    final all = handOnSince(c, to, (current(c.seed)?.epoch ?? 1) - 1);
-    return all.isEmpty ? null : all.last;
-  }
-
   /// Every key held for [c] after epoch [since] (the asker's newest), oldest first, each boxed for [to] with its signed
-  /// header: so a device away through several changes reads what was said in each (finding 4).
+  /// header: an answer to `k?`, so a device away through several changes reads what was said in each (finding 4).
   ///
   /// [after] (ms): only epochs whose header was made after it, for someone kicked who came back, so they read nothing
   /// from while they were out (B9).

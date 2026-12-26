@@ -90,14 +90,6 @@ void main() {
       // Gone: the real pieces make the packet on their own.
       expect(arrives(p, joiner: j), isTrue);
     });
-
-    test('add, for whoever opens nothing, is done with a packet as its last place fills', () {
-      final p = parts(3), j = PartJoiner();
-      expect(j.add(Packet.parse(p[0])!), isNull);
-      expect(j.add(Packet.parse(p[1])!), isNull);
-      expect(j.add(Packet.parse(p[2])!), isNotNull);
-      expect(j.add(Packet.parse(p[2])!), isNull);
-    });
   });
 
   group('the list of envelopes seen, and a clock that was wrong for one start (N2)', () {

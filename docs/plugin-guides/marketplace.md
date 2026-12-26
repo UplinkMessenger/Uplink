@@ -27,7 +27,7 @@ A signed POST to `/market/web-code` issues a random code for one upload. The rel
 
 ### Review with Team Uplink
 
-The registry is [Team Uplink on Monad testnet](https://testnet.monadscan.com/address/0xd6748B835132Fb58c0cbf7f154BB92f930Cd35af) on chain 10143. The initial reviewer is `0x4Da0e2113680004e1E2589eaA4Fd0Fb4E7105b14`. Only the contract owner can change membership with `setAdmin(address,bool)`. Ownership alone grants no review access. The app and relay pin the contract in `team_protocol.dart` and `market_team_protocol.dart`.
+The registry is [Team Uplink on Monad testnet](https://testnet.monadscan.com/address/0xd6748B835132Fb58c0cbf7f154BB92f930Cd35af) on chain 10143. The initial reviewer is `0x4Da0e2113680004e1E2589eaA4Fd0Fb4E7105b14`. Only the contract owner can change membership with `setAdmin(address,bool)`. Ownership alone grants no review access. The app and the relay read the contract's address from one file, `services/relay/lib/market_team_protocol.dart`.
 
 Connect a listed wallet on a device with an Uplink identity. Go to **Plugins → Plugin settings → Admin**. Use **Open**, **Decided** and **Reports** to find a submission, review the file, ask for changes, reject or sign. The wallet delegates review to the device's public key for up to 30 minutes. The relay verifies the device's request and reads the contract for each delegated request. It denies access when membership cannot be verified. Sealed reports of people keep their separate hub authorization.
 

@@ -1433,7 +1433,6 @@ class Telegram extends InboxNetwork {
   /// The chats each file is in, so a file brought down reaches the messages holding it.
   final Map<int, Set<String>> _fileUsers = {};
   final Map<int, String> _files = {};
-  final Set<int> _filesAsked = {};
 
   static int? _fileId(Map? f) => (f?['id'] as num?)?.toInt();
 
@@ -1566,7 +1565,6 @@ class Telegram extends InboxNetwork {
     final asked = _filesAskedAt[fileId];
     if (asked != null && now.difference(asked) < _askAgain) return;
     _filesAskedAt[fileId] = now;
-    _filesAsked.add(fileId);
     _td?.send({'@type': 'downloadFile', 'file_id': fileId, 'priority': 16, 'offset': 0, 'limit': 0, 'synchronous': false});
   }
 

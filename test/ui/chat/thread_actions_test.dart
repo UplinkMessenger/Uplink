@@ -35,6 +35,7 @@ import 'package:ghost_messaging/ui/chat/emoji_picker.dart' show EmojiSheet;
 import 'package:ghost_messaging/ui/chat/jump_to_latest.dart' show JumpToLatest, ScrollMemory;
 import 'package:ghost_messaging/ui/calls/loud.dart' show ToneBox;
 import 'package:ghost_messaging/ui/chat/message_line.dart';
+import 'package:ghost_messaging/ui/dialup/bevel.dart' show isDialup;
 import 'package:ghost_messaging/ui/chat/picture_overlay.dart' show PictureOverlay;
 import 'package:ghost_messaging/ui/chat/report_sheet.dart' show ReportForm;
 import 'package:ghost_messaging/ui/spaces/space_chat_files.dart';
@@ -1525,7 +1526,7 @@ void main() {
         _line('Recent note', id: 5),
       ],
     );
-    expect(drawsLines(t.element(find.byType(MessageLine).first)), isTrue);
+    expect(isDialup(t.element(find.byType(MessageLine).first)), isTrue);
     expect(find.textContaining('Maya Chen:', findRichText: true), findsOneWidget);
     expect(find.textContaining('Recent note', findRichText: true), findsOneWidget);
     await close(t);

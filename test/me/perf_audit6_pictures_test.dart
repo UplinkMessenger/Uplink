@@ -256,6 +256,7 @@ void main() {
                   onSelect: (_) {},
                   onCircle: (_) {},
                   onCircleMenu: (_, _) {},
+                  order: RailOrder.of(state),
                 ),
               ),
             ),

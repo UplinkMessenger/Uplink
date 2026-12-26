@@ -7,7 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/automod/automod.dart' show AutomodRules;
+import 'package:ghost_relay/automod/automod.dart' show AutomodRules;
 import 'package:ghost_messaging/chat/mentions.dart' show Mention;
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/files/files_http.dart';

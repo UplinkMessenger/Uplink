@@ -987,7 +987,7 @@ void main() {
     expect(phone.ready, isFalse);
     runner.start();
     await _settle();
-    expect(desk.readyHere, 'Matt\'s Mac');
+    expect(desk.readyComputers, ['Matt\'s Mac']);
     expect(phone.ready, isTrue);
     expect(phone.readyComputers, ['Matt\'s Mac']);
 
@@ -1015,7 +1015,7 @@ void main() {
     await runner.stop();
     await _settle();
     expect(phone.ready, isFalse);
-    expect(desk.readyHere, isNull);
+    expect(desk.readyComputers, isEmpty);
   });
 
   test('a device that was away asks, and is handed the chat', () async {

@@ -3,7 +3,6 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/ui/spaces/space_groups_ui.dart';
-import 'package:ghost_messaging/ui/calls/voice_screen.dart';
 import 'package:ghost_messaging/voice/space_groups.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
@@ -46,7 +45,7 @@ void main() {
     });
   });
 
-  testWidgets('pictures: the Spaces tab with a group', (tester) async {
+  testWidgets('pictures: spaces with a group', (tester) async {
     final h = await SpaceHarness.load(tester);
     addTearDown(tester.view.reset);
     final app = AppState();
@@ -57,7 +56,7 @@ void main() {
     SpaceGroups.instance.move(b.seed, id);
     Widget list() => ListView(children: [
           for (final r in spaceRows([a, b, c]))
-            if (r is SpaceGroupHeading) SpaceGroupRow(heading: r) else VoiceRow(channel: r as VoiceChannel, onPress: () {}),
+            if (r is SpaceGroupHeading) SpaceGroupRow(heading: r) else Text((r as VoiceChannel).name),
         ]);
     for (final dark in [false, true]) {
       await h.shoot(tester, list(), 'space-groups', dark: dark);

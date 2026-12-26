@@ -16,6 +16,7 @@ import 'package:flutter/foundation.dart';
 
 import '../app_state.dart';
 import '../net/net.dart';
+import '../net/socket_within.dart';
 import 'api.dart';
 import 'seal.dart';
 import '../store_build.dart';
@@ -109,15 +110,11 @@ class ApiRemote {
     final gen = _gen;
     final abort = _abortDial = Completer<void>();
     try {
-      final ws = await _dialWithTimeout(
-        WebSocket.connect('${relayBase()}/${seal.channel}', compression: CompressionOptions.compressionOff),
-        connectTimeout,
-        abort,
-        () => !_wanted || mine != _wantKey || gen != _gen,
-      );
+      final connecting = WebSocket.connect('${relayBase()}/${seal.channel}', compression: CompressionOptions.compressionOff);
+      final ws = await socketWithin(connecting, connectTimeout, givenUp: abort.future, late: 'ApiRemote dial timed out');
       if (identical(_abortDial, abort)) _abortDial = null;
       if (ws == null || !_wanted || mine != _wantKey || gen != _gen) {
-        if (ws != null) _closeWs(ws);
+        if (ws != null) closeSocket(ws);
         return;
       }
       ws.pingInterval = const Duration(seconds: 25);
@@ -133,51 +130,11 @@ class ApiRemote {
       if (gen == _gen) {
         final ws = _ws;
         _ws = null;
-        if (ws != null) _closeWs(ws);
+        if (ws != null) closeSocket(ws);
       }
       if (!_wanted || mine != _wantKey || gen != _gen) return;
       _lost(seal, null, '$e');
     }
-  }
-
-  /// Waits up to [timeout] for [connecting] while [stale] stays false and [abort] has not fired; if given up on, any
-  /// late-completing WebSocket is closed and any late error is swallowed.
-  Future<WebSocket?> _dialWithTimeout(
-    Future<WebSocket> connecting,
-    Duration timeout,
-    Completer<void> abort,
-    bool Function() stale,
-  ) async {
-    final done = Completer<WebSocket?>();
-    final timer = Timer(timeout, () {
-      if (!done.isCompleted) done.completeError(TimeoutException('ApiRemote dial timed out', timeout));
-    });
-    unawaited(abort.future.then((_) {
-      if (!done.isCompleted) done.complete(null);
-    }));
-    unawaited(connecting.then<void>(
-      (ws) {
-        if (!done.isCompleted && !stale()) {
-          done.complete(ws);
-        } else {
-          _closeWs(ws);
-        }
-      },
-      onError: (Object e, StackTrace st) {
-        if (!done.isCompleted) done.completeError(e, st);
-      },
-    ));
-    try {
-      return await done.future;
-    } finally {
-      timer.cancel();
-    }
-  }
-
-  static void _closeWs(WebSocket ws) {
-    try {
-      unawaited(ws.close().catchError((Object _) {}));
-    } catch (_) {}
   }
 
   /// What comes down the link. Text is the relay's own word (refused, or whether a client is there); bytes are a

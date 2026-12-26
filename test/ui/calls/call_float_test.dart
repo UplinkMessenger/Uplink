@@ -1102,7 +1102,7 @@ void main() {
         platform: 'desktop',
       );
       expect(_tile, findsOneWidget);
-      expect(CallFloat.instance.onCallPage, isFalse);
+      expect(CallFloat.instance.shown, isTrue);
       expect(CallFloat.instance.picture.toString(), 'CallPicture(camera:a)');
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
       await mouse.addPointer(location: Offset.zero);
@@ -1169,9 +1169,8 @@ void main() {
         h.sheet,
         Center(
           child: Builder(
-            builder: (context) => VoiceRow(
-              channel: film,
-              onPress: () {
+            builder: (context) => GestureDetector(
+              onTap: () {
                 Navigator.of(context).push(
                   PageRouteBuilder<void>(
                     pageBuilder: (_, _, _) => CallPageMark(
@@ -1180,21 +1179,27 @@ void main() {
                   ),
                 );
               },
+              child: Text(film.name),
             ),
           ),
         ),
         AppState(),
         size: SpaceHarness.computer,
       );
-      expect(find.textContaining("You're in"), findsOneWidget);
+      // Followed, as the floating picture's layer follows it.
+      void followed() {}
+      CallFloat.instance.addListener(followed);
+      addTearDown(() => CallFloat.instance.removeListener(followed));
+      await _settle(tester);
+      expect(CallFloat.instance.shown, isTrue);
       await tester.tap(find.text(film.name));
       await _settle(tester);
-      expect(CallFloat.instance.onCallPage, isTrue);
+      expect(CallFloat.instance.shown, isFalse, reason: 'the call\'s page is on the screen');
       await _press(tester, MiniWords.enter);
       expect(find.text(MiniWords.cant), findsOneWidget);
       await _press(tester, FloatWords.popOut);
-      expect(find.byType(VoiceRow), findsOneWidget);
-      expect(CallFloat.instance.onCallPage, isFalse);
+      expect(find.text(film.name), findsOneWidget);
+      expect(CallFloat.instance.shown, isTrue);
       expect(Voice.instance.session, s);
     });
 

@@ -180,11 +180,8 @@ class AccountCrypto {
   static Uint8List? gcmOpen(List<int> key, List<int> sealed, String address, String kind) => NetCrypto.openBound(key, _bound(address, kind), sealed);
 
   /// The password's copy: `{"v":1,"k":"argon2id","m":KiB,"t":passes,"p":lanes,"s":salt,"c":sealed}` as JSON, base64
-  /// inside. The settings travel with it so they can be raised later without stranding old blobs.
-  static Future<String> sealWithPassword(AccountBackup backup, String password, String address, {int memoryKiB = argonMemoryKiB, int passes = argonPasses}) async =>
-      sealWithPasswordKey(backup, await PasswordKey.make(password, memoryKiB: memoryKiB, passes: passes), address);
-
-  /// The same, with the key the password already made: no Argon2 run.
+  /// inside. The settings travel with it so they can be raised later without stranding old blobs. Sealed with the key
+  /// the password already made: no Argon2 run.
   static String sealWithPasswordKey(AccountBackup backup, PasswordKey key, String address) =>
       jsonEncode({'v': 1, 'k': 'argon2id', 'm': key.memoryKiB, 't': key.passes, 'p': key.lanes, 's': base64Encode(key.salt), 'c': base64Encode(gcmSeal(key.key, backup.pack(), address, 'password'))});
 

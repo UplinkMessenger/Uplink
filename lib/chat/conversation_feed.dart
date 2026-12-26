@@ -106,9 +106,6 @@ class ConversationFeed extends ChangeNotifier {
   @visibleForTesting
   static DateTime Function() clock = DateTime.now;
 
-  /// Whether [id] is among the conversations held.
-  bool has(int id) => _items?.any((c) => c.id == id) ?? false;
-
   /// Reads the conversations, the newest first.
   Future<void> load() async {
     final read = ++_reads;

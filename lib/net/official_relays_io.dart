@@ -27,8 +27,6 @@ import 'package:uplink_crypto/aside.dart';
 import 'official_relays.dart';
 import 'tunnel/tunnel.dart' show Tunnel;
 
-Future<({int ms, Map<String, Object?>? mesh})?> askRelay(OfficialRelay relay) async => (await askRelays([relay])).single;
-
 typedef _Sample = (int, String?)?;
 
 RelayAnswer? _answer(_Sample r) => r == null ? null : (ms: r.$1, mesh: r.$2 == null ? null : OfficialRelays.meshFrom(r.$2!));

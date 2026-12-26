@@ -39,7 +39,7 @@ import '../agents/agents.dart' show AgentAttribution, AgentRevocation, AgentsMan
 import '../analytics/analytics.dart';
 import '../app/app_seen.dart';
 import '../chat/typing.dart';
-import '../automod/automod.dart';
+import 'package:ghost_relay/automod/automod.dart';
 import '../automod/automod_signed.dart';
 import '../stardust/tips.dart';
 
@@ -233,7 +233,7 @@ class HangoutRoom extends ChangeNotifier {
   /// The circle keys a circle's space is sealed with (GMFB-26, lib/circles/circle_keys.dart): the app's own unless a
   /// test gives its own. A space of no circle, or none here, is sealed with its seed's key alone, as before.
   /// A message was said here (sent, or heard as it came): a circle's key is made anew on its schedule only where
-  /// something has been said under it (CircleKeys.noteSaid, CircleKeys.renews).
+  /// something has been said under it (CircleKeys.noteSaid, CircleKeys.renewDue).
   void _noteSaid() {
     final circle = channel.circle;
     if (circle != null && !channel.blend && !channel.webOpen) circleKeys?.noteSaid(circle);
@@ -613,12 +613,6 @@ class HangoutRoom extends ChangeNotifier {
     return o.clear;
   }
 
-  /// The most kept to be said while waiting for a key: past it the oldest goes.
-  static const mostUnsaid = HangoutOutbox.mostUnsaid;
-
-  /// The most kept to go while disconnected: past it the oldest goes.
-  static const mostUnsent = HangoutOutbox.mostUnsent;
-
   void _notSent(Map<String, Object?> what, {bool reaction = false}) => _outbox.holdUnsent(what, reaction: reaction);
 
   Timer? _retryKept;
@@ -681,7 +675,7 @@ class HangoutRoom extends ChangeNotifier {
   /// The circle's key came: what waited is said, and what couldn't be read is read.
   void _keyCame() {
     final circle = channel.circle, k = circleKeys;
-    // With no circle keys (switched off, or a space of no circle), what a build with them on left waiting goes now,
+    // With no circle keys (a device that couldn't read them, or a space of no circle), what was left waiting goes now,
     // under the seed's key, rather than wait for a key that never comes (third review, item 4).
     if (channel.blend ? !blendKeys.has(channel.seed) : (circle != null && k != null && k.lacking(circle))) return;
     for (final w in _outbox.takeUnsaid()) {
@@ -1363,15 +1357,6 @@ class HangoutRoom extends ChangeNotifier {
   Uint8List? _sealerKey;
   String? _sealerId;
 
-  /// The most kept to be signed: past it the oldest goes unsigned at once.
-  static const mostSigning = HangoutOutbox.mostSigning;
-
-  /// The longest one signature is waited for.
-  static const signingMost = HangoutOutbox.signingMost;
-
-  /// What this device signs as it goes: its own messages, edits, deletions, votes and reactions (lib/voice/space_seals.dart).
-  static const signedKinds = HangoutOutbox.signedKinds;
-
   /// Whether [what], sealed, goes with the SDK's signature too ([SpaceSeals.sdkPacket]): a deletion, which the SDK's
   /// chat takes of what was written with it only where it is signed its way (a site's chat went on showing what a
   /// moderator here had taken away: the live suite, 2026-12-12); and in a space open to websites, what is written and
@@ -1451,9 +1436,6 @@ class HangoutRoom extends ChangeNotifier {
 
   /// Each poll's votes and author seals, owned by [SpaceVotes].
   final SpaceVotes _votes = SpaceVotes();
-
-  /// The most polls whose votes are kept, newest first ([_keepVotes]): older polls' votes go.
-  static const pollsKept = SpaceVotes.pollsKept;
 
   /// Cache candidates with the message list. Typing, reactions and other
   /// rooms' activity shouldn't rescan hours of chat for a gathering.
@@ -1780,7 +1762,7 @@ class HangoutRoom extends ChangeNotifier {
   /// The seals of [votes] ([_votesOf]'s), in its shape.
   Map<String, Object> _voteSealsOf(Map<String, Object> votes) => _votes.sealsJson(votes);
 
-  /// Saves the votes, where the store keeps them: those of at most [pollsKept] polls.
+  /// Saves the votes, where the store keeps them: those of at most [SpaceVotes.pollsKept] polls.
   void _keepVotes() => _keepSoon(_writeVotes);
 
   void _writeVotes() {
@@ -2270,7 +2252,7 @@ class HangoutRoom extends ChangeNotifier {
   // Every reader's device looks
   // at each message as it comes, since the relay can't read them: what it holds or blocks is kept out of the chat, in
   // [held], for the space's moderators to let through ([approve]) or take away ([delete]). A writer's own messages, the
-  // owner's and moderators' are never looked at. Names unfit to show are shown as a stand-in ([automodStandIn]).
+  // owner's and moderators' are never looked at. Names unfit to show are shown as a stand-in ([SpaceModeration.standInName]).
 
   /// The rules where a circle says them (its signed list, `am`: Circles.automodOf), set by Channels for a circle's
   /// space; null outside a circle, where the space's own signed rules say ([setAutomod]).
@@ -2297,13 +2279,6 @@ class HangoutRoom extends ChangeNotifier {
 
   /// This device's own messages the automod held as they were sent: shown here marked, until let through.
   Set<String> get heldOwn => _moderation.heldOwn;
-
-  /// The most messages whose approvals are kept of one space, signers kept of one message, and approvals handed on in
-  /// one packet (each about 360 bytes as said, a hundred well under the relay's most).
-  static const approvalsKept = SpaceModeration.approvalsKept, signersMost = SpaceModeration.signersMost, approvalsAtOnce = SpaceModeration.approvalsAtOnce;
-
-  /// The most held messages kept of one space, the newest kept.
-  static const heldKept = SpaceModeration.heldKept;
 
   /// Whether [id] is a moderator here: the owner, whoever may manage messages, a circle's moderators.
   bool _moderator(String id) => roster.isOwner(id) || roster.can(id, Perm.manageMessages) || (moderates?.call(id) ?? false);
@@ -3435,7 +3410,7 @@ class HangoutRoom extends ChangeNotifier {
         if (m['a'] is List) {
           var ownCleared = false;
           try {
-            for (final j in (m['a'] as List).take(approvalsKept)) {
+            for (final j in (m['a'] as List).take(SpaceModeration.approvalsKept)) {
               final a = AutomodApproval.fromJson(j);
               if (a == null) continue;
               final existing = _existingForApproval(a.id);
@@ -3806,9 +3781,6 @@ class HangoutMessage {
 
   /// Whether it may be edited at all: words, or files with words; not a poll, a sticker or a plugin's note.
   bool get editable => poll == null && sticker == null && note == null && !voice;
-
-  /// Whether it mentions [id].
-  bool mentionsOf(String id) => Mention.names(mentions, id);
 
   /// The most files one message carries, and the most words beside them (the message, its small pictures and its words
   /// twice over, in [fallback] and `w`, must go in one of the hub's packets).

@@ -208,7 +208,7 @@ void main() {
   test('a question to @Claude goes from the answering device to Anthropic with the chat before it, and the answer comes back as Claude\'s reply', () async {
     final c = await circle(host: owner.id);
     final before = said('anyone know what 2+2 is?', name: 'Jo', at: now() - 1000);
-    final q = said('@Claude what is 2+2?', mentions: const [Mention(0, 7, claudeMentionId)]);
+    final q = said('@Claude what is 2+2?', mentions: const [Mention(0, 7, ClaudeCircle.pluginId)]);
     final room = roomOf(c, owner, [before, q]);
     final h = hostWith(answer: '2 + 2 is **4**.');
     h.host.heard(room, [q]);
@@ -350,7 +350,7 @@ void main() {
   });
   test('Claude answers in a thread: one started on a question asked in the chat, the thread a question was asked in', () async {
     final c = await circle(host: owner.id);
-    final q = said('@Claude tell me a long story', mentions: const [Mention(0, 7, claudeMentionId)]);
+    final q = said('@Claude tell me a long story', mentions: const [Mention(0, 7, ClaudeCircle.pluginId)]);
     final room = roomOf(c, owner, [q]);
     final h = hostWith(answer: '${'word ' * 1200}\n\n${'more ' * 1200}');
     h.host.heard(room, [q]);
@@ -359,7 +359,7 @@ void main() {
     expect(parts.length, greaterThan(1), reason: 'a long answer comes in pieces');
     expect(parts.map((m) => m.thread).toSet(), {q.id}, reason: 'every piece in the question\'s thread, none in the chat');
     // Asked in a thread, answered in that thread.
-    final threaded = HangoutMessage(id: 'tq', from: member.id, name: 'Maya', text: '@Claude and then?', at: now(), mentions: const [Mention(0, 7, claudeMentionId)], thread: 'root');
+    final threaded = HangoutMessage(id: 'tq', from: member.id, name: 'Maya', text: '@Claude and then?', at: now(), mentions: const [Mention(0, 7, ClaudeCircle.pluginId)], thread: 'root');
     final room2 = roomOf(c, owner, [threaded]);
     final h2 = hostWith(answer: 'The end.');
     h2.host.heard(room2, [threaded]);

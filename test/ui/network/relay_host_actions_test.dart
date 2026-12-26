@@ -124,7 +124,7 @@ void main() {
       tester,
       ListenableBuilder(
         listenable: host,
-        builder: (context, _) => SingleChildScrollView(child: Column(children: relayHostMoreSections(context, net, via: true))),
+        builder: (context, _) => SingleChildScrollView(child: Column(children: relayHostMoreSections(context, net))),
       ),
       size: const Size(560, 2600),
     );

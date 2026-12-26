@@ -57,8 +57,7 @@ abstract class StreamedMedia {
 ///   past where the player is are fetched ahead of it ([readAhead]).
 /// - Once every chunk is here the file is put together as the ordinary download (FilesStore.cachedPath), checked
 ///   against its SHA-256 as a download is, so Save and Open use it afterwards without bringing it down again.
-/// - Kept partial files are bounded ([partialLimit] across the others, and none older than [partialAge]): the oldest
-///   go first, as a new stream starts.
+/// - Kept partial files are bounded by the store ([trimPartials]): the oldest go first, as a new stream starts.
 class FileStream implements StreamedMedia {
   FileStream({
     required this.file,
@@ -67,8 +66,6 @@ class FileStream implements StreamedMedia {
     required SealedRead read,
     this.readAhead = 8 << 20,
     this.runChunks = 16,
-    this.partialLimit = 1 << 30,
-    this.partialAge = const Duration(days: 14),
     this.onWhole,
     this.onClosed,
     this.trimPartials,
@@ -88,15 +85,12 @@ class FileStream implements StreamedMedia {
   /// The most chunks asked of the relay in one request (16 is 4 MB): fewer round trips, still soon to start.
   final int runChunks;
 
-  /// The bytes other files' partial streams may keep on disk, and how old one may be, before it is let go.
-  final int partialLimit;
-  final Duration partialAge;
-
   /// Told once the file is whole on the device (the store lets its list know), and once it is let go.
   final void Function(String path)? onWhole;
   final VoidCallback? onClosed;
 
-  /// A store knows every active player, including streams opened during a scan.
+  /// Lets go of what other files' partial streams keep on disk beyond the store's bounds (FileCacheManager.trimStreams):
+  /// a store knows every active player, including streams opened during a scan.
   final Future<void> Function()? trimPartials;
 
   // A chunk's plain size and how many the file has; then where the chunks opened so far are kept, and the index
@@ -221,8 +215,7 @@ class FileStream implements StreamedMedia {
     try {
       data.setLastModifiedSync(DateTime.now());
     } catch (_) {}
-    final trim = trimPartials?.call() ?? evict(cacheDir, keep: {file.id}, limit: partialLimit, age: partialAge);
-    unawaited(trim.catchError((Object _) {}));
+    if (trimPartials case final trim?) unawaited(trim().catchError((Object _) {}));
     if (_stopped) {
       await _data?.close();
       await _index?.close();
@@ -850,11 +843,6 @@ class FileStream implements StreamedMedia {
       if (f.existsSync()) f.deleteSync();
     } catch (_) {}
   }
-
-  /// Lets go of kept partial streams in [dir] but those of [keep]: any older than [age], then the least lately used
-  /// until what is left is no more than [limit] bytes. Offloaded off the UI isolate via [runAside].
-  static Future<void> evict(Directory dir, {Set<String> keep = const {}, required int limit, Duration age = const Duration(days: 14)}) =>
-      _evictAside(dir.path, keep.toList(growable: false), limit, age.inMilliseconds);
 }
 
 /// An in-flight ranged fetch for chunks [[first]..[last]], with explicit reader ownership so seek cancellation never
@@ -912,40 +900,6 @@ class _Changes extends ChangeNotifier {
 // The heavy work on isolates of their own, from functions at the top, so what crosses is the arguments and nothing of
 // the stream (its server and open files can't cross).
 Future<void> _inOrderAside(String from, String to, Int32List slots, int size, int chunk) => runAside(() => _inOrder(from, to, slots, size, chunk));
-Future<void> _evictAside(String dirPath, List<String> keep, int limit, int ageMs) => runAside(() => _evictSync(dirPath, keep, limit, ageMs));
-
-void _evictSync(String dirPath, List<String> keepList, int limit, int ageMs) {
-  try {
-    final dir = Directory(dirPath);
-    if (!dir.existsSync()) return;
-    final keep = keepList.toSet();
-    final age = Duration(milliseconds: ageMs);
-    final kept = <(File, DateTime, int)>[];
-    final now = DateTime.now();
-    for (final e in dir.listSync()) {
-      if (e is! File) continue;
-      final name = e.uri.pathSegments.last;
-      if (name.endsWith('.chunks')) {
-        // An index whose data has gone is nothing.
-        if (!File('${e.path.substring(0, e.path.length - 7)}.stream').existsSync()) FileStream._deleteQuietly(e.path);
-        continue;
-      }
-      if (!name.endsWith('.stream')) continue;
-      if (keep.contains(name.substring(0, name.length - 7))) continue;
-      final st = e.statSync();
-      kept.add((e, st.modified, st.size));
-    }
-    kept.sort((a, b) => b.$2.compareTo(a.$2));
-    var total = 0;
-    for (final (f, touched, size) in kept) {
-      total += size;
-      if (total > limit || now.difference(touched) > age) {
-        FileStream._deleteQuietly(f.path);
-        FileStream._deleteQuietly('${f.path.substring(0, f.path.length - 7)}.chunks');
-      }
-    }
-  } catch (_) {}
-}
 
 /// The chunks of the data file at [from], laid in order into [to]: run on an isolate of its own.
 void _inOrder(String from, String to, Int32List slots, int size, int chunk) {

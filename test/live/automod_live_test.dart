@@ -4,7 +4,7 @@
 library;
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/automod/automod.dart';
+import 'package:ghost_relay/automod/automod.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 
 import 'circles_live_kit.dart';

@@ -338,32 +338,6 @@ void main() {
     expect(s.haveBytes, 4 * chunk, reason: 'chunk 0 and the three after it');
   });
 
-  test('kept partial streams are bounded: the oldest beyond the limit, and any too old, go', () async {
-    final cache = Directory('${dir.path}/evict')..createSync();
-    final now = DateTime.now();
-    void part(String name, int bytes, Duration ago) {
-      File('${cache.path}/$name.stream')
-        ..writeAsBytesSync(Uint8List(bytes))
-        ..setLastModifiedSync(now.subtract(ago));
-      File('${cache.path}/$name.chunks').writeAsBytesSync(Uint8List(4));
-    }
-
-    part('newest', 400, const Duration(minutes: 1));
-    part('middle', 400, const Duration(hours: 1));
-    part('oldest', 400, const Duration(hours: 2));
-    part('ancient', 10, const Duration(days: 30));
-    part('mine', 5000, const Duration(days: 30));
-    File('${cache.path}/orphan.chunks').writeAsBytesSync(Uint8List(4));
-    File('${cache.path}/aaaa/report.pdf')
-      ..createSync(recursive: true)
-      ..writeAsBytesSync(Uint8List(10));
-    await FileStream.evict(cache, keep: {'mine'}, limit: 900);
-    final left = cache.listSync(recursive: true).whereType<File>().map((f) => f.uri.pathSegments.last).toSet();
-    expect(left, {'newest.stream', 'newest.chunks', 'middle.stream', 'middle.chunks', 'mine.stream', 'mine.chunks', 'report.pdf'});
-    // Missing directory is a safe no-op.
-    await FileStream.evict(Directory('${dir.path}/does-not-exist'), limit: 100);
-  });
-
   test('batched contiguous disk writes preserve crash safety and recover cleanly on reopen', () async {
     const chunksCount = 12;
     const bigSize = (chunksCount - 1) * chunk + 777;

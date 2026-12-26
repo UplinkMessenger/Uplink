@@ -358,8 +358,8 @@ void main() {
   test('signed in on a new device by username and password: the same identity, profile and friends, and a clean start', () async {
     final (phone, draft) = await made();
     final fresh = Device(accounts, handles);
-    expect((await fresh.account.findByName('@Maya')).phone, isFalse);
-    await expectLater(fresh.account.signInWithPassword('maya', 'wrong password'), throwsA(isA<AccountError>().having((e) => e.message, 'message', 'That password isn\'t right.')));
+    // Found by the name as anyone may write it, and with no number on the account nothing but the password is asked for.
+    await expectLater(fresh.account.signInWithPassword('@Maya', 'wrong password'), throwsA(isA<AccountError>().having((e) => e.message, 'message', 'That password isn\'t right.')));
     final restore = await fresh.account.signInWithPassword('maya', 'correct horse battery');
     expect(restore.address, draft.address);
     expect(await fresh.account.finish(restore), isTrue);
@@ -371,7 +371,7 @@ void main() {
     final list = await fresh.account.devices();
     expect(list.length, 2);
     expect(list.where((d) => d.here).length, 1);
-    await expectLater(Device(accounts, handles).account.findByName('nobody'), throwsA(isA<AccountError>()));
+    await expectLater(Device(accounts, handles).account.signInWithPassword('nobody', 'correct horse battery'), throwsA(isA<AccountNotFound>()));
   });
 
   test('a verified number: a code texted to it is needed, to that number only', () async {
@@ -379,7 +379,6 @@ void main() {
     await handles.said(phone.connection, {'dir': 'text', 'p': 'phone', 'handle': '+14155550100'});
     await handles.said(phone.connection, {'dir': 'code', 'p': 'phone', 'handle': '+14155550100', 'code': texts.sent['+14155550100']});
     final fresh = Device(accounts, handles);
-    expect((await fresh.account.findByName('maya')).phone, isTrue);
     await expectLater(fresh.account.signInWithPassword('maya', 'correct horse battery'), throwsA(isA<AccountNeedsCode>()));
     await expectLater(fresh.account.textCode('maya', '+1 415 555 0199'), throwsA(isA<AccountError>()));
     await fresh.account.textCode('maya', '(415) 555-0100');

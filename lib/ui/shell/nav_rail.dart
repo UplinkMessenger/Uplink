@@ -60,13 +60,12 @@ class NavRail extends StatelessWidget {
     required this.onSelect,
     required this.onCircle,
     required this.onCircleMenu,
-    this.onFeedback,
     this.onProfile,
     this.workspaces = const [],
     this.openWorkspace,
     this.onWorkspace,
     this.onWorkspaceMenu,
-    this.order,
+    required this.order,
     this.foot = true,
     this.footRoom = 0,
   });
@@ -84,9 +83,8 @@ class NavRail extends StatelessWidget {
   static const scrolled = {'new', 'connect', 'contacts', 'files', 'wallet', 'shop', 'plugins'};
 
   /// The order the person put the circles and workspaces in, and their folders (lib/ui/shell/rail_order.dart): each is taken
-  /// and moved by a held finger or the mouse, and dropped onto another to make a folder of the two. Where it is null,
-  /// the circles and then the workspaces, as they come.
-  final RailOrder? order;
+  /// and moved by a held finger or the mouse, and dropped onto another to make a folder of the two.
+  final RailOrder order;
 
   /// The networks' workspaces (Slack's; lib/inbox/workspaces.dart), each a face after the circles, with how many of
   /// its chats are unread and how many of those name this account.
@@ -120,9 +118,6 @@ class NavRail extends StatelessWidget {
   /// A circle's menu, and the choices that move it into a folder or out of one, to go among the menu's own
   /// (GMFB-157; lib/ui/shell/rail_folders.dart's _folderChoices).
   final void Function(Circle c, List<Choice> folders) onCircleMenu;
-
-  /// Share feedback, as a ring just above Settings; none where it is somewhere else (the Mac's title strip).
-  final VoidCallback? onFeedback;
 
   /// Opens the whole profile, from the card of the profile bubble just above Settings (lib/ui/people/profile_bubble.dart);
   /// no bubble where there is no profile to show (a computer that only follows its phone).
@@ -194,14 +189,13 @@ class NavRail extends StatelessWidget {
       final th = byKey[key]!;
       final c = th.circle, w = th.workspace;
       final face = c != null
-          ? _CircleRing(key: ValueKey('rail-circle-${c.seed}'), circle: c, open: th.open, onPress: () => onCircle(c), onMenu: th.menu, holdMenu: false)
+          ? _CircleRing(key: ValueKey('rail-circle-${c.seed}'), circle: c, open: th.open, onPress: () => onCircle(c), onMenu: th.menu)
           : _WorkspaceRing(
               key: ValueKey('rail-workspace-${w!.workspace.key}'),
               rail: w,
               open: th.open,
               onPress: () => onWorkspace?.call(w),
               onMenu: th.menu,
-              holdMenu: false,
             );
       final entry = _RailEntry(
         key: ValueKey('rail-entry-$key'),
@@ -405,49 +399,22 @@ class NavRail extends StatelessWidget {
             Expanded(
               child: TravelScope(over: true, child: ScrollConfiguration(
                 behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
-                child: order == null
-                  ? ListView(
-                      key: const PageStorageKey('rail-circles'),
-                      padding: listPadding,
-                      children: [
-                        ...head,
-                        for (final c in circles)
-                          Padding(
-                            // Each a little apart: the halo's room round each face is most of the gap already.
-                            padding: EdgeInsets.only(bottom: t.space(1)),
-                            child: _CircleRing(key: ValueKey('rail-circle-${c.seed}'), circle: c, open: c.seed == openCircle, onPress: () => onCircle(c), onMenu: () => onCircleMenu(c, const [])),
-                          ),
-                        for (final w in workspaces)
-                          Padding(
-                            padding: EdgeInsets.only(bottom: t.space(1)),
-                            child: _WorkspaceRing(
-                              key: ValueKey('rail-workspace-${w.workspace.key}'),
-                              rail: w,
-                              open: w.workspace.key == openWorkspace,
-                              onPress: () => onWorkspace?.call(w),
-                              onMenu: () => onWorkspaceMenu?.call(w, const []),
-                            ),
-                          ),
-                        ..._places(context),
-                      ],
-                    )
-                  // In the person's own order, with their folders.
-                  : ListenableBuilder(
-                      listenable: order!,
-                      builder: (context, _) =>
-                          // Dropped somewhere, a circle goes there and the others make room for it.
-                          GlideScope(
-                            order: [for (final slot in order!.arrange(_present)) switch (slot) { RailItemSlot(:final key) => key, RailFolderSlot(:final folder) => folder.id }],
-                            child: ListView(key: const PageStorageKey('rail-circles'), padding: listPadding, children: [...head, ..._arranged(context, order!)]),
-                          ),
-                    ),
+                // In the person's own order, with their folders.
+                child: ListenableBuilder(
+                  listenable: order,
+                  builder: (context, _) =>
+                      // Dropped somewhere, a circle goes there and the others make room for it.
+                      GlideScope(
+                        order: [for (final slot in order.arrange(_present)) switch (slot) { RailItemSlot(:final key) => key, RailFolderSlot(:final folder) => folder.id }],
+                        child: ListView(key: const PageStorageKey('rail-circles'), padding: listPadding, children: [...head, ..._arranged(context, order)]),
+                      ),
+                ),
               )),
             ),
             if (footed.isNotEmpty) ...[
               rule,
               Column(mainAxisSize: MainAxisSize.min, spacing: gap, children: [
                 for (final item in footed) ...[
-                  if (item.id == 'settings' && onFeedback != null) NavRing(key: const ValueKey('share-feedback'), item: _feedback, shown: false, onPressed: onFeedback!),
                   if (item.id == 'settings' && onProfile != null) ProfileBubble(key: const ValueKey('rail-profile'), onOpenProfile: onProfile!),
                   NavRing(key: ValueKey('rail-${item.id}'), item: item, shown: item.id == active, onPressed: () => onSelect(item.id)),
                 ],
@@ -460,20 +427,17 @@ class NavRail extends StatelessWidget {
   }
 }
 
-const _feedback = NavItem(id: 'feedback', icon: LucideMore.messageSquareWarning, label: 'Share feedback', short: 'Feedback');
-
 /// Graphite keeps the same hit area as themes with halos, leaving the face
 /// and any unread or mention count unobstructed.
 class _CircleRing extends StatelessWidget {
-  const _CircleRing({super.key, required this.circle, required this.open, required this.onPress, required this.onMenu, this.holdMenu = true});
+  const _CircleRing({super.key, required this.circle, required this.open, required this.onPress, required this.onMenu});
   final Circle circle;
   final bool open;
   final VoidCallback onPress;
-  final VoidCallback onMenu;
 
-  /// Whether a long press brings up the menu; not where a held finger takes it to move it (_RailEntry), which brings
-  /// up the menu itself where the finger is lifted without moving.
-  final bool holdMenu;
+  /// Its menu, on a right click. A held finger takes it to move it (_RailEntry), which brings up the menu itself where
+  /// the finger is lifted without moving.
+  final VoidCallback onMenu;
 
   /// The gap between the face and its halo, and the halo's width.
   static const gap = 3.0, halo = 2.0;
@@ -499,7 +463,6 @@ class _CircleRing extends StatelessWidget {
       final n = mentions > 0 ? mentions : (open ? 0 : unread);
       final tab = RetroButton(
         onPressed: onPress,
-        onLongPress: holdMenu ? onMenu : null,
         semanticLabel: '${circle.name}${unread > 0 ? ', $unread unread' : ''}${open ? ', open' : ''}',
         toggled: open,
         face: open && !c.night ? c.lo : null,
@@ -534,7 +497,6 @@ class _CircleRing extends StatelessWidget {
       child: GestureDetector(
         behavior: HitTestBehavior.translucent,
         onSecondaryTapUp: (_) => onMenu(),
-        onLongPress: holdMenu ? onMenu : null,
         child: GlacierPressable(
           onPressed: onPress,
           semanticLabel: '${circle.name}${unread > 0 ? ', $unread unread' : ''}${open ? ', open' : ''}',
@@ -634,12 +596,11 @@ class RailWorkspace {
 /// network's mark at its corner, a halo round it while it is open as a circle's has, and its count: red for those that
 /// name this account, else how many chats are unread.
 class _WorkspaceRing extends StatelessWidget {
-  const _WorkspaceRing({super.key, required this.rail, required this.open, required this.onPress, required this.onMenu, this.holdMenu = true});
+  const _WorkspaceRing({super.key, required this.rail, required this.open, required this.onPress, required this.onMenu});
   final RailWorkspace rail;
   final bool open;
   final VoidCallback onPress;
   final VoidCallback onMenu;
-  final bool holdMenu;
 
   @override
   Widget build(BuildContext context) {
@@ -659,7 +620,6 @@ class _WorkspaceRing extends StatelessWidget {
       final c = DialupColors.of(t);
       final tab = RetroButton(
         onPressed: onPress,
-        onLongPress: holdMenu ? onMenu : null,
         semanticLabel: label,
         toggled: open,
         face: open && !c.night ? c.lo : null,
@@ -694,7 +654,6 @@ class _WorkspaceRing extends StatelessWidget {
       child: GestureDetector(
         behavior: HitTestBehavior.translucent,
         onSecondaryTapUp: (_) => onMenu(),
-        onLongPress: holdMenu ? onMenu : null,
         child: GlacierPressable(
           onPressed: onPress,
           semanticLabel: label,

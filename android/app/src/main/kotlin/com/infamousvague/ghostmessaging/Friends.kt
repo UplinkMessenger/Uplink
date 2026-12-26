@@ -22,7 +22,7 @@ import org.json.JSONObject
  * What is here:
  * - A friend's words are **kept with the phone's own messages**, as a text is: the conversation, the list, search,
  *   notifications and a paired computer show them with no second store to read. They are kept sealed, as an
- *   encrypted text is. Which rows came or went by the routes is remembered apart ([isNet]) so the screen can say.
+ *   encrypted text is. Which rows came or went by the routes is remembered apart ([netIds]) so the screen can say.
  * - **The wake.** A message the relay server is keeping for a friend whose app is closed is followed by one data
  *   text ([isWake]): nothing is in it, and it is on no screen. The phone it reaches says a message is waiting; the
  *   message itself is fetched when the app opens.
@@ -40,8 +40,6 @@ object Friends {
     /** The ids of the texts that came or went by the routes, not the phone network. */
     fun netIds(context: Context): Set<Long> =
         (prefs(context).getString("net", "") ?: "").split(',').mapNotNull { it.toLongOrNull() }.toSet()
-
-    fun isNet(context: Context, id: Long): Boolean = id in netIds(context)
 
     /** Notes that the text in row [id] came or went by the routes; the newest [KEEP] are remembered. */
     @Synchronized

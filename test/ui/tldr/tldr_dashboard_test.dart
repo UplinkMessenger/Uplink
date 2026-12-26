@@ -1254,7 +1254,7 @@ void main() {
     expect(shown.top, greaterThanOrEqualTo(0));
     expect(shown.bottom, lessThanOrEqualTo(711));
     await tester.pumpWidget(const SizedBox());
-    await open(tester, choices: {TldrLayout.preference: layout.remove(TldrWidget.brief).encode()});
+    await open(tester, choices: {TldrLayout.preference: layout.removeSlot(TldrWidget.brief.name).encode()});
     await tester.tap(_card('text:1'));
     await settle(tester);
     expect(tester.widget<ThreadScreen>(find.byType(ThreadScreen)).thread, 1);

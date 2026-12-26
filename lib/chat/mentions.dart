@@ -90,9 +90,6 @@ class Mention {
     return checked([for (final m in mentions) m.moved(-lead)], words);
   }
 
-  /// Whether any of [mentions] means [id].
-  static bool names(Iterable<Mention> mentions, String id) => mentions.any((m) => m.id == id);
-
   @override
   bool operator ==(Object other) => other is Mention && other.start == start && other.length == length && other.id == id;
 

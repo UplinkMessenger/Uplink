@@ -159,10 +159,6 @@ void main() {
       final tx = Eip1559Tx(chainId: 143, nonce: BigInt.from(8), maxPriorityFeePerGas: BigInt.from(2000000000), maxFeePerGas: BigInt.from(102000000000), gasLimit: BigInt.from(60000), to: '0xe91003a0DB71E25B705B2f97fDD03739B4C30ee6', value: BigInt.zero, data: hexBytes(erc20Transfer(_payee, BigInt.parse('25000000000000000000'))));
       expect(hexOf(tx.signedWith(key)), _castToken);
     });
-
-    test('approve\'s call data', () {
-      expect(erc20Approve(_payee, BigInt.one), '0x095ea7b3${'0' * 24}${'35' * 20}${'0' * 63}1');
-    });
   });
 
   group('sending', () {

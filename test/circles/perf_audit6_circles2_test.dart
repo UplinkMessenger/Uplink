@@ -15,7 +15,7 @@ import 'package:ghost_messaging/agents/agent.dart' show AgentRevocation;
 import 'package:ghost_messaging/agents/agents.dart' show AgentsManager;
 import 'package:ghost_messaging/app/app_seen.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/automod/automod.dart';
+import 'package:ghost_relay/automod/automod.dart';
 import 'package:ghost_messaging/automod/automod_signed.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/circles/paid_circle.dart';
@@ -1092,7 +1092,8 @@ void _answers() {
       await since('reacts', reactor, {'t': 'react', 'id': idOf(58), 'e': '👍', 'on': false, 'at': start + 9000000});
       expect(answer().map((g) => g.word), isNot(contains('dels')), reason: 'and there is more to say');
       await quiet(f.hub);
-      expect(f.room.reactions.atOf(idOf(58), reactor.me, '👍'), start + 9000000);
+      bool held(int at) => f.room.reactions.holds(idOf(58), reactor.me, '👍', at, sealed: false);
+      expect([held(start + 9000000), held(start + 9000001)], [true, false], reason: 'the word said last is held');
       same('nothing held', answer());
     });
 

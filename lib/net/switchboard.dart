@@ -893,9 +893,9 @@ class Switchboard {
     if (whole.sealed && !whole.fs && !whole.directed && whole.from != me && _ownComeBack(whole.from, envelope.id)) return;
     // A prekey offered by one of their devices, in what only they could have sealed.
     if (whole.sealed && envelope.fs != null) fs?.heard(peer!.id, envelope.fs);
-    // Sealed the old way with none, by a route that carries them: they have a device without forward secrecy, which
-    // what goes to them must reach. Taken only from an envelope that is new and of now (A2), so a replayed one can't
-    // turn forward secrecy off.
+    // Sealed the old way with none, by a route that carries them: they have a device without forward secrecy, and
+    // whoever keeps their devices is told of it. Taken only from an envelope that is new and of now (A2), so a
+    // replayed one says nothing.
     void maybeOld() {
       // Nor from a packet under the key of its direction: only a build that does forward secrecy seals so.
       if (!whole.sealed || whole.fs || whole.directed || envelope.fs != null || (_carriers[a.carrier]?.traits.maxPacket ?? 0) <= smallRoute) return;

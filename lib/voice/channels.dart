@@ -1,4 +1,4 @@
-import '../automod/automod.dart' show AutomodRules;
+import 'package:ghost_relay/automod/automod.dart' show AutomodRules;
 import '../automod/automod_ai.dart' show AutomodAssistant;
 import '../account/standings.dart';
 import 'space_history.dart';

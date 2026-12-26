@@ -86,7 +86,7 @@ void main() {
     final channel = c.channelOf(general);
     final at = DateTime(2026, 12, 1, 10).millisecondsSinceEpoch;
     const min = 60000;
-    final q = HangoutMessage(id: 'q', from: member.id, name: 'Maya Chen', text: '@Claude what did we decide about the launch?', at: at + 2 * min, mentions: const [Mention(0, 7, claudeMentionId)]);
+    final q = HangoutMessage(id: 'q', from: member.id, name: 'Maya Chen', text: '@Claude what did we decide about the launch?', at: at + 2 * min, mentions: const [Mention(0, 7, ClaudeCircle.pluginId)]);
     final store = MemoryHangoutStore()
       ..keepMessages(channel.chatRoom, [
         HangoutMessage(id: '1', from: 'kevin', name: 'Kevin Moss', text: 'Launch moves to Thursday, the store review is slow.', at: at),

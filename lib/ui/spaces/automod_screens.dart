@@ -7,10 +7,10 @@
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
+import 'package:ghost_relay/automod/automod.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
-import '../../automod/automod.dart';
 import '../../automod/automod_ai.dart';
 import '../../ai/local_ai.dart';
 import '../../circles/circles.dart';

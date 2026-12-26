@@ -9,7 +9,6 @@ import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
 import android.os.Binder
-import android.os.Build
 import java.security.MessageDigest
 
 /**
@@ -80,14 +79,9 @@ class CodesProvider : ContentProvider() {
 
         private fun debuggable(context: Context) = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
 
-        @Suppress("DEPRECATION")
         private fun certificates(pm: PackageManager, pkg: String): List<String> = runCatching {
-            val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                val info = pm.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES).signingInfo ?: return emptyList()
-                if (info.hasMultipleSigners()) info.apkContentsSigners else info.signingCertificateHistory
-            } else {
-                pm.getPackageInfo(pkg, PackageManager.GET_SIGNATURES).signatures
-            }
+            val info = pm.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES).signingInfo ?: return emptyList()
+            val signatures = if (info.hasMultipleSigners()) info.apkContentsSigners else info.signingCertificateHistory
             signatures.orEmpty().map { sig -> MessageDigest.getInstance("SHA-256").digest(sig.toByteArray()).joinToString("") { "%02x".format(it) } }
         }.getOrDefault(emptyList())
     }

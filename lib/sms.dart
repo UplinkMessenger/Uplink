@@ -1289,9 +1289,6 @@ class Sms {
   /// The groups this phone is in, each as android Groups.view gives it.
   Future<List<Map>> groups() async => ((await _calls.invokeMethod('groups')) as List? ?? const []).cast<Map>();
 
-  /// The group a conversation is, or null.
-  Future<Map?> groupOf(int thread) async => (await _calls.invokeMethod('groupOf', {'thread': thread})) as Map?;
-
   /// A new group of this phone's making, out of people encryption is on with: its state, as JSON, not kept yet.
   Future<String> groupDraft(String id, String name, List<String> addresses) async => (await _calls.invokeMethod('groupDraft', {'id': id, 'name': name, 'addresses': addresses})) as String;
 
@@ -1300,7 +1297,6 @@ class Sms {
 
   /// Keeps a group as it now is ([state]: JSON); answers it as [groups] gives one.
   Future<Map> groupSave(String state) async => (await _calls.invokeMethod('groupSave', {'state': state})) as Map;
-  Future<void> groupForget(String id) => _calls.invokeMethod('groupForget', {'id': id});
 
   /// What is written in a group, kept in its conversation: going (its row), what became of it, come, and a line
   /// about the group itself.

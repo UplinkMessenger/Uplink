@@ -789,7 +789,6 @@ class HubCarrier implements Carrier, QuietSender {
       // copy of the room it was told by, so the times kept for another place are forgotten here.
       sharedReady = m['shared'] != false;
       _supportsReplay = m.containsKey('shared');
-      storage = m['storage'] as String?;
       final rooms = m['rooms'];
       final at = rooms is String && rooms.length <= 300 ? (rooms.isEmpty ? url : rooms) : null;
       if (at != roomsAt) {
@@ -1077,7 +1076,6 @@ class HubCarrier implements Carrier, QuietSender {
   String? roomsAt;
   bool sharedReady = true;
   bool _supportsReplay = false;
-  String? storage;
   int _tag = 0;
   int _nextTag() => _tag = (_tag % 0x7fffffff) + 1;
   final _fences = <String, _ReplayFence>{};

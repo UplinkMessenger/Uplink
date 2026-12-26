@@ -115,16 +115,6 @@ class WalletChain {
     return null;
   }
 
-  /// The chain `eip155:<id>` names, where it is one of [all].
-  static WalletChain? ofCaip(String caip) {
-    // Only the chains a connected wallet is asked for: an account it shares on Monad's testnet is not taken.
-    final m = _caip.firstMatch(caip);
-    final c = m == null ? null : of(int.parse(m.group(1)!));
-    return c != null && all.contains(c) ? c : null;
-  }
-
-  static final _caip = RegExp(r'^eip155:([1-9][0-9]{0,8})$');
-
   @override
   String toString() => name;
 }
@@ -249,9 +239,6 @@ String addressWord(String address) => '0x${address.substring(2).toLowerCase().pa
 /// The call data of an ERC-20 `transfer(to, amount)`.
 String erc20Transfer(String to, BigInt amount) => '0xa9059cbb${to.substring(2).toLowerCase().padLeft(64, '0')}${amount.toRadixString(16).padLeft(64, '0')}';
 
-/// The call data of an ERC-20 `approve(spender, amount)`.
-String erc20Approve(String spender, BigInt amount) => '0x095ea7b3${spender.substring(2).toLowerCase().padLeft(64, '0')}${amount.toRadixString(16).padLeft(64, '0')}';
-
 /// The call data of an ERC-20 `balanceOf(owner)`.
 String erc20BalanceOf(String owner) => '0x70a08231${owner.substring(2).toLowerCase().padLeft(64, '0')}';
 
@@ -287,9 +274,6 @@ String coinsAbout(BigInt units, {int places = WalletChain.places, int most = 4})
   final step = BigInt.from(10).pow(places - most);
   return coinsWords(units - units.remainder(step), places: places);
 }
-
-/// "0.05 MON".
-String coinsOf(BigInt units, WalletChain chain) => '${coinsWords(units)} ${chain.symbol}';
 
 /// Monad's addresses, written as Ethereum's are (Monad runs the same machine): "0x" and forty hex digits.
 abstract final class EthAddress {

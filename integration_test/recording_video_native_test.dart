@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:ghost_messaging/platform_info.dart';
 import 'package:ghost_messaging/voice/recorder.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_voice/recording_video.dart';
 import 'package:integration_test/integration_test.dart';
 
@@ -186,7 +187,7 @@ void main() {
     expect((counts?['maya'] as num?)?.toInt() ?? 0, greaterThan(48000 * 10));
 
     final mix = '${dir.path}/mix.pcm';
-    mixPcm([mine, hers], mix);
+    await core.mixVoices(voices: [for (final path in [mine, hers]) (path: path, gains: const [], alone: null)], header: 0, out: mix);
     final out = '${dir.path}/recording.mp4';
     final pictured = await CallRecorder.makeMp4([mix, mine, hers], out, ['Everyone', 'Matt', 'Maya'], work: dir.path, video: picture);
     expect(pictured, isTrue, reason: 'the picture went into the MP4');

@@ -41,7 +41,7 @@ class DeskTexts implements SmsCalls, CapableCalls, OwnNetworkCalls {
   /// friends and their conversations, its choices, its microphone. One about a phone conversation or number is the
   /// phone's even so ([_phones]).
   static const ownCalls = {
-    'archive', 'archivedCount', 'blockedNumbers', 'buddiesKeep', 'buddiesKept', 'callNote', 'computers', 'contact', //
+    'archive', 'archivedCount', 'blockedNumbers', 'buddiesKeep', 'buddiesKept', 'callNote', 'contact', //
     'conversation', 'conversations', 'conversationsPage', 'deleteMessage', 'deleteThread', 'deleteThreads', 'deskList',
     'draft', 'friendSet', 'groups', 'identityExport', 'identityImport', 'identityForget', 'markRead', 'messages',
     'netHistory', 'netHistoryKeep', 'netIdentity', 'netPeers', 'netReadKeep', 'netReadMarks', 'netSign',

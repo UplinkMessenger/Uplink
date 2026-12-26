@@ -45,7 +45,7 @@ part 'recovery.dart';
 ///   then the install takes it on and starts again; elsewhere it is the key the install already has, so nobody who
 ///   knows it has to add it again. Either way the identity and the words go in a backup sealed with the password and
 ///   with the words, kept on the relay (services/relay/lib/accounts.dart), and the device is listed under the account.
-/// - **Signing in** ([findByName], [textCode], [signInWithPassword]; or [signInWithWords]) opens the backup, then
+/// - **Signing in** ([textCode], [signInWithPassword]; or [signInWithWords]) opens the backup, then
 ///   [finish] makes its identity this install's, puts its profile, friends and circles in place, and starts the app
 ///   again from nothing, so nothing goes on as the fresh install it was.
 /// - **On this device**: the address and this device's number in the preferences, the password's sealed copy there
@@ -380,13 +380,6 @@ class Account extends ChangeNotifier {
   }
 
   // --- signing in --------------------------------------------------------------------------------------------------
-
-  /// Whether [username] has an account, and whether its number has to be sent a code first.
-  Future<({bool phone})> findByName(String username) async {
-    final m = await relay.ask({'dir': 'acct-find', 'name': tidyHandle(username)});
-    if (m['none'] == true) throw AccountNotFound();
-    return (phone: m['phone'] == true);
-  }
 
   /// Texts a code to the number verified on [username]'s account; [number] has to be that number.
   Future<void> textCode(String username, String number) async {

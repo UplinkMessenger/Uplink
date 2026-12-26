@@ -6,7 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/automod/automod.dart';
+import 'package:ghost_relay/automod/automod.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/circles/claude.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
@@ -150,8 +150,6 @@ Uint8List kemKey() => core.kemPublic(core.randomBytes(64));
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  CircleKeys.enabled = true;
-  CircleKeys.makes = true;
   setUp(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (_) async => null));
 
   group('the keys', () {
@@ -292,7 +290,7 @@ void main() {
       expect(mayaKeys.take(c, maya.id, {'t': 'kb', 'h': real['h'], 'x': [box]}), isFalse);
       expect(mayaKeys.current(c.seed), isNull);
       // The real key, handed on by anyone who holds it: taken.
-      final handed = mine.keys!.handOn(c, mayaInbox)!;
+      final handed = mine.keys!.handOnSince(c, mayaInbox, 0).last;
       expect(mayaKeys.take(c, maya.id, handed), isTrue);
       expect(mayaKeys.current(c.seed)!.epoch, h.epoch);
     });
@@ -629,7 +627,6 @@ void main() {
     });
 
     test('only talk since the newest key was made counts, and it is kept across a start', () async {
-      expect(CircleKeys.renews, isTrue, reason: 'on as it ships');
       var now = DateTime.now().millisecondsSinceEpoch;
       final store = MemoryFsStore();
       final k = CircleKeys(secrets: store)..clock = () => now;
@@ -829,22 +826,11 @@ void main() {
       expect(hisSpace.messages.map((m) => (m.text, m.from)), [('said under the first key', owner.id), ('said under the second', owner.id), ('and Maya\'s', maya.id)]);
     });
 
-    // GMFB-26, step 1 of "Switching it on" (docs/security/forward-secrecy.md): every device takes part, none makes a key yet.
-    test('a device that doesn\'t make keys changes nothing at a ban, and still takes and reads a key a device that does made', () async {
+    test('a member takes a new key and reads under it, and what she says goes under it too', () async {
       final ownerSpace = await space(mine, owner, 'Owner'), hersSpace = await space(hers, maya, 'Maya');
-      CircleKeys.makes = false;
-      addTearDown(() => CircleKeys.makes = true);
-      expect(await mine.rotateKey(mine.bySeed(c.seed)!), isFalse, reason: 'not made by this build');
-      expect(await mine.removeMember(mine.bySeed(c.seed)!, sam.id), isTrue);
-      await _until(() => his.bySeed(c.seed) == null);
-      await _settle();
-      expect([mine.keys!.current(c.seed), hers.keys!.current(c.seed)], [isNull, isNull], reason: 'no new key at the ban');
-      expect(ownerSpace.send('sealed as before'), isTrue);
-      await _until(() => hersSpace.messages.any((m) => m.text == 'sealed as before'));
-      // A device of a later build, which makes keys, changes it: this one, which doesn't, takes it and reads under it.
-      CircleKeys.makes = true;
+      expect(ownerSpace.send('sealed with the seed\'s key'), isTrue);
+      await _until(() => hersSpace.messages.any((m) => m.text == 'sealed with the seed\'s key'));
       expect(await mine.rotateKey(mine.bySeed(c.seed)!), isTrue);
-      CircleKeys.makes = false;
       await _until(() => hers.keys!.current(c.seed) != null);
       expect(hers.keys!.current(c.seed)!.epoch, 1);
       expect(ownerSpace.send('under the new key'), isTrue);
@@ -926,7 +912,7 @@ void main() {
       final heardMid = ear.heard[channel.chatRoom]?.length ?? 0;
       // The key comes: what waited goes, and what was kept is read.
       final inbox = CircleKeys.inboxOf(c.seed, maya.id, await laterKeys.inboxSaid(c.seed, KeysSigner(maya)))!;
-      expect(laterKeys.take(hers.bySeed(c.seed)!, maya.id, mine.keys!.handOn(mine.bySeed(c.seed)!, inbox)!), isTrue);
+      expect(laterKeys.take(hers.bySeed(c.seed)!, maya.id, mine.keys!.handOnSince(mine.bySeed(c.seed)!, inbox, 0).last), isTrue);
       await _until(() => later.messages.any((m) => m.text == 'said before the key came'));
       expect(later.messages.map((m) => m.text), contains('said before the key came'));
       await _settle();
@@ -953,9 +939,7 @@ void main() {
     });
 
     // B6: "Renew this circle's key", pressed by the owner or an admin, whatever the schedule says.
-    test('the owner renews the key with a press, schedule off: Maya takes it, reads under it, and may not press herself', () async {
-      CircleKeys.renews = false;
-      addTearDown(() => CircleKeys.renews = true);
+    test('the owner renews the key with a press: Maya takes it, reads under it, and may not press herself', () async {
       final ownerSpace = await space(mine, owner, 'Owner'), hersSpace = await space(hers, maya, 'Maya');
       expect(ownerSpace.send('before'), isTrue);
       await _until(() => hersSpace.messages.any((m) => m.text == 'before'));
@@ -974,17 +958,10 @@ void main() {
       expect(ownerSpace.send('after the press'), isTrue);
       await _until(() => hersSpace.messages.any((m) => m.text == 'after the press'));
       expect(hersSpace.messages.map((m) => m.text), containsAll(['before', 'after the press']));
-      // A build that makes no keys can't.
-      CircleKeys.makes = false;
-      addTearDown(() => CircleKeys.makes = true);
-      expect(mine.mayRenewKey(mine.bySeed(c.seed)!), isFalse);
     });
 
     // B5: a new key on a schedule.
     group('a new key each week', () {
-      // On as it ships; each test that turns it off puts it back.
-      setUp(() => CircleKeys.renews = true);
-      tearDown(() => CircleKeys.renews = true);
       const day = Duration(days: 1);
 
       test('with talk under the newest key, the owner makes a new one once it is a week old; without talk, none', () async {
@@ -1038,25 +1015,6 @@ void main() {
         away.join(_copy(mine.bySeed(c.seed)!));
         await _until(() => away.keys!.current(c.seed)?.epoch == 1);
         expect(away.keys!.current(c.seed)!.epoch, 1);
-      });
-
-      test('switched off (as it shipped until 2026-12-06), or for a key that can\'t be made, nothing is made however long it has been', () async {
-        var now = DateTime.now().millisecondsSinceEpoch;
-        mine.keys!.clock = () => now;
-        final ownerSpace = await space(mine, owner, 'Owner');
-        expect(ownerSpace.send('talk'), isTrue);
-        now += (day * 60).inMilliseconds;
-        CircleKeys.renews = false;
-        expect(mine.lookRenewKeys(), 0);
-        expect(mine.keys!.renewDue(c.seed, devices: 2), isFalse);
-        CircleKeys.renews = true;
-        CircleKeys.makes = false;
-        try {
-          expect(mine.keys!.renewDue(c.seed, devices: 2), isFalse);
-        } finally {
-          CircleKeys.makes = true;
-        }
-        expect(mine.keys!.renewDue(c.seed, devices: 2), isTrue);
       });
 
       test('two admins due at once: both make one, and it settles past both, as any two do', () async {
@@ -1389,7 +1347,7 @@ void main() {
       await again.open();
       closing.add(again.close);
       final inbox = CircleKeys.inboxOf(c.seed, maya.id, await laterKeys.inboxSaid(c.seed, KeysSigner(maya)))!;
-      laterKeys.take(mine.bySeed(c.seed)!, maya.id, mine.keys!.handOn(mine.bySeed(c.seed)!, inbox)!);
+      laterKeys.take(mine.bySeed(c.seed)!, maya.id, mine.keys!.handOnSince(mine.bySeed(c.seed)!, inbox, 0).last);
       await _until(() => ownerSpace.messages.any((m) => m.text == 'waiting 104'));
       final got = [for (final m in ownerSpace.messages) if (m.text.startsWith('waiting ')) m.text];
       expect(got.length, lessThanOrEqualTo(CircleRoom.mostWaiting + 1), reason: 'at most a hundred kept (a sync may be among them)');
@@ -1438,7 +1396,7 @@ void main() {
       expect(his.bySeed(c.seed), isNotNull);
     });
 
-    // GMFB-26, step 2 of "Switching it on": the gaps for chat and calls.
+    // GMFB-26, step 2 of "How it came on": the gaps for chat and calls.
 
     test('a new key is named in the manifest: a brand-new device that hears no header still waits for it, not the seed', () async {
       expect(await mine.removeMember(mine.bySeed(c.seed)!, sam.id), isTrue);
@@ -1791,7 +1749,7 @@ void main() {
       await _settle();
       expect(ear.heard[channel.room] ?? const <Uint8List>[], isEmpty, reason: 'nothing said under an older key or the seed');
       final inbox = CircleKeys.inboxOf(c.seed, maya.id, await laterKeys.inboxSaid(c.seed, KeysSigner(maya)))!;
-      expect(laterKeys.take(hers.bySeed(c.seed)!, maya.id, mine.keys!.handOn(mine.bySeed(c.seed)!, inbox)!), isTrue);
+      expect(laterKeys.take(hers.bySeed(c.seed)!, maya.id, mine.keys!.handOnSince(mine.bySeed(c.seed)!, inbox, 0).last), isTrue);
       await _until(() => (ear.heard[channel.room] ?? const <Uint8List>[]).isNotEmpty);
       final said = [
         for (final b in ear.heard[channel.room] ?? const <Uint8List>[])
@@ -1833,16 +1791,12 @@ void main() {
     await circles.clear();
   });
 
-  group('with circle keys switched off', () {
-    setUp(() => CircleKeys.enabled = false);
-    tearDown(() => CircleKeys.enabled = true);
-
-    test('what a build with them on left waiting in a space goes, under the seed\'s key', () async {
+  group('on a device with no circle keys (its secret store can\'t be read)', () {
+    test('what was left waiting for a key in a space goes, under the seed\'s key', () async {
       final hub = _Hub();
       final owner = NetKeys.generate(), maya = NetKeys.generate();
-      final mine = Circles.forTest(signer: KeysSigner(owner), route: _Route(hub, owner.id));
+      final mine = Circles.forTest(signer: KeysSigner(owner), route: _Route(hub, owner.id))..keys = null;
       addTearDown(mine.clear);
-      expect(mine.keys, isNull);
       final c = (await mine.make(name: 'Book club'))!;
       final text = c.spaces.firstWhere((s) => s.kind == SpaceKind.text);
       final channel = c.channelOf(text);
@@ -1864,8 +1818,8 @@ void main() {
     test('an inbox or a banned notice heard in a circle\'s room does nothing', () async {
       final hub = _Hub();
       final owner = NetKeys.generate(), sam = NetKeys.generate();
-      final mine = Circles.forTest(signer: KeysSigner(owner), route: _Route(hub, owner.id));
-      final his = Circles.forTest(signer: KeysSigner(sam), route: _Route(hub, sam.id));
+      final mine = Circles.forTest(signer: KeysSigner(owner), route: _Route(hub, owner.id))..keys = null;
+      final his = Circles.forTest(signer: KeysSigner(sam), route: _Route(hub, sam.id))..keys = null;
       addTearDown(mine.clear);
       addTearDown(his.clear);
       final c = (await mine.make(name: 'Book club'))!;

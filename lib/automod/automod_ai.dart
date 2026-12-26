@@ -11,11 +11,11 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:ghost_relay/automod/automod.dart';
 
 import '../ai/qwen.dart';
 import '../ai/local_ai.dart';
 import '../voice/hangout.dart';
-import 'automod.dart';
 
 /// What the model makes of a held message.
 enum AutomodAiCall {

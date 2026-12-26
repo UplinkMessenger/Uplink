@@ -168,8 +168,6 @@ class SpaceCall {
     this.chatBuilder,
     this.extras = const [],
     this.chatBelow = false,
-    this.chatShown = true,
-    this.onChatBelow,
     this.listening,
     this.hands = 0,
     this.rung,
@@ -231,7 +229,7 @@ class SpaceCall {
   static int reads = 0;
 
   /// The call [Voice] is in, as it stands now; null when there is none. [minimize] puts the page away.
-  static SpaceCall? live({VoidCallback? minimize, bool chatBelow = false, bool chatShown = true, VoidCallback? onChatBelow}) {
+  static SpaceCall? live({VoidCallback? minimize, bool chatBelow = false}) {
     final v = Voice.instance;
     final s = v.session;
     if (s == null) return null;
@@ -290,8 +288,6 @@ class SpaceCall {
       // ([wait]). And what no call says: its plugins, and the name of a friend who said none here (Voice.nameOf).
       changes: Listenable.merge([v.people, s, ?room?.shape, ?media?.remote, ?media?.localVideo, ?media?.localScreen, ?media?.links, ?media?.micLive, CallRecorder.instance, SpotifyMusic.instance.shown, VideoShapes.changes, CallPin.who, CallPlugins.changes, Buddies.instance, FriendCalls.instance.rung]),
       chatBelow: chatBelow,
-      chatShown: chatShown,
-      onChatBelow: onChatBelow,
       listening: stage?.listening,
       // Hands are raised to whoever can bring people up to speak.
       hands: stage != null && room!.canManage ? stage.hands : 0,
@@ -418,21 +414,11 @@ class SpaceCall {
   /// out its own Chat button and its chat panel.
   final bool chatBelow;
 
-  /// Under the call ([chatBelow]): whether that chat is shown now, and what puts it away and brings it back. The
-  /// call's own Chat button does that there, in place of opening a panel of its own. Null: nothing to put away, and
-  /// no button.
-  final bool chatShown;
-  final VoidCallback? onChatBelow;
-
   /// While the space is a stage (GMFB-29): how many in the call listen, shown to everyone under the space's name
   /// ([stageLine]); null where it is not a stage. [hands]: how many hands are raised, known here only to whoever
   /// manages the stage (0 for everyone else).
   final int? listening;
   final int hands;
-
-  /// Whether the call draws its Chat button: always on its own page, and under the split where the chat there can be
-  /// put away.
-  bool get hasChatButton => !chatBelow || onChatBelow != null;
 
   /// The level at which someone counts as talking (RippleAvatar.talking).
   static const talking = RippleAvatar.talking;
@@ -549,7 +535,7 @@ abstract final class SpaceWords {
   static String mute(SpaceCall c) => c.muted ? 'Unmute' : 'Mute';
   static String video(SpaceCall c) => c.video ? 'Stop video' : 'Video';
   static String deafen(SpaceCall c) => c.deafened ? 'Undeafen' : 'Deafen';
-  static const leave = 'Leave', chat = 'Chat', invite = 'Invite', settings = 'Settings', devices = 'Devices', flip = 'Flip camera';
+  static const leave = 'Leave', chat = 'Chat', invite = 'Invite', settings = 'Settings', devices = 'Devices';
 
   /// The mark on someone who isn't heard, and its words (GMFB-49), so anyone can tell which mute it is: a lock where a
   /// moderator muted them for everyone, a crossed speaker where only this device stopped hearing them, the crossed
@@ -557,17 +543,12 @@ abstract final class SpaceWords {
   static LucideIcon mutedIcon(SpacePerson p) => p.mutedForAll ? Lucide.lock : (p.mutedForMe ? LucideMore.volumeX : LucideMore.micOff);
   static String mutedWords(SpacePerson p) => p.mutedForAll ? 'muted for everyone' : (p.mutedForMe ? 'muted for you' : 'muted');
   static LucideIcon videoIcon(SpaceCall c) => c.video ? Lucide.video : LucideMore.videoOff;
-  static const LucideIcon flipIcon = Lucide.refreshCw;
   static LucideIcon deafenIcon(SpaceCall c) => c.deafened ? LucideMore.headphoneOff : LucideMore.headphones;
 }
 
 /// A space's call as a page: built again from the call as it changes, and closed when the call ends.
 class SpaceCallPage extends StatefulWidget implements UsagePage {
-  const SpaceCallPage({super.key, this.inline = false, this.chatBelow = false, this.chatShown = true, this.onChatBelow});
-
-  /// With [chatBelow]: whether the chat under the call is shown, and what shows and hides it ([SpaceCall.onChatBelow]).
-  final bool chatShown;
-  final VoidCallback? onChatBelow;
+  const SpaceCallPage({super.key, this.inline = false, this.chatBelow = false});
 
   /// Drawn as the top of a computer's pane with the space's chat under it (SpaceSplit): no Chat button or chat panel
   /// of its own, and nothing to put away to (the pane is the space's own page). Always [inline] too.
@@ -681,14 +662,14 @@ class _SpaceCallPageState extends State<SpaceCallPage> {
   /// The page, which is the call's: nothing floats over it while it is on the screen (GMFB-64).
   Widget _build(BuildContext context) {
     final minimize = widget.chatBelow ? null : _close;
-    final call = SpaceCall.live(minimize: minimize, chatBelow: widget.chatBelow, chatShown: widget.chatShown, onChatBelow: widget.onChatBelow);
+    final call = SpaceCall.live(minimize: minimize, chatBelow: widget.chatBelow);
     if (call == null) return const SizedBox.shrink();
     return ListenableBuilder(
       listenable: call.changes,
       builder: (context, _) {
         final current = Voice.instance.session;
         final studio = current != null && ((CallRecorder.supported && CallPlugins.recordingEnabled(current.channel)) || current.recording != null || CallRecorder.instance.finishing);
-        final now = SpaceCall.live(minimize: minimize, chatBelow: widget.chatBelow || studio, chatShown: widget.chatShown, onChatBelow: widget.onChatBelow) ?? call;
+        final now = SpaceCall.live(minimize: minimize, chatBelow: widget.chatBelow || studio) ?? call;
         // What the plugins put over the call (Slots.callBanner): a line everyone must see.
         final session = Voice.instance.session;
         // Someone else's shared screen, large over the call until put away (GMFB-27); or whoever this device pinned

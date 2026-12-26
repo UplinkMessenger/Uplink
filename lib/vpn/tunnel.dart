@@ -1,5 +1,5 @@
-/// The device's own WireGuard tunnel, as the app's Dart sees it. Each platform brings it up in its own way: Android's `VpnService` with WireGuard's
-/// GoBackend, the Mac's and iPhone's Packet Tunnel extension with WireGuardKit. They all speak one channel:
+/// The device's own WireGuard tunnel, as the app's Dart sees it: the core's, or an iPhone's Packet Tunnel extension with
+/// WireGuardKit, which is spoken to over a channel:
 ///
 /// - MethodChannel `ghost/vpn`: `prepare` → bool (the system's "allow a VPN" asked, where it needs asking), `up`
 ///   `{config, name}` (a wg-quick config, [wgQuickConfig]), `down`, `state` → `off`|`connecting`|`on`|`error`, `stats`
@@ -41,7 +41,7 @@ enum VpnTunnelState {
       };
 }
 
-/// The device's tunnel: the platform's ([ChannelVpnTunnel]), or a test's ([FakeVpnTunnel]).
+/// The device's tunnel: the core's ([CoreVpnTunnel]), the platform's ([ChannelVpnTunnel]), or a test's.
 abstract class VpnTunnel {
   /// Whether this kind of device has a tunnel in Uplink yet: wherever the build carries the core's, and the iPhone
   /// (whose channel says "coming soon" until it is signed for one).
@@ -184,60 +184,6 @@ class CoreVpnTunnel implements VpnTunnel {
     3 => VpnTunnelState.error,
     _ => VpnTunnelState.off,
   };
-}
-
-/// A tunnel that only says what it was told, for the tests: [allow] answers [prepare], [failUp] makes [up] throw, and
-/// [say] stands for the platform saying a state of its own (a network lost).
-class FakeVpnTunnel implements VpnTunnel {
-  FakeVpnTunnel({this.allow = true});
-
-  bool allow;
-  Object? failUp;
-
-  /// Thrown by [prepare] where set (a platform's error, such as a build with no tunnel).
-  Object? failPrepare;
-  VpnTunnelState current = VpnTunnelState.off;
-  ({int rx, int tx}) counted = (rx: 0, tx: 0);
-
-  /// Each config brought up, in order, and how many times it was brought down.
-  final List<({String config, String name})> ups = [];
-  int downs = 0, prepares = 0;
-
-  final _states = StreamController<VpnTunnelState>.broadcast(sync: true);
-
-  void say(VpnTunnelState s) {
-    current = s;
-    _states.add(s);
-  }
-
-  @override
-  Future<bool> prepare() async {
-    prepares++;
-    if (failPrepare != null) throw failPrepare!;
-    return allow;
-  }
-
-  @override
-  Future<void> up(String config, {required String name}) async {
-    if (failUp != null) throw failUp!;
-    ups.add((config: config, name: name));
-    say(VpnTunnelState.on);
-  }
-
-  @override
-  Future<void> down() async {
-    downs++;
-    say(VpnTunnelState.off);
-  }
-
-  @override
-  Future<VpnTunnelState> state() async => current;
-
-  @override
-  Future<({int rx, int tx})?> stats() async => counted;
-
-  @override
-  Stream<VpnTunnelState> get states => _states.stream;
 }
 
 /// A wg-quick config for one peer: this device's [privateKey] at [address], everything ([allowed]) through the node

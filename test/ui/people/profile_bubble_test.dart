@@ -12,7 +12,6 @@ import 'package:ghost_messaging/ui/common/common.dart' show Avatar;
 import 'package:ghost_messaging/ui/calls/call_sign.dart';
 import 'package:ghost_messaging/ui/people/your_callsign.dart';
 import 'package:ghost_messaging/ui/shell/nav_style.dart';
-import 'package:ghost_messaging/ui/look/pack_gift.dart' show packGiftSeenKey;
 import 'package:ghost_messaging/ui/people/profile.dart';
 import 'package:ghost_messaging/ui/people/profile_card.dart' show ProfileFace;
 import 'package:ghost_messaging/ui/shell/shell.dart';
@@ -314,8 +313,6 @@ void main() {
   });
 
   testWidgets('the badge beside your name is chosen from a list hung from it, and the card stays open', (tester) async {
-    // An alpha tester, already told of the Alpha pack (lib/ui/look/pack_gift.dart), so its gift doesn't open over the card.
-    state.setFlag(packGiftSeenKey(CosmeticPack.alpha), true);
     await frame(tester, more: {'me_special': 'founder,alpha'});
     await tester.tap(_key('rail-profile'));
     await settle(tester);

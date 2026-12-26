@@ -18,7 +18,6 @@ import '../common/boned.dart';
 import '../../art/app_icon.dart';
 import '../../circles/claude.dart' show ClaudeError, ClaudeHost;
 import '../../claude/assistant.dart';
-import '../../claude/claude_dm.dart';
 import 'assistant_tasks.dart';
 import 'local_picker.dart';
 import '../../claude/claude_network.dart';
@@ -281,16 +280,6 @@ class _ClaudeSettingsPaneState extends State<ClaudeSettingsPane> {
     ]);
   }
 }
-
-/// The task's state in a word, for a screen reader and the list.
-String claudeStatusWords(ClaudeTaskStatus s) => switch (s) {
-      ClaudeTaskStatus.waiting => 'Waiting for a computer'.t,
-      ClaudeTaskStatus.running => 'Working'.t,
-      ClaudeTaskStatus.asking => 'Waiting for your answer'.t,
-      ClaudeTaskStatus.done => 'Done'.t,
-      ClaudeTaskStatus.failed => 'Failed'.t,
-      ClaudeTaskStatus.stopped => 'Stopped'.t,
-    };
 
 /// The page the computer's Anthropic API key is given on. Anthropic is asked whether the key is good before it is
 /// kept, in this computer's keychain.

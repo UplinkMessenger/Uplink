@@ -286,7 +286,7 @@ Matt, 2026-11-22: "i'd like everyone to be able to host a relay from their clien
 (`lib/relay_host/`; the relay's options in `services/relay/lib/hub.dart` and `federation.dart`, each inert unless set, so
 satellite.im's relay, whose `bin/relay.dart` sets none, says and does what it did), off by default, on the Mac, Windows,
 Linux and Android. An iPhone and a browser have none (`lib/relay_host/relay_host.dart` chooses the half; a browser's
-build never names the relay package, which the guard test holds it to). Settings › Routes › Host a relay on this device
+build never names the relay package, which the guard test holds it to). Settings › Host Relay
 runs the same hub satellite.im runs, in the app:
 
 - **A key and a folder of its own**: `relay/` under the folder this copy of the app keeps everything in (beside a
@@ -320,21 +320,20 @@ runs the same hub satellite.im runs, in the app:
   people's records say `ghost-relay://<its name>?via=…`, and others reach them through the public relay (`[6]`). The
   public relay says whether it may stay (`"stay": true`), and Settings shows how the link stands, as it answered. Its
   hello says it talks to other relays (`fed`) only while it stays. satellite.im has federation off and answers "not a relay
-  that talks to others"; until it takes the link, the people on a hosted relay reach only each other, so neither "Use
-  it for this app" nor a joiner's "Use this relay" is offered.
+  that talks to others"; until it takes the link, the people on a hosted relay reach only each other, so a joiner's
+  "Use this relay" is not offered.
 - **Up while the app runs:** on a computer while it is open; on Android stopped a minute after the app is paused or
-  hidden (not merely inactive: split screen, the shade), and started again as it comes back. On a phone it is never
-  offered for the app itself, and a closed Android app can't check a hosted relay for messages (its check needs ws or
-  wss and sends no pass phrase). Stopping closes every connection: the apps on it see their relay unreachable and dial
-  again by themselves, and what it kept in memory goes. Switched off, it first moves this app back to the relay it used
-  before. Signing out stops it, switches it off and forgets its pass phrase; its folder stays. The routes don't wait for
-  it to start.
-- **What the host sees:** which installs connect and when, and who sends to whom; never what. Said before it is switched
-  on, and to whoever joins (its hello says `"hosted": true`); a joiner at a network address is told what the network
-  sees too.
-- **This app on it:** "Use it for this app" is GMFB-25's relay switch, with its home-record move. The account's other
-  devices stay on their relay until moved; friends are told, and reach it through the public relay. Until a friend's
-  app has heard, what they send waits on their relay (about 200 messages, up to three days, lost if it restarts).
+  hidden (not merely inactive: split screen, the shade), and started again as it comes back. A closed Android app
+  can't check a hosted relay for messages (its check needs ws or wss and sends no pass phrase). Stopping closes every
+  connection: the apps on it see their relay unreachable and dial again by themselves, and what it kept in memory goes.
+  Switched off, it first moves this app back to the relay it used before. Signing out stops it, switches it off and
+  forgets its pass phrase; its folder stays. The routes don't wait for it to start.
+- **What the host sees:** which installs connect and when, and who sends to whom; never what. Said to whoever joins (its
+  hello says `"hosted": true`); a joiner at a network address is told what the network sees too.
+- **This app on it:** `RelayHosting.useHere` is GMFB-25's relay switch, with its home-record move; no screen offers it.
+  The account's other devices stay on their relay until moved; friends are told, and reach it through the public relay.
+  Until a friend's app has heard, what they send waits on their relay (about 200 messages, up to three days, lost if it
+  restarts).
 
 Not yet: satellite.im taking the link (`GHOST_FED` and `GHOST_FED_STANDING` there, after the v2 sign-in); Direct switched on
 in a build; a relay on an iPhone; the pass phrase put in Unicode's one form (NFC) before it is proved (trimmed only).

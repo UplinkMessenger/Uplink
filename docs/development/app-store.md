@@ -50,7 +50,6 @@ Each with the guideline it would fail. The Settings sections and built-in plugin
 | Local agent gateway | Settings › Agents, lib/api/server.dart | This build disables the local HTTP server used by delegated agents. |
 | Resource packs | lib/packs/resource_pack.dart | Drawn from a game's own pictures: someone else's work (5.2.1). The looks are drawn in plain stone. |
 | curl sync | lib/inbox/curl_sync.dart | Fetches and shares other apps' sign-ins. |
-| The Alpha pack's gift sheet ("Thanks for testing Uplink early") | lib/ui/look/pack_gift.dart | Reads as a test version (2.2). The pack is worn all the same. |
 | Linked accounts that are "Coming soon", or that the relay can't sign in to yet; the Address (0x…) row; the texts' Encryption key | lib/ui/people/me.dart, lib/ui/account/account_screens.dart | Placeholders and features that don't work (2.1); an 0x address reads as a crypto wallet's (3.1.5). |
 | The iPhone as a computer paired with an Android phone | lib/main.dart | Needs an Android phone (2.3.10); the iPhone is always a device of its own. |
 | Signing in by scanning a code with a phone (the sign-in screen's Phone tab) | lib/ui/account/account_screens.dart | Only Uplink on an Android phone scans the code (2.3.10), and the screen said so. Username and password, or the recovery words, sign in. |

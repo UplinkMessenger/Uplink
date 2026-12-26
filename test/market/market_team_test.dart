@@ -1,12 +1,12 @@
 // Marketplace approvals signed by a team wallet (lib/market/team_uplink.dart), with the list of reviewers read from the
-// chain. It also checks that lib/market/team_protocol.dart is the same as the relay's copy.
+// chain.
 
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/market/market_models.dart';
-import 'package:ghost_messaging/market/team_protocol.dart';
+import 'package:ghost_relay/market_team_protocol.dart';
 import 'package:ghost_messaging/market/team_uplink.dart';
 import 'package:ghost_messaging/plugins/pack/pack.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
@@ -21,9 +21,7 @@ void main() {
   final address = wallet.address.toLowerCase();
   String roster(int chain) => '0x${[chain, 64, 1].map((n) => n.toRadixString(16).padLeft(64, '0')).join()}${address.substring(2).padLeft(64, '0')}';
 
-  test('registry wire format matches relay and fails closed on another chain or malformed result', () async {
-    final relay = File('services/relay/lib/market_team_protocol.dart');
-    if (relay.existsSync()) expect(relay.readAsStringSync(), File('lib/market/team_protocol.dart').readAsStringSync());
+  test('the registry\'s roster is read, and fails closed on another chain or malformed result', () async {
     expect(TeamProtocol.decode(roster(10143)), [address]);
     for (final answer in ['0x', roster(143), '${roster(10143)}00', roster(10143).substring(0, 209)]) {
       expect(() => TeamProtocol.decode(answer), throwsFormatException);

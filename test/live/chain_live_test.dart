@@ -42,6 +42,7 @@ import 'package:ghost_messaging/wallet/rpc.dart';
 import 'package:ghost_messaging/wallet/wallet.dart' show WalletError;
 import 'package:uplink_core/uplink_core.dart' as core;
 
+import '../support/vpn_harness.dart';
 import 'live_kit.dart';
 
 // --- what the deployment record says (test/fixtures/contracts/monad-testnet.json) ----------------------------------------

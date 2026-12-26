@@ -73,8 +73,6 @@ class DashboardFilter {
     return items;
   }
 
-  List<DashboardMessage> messages(Iterable<TldrCard> cards) => timeline(cards.toList());
-
   static List<DashboardMessage> _ordered(Iterable<TldrCard> cards) => [
     for (final c in cards)
       for (final e in c.messages) (card: c, event: e),

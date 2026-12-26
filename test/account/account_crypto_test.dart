@@ -134,7 +134,7 @@ void main() {
         PasswordKey.leastMemoryKiB = AccountCrypto.argonMemoryKiB;
         PasswordKey.leastPasses = AccountCrypto.argonPasses;
       });
-      final blob = await AccountCrypto.sealWithPassword(backup, 'correct horse battery', address, memoryKiB: 8 * 1024, passes: 1);
+      final blob = AccountCrypto.sealWithPasswordKey(backup, await PasswordKey.make('correct horse battery', memoryKiB: 8 * 1024, passes: 1), address);
       final m = jsonDecode(blob) as Map;
       expect(m['k'], 'argon2id');
       expect(blob.contains('maya'), isFalse);

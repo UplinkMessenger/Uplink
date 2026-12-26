@@ -160,10 +160,6 @@ class AppState extends ChangeNotifier implements VoiceChoices {
 
   void setTextPercent(int percent) => set('text_scale', '${textStep(percent)}');
 
-  /// What a message's words are multiplied by over the rest: nothing now, since [textPercent] sizes every word in the
-  /// app, a message's among them, and a message multiplied here too would grow twice.
-  double get textScale => 1.0;
-
   /// The face everything is drawn in: 'default', each look's own, or 'readable', Atkinson Hyperlegible Next, for
   /// anyone who finds letters hard to tell apart (GMFB-41; lib/appearance/looks.dart stamps it).
   String get font => choice('font', 'default');

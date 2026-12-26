@@ -15,7 +15,7 @@
 library;
 
 import '../account/standings.dart';
-import '../automod/automod.dart';
+import 'package:ghost_relay/automod/automod.dart';
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:convert';
@@ -192,7 +192,7 @@ class Circles extends ChangeNotifier {
       ..signerOverride = signer
       .._nameOverride = name
       .._route = route;
-    if (CircleKeys.enabled) c._wireKeys(keys ?? CircleKeys.fresh());
+    c._wireKeys(keys ?? CircleKeys.fresh());
     if (app != null) {
       c._app = app;
       c._load(app);
@@ -278,7 +278,7 @@ class Circles extends ChangeNotifier {
   Timer? _renewLook;
   static const renewLookEvery = Duration(hours: 6);
 
-  /// Looks every [renewKeysLookEvery] whether a circle this device may change is due a new key (CircleKeys.renews).
+  /// Looks every [renewKeysLookEvery] whether a circle this device may change is due a new key (CircleKeys.renewDue).
   Timer? _renewKeysLook;
   Timer? _renewRelaysLook;
   static const renewKeysLookEvery = Duration(minutes: 30);
@@ -292,12 +292,12 @@ class Circles extends ChangeNotifier {
   final Set<String> _renewing = {};
 
   /// Gives each circle this device may change (its owner or an admin, its room open) a new key where one is due
-  /// (CircleKeys.renewDue: [CircleKeys.renews] on, something said under the newest since it was made, and it is a week
-  /// old, or more in a large circle). The owner and admins here take turns ([renewTurn]); the boxes are made on an
+  /// (CircleKeys.renewDue: something said under the newest since it was made, and it is a week old, or more in a large
+  /// circle). The owner and admins here take turns ([renewTurn]); the boxes are made on an
   /// isolate of their own (CircleKeys.rotate), not the screens'. Answers how many were begun.
   int lookRenewKeys() {
     final k = keys, s = signer;
-    if (k == null || s == null || !CircleKeys.renews) return 0;
+    if (k == null || s == null) return 0;
     var begun = 0;
     for (final c in [...all]) {
       final room = _rooms[c.seed];
@@ -315,12 +315,12 @@ class Circles extends ChangeNotifier {
     return begun;
   }
 
-  /// Whether this device may give [c] a new key now, pressed ("Renew this circle's key", B6): it makes circle keys
-  /// (CircleKeys.makes), holds the circle's keys and an identity, and is the circle's owner or an admin. Not tied to
-  /// [CircleKeys.renews], which is only the schedule: a press always makes one.
+  /// Whether this device may give [c] a new key now, pressed ("Renew this circle's key", B6): it holds the circle's keys
+  /// and an identity, and is the circle's owner or an admin. Not tied to the schedule ([lookRenewKeys]): a press always
+  /// makes one.
   bool mayRenewKey(Circle c) {
     final s = signer;
-    return keys != null && s != null && CircleKeys.makes && (bySeed(c.seed) ?? c).manifest.canSign(s.id);
+    return keys != null && s != null && (bySeed(c.seed) ?? c).manifest.canSign(s.id);
   }
 
   /// Whether a new key is being made for [c] just now, on the schedule or pressed.
@@ -366,17 +366,14 @@ class Circles extends ChangeNotifier {
     // Who paid for a paid circle, as the chain answers: the screens drawn again (a card to pay, or not).
     PaidAccess.instance.addListener(notifyListeners);
     try {
-      // Off as a whole where CircleKeys.enabled is: circles are then sealed with their seeds' keys, as before.
-      if (CircleKeys.enabled) {
-        final k = CircleKeys(secrets: _CircleSecrets(), device: HubCarrier.device);
-        await k.load();
-        CircleKeys.app = _wireKeys(k);
-        // Made anew before any room is joined where it is due, so the new one is what each room is told as it opens.
-        k.renewInbox();
-        _renewLook ??= Timer.periodic(renewLookEvery, (_) => keys?.renewInbox());
-        // A circle's key made anew on a schedule, where this device is its owner or an admin (CircleKeys.renews).
-        _renewKeysLook ??= Timer.periodic(renewKeysLookEvery, (_) => lookRenewKeys());
-      }
+      final k = CircleKeys(secrets: _CircleSecrets(), device: HubCarrier.device);
+      await k.load();
+      CircleKeys.app = _wireKeys(k);
+      // Made anew before any room is joined where it is due, so the new one is what each room is told as it opens.
+      k.renewInbox();
+      _renewLook ??= Timer.periodic(renewLookEvery, (_) => keys?.renewInbox());
+      // A circle's key made anew on a schedule, where this device is its owner or an admin.
+      _renewKeysLook ??= Timer.periodic(renewKeysLookEvery, (_) => lookRenewKeys());
       // Grants this identity signed, signed again before they run out (CircleRelays.renew).
       _renewRelaysLook ??= Timer.periodic(renewLookEvery, (_) => unawaited(relays.renew()));
     } catch (_) {}
@@ -1867,7 +1864,7 @@ class Circles extends ChangeNotifier {
     return join(waiting != null && waiting.circle.owner == c.owner ? (waiting.circle.merged(c.manifest) ?? waiting.circle) : c);
   }
 
-  /// The first circle's link in [text] (the link alone, or an invite's words with it, as circleInviteWords writes
+  /// The first circle's link in [text] (the link alone, or an invite's words with it, as InviteTarget.circle writes
   /// them); null where there is none.
   static String? linkIn(String? text) {
     if (text == null) return null;
@@ -2127,8 +2124,7 @@ class Circles extends ChangeNotifier {
   /// or an admin) or has no keys.
   Future<bool> rotateKey(Circle c) async {
     final k = keys, s = signer;
-    // Not made by any device yet (CircleKeys.makes): taken where a device that makes them hands one over.
-    if (k == null || s == null || !CircleKeys.makes) return false;
+    if (k == null || s == null) return false;
     final room = _rooms[c.seed];
     // Heard before this device could change the key, and still being checked: the rest of them here, for a key is sealed
     // to none that isn't. Never waited for: the app could be closed before there is a key (whoever was put out would go
@@ -3015,7 +3011,7 @@ class CircleRoom {
     final k = keys, s = signer;
     if (k == null || s == null || s.id != me) return;
     try {
-      // Kept by the relay once a day at most (its room keeps 300 packets); live otherwise, for whoever is here.
+      // Kept by the relay once a day at most (its room keeps 5,000 packets); live otherwise, for whoever is here.
       final keep = k.keepInboxNow(circle.seed);
       _sayPlain(await k.inboxSaid(circle.seed, s), keep: keep);
       if (keep) k.keptInbox(circle.seed);
@@ -3310,8 +3306,8 @@ class CircleRoom {
     if (o.stale && !_plainKinds.contains(m['t'])) return;
     switch (m['t']) {
       case 'out':
-        // Banned, as the owner or an admin says, in the last ten minutes. Only with circle keys on (with them off the
-        // manifest says it, as before).
+        // Banned, as the owner or an admin says, in the last ten minutes. Only where this device holds circle keys (with
+        // none, the manifest says it).
         final k = m['k'], sig = m['sig'], at = m['at'];
         if (keys == null || m['to'] != me || k is! String || sig is! String || at is! int || (DateTime.now().millisecondsSinceEpoch - at).abs() > const Duration(minutes: 10).inMilliseconds) return;
         try {

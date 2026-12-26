@@ -6,7 +6,7 @@ part of 'circles.dart';
 /// keys held with the device's choices (`circles_blends`).
 ///
 /// **Invites**.
-/// Each invite is for one circle, and is made as it is sent, never ahead: to a friend in the app ([sendInvites], which
+/// Each invite is for one circle, and is made as it is sent, never ahead: to a friend in the app ([sendInvite], which
 /// reaches their device as a [BlendOffer], as a circle's invite does), to another circle of this device's at once
 /// ([bringIn], with no code at all), or as a link, a QR code or the share sheet ([invite]). The host's record says who
 /// each went to and when; one nobody took up in [blendInviteLasts] is taken back ([sweepLapsed]).
@@ -43,7 +43,7 @@ class CircleBlends {
   /// one whose list the blend was last opened from, or the one chosen beside the composer ([speakFrom]).
   final Map<String, String> _as = {};
 
-  /// Blend invites offered to this device and not yet answered, the newest first: a friend's ([sendInvites]) and links
+  /// Blend invites offered to this device and not yet answered, the newest first: a friend's ([sendInvite]) and links
   /// opened from outside the app, until each is taken up by one of this device's circles ([accept]) or dismissed.
   List<BlendOffer> offers = [];
   static const _offersKept = 12;
@@ -309,18 +309,9 @@ class CircleBlends {
     if (await _setHost(c, seed, (host) => host.byId(id)?.pending == true ? host.withCircles([for (final g in host.circles) if (g.id != id) g]) : null)) await _queued();
   }
 
-  /// Sends each of [friends] an invite of their own into the blend [seed] of [c], in the app: it reaches their device as
-  /// an offer ([BlendOffer]) to bring one of their circles in, as a circle's invite reaches it. Gives back those who
-  /// could not be reached, and those there was no room left for.
-  Future<List<Buddy>> sendInvites(Circle c, String seed, List<Buddy> friends) async {
-    final missed = <Buddy>[];
-    for (final f in friends) {
-      if (await sendInvite(c, seed, f) == null) missed.add(f);
-    }
-    return missed;
-  }
-
-  /// Returns the invitation that reached [friend] so the drawer can track its recall by ID.
+  /// Sends [friend] an invite of their own into the blend [seed] of [c], in the app: it reaches their device as an offer
+  /// ([BlendOffer]) to bring one of their circles in, as a circle's invite reaches it. Gives it back, so the drawer can
+  /// call it back by its id; null where they could not be reached, or there was no room left.
   Future<BlendInvite?> sendInvite(Circle c, String seed, Buddy friend) async {
     if (sendOverride == null && Net.instance.byId(friend.id) == null) return null;
     final inv = await invite(_c.bySeed(c.seed) ?? c, seed, to: friend.shown);

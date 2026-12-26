@@ -431,8 +431,8 @@ class CallGround extends StatelessWidget {
     final dark = preset == null || (preset != CustomTheme.preset && Look.named(preset).dark);
     return {
       for (final e in outer.attrs.entries)
-        // A look with no dark half is left for Uplink's own, and its corners with it.
-        if (dark || (e.key != 'theme-preset' && e.key != 'rounding' && e.key != 'desktop-layout')) e.key: e.value,
+        // A look with no dark half is left for Uplink's own.
+        if (dark || (e.key != 'theme-preset' && e.key != 'desktop-layout')) e.key: e.value,
       'theme': 'dark',
     };
   }

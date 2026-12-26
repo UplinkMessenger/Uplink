@@ -201,14 +201,15 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   set circleKeys(CircleKeys? k) => _circleKeys = k;
   CircleKeys? _circleKeys;
 
-  /// [op] sealed for [c]'s log: in a circle's Files space with [CircleKeys.files] on, under the circle's newest key
-  /// (purpose `files`), as its chat is; otherwise, and in a circle whose key this device holds none of, with the
-  /// space's files key alone, as before (FileOp.seal). Where a newer key of the circle is known than this device
+  /// [op] sealed for [c]'s log: in a circle's Files space under the circle's newest key (purpose `files`), as its chat
+  /// is (D10): each file's own key and its small picture travel in its entry, so someone put out, who still holds the
+  /// seed, opens neither the entries written after nor the files. Otherwise, and in a circle whose key this device holds
+  /// none of, with the space's files key alone, as before (FileOp.seal). Where a newer key of the circle is known than this device
   /// holds, nothing is sealed under an older one someone put out may hold: it asks for the key and throws as a relay
   /// out of reach does, so an upload waits and is tried again by itself.
   Uint8List _sealEntry(VoiceChannel c, Uint8List key, Map<String, Object?> op) {
     final circle = c.circle, k = circleKeys;
-    if (circle == null || k == null || c.blend || !CircleKeys.files) return FileOp.seal(key, op);
+    if (circle == null || k == null || c.blend) return FileOp.seal(key, op);
     final sealed = k.seal(circle, key, 'files', utf8.encode(jsonEncode(op)));
     if (sealed != null) return sealed;
     k.missing(circle);
@@ -216,8 +217,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   }
 
   /// An entry of [c]'s log opened (D10): in a circle's Files space under whichever of the circle's keys it was sealed
-  /// with, old ones too (a file from before a new key stays readable), or the old way with the files key alone; on
-  /// every build with this, whether or not [CircleKeys.files] is on, so entries a device with it on wrote are read.
+  /// with, old ones too (a file from before a new key stays readable), or the old way with the files key alone.
   /// [waiting] where it was sealed under a key of the circle this device doesn't hold yet and a newer key is known
   /// than it holds (named in the circle's signed manifest): the log is read no further until the key comes. An entry
   /// under a key no signed manifest names is skipped as one that doesn't open, so nobody holding the seed can stop

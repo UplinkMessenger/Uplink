@@ -17,7 +17,6 @@ import java.nio.charset.Charset
 object Pdu {
     // Message types (X-Mms-Message-Type).
     const val SEND_REQ = 0x80
-    const val SEND_CONF = 0x81
     const val NOTIFICATION_IND = 0x82
     const val NOTIFYRESP_IND = 0x83
     const val RETRIEVE_CONF = 0x84

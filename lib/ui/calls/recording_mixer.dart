@@ -6,7 +6,7 @@
 /// - [MixerView] is the panel's second face: a channel strip per voice, its meter beside a fader that sets how loud
 ///   that voice is in the track of everyone mixed, the fader's decibels, and mute and solo. The mix's own strip shows
 ///   what the faders make of them all. What is moved while recording is kept with its moment and played back into
-///   the mix (RecordingMix, mixPcm); each person's own track stays as recorded.
+///   the mix (RecordingMix, native/core/src/recording.rs); each person's own track stays as recorded.
 part of 'recording_float.dart';
 
 /// The lowest a meter or a fader's scale shows, in decibels under the top of what a file holds.

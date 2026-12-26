@@ -34,7 +34,7 @@ import 'store_files.dart';
 /// - **Who this iPhone is**: a P-256 key made here, kept in the Keychain ([NetKeys]); the same arithmetic the phone's
 ///   E2eCrypto does, so an iPhone and an Android phone seal to each other.
 /// - **Friends by username** ([Buddies]): their list is kept here, and each one's sealing key is made here from it,
-///   as android Buddies.kt does. Each friend is a conversation, addressed `@username` ([addressOf]), so what
+///   as android Buddies.kt does. Each friend is a conversation, addressed `@username` ([UsernameChats.addressOf]), so what
 ///   [Friends] does for a phone-number friend (send, acknowledge, take back) it does for them.
 /// - **The conversations** are kept in `standalone.json`, with what was written and what came, and
 ///   each conversation's read, archived, pinned and muted.
@@ -94,9 +94,6 @@ class StandaloneCalls implements SmsCalls {
     await Process.start('/bin/sh', ['-c', 'sleep 1; /usr/bin/open -n "\$0"', app], mode: ProcessStartMode.detached);
     exit(0);
   }
-
-  /// The address a friend by username is spoken of by: `@` and their username.
-  static String addressOf(String username) => UsernameChats.addressOf(username);
 
   /// Where an iPhone keeps it: the app's Application Support folder, which iOS keeps and backs up. iOS gives a Flutter
   /// app no HOME, so the container is found from its tmp folder, which is in it.
@@ -709,7 +706,6 @@ class StandaloneCalls implements SmsCalls {
         return null;
       case 'groups':
         return const [];
-      case 'computers':
       case 'deskList':
       case 'blockedNumbers':
         return const [];

@@ -28,6 +28,7 @@ import 'package:ghost_messaging/art/app_icon.dart';
 
 import '../support/list_harness.dart';
 import '../support/space_call_harness.dart';
+import '../support/vpn_harness.dart' show MemoryVpnVault;
 import '../support/wallet_harness.dart';
 
 /// Stardust v2 in the app (lib/stardust/stardust_v2.dart): the souls message's `chain`, the Uplink wallet linking

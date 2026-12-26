@@ -35,7 +35,7 @@ void main() {
       voices.add(p);
     }
     final mixed = '${dir.path}/mix.pcm';
-    mixPcm(voices, mixed);
+    await core.mixVoices(voices: [for (final path in voices) (path: path, gains: const [], alone: null)], header: 0, out: mixed);
     final out = '${CallRecorder.folder().path}/rec-playback-test.mp4';
     await CallRecorder.makeMp4([mixed, ...voices], out, ['Everyone', 'Matt', 'Maya', 'Theo'], work: dir.path);
     final r = Recording(id: 'rec-playback-test', path: out, space: 'general', at: DateTime.now(), seconds: 4, people: const ['Matt', 'Maya', 'Theo']);

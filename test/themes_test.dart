@@ -39,13 +39,14 @@ import 'package:ghost_messaging/plugins/shown_store.dart' show ShownStore;
 import 'package:ghost_messaging/plugins/ui.dart' show SectionTabs;
 import 'package:ghost_messaging/sms.dart' show Person, Sms;
 import 'package:ghost_messaging/ui/circles/arrange_spaces.dart';
-import 'package:ghost_messaging/ui/circles/circle_invite.dart';
 import 'package:ghost_messaging/ui/circles/circle_list.dart';
 import 'package:ghost_messaging/ui/circles/circle_screen.dart';
+import 'package:ghost_messaging/ui/circles/circle_settings.dart' show CircleSettingsPage, CircleSettingsSection;
 import 'package:ghost_messaging/ui/circles/members_drawer.dart';
 import 'package:ghost_messaging/ui/circles/circle_face.dart' show CircleFace;
 import 'package:ghost_messaging/ui/circles/new_circle.dart';
 import 'package:ghost_messaging/ui/people/contacts.dart';
+import 'package:ghost_messaging/ui/people/invite_people.dart' show InvitePeopleSheet, InviteTarget;
 import 'package:ghost_messaging/ui/calls/hangout_screen.dart';
 import 'package:ghost_messaging/ui/inbox/inbox_ui.dart';
 import 'package:ghost_messaging/ui/chat/jump_to_latest.dart';
@@ -517,7 +518,7 @@ final themeScreens = <ThemeScreen>[
   // the QR code), arranging its spaces, and the invite sheet.
   ThemeScreen('circle-space-new', () => NewCircleSpaceScreen(circle: _ownCircle), before: _joinOwnCircle, after: _leaveOwnCircle),
   ThemeScreen('circle-space-new-wide', () => NewCircleSpaceScreen(circle: _ownCircle), size: ThemeScreen.wide, before: _joinOwnCircle, after: _leaveOwnCircle),
-  ThemeScreen('circle-settings', () => CircleSettingsScreen(seed: _ownCircle.seed, qr: true), size: const Size(412, 2300), before: _joinOwnCircle, after: _leaveOwnCircle),
+  ThemeScreen('circle-settings', () => CircleSettingsPage(seed: _ownCircle.seed, qr: true, section: CircleSettingsSection.invite), size: const Size(412, 2300), before: _joinOwnCircle, after: _leaveOwnCircle),
   ThemeScreen('circle-arrange', () => ArrangeCircleSpacesScreen(seed: _ownCircle.seed), before: _joinOwnCircle, after: _leaveOwnCircle),
   // Inside a circle the dock is the circle's, Home first, its settings beside Add people
   // in its header ("move the server settings to the header next to the add friend"): a circle of one's own, so New
@@ -527,7 +528,7 @@ final themeScreens = <ThemeScreen>[
   ThemeScreen('circle-dock-wide', () => const AppShell(), size: ThemeScreen.wide, before: _joinOwnCircle, after: _leaveOwnCircle, choices: (_) => _openOwnCircleSoon()),
   ThemeScreen('circle-members', () => _overPage(MembersDrawer(title: 'Members', subtitle: _ownCircle.name, face: CircleFace.of(_ownCircle, size: 40), list: (_) => CircleMembersList(seed: _ownCircle.seed), onAddPeople: () {})), before: _joinOwnCircle, after: _leaveOwnCircle),
   ThemeScreen('space-members', () => _overPage(MembersDrawer(title: 'Members', subtitle: 'Saturday hike', list: (_) => SpaceMembers(room: _busySpace('members'), shrinkWrap: true), onAddPeople: () {})), before: () => Voice.instance.putHangout(_busySpace('members'))),
-  ThemeScreen('circle-invite', () => CircleInviteSheet(circle: _ownCircle, send: (_, _) async => const [], compose: (_) {}, buddies: _inviteFriends, qr: true), before: _joinOwnCircle, after: _leaveOwnCircle),
+  ThemeScreen('circle-invite', () => _overPage(Center(child: InvitePeopleSheet(target: InviteTarget.circle(_ownCircle), buddies: _inviteFriends, contacts: () async => const [], compose: (_) {}, me: 'Matt', canText: true, qr: true))), before: _joinOwnCircle, after: _leaveOwnCircle),
   // A circle offered and not yet joined: its
   // banner over the conversations as it comes, and in the Circles tab a card for a new one and a row under Invites for
   // one put off with Not now.

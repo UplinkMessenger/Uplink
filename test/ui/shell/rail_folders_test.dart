@@ -558,7 +558,7 @@ void main() {
               child: NavRail(
                 circles: [_owls, _alpha],
                 openCircle: _alpha.seed,
-                order: bevel ? RailOrder.of(state) : null,
+                order: RailOrder.of(state),
                 home: const NavItem(id: 'messages', icon: Lucide.plus, label: 'Home', count: 4),
                 items: const [
                   NavItem(id: 'contacts', icon: Lucide.plus, label: 'Contacts', count: 7),

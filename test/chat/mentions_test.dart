@@ -65,12 +65,6 @@ void main() {
       expect(text.trim().substring(4, 9), '@Maya');
       expect(Mention.trimmed(const [Mention(6, 5, _maya)], 'x' * 20), isEmpty, reason: 'no longer at an @');
     });
-
-    test('whether someone is meant', () {
-      expect(Mention.names(const [Mention(3, 5, _maya)], _maya), isTrue);
-      expect(Mention.names(const [Mention(3, 5, _maya)], _dev), isFalse);
-      expect(Mention.names(const [], _maya), isFalse);
-    });
   });
 
   group('the "@…" at the cursor', () {

@@ -750,9 +750,6 @@ class LinkCalls implements SmsCalls, CapableCalls {
         // Never a program, whoever asks (FilePlatform.open).
         await FilePlatform.open('${a['path']}', '${a['name'] ?? a['path']}');
         return null;
-      case 'emoji':
-        await MacPlatform.emoji();
-        return null;
       case 'sendSticker':
         final sticker = a['picture'] as Uint8List;
         final sent = (await link.request('sendSticker', {'key': _name(), 'addresses': a['addresses'], 'name': a['name'], 'upload': await _handOver(sticker)})) as Map;

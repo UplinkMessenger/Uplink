@@ -45,8 +45,8 @@ import 'package:uplink_voice/recording_video.dart';
 import 'scribe.dart';
 import 'voice.dart';
 
-// What a recording is, its meter and mixer, and the mix (Recording, RecordingMeter, RecordingMix, RecordingDesk, mixPcm):
-// in the uplink_voice package since 2026-12-10, and still answered here for the app's own imports.
+// What a recording is, its meter and its mixer (Recording, RecordingMeter, RecordingMix, RecordingDesk): in the
+// uplink_voice package, and answered here for the app's own imports. The core makes the mix (native/core/src/recording.rs).
 export 'package:uplink_voice/recording.dart';
 
 /// What is being recorded now.

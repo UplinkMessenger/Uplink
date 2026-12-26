@@ -137,7 +137,6 @@ void main() {
       expect(signed.problemFor(chain: chain, signer: signerAddress, wallet: to, now: DateTime.utc(2026, 1, 2)), 'expired');
       final part = StardustVoucher(to: to, amount: voucher.amount + BigInt.one, id: id, deadline: 1767225600, chain: chain.id, bridge: chain.bridge!);
       expect(part.withSignature(AccountCrypto.signHash(signerKey, part.digest!)).problemFor(chain: chain, signer: signerAddress, wallet: to, now: before), 'part');
-      expect(hex(StardustCalls.statusOf), hex(StardustCalls.selector('statusOf(bytes32)')));
     });
 
     test('as JSON, the way the relay sends it, and back', () {
@@ -210,7 +209,7 @@ void main() {
       expect(hex(StardustCalls.selector('balanceOf(address)')), '0x70a08231');
       expect(hex(StardustCalls.claim), '0xcf5a1459');
       expect(hex(StardustCalls.sendToApp), '0xad9efb61');
-      expect(hex(StardustCalls.isUsed), '0xfe255a18');
+      expect(hex(StardustCalls.selector('isUsed(bytes32)')), '0xfe255a18');
       for (final sig in ['claim((address,uint256,bytes32,uint64),bytes)', 'sendToApp(bytes32,uint256)', 'isUsed(bytes32)']) {
         expect(hex(StardustCalls.selector(sig)), hex(relay_keccak.keccak256(utf8.encode(sig)).sublist(0, 4)), reason: sig);
       }
@@ -253,10 +252,6 @@ void main() {
       expect(() => StardustCalls.sendToAppCall(code, BigInt.zero), throwsArgumentError);
       expect(() => StardustCalls.sendToAppCall(code, -StardustUnits.one), throwsArgumentError);
       expect(() => StardustCalls.sendToAppCall(code.sublist(1), StardustUnits.one), throwsArgumentError, reason: 'a code is 32 bytes');
-    });
-
-    test('isUsed: the voucher\'s id', () {
-      expect(StardustCalls.isUsedCall(List.filled(32, 1)), '0x${NetCrypto.hex(StardustCalls.isUsed)}${'01' * 32}');
     });
   });
 

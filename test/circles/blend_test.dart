@@ -300,8 +300,9 @@ void main() {
         sent.add(body);
         return true;
       };
-      expect(await host.blends.sendInvites(host.bySeed(owls.seed)!, seed, [maya]), isEmpty);
+      final invited = await host.blends.sendInvite(host.bySeed(owls.seed)!, seed, maya);
       final waiting = host.bySeed(owls.seed)!.space(seed)!.blendHost!.waiting.single;
+      expect(invited!.id, waiting.id);
       expect([waiting.to, sent.single['t']], ['Maya Chen', 'blend-invite'], reason: 'the host\'s admins see who it went to');
 
       // On Maya's device: offered, put off, then taken up by her circle.
@@ -318,7 +319,7 @@ void main() {
       // Someone who can't be reached: no invite is left waiting for them, and no new key is made over it.
       host.blends.sendOverride = (f, body) async => false;
       final epoch = host.bySeed(owls.seed)!.space(seed)!.blendHost!.epoch;
-      expect(await host.blends.sendInvites(host.bySeed(owls.seed)!, seed, [maya]), [maya]);
+      expect(await host.blends.sendInvite(host.bySeed(owls.seed)!, seed, maya), isNull);
       final after = host.bySeed(owls.seed)!.space(seed)!.blendHost!;
       expect([after.circles.length, after.epoch], [1, epoch]);
       host.blends.sendOverride = null;

@@ -235,17 +235,27 @@ void main() {
 
   // The relay itself (relay/: dart:io, and dart:ffi for its key file's mode) is in the app for the relay it can host
   // (lib/relay_host; docs/network/open-network.md, section 5), and a browser's build would stop at it wherever it is named: so it
-  // is named by the half of lib/relay_host/relay_host.dart a browser's build leaves out, and nothing else.
-  test('the relay package is named only by the half a browser\'s build leaves out', () {
-    final named = RegExp(r'''^\s*(?:import|export)\s+['"]package:ghost_relay/''');
-    final found = <String>{};
+  // is named by the half of lib/relay_host/relay_host.dart a browser's build leaves out, and nothing else. Two of its
+  // libraries lib/ uses as its own ([_plainRelay]): those are plain Dart all the way down, which a browser has.
+  test('the relay package is named only by the half a browser\'s build leaves out, but for its plain libraries', () {
+    final named = RegExp(r'''^\s*(?:import|export)\s+['"]package:ghost_relay/([^'"]+)['"]''', multiLine: true);
+    final found = <String>{}, plain = <String>{};
     var files = 0;
-    for (final file in _ownFiles().map(File.new)) {
+    for (final path in _ownFiles()) {
       files++;
-      if (file.readAsLinesSync().any(named.hasMatch)) found.add(file.path.replaceAll('\\', '/'));
+      for (final m in named.allMatches(File(path).readAsStringSync())) {
+        path.startsWith('lib/') && _plainRelay.contains(m[1]) ? plain.add(m[1]!) : found.add(path);
+      }
     }
     expect(files, greaterThan(300));
     expect(found, {'lib/relay_host/relay_host_io.dart'}, reason: 'name lib/relay_host/relay_host.dart instead, which chooses the half');
+    expect(plain, _plainRelay, reason: 'a library lib/ does not name comes off the list');
+    // Whatever they import, to the last file, is one of the relay's own files or dart:convert.
+    for (final path in _plainRelayFiles()) {
+      final code = File(path).readAsStringSync();
+      expect([for (final uri in _directivesOf(code)) if (uri.contains(':')) uri], everyElement('dart:convert'), reason: '$path is in a browser\'s build');
+      expect(linesNamedCall(code), isEmpty, reason: '$path: a field named call');
+    }
   });
 
   // In a browser an integer is JavaScript's number, and `<<`, `>>` and `>>>` keep 32 bits of it: `1 << 40` is 0 there,
@@ -285,9 +295,30 @@ void main() {
   });
 }
 
-/// The app's own Dart files: lib/, and the parts split out of it on 2026-12-10, which are held to the same rules
-/// (packages/crypto, uplink_routes, uplink_plugin_kit, uplink_plugin_sdk, uplink_voice).
+/// The relay's libraries (services/relay/lib) that lib/ uses as its own, in a browser as well: the automod, and the words
+/// a marketplace review is signed in.
+const _plainRelay = {'automod/automod.dart', 'market_team_protocol.dart'};
+
+/// The files of [_plainRelay], with every file of the relay's they import.
+Set<String> _plainRelayFiles() {
+  final files = <String>{}, next = [for (final f in _plainRelay) 'services/relay/lib/$f'];
+  while (next.isNotEmpty) {
+    final path = next.removeLast();
+    if (!files.add(path)) continue;
+    next.addAll([for (final uri in _directivesOf(File(path).readAsStringSync())) if (!uri.contains(':')) _resolve(path, uri)]);
+  }
+  return files;
+}
+
+/// Every library [code] imports, exports or has as a part, each one a condition may choose among them.
+Iterable<String> _directivesOf(String code) => RegExp(r'^\s*(?:import|export|part)\b[^;]*;', multiLine: true)
+    .allMatches(code)
+    .expand((m) => RegExp(r'''['"]([^'"]+)['"]''').allMatches(m[0]!).map((u) => u[1]!));
+
+/// The app's own Dart files: lib/, the parts split out of it on 2026-12-10, which are held to the same rules
+/// (packages/crypto, uplink_routes, uplink_plugin_kit, uplink_plugin_sdk, uplink_voice), and what of the relay's it uses.
 List<String> _ownFiles() => [
+      ..._plainRelayFiles(),
       for (final root in ['lib', 'native/core/dart/lib', for (final p in _splitParts.values) 'packages/$p/lib'])
         for (final f in Directory(root).listSync(recursive: true).whereType<File>())
           if (f.path.endsWith('.dart')) f.path.replaceAll('\\', '/'),

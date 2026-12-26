@@ -1999,9 +1999,6 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
               onWorkspaceMenu: (w, folders) => showWorkspaceMenu(context, w.network, w.workspace, folders: folders),
               // In the person's own order, in folders as they made them.
               order: RailOrder.of(AppState.of(context)),
-              // Share feedback above Settings: on a phone, where it was beside the search (lib/ui/chat/conversations.dart).
-              // Share feedback is a row under the search now (lib/ui/chat/conversations.dart, QuickRow).
-              onFeedback: null,
               // The whole profile, from the bubble's card: in a window of its own over the app (openProfileEditor).
               onProfile: Sms.followsPhone ? null : () => unawaited(openProfileEditor(context)),
               // Your face and Settings in the panel over the foot of the rail and the list.

@@ -24,15 +24,12 @@ object UpdateChunks {
     const val MAX_MAP_BYTES = 4 * 1024 * 1024
 
     data class ChunkMapRef(val url: String, val bytes: Long, val sha256: String)
-    data class ChunkEntry(val offset: Long, val length: Int, val sha256Hex: String)
+    data class ChunkEntry(val offset: Long, val length: Int)
     data class ByteRange(val start: Long, val end: Long) {
         val length: Long get() = end - start + 1L
     }
 
     data class ChunkMap(
-        val avgBits: Int,
-        val minChunk: Int,
-        val maxChunk: Int,
         val fileSize: Long,
         val fileSha256: String,
         val chunks: List<ChunkEntry>,
@@ -40,9 +37,6 @@ object UpdateChunks {
 
     data class Outcome(
         val usedIncremental: Boolean,
-        val reusedBytes: Long = 0L,
-        val downloadedBytes: Long = 0L,
-        val rangesFetched: Int = 0,
         val fallbackReason: String? = null,
     )
 
@@ -98,19 +92,19 @@ object UpdateChunks {
         val chunkCount = chunkCountLong.toInt()
         val chunks = ArrayList<ChunkEntry>(chunkCount)
         var offset = 0L
-        val shaBuf = ByteArray(32)
         for (i in 0 until chunkCount) {
             val lenLong = bb.int.toLong() and 0xFFFFFFFFL
             if (lenLong <= 0L || lenLong > maxChunk.toLong()) {
                 throw IllegalArgumentException("Invalid chunk $i length: $lenLong")
             }
-            bb.get(shaBuf)
+            // The SHA-256 of the piece follows its length. The Rust core reads that (Core.stageUpdate).
+            bb.position(bb.position() + 32)
             val len = lenLong.toInt()
-            chunks.add(ChunkEntry(offset, len, shaBuf.toHex()))
+            chunks.add(ChunkEntry(offset, len))
             offset += len.toLong()
         }
         if (offset != fileSize) throw IllegalArgumentException("Chunk sum $offset != fileSize $fileSize")
-        return ChunkMap(avgBits, minChunk, maxChunk, fileSize, fileSha, chunks)
+        return ChunkMap(fileSize, fileSha, chunks)
     }
 
     fun planMissingRanges(
@@ -237,7 +231,7 @@ object UpdateChunks {
                     }
                 }
                 out.fd.sync()
-                Outcome(true, reusedBytes = netReused, downloadedBytes = plannedDownload, rangesFetched = ranges.size)
+                Outcome(true)
             }
 
             if (outFile.length() != expectedBytes) {

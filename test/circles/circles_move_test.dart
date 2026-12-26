@@ -124,8 +124,6 @@ Future<CircleManifest> _ownerMoved(String seed, CircleManifest from, KeysSigner 
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  CircleKeys.enabled = true;
-  CircleKeys.makes = true;
   setUp(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (_) async => null));
 
   late _Hub hub;

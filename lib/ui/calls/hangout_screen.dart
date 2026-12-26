@@ -1802,14 +1802,14 @@ class _DialupPeopleStrip extends StatelessWidget {
           child: Row(children: [
             CustomPaint(size: const Size(10, 10), painter: _Triangle(color: c.onChrome, open: open)),
             const SizedBox(width: 8),
-            Text('People Here: ${people.length}', style: pageText(t, lineSize(context, 15), weight: 'bold', color: c.onChrome)),
+            Text('People Here: ${people.length}', style: pageText(t, lineSize(15), weight: 'bold', color: c.onChrome)),
             const SizedBox(width: 10),
             Expanded(
               child: Text(
                 people.map((p) => p.name).join(', '),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: pageText(t, lineSize(context, 14), color: c.inkSoft),
+                style: pageText(t, lineSize(14), color: c.inkSoft),
               ),
             ),
           ]),
@@ -1871,7 +1871,7 @@ class _DialupPeople extends StatelessWidget {
                               lineName(p.name),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: pageText(t, lineSize(context), weight: p.me ? 'bold' : 'regular', color: p.me ? c.nameMine : c.ink),
+                              style: pageText(t, lineSize(), weight: p.me ? 'bold' : 'regular', color: p.me ? c.nameMine : c.ink),
                             ),
                           ),
                         ]),
@@ -1887,7 +1887,7 @@ class _DialupPeople extends StatelessWidget {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       SizedBox(
         height: 32,
-        child: Align(alignment: AlignmentDirectional.centerStart, child: Text('People Here: ${people.length}', style: pageText(t, lineSize(context, 15), weight: 'bold', color: c.onChrome))),
+        child: Align(alignment: AlignmentDirectional.centerStart, child: Text('People Here: ${people.length}', style: pageText(t, lineSize(15), weight: 'bold', color: c.onChrome))),
       ),
       Expanded(child: list),
     ]);

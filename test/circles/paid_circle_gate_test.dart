@@ -80,8 +80,6 @@ Circle _copy(Circle c) => Circle.fromJson(jsonDecode(jsonEncode(c.toJson())))!;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  CircleKeys.enabled = true;
-  CircleKeys.makes = true;
   setUp(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (_) async => null));
 
   final one = StardustUnits.one;

@@ -351,21 +351,6 @@ class ChatTopics extends ChangeNotifier {
     return out;
   }
 
-  /// A model's answer as a name: its first line, without "Topic:", quotes or a full stop, one to three words, the first
-  /// letter a capital. Null where nothing is left, or it is too long to be a name.
-  static String? tidy(String? said) {
-    if (said == null) return null;
-    var s = said.trim().split('\n').first.trim();
-    s = s.replaceAll(RegExp(r'^(topic|heading|title)\s*:\s*', caseSensitive: false), '');
-    s = s.replaceAll(RegExp(r'^(the )?(topic|chat|conversation) (is|was) (about )?', caseSensitive: false), '');
-    s = s.replaceAll(RegExp(r'''^["'“”‘’*_\s]+|["'“”‘’*_.!?,;:\s]+$'''), '').trim();
-    final words = s.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
-    if (words.isEmpty || words.length > 5) return null;
-    s = words.take(3).join(' ');
-    if (s.length > 28) return null;
-    return s[0].toUpperCase() + s.substring(1);
-  }
-
   /// Leave room for a short second sentence. The card does the final
   /// truncation at its actual width and text scale.
   static const briefMost = 220;
@@ -439,17 +424,6 @@ class ChatTopics extends ChangeNotifier {
       s = '${cut > briefMost ~/ 2 ? head.substring(0, cut) : head}…';
     }
     return s[0].toUpperCase() + s.substring(1);
-  }
-
-  /// Two names are one topic: the same words that say something, or one's words all among the other's ("Dog" and
-  /// "Sam's dog", "Game" and "New game").
-  static bool sameTopic(String a, String b) {
-    return _sameWords(wordsOf(a), wordsOf(b), a, b);
-  }
-
-  static bool _sameWords(Set<String> x, Set<String> y, String a, String b) {
-    if (x.isEmpty || y.isEmpty) return a.trim().toLowerCase() == b.trim().toLowerCase();
-    return x.containsAll(y) || y.containsAll(x);
   }
 
   /// Each result fills in its own label. A missing answer cannot affect
@@ -646,33 +620,4 @@ class _Named {
   bool Function()? allowed;
   // Zero means the map needs to submit its chunks again.
   int version = 1;
-}
-
-/// A topic drawn from [summary], a model's sentence on [text] (a conversation's lines), where the device's model only
-/// sums up: the word of the summary the conversation itself says most (not a name), or an earlier topic that has it.
-String? topicFromSummary(String summary, String text, {List<String> earlier = const []}) {
-  final names = {
-    for (final line in text.split('\n'))
-      if (line.contains(':')) ...ChatTopics.wordsOf(line.substring(0, line.indexOf(':'))),
-  };
-  final said = <String, int>{};
-  for (final line in text.split('\n')) {
-    for (final w in ChatTopics.wordsOf(line.contains(':') ? line.substring(line.indexOf(':') + 1) : line)) {
-      said[w] = (said[w] ?? 0) + 1;
-    }
-  }
-  String? best;
-  var most = 0;
-  for (final w in ChatTopics.wordsOf(summary)) {
-    if (names.contains(w)) continue;
-    final n = said[w] ?? 0;
-    if (n > most) {
-      most = n;
-      best = w;
-    }
-  }
-  if (best == null) return null;
-  final found = best;
-  final again = earlier.where((e) => ChatTopics.wordsOf(e).contains(found)).firstOrNull;
-  return again ?? found[0].toUpperCase() + found.substring(1);
 }

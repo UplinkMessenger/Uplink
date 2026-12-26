@@ -12,7 +12,6 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.net.Uri
 import android.os.Bundle
-import android.os.Parcelable
 import android.provider.ContactsContract
 import android.provider.Settings
 import android.provider.Telephony
@@ -154,9 +153,6 @@ object GmBridge {
 
     /** By conversation key, for as long as this process lives (a PendingIntent cannot be written down). */
     private val actions = ConcurrentHashMap<String, Actions>()
-
-    /** What the newest notification of [conv] offered; null once the process has been restarted. */
-    fun actionsFor(conv: String): Actions? = actions[conv]
 
     // --- reading a notification ---------------------------------------------------------------------------------------
 
@@ -846,10 +842,6 @@ object GmBridge {
         /** The newest message of [conv] Google Messages knows by its id: what marking it read goes as far as. */
         fun newestWebId(conv: String): String? = readableDatabase.rawQuery("SELECT gm_id FROM msg WHERE conv = ? AND gm_id IS NOT NULL ORDER BY time DESC LIMIT 1", arrayOf(conv)).use { c ->
             if (c.moveToFirst()) c.getString(0) else null
-        }
-
-        fun webConversations(): Set<String> = readableDatabase.rawQuery("SELECT DISTINCT conv FROM msg WHERE gm_id IS NOT NULL", null).use { c ->
-            buildSet { while (c.moveToNext()) add(c.getString(0)) }
         }
 
         /** Also recognize older bridge entries stored under the bare shortcut. Never use either to authorize a send. */

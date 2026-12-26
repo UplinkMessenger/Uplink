@@ -5,7 +5,7 @@ import 'dart:convert';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/automod/automod.dart';
+import 'package:ghost_relay/automod/automod.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/discord_clone/archive.dart';
 import 'package:ghost_messaging/ui/inbox/discord_archive_view.dart';

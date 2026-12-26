@@ -106,10 +106,6 @@ class Homes extends ChangeNotifier {
   /// Why the last record could not be made or given, in words to show; null where nothing went wrong.
   String? problem;
 
-  /// A newer record of this account's own than [mine], seen at a relay and checked, that names another relay: another
-  /// device of the account moved it there. Null where there is none.
-  HomeRecord? movedElsewhere;
-
   /// The relays this account's other devices are on, as their own records name them first, each with the time of the
   /// newest of those records (ms). Each is named in this account's record until that record of theirs would have run
   /// out ([HomeRecord.goodFor]): a device that is still there makes another well before ([refreshAfter]) and says so,
@@ -387,7 +383,6 @@ class Homes extends ChangeNotifier {
     if (_disposed) return;
     mine = rec;
     problem = null;
-    movedElsewhere = null;
     _write('net_home', jsonEncode(rec.toJson()));
     if (_up) _hub!.sayHandles({'dir': 'home', 'rec': rec.toJson()});
     notifyListeners();
@@ -590,7 +585,7 @@ class Homes extends ChangeNotifier {
 
   /// This account's own record as a relay holds it ([_heard] asked): taken where it is this account's by its key and
   /// newer than this device's. Its count is this device's from then on; where it names another relay first, another
-  /// device of the account is there ([fromOwnDevice]; [movedElsewhere] where it doesn't name this one at all).
+  /// device of the account is there ([fromOwnDevice]).
   void _heardOwn(Map<String, dynamic> m) {
     if (m['a'] != signer.id) return;
     final rec = HomeRecord.check(m['rec'], forId: signer.id, forKey: base64Encode(signer.publicKey), now: _now());
@@ -605,7 +600,6 @@ class Homes extends ChangeNotifier {
       // Made by a device of the account on another relay, which it names first: this device's own stays as it is, and
       // the next it makes names that relay too. Taken as this device's, it would name another relay first, and the
       // next start would make one naming this relay first again, for the other device to do the same.
-      if (!livesHere(rec)) movedElsewhere = rec;
       fromOwnDevice(rec);
     }
     notifyListeners();

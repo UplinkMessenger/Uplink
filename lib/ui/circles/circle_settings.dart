@@ -1806,7 +1806,7 @@ Future<void> chooseCircleInviteWord(BuildContext context, Circle c, String? raw,
 /// "Renew this circle's key", for its owner and admins (B6, Matt, 2026-12-06, of "Keys heal after a device is broken
 /// into"): a new key made now and handed to every member's device that may have it (Circles.renewKeyNow), so whoever
 /// holds a copy of an old one (a device that was taken, someone removed) can't read what is said after. Pressed, it
-/// always makes one, whether or not the schedule does (CircleKeys.renews).
+/// always makes one, whether or not the schedule does (Circles.lookRenewKeys).
 class CircleRenewKeySection extends StatelessWidget {
   const CircleRenewKeySection({super.key, required this.circle});
 
