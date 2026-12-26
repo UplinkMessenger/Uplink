@@ -454,13 +454,18 @@ class RosterRules extends FilesRules {
   final Roster roster;
 }
 
-/// A space's files as its log says, read in order under [rules].
+/// A space's visible files and folders, in the order given by the core.
 class FilesList {
   FilesList._(this.files, this.folders, this.rosterVersion);
   FilesList.empty() : this._(const {}, const {}, 0);
 
   /// Apply one batch. Moving a file retains its thumbnail and all its other bytes.
   FilesList changed(core.FileChanges change, List<LoggedOp> log) {
+    // A metadata refresh alone must not redraw the list.
+    final sameLog = change.after > 0 || (log.isEmpty && files.isEmpty && folders.isEmpty);
+    if (sameLog && change.rows.isEmpty && change.removed.isEmpty && change.folders.isEmpty && change.lost.isEmpty && change.revision == rosterVersion) {
+      return this;
+    }
     final next = change.after == 0 ? <String, SpaceFile>{} : {...files};
     for (final id in change.removed) {
       next.remove(id);
