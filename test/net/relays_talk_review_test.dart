@@ -453,7 +453,8 @@ void main() {
     addTearDown(() => Buddies.instance = null);
     final notes = _Notes(), port = _CallPort(alex.id);
     final calls = FriendCalls(port: port, notes: notes);
-    expect(calls.received(Received(Peer(id: maya.id, key: Uint8List(32)), Envelope(kind: 'voice', body: {'t': 'call', 'i': 'c1', 'v': false}), 'hub'), mine: false), isTrue);
+    addTearDown(calls.close);
+    expect(await calls.received(Received(Peer(id: maya.id, key: Uint8List(32)), Envelope(kind: 'voice', body: {'t': 'call', 'i': 'c1', 'v': false}), 'hub'), mine: false), isTrue);
     expect(Voice.instance.ringing, isNull, reason: 'answering would join a room here she never comes into');
     expect(notes.lines, ['Missed call · calls don\'t reach another relay yet']);
     expect(await calls.call(alex.friend, join: (_, _) async => fail('not joined')), isFalse);

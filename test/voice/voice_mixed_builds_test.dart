@@ -433,6 +433,13 @@ void main() {
       (b.session as cur.VoiceSession).relink();
       clock.elapse(const Duration(milliseconds: 200));
       expect(b.media.peers.containsKey('a'), isFalse, reason: 'no connection between two listeners');
+
+      // Finish the core turns on the clock on which the new call began. The old build leaves in tearDown.
+      var left = false;
+      unawaited(b.leave().then((_) => left = true));
+      clock.flushMicrotasks();
+      expect(left, isTrue);
+      members.remove('b');
     });
   });
 }

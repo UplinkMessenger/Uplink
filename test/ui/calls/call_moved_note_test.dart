@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:ghost_messaging/app_core.dart';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
@@ -111,8 +112,9 @@ class _Peer implements VoicePeer {
 /// One device of the person's: the call it is in and its note, wired as Voice.join wires them (the session's
 /// onMovedAway leaves and notes it; Bring it back here joins again).
 class _Device {
-  _Device(this.hub, this.id, {Duration keep = const Duration(minutes: 10)}) {
-    note = MovedAway(bring: join, keep: keep);
+  _Device(this.hub, this.id) {
+    note = MovedAway(bring: join);
+    addTearDown(note.dispose);
   }
   final _Hub hub;
   final String id;
@@ -126,7 +128,7 @@ class _Device {
       if (!identical(session, s)) return;
       session = null;
       await s.leave();
-      note.moved(c);
+      await note.moved(c);
     };
     await s.join();
   }
@@ -184,17 +186,22 @@ void main() {
   test('the note goes by itself when the call is over, or after its time', () async {
     final c = VoiceChannel.make('Lounge'), other = VoiceChannel.make('Den');
     var brought = 0;
-    final note = MovedAway(bring: (_) async => brought++, keep: const Duration(milliseconds: 40));
-    note.moved(c);
+    var now = DateTime(2026);
+    final seat = AppCore(now: () => now);
+    addTearDown(seat.end);
+    final note = MovedAway(bring: (_) async => brought++, host: () => seat.running);
+    addTearDown(note.dispose);
+    await note.moved(c);
     // Still someone in it (this person's other device): it stays. Another room emptying is not this call ending.
-    note.looked(c.room, ['someone']);
-    note.looked(other.room, const []);
+    await note.looked(c.room, ['someone']);
+    await note.looked(other.room, const []);
     expect(note.value, isNotNull);
-    note.looked(c.room, const []);
+    await note.looked(c.room, const []);
     expect(note.value, isNull);
 
-    note.moved(c);
-    await _until(() => note.value == null);
+    await note.moved(c);
+    now = now.add(const Duration(minutes: 10));
+    await seat.running.settled;
     expect(note.value, isNull, reason: 'stale after its time');
     // Nothing to bring back once it is gone.
     await note.bringBack();
@@ -215,7 +222,7 @@ void main() {
     ));
     expect(find.byKey(const ValueKey('call-moved-note')), findsNothing);
 
-    note.moved(c);
+    await note.moved(c);
     await tester.pump();
     expect(find.text('This call moved to another of your devices'), findsOneWidget);
     await tester.tap(find.text('Bring it back here'));
@@ -223,7 +230,7 @@ void main() {
     expect(brought, [c]);
     expect(find.byKey(const ValueKey('call-moved-note')), findsNothing);
 
-    note.moved(c);
+    await note.moved(c);
     await tester.pump();
     await tester.tap(find.bySemanticsLabel('Dismiss'));
     await tester.pump();

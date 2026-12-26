@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
@@ -80,6 +81,9 @@ void main() {
   setUp(() {
     played.clear();
     now = DateTime(2026, 12, 12);
+    final old = AppCore.clock;
+    AppCore.clock = () => now;
+    addTearDown(() => AppCore.clock = old);
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost/sound'), (call) async {
       if (call.method == 'play') played.add('${(call.arguments as Map)['name']}');
       return null;
@@ -89,13 +93,17 @@ void main() {
 
   Future<void> start([List<String> there = const []]) async {
     route = _Route(there);
-    call = VoiceSession(channel: c, route: route, media: _Media(), name: 'Me')..clock = () => now;
+    call = VoiceSession(channel: c, route: route, media: _Media(), name: 'Me');
     await call.join();
   }
 
   void came(String id) => route.on.add(RoomEvent(c.room, came: id));
   void went(String id) => route.on.add(RoomEvent(c.room, went: id));
-  void later(int seconds) => now = now.add(Duration(seconds: seconds));
+  Future<void> later(int seconds) async {
+    // Let the previous room event reach the core before moving its clock.
+    await Future<void>.delayed(Duration.zero);
+    now = now.add(Duration(seconds: seconds));
+  }
 
   /// How often someone was heard coming in, once every sound asked for has had its file read.
   Future<int> heard() async {
@@ -111,7 +119,7 @@ void main() {
     expect(await heard(), 0);
     came('bob');
     expect(await heard(), 1);
-    later(60);
+    await later(60);
     went('bob');
     expect(await heard(), 1);
     expect(played, isNot(contains('disconnected')), reason: 'Ann is still here');
@@ -123,7 +131,7 @@ void main() {
     came('bob');
     came('cat');
     expect(await heard(), 1);
-    later(3);
+    await later(3);
     came('dan');
     expect(await heard(), 2);
   });
@@ -131,12 +139,12 @@ void main() {
   test('someone whose connection dropped for a moment is not heard again; back after a while, they are', () async {
     await start(['ann', 'bob']);
     went('bob');
-    later(8);
+    await later(8);
     came('bob');
     expect(await heard(), 0);
-    later(60);
+    await later(60);
     went('bob');
-    later(31);
+    await later(31);
     came('bob');
     expect(await heard(), 1);
   });
@@ -144,7 +152,7 @@ void main() {
   test('the last of the others said to be gone is heard when they come back', () async {
     await start(['ann']);
     went('ann');
-    later(8);
+    await later(8);
     came('ann');
     expect(await heard(), 1);
     expect(played, contains('disconnected'));
@@ -154,12 +162,12 @@ void main() {
     await start(['ann', 'bob']);
     route.on.add(RoomEvent(c.room, closed: true));
     route.on.add(RoomEvent(c.room, members: const []));
-    later(2);
+    await later(2);
     came('ann');
-    later(3);
+    await later(3);
     came('bob');
     expect(await heard(), 0);
-    later(3);
+    await later(3);
     came('cat');
     expect(await heard(), 1, reason: 'someone new');
   });

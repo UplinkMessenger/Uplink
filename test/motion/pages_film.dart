@@ -217,7 +217,7 @@ void main() {
     final ring = VoiceRing(data.room.channel, 'Maya Chen', DateTime.now(), call: 'film', video: true);
     await f.shoot('ringing', const Rect.fromLTWH(300, 0, 620, 300), () async {
       await f.roll(250);
-      Voice.instance.ringFor(ring, const Duration(minutes: 1), onUnanswered: () {});
+      Voice.instance.showRing(ring);
       await f.roll(2100);
       Voice.instance.clearRing(ring);
       await f.roll(600);

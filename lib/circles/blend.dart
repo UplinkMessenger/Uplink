@@ -589,6 +589,12 @@ class BlendKeys {
   /// Whether a key is held for [seed].
   bool has(String seed) => newest(seed) > 0;
 
+  /// The keys of this space alone, and when its newest came.
+  ({List<int> epochs, List<Uint8List> keys, int newestAt}) forCall(String seed) {
+    final keys = _keys[seed];
+    return (epochs: [...?keys?.keys], keys: [...?keys?.values], newestAt: _newestAt[seed] ?? 0);
+  }
+
   /// The key of [epoch] for [seed], where held.
   Uint8List? keyOf(String seed, int epoch) => _keys[seed]?[epoch];
 

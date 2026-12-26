@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:uplink_core/uplink_core.dart' as core;
 
+import '../app_core.dart';
 import 'circles.dart';
 
 /// The keys of the circles as the core holds them, for what a circle's spaces seal and open at once (docs/security/
@@ -12,6 +13,7 @@ import 'circles.dart';
 class CircleKeys {
   CircleKeys(this._circles);
   final Circles _circles;
+  AppCore get callSeat => _circles.callSeat;
 
   /// The app's own, there once the circles are.
   static CircleKeys? app;

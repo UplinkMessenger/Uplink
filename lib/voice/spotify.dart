@@ -22,6 +22,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../app/app_seen.dart';
 import '../app_state.dart';
@@ -368,8 +369,8 @@ class SpotifyMusic extends ChangeNotifier {
     final p = songIn(pasted);
     if (p.id == null) return p.why;
     final q = state?.next ?? const <QueuedSong>[];
-    if (q.length >= songsMost) return 'The queue is full: $songsMost songs.';
-    if (q.where((x) => x.by == s.route.me).length >= songsEachMost) return 'That is $songsEachMost songs from you in the queue. One more when one of them has played.';
+    final why = noAdd(core.songRoom([for (final song in q) song.wire], s.route.me));
+    if (why != null) return why;
     final song = await lookUp(p.id!);
     // The call was left, or the music stopped, while Spotify was asked what the song is.
     if (!identical(s, _session) || _dj == null || _dj != target || !isOn() || !maySpeak(s.route.me) || allowed?.call() == false) {
@@ -380,16 +381,17 @@ class SpotifyMusic extends ChangeNotifier {
     return null;
   }
 
-  void remove(int id) => mine ? _remove(id, me!) : _ask({'w': 'rm', 'e': id});
-  void move(int id, int place) => mine ? _move(id, place) : _ask({'w': 'mv', 'e': id, 'i': place});
-  void skip() => mine ? unawaited(_press((d) => d.skip(clock()))) : _ask({'w': 'skip'});
-  void pause() => mine ? unawaited(_press((d) => d.pause())) : _ask({'w': 'pause'});
-  void play() => mine ? unawaited(_press((d) => d.resume(clock()))) : _ask({'w': 'play'});
+  void remove(int id) => _ask({'w': 'rm', 'e': id});
+  void move(int id, int place) => _ask({'w': 'mv', 'e': id, 'i': place});
+  void skip() => _ask({'w': 'skip'});
+  void pause() => _ask({'w': 'pause'});
+  void play() => _ask({'w': 'play'});
   void toggle() => (state?.playing ?? false) ? pause() : play();
 
   void _ask(Map<String, Object?> what) {
     final s = _session;
     if (s == null || _dj == null || !isOn() || !maySpeak(s.route.me)) return;
+    if (mine) return _doAsked(s.route.me, what);
     s.sayMusic({'k': 'do', 'to': _dj, ...what});
   }
 
@@ -447,7 +449,7 @@ class SpotifyMusic extends ChangeNotifier {
         why = '';
       } else {
         _broadcastAllowed = grant;
-        _begin(s, spotify, source, now);
+        await _begin(s, spotify, source, now);
       }
     } on SpotifyRefused catch (e) {
       why = e.word;
@@ -463,8 +465,8 @@ class SpotifyMusic extends ChangeNotifier {
     return why == null;
   }
 
-  void _begin(VoiceSession s, SpotifyApp spotify, MusicSource source, SpotifyNow now) {
-    final deck = _deck = SpotifyDeck(me: s.route.me, opens: spotify.opens);
+  Future<void> _begin(VoiceSession s, SpotifyApp spotify, MusicSource source, SpotifyNow now) async {
+    final deck = _deck = SpotifyDeck(s, spotify.opens);
     _spotify = spotify;
     _source = source;
     _dj = s.route.me;
@@ -481,11 +483,11 @@ class SpotifyMusic extends ChangeNotifier {
     };
     spotify.onQuit = () {
       if (!identical(_deck, deck)) return;
-      deck.playing = false;
-      _setTrouble(MusicTrouble.closed);
+      _setTrouble(MusicTrouble.closed, stopped: true);
     };
     // What Spotify was playing already is what the call hears first.
-    final d = deck.heard(now, clock());
+    final d = await deck.heard(now, clock());
+    if (!identical(deck, _deck)) return;
     _poll = Timer.periodic(pollEvery, (_) => unawaited(look()));
     _beat = Timer.periodic(beatEvery, (_) {
       if (deck.playing) _sayState();
@@ -505,6 +507,7 @@ class SpotifyMusic extends ChangeNotifier {
   Future<void> _stopDj() async {
     final deck = _deck, source = _source, spotify = _spotify;
     _deck = null;
+    deck?.end();
     _broadcastAllowed = null;
     _source = null;
     _spotify = null;
@@ -552,7 +555,8 @@ class SpotifyMusic extends ChangeNotifier {
       // A button was pressed while it was asked: what it said was from before it.
       if (presses != _presses) return;
       if (_trouble == MusicTrouble.closed || _trouble == MusicTrouble.denied || _trouble == MusicTrouble.failed) _trouble = '';
-      final d = deck.heard(now, clock());
+      final d = await deck.heard(now, clock());
+    if (!identical(deck, _deck)) return;
       // The loudest since the last look: the rings' own readings take it too (_readLevel), so theirs are counted.
       final level = math.max(_loudest, await source.level().catchError((_) => 1.0));
       _loudest = 0;
@@ -646,31 +650,27 @@ class SpotifyMusic extends ChangeNotifier {
   void _setTrouble(String word, {bool stopped = false}) {
     final deck = _deck;
     if (deck == null) return;
-    if (stopped) deck.playing = false;
     _trouble = word;
+    if (stopped) {
+      unawaited(deck.heard(null, clock()).then((_) {
+        if (identical(deck, _deck)) _said();
+      }));
+      return;
+    }
     _said();
   }
 
-  /// Presses what [of] says, for the DJ's own person or someone who asked.
-  Future<void> _press(DeckDo? Function(SpotifyDeck d) of) async {
-    final deck = _deck;
-    if (deck == null) return;
-    final d = of(deck);
-    _said();
-    if (d != null) await _do(d);
-  }
-
-  Future<void> _do(DeckDo d) async {
+  Future<void> _do(core.DeckChange d) async {
     final spotify = _spotify, deck = _deck;
-    if (spotify == null) return;
+    if (spotify == null || d.button == null) return;
     _presses++;
     try {
-      switch (d) {
-        case DeckPlay(:final track):
-          await spotify.play(track);
-        case DeckPause():
+      switch (d.button!) {
+        case core.SongButton.play:
+          await spotify.play(d.track!);
+        case core.SongButton.pause:
           await spotify.pause();
-        case DeckResume():
+        case core.SongButton.resume:
           await spotify.resume();
       }
       if (identical(deck, _deck) && (_trouble == MusicTrouble.closed || _trouble == MusicTrouble.denied || _trouble == MusicTrouble.failed)) _trouble = '';
@@ -684,52 +684,37 @@ class SpotifyMusic extends ChangeNotifier {
 
   /// Does what [from] asked, where it is something that can be asked.
   void _doAsked(String from, Map<String, dynamic> m) {
-    final id = m['e'], place = m['i'];
-    switch (m['w']) {
-      case 'add':
-        final song = Song.fromWire(m['x']);
-        if (song != null) _add(song, from);
-      case 'rm':
-        if (id is int) _remove(id, from);
-      case 'mv':
-        if (id is int && place is int) _move(id, place);
-      case 'skip':
-        unawaited(_press((d) => d.skip(clock())));
-      case 'pause':
-        unawaited(_press((d) => d.pause()));
-      case 'play':
-        unawaited(_press((d) => d.resume(clock())));
+    final deck = _deck;
+    if (deck == null) return;
+    if (m['w'] == 'add') {
+      final song = Song.fromWire(m['x']);
+      if (song != null) _add(song, from).ignore();
+      return;
     }
+    unawaited(deck.ask(from, m, clock()).then((d) {
+      if (!identical(deck, _deck) || d == null) return;
+      _said();
+      unawaited(_do(d));
+    }));
   }
 
-  String? _add(Song song, String by) {
+  Future<String?> _add(Song song, String by) async {
     final deck = _deck;
     if (deck == null) return 'Nobody is playing music here yet.';
-    final why = deck.queue.add(song, by);
-    if (why != null) return why;
-    final id = deck.queue.songs.last.id;
-    unawaited(_press((d) => d.added(clock())));
+    final d = await deck.add(song, by, clock());
+    if (d == null || !identical(deck, _deck)) return 'The music stopped.';
+    if (d.why != null) return noAdd(d.why);
+    _said();
+    unawaited(_do(d));
     // Added from a browser, or where its name could not be read: read here, for everyone.
     if (song.title.isEmpty) {
-      unawaited(lookUp(song.track).then((found) {
+      unawaited(lookUp(song.track).then((found) async {
         if (!identical(deck, _deck) || found.title.isEmpty) return;
-        final n = deck.now;
-        if (n != null && n.id == id && n.song.title.isEmpty) deck.now = n.withSong(found.copyWith(length: n.song.length));
-        deck.queue.say(id, found);
-        _said();
+        await deck.known(d.added!, found, clock());
+        if (identical(deck, _deck)) _said();
       }).catchError((_) {}));
     }
     return null;
-  }
-
-  void _remove(int id, String by) {
-    final deck = _deck;
-    if (deck != null && deck.queue.remove(id, by: by, dj: by == me)) _said();
-  }
-
-  void _move(int id, int place) {
-    final deck = _deck;
-    if (deck != null && deck.queue.move(id, place)) _said();
   }
 
   /// What was last said of it, to say it again only when it is something else.

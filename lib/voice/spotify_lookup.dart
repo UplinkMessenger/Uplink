@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'spotify_queue.dart';
 
 /// What Spotify says a song is, for a link pasted into a call's queue: its title and its cover, from Spotify's oEmbed
@@ -22,9 +23,7 @@ abstract final class SpotifyLookup {
     if (!isTrackId(track)) return plain;
     try {
       final body = await fetch(Uri.https('open.spotify.com', '/oembed', {'url': 'https://open.spotify.com/track/$track'})).timeout(within);
-      final m = body == null ? null : jsonDecode(body);
-      if (m is! Map) return plain;
-      return Song(track: track, title: songWords(m['title'], Song.titleMost), cover: coverOf(m['thumbnail_url']));
+      return body == null ? plain : Song.of(core.songLookup(track, body));
     } catch (_) {
       return plain;
     }

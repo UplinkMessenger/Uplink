@@ -144,6 +144,7 @@ class Circles extends ChangeNotifier {
   // The core.
 
   AppCore? _seat;
+  AppCore get callSeat => _seat ??= AppCore();
   core.CorePart? _part;
   StreamSubscription<core.CirclesShown>? _shown;
 

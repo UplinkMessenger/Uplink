@@ -10,6 +10,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/claude/claude_agent.dart';
 import 'package:ghost_messaging/claude/claude_dm.dart';
@@ -230,48 +231,25 @@ class _Saying implements RemoteCallPort {
   Future<void> sendMine(Envelope envelope, {bool live = false}) async => said.add((body: envelope.body, live: live));
 }
 
-/// A timer that never fires by itself.
-class _Held implements Timer {
-  @override
-  bool isActive = true;
-  @override
-  int get tick => 0;
-  @override
-  void cancel() => isActive = false;
-}
-
-/// A call here, followed and said by the app's own [RemoteCall] and its own port, whose 20-second beat the test fires.
-/// (Its two asks of the other devices, 3 and 12 seconds after it starts, never come: how long a test takes is no
-/// matter.)
+/// A call here with the core's clock advanced one beat at a time. The two startup probes are held back.
 class _Call {
   _Call(_Here here, {RemoteCallPort? port}) {
-    var starting = true;
-    call = runZoned(
-      () {
-        final call = RemoteCall(here: here, port: port)..watch();
-        starting = false;
-        return call;
-      },
-      zoneSpecification: ZoneSpecification(
-        createTimer: (self, parent, zone, after, f) => starting && after >= const Duration(seconds: 3) ? _Held() : parent.createTimer(zone, after, f),
-        createPeriodicTimer: (self, parent, zone, every, f) {
-          if (every != RemoteCall.beat) return parent.createPeriodicTimer(zone, every, f);
-          final timer = _Held();
-          _beat = () {
-            if (timer.isActive) f(timer);
-          };
-          return timer;
-        },
-      ),
-    );
+    seat = AppCore(now: () => DateTime.now().add(_elapsed), timer: (after, wake) {
+      if (after > const Duration(seconds: 1)) said = true;
+      return Timer(after, wake);
+    });
+    call = RemoteCall(here: here, port: port, seat: seat, probe: false)..watch();
+    addTearDown(seat.end);
   }
 
+  late final AppCore seat;
   late final RemoteCall call;
-  void Function()? _beat;
-
-  /// Whether the call here has been said, so its beat goes from now on.
-  bool get said => _beat != null;
-  void beat() => _beat!();
+  bool said = false;
+  Duration _elapsed = Duration.zero;
+  Future<void> beat() {
+    _elapsed += const Duration(seconds: 20);
+    return seat.running.settled;
+  }
 }
 
 // --- assistants2 and 3: a device that hears another's task --------------------------------------------------------------
@@ -493,12 +471,12 @@ void main() {
     }
 
     /// Fifty lines of what the task is doing now, and ten beats of the call.
-    void sixty(ClaudeDm dm, String task, _Call call) {
+    Future<void> sixty(ClaudeDm dm, String task, _Call call) async {
       for (var i = 0; i < 50; i++) {
         dm.say(dm.stateOf(task).copyWith(doing: 'Running step $i'), live: true);
       }
       for (var i = 0; i < 10; i++) {
-        call.beat();
+        await call.beat();
       }
     }
 
@@ -507,7 +485,7 @@ void main() {
       await gone(relay, live: 1);
       var held = relay.hub.heldFor(keys.id);
       var room = relay.packets(0, Hub.toRoom), peer = relay.packets(0, Hub.toPeer), bytes = relay.bytes(0, Hub.toPeer);
-      sixty(dm, task, call);
+      await sixty(dm, task, call);
       await gone(relay, live: room + 60);
       // (Less the mark.)
       final kept = relay.hub.heldFor(keys.id) - held - 1;
@@ -540,7 +518,7 @@ void main() {
       final had = relay.handed[1];
       final answered = relay.packets(1, Hub.toRoom) + relay.packets(1, Hub.toPeer);
       final room = relay.packets(0, Hub.toRoom);
-      sixty(dm, task, call);
+      await sixty(dm, task, call);
       await gone(relay, live: room + 60);
       await _until(() => lines() == 50 && beats() == 11 && got.any((x) => x.envelope.kind == 'mark' && x.envelope.body['n'] == marks), 'the phone heard ${lines()} lines and ${beats()} beats');
       // Each is passed on once, however many copies of it come, in the order they were said, as the newest wins.
@@ -576,7 +554,7 @@ void main() {
       await phone.hub.stop();
       await _until(() => relay.hub.connected == 1, 'the phone never went');
       final held = relay.hub.heldFor(keys.id), room = relay.packets(0, Hub.toRoom);
-      sixty(dm, task, call);
+      await sixty(dm, task, call);
       await gone(relay, live: room + 60);
       expect(relay.hub.heldFor(keys.id), held + 1, reason: 'the mark alone');
       phone.got.clear();
@@ -658,7 +636,7 @@ void main() {
       await gone(relay, live: 1);
       final held = relay.hub.heldFor(keys.id);
       Net.instance.own!.dispose();
-      sixty(dm, task, call);
+      await sixty(dm, task, call);
       await _until(() => relay.hub.heldFor(keys.id) >= held + 60, 'the relay was handed ${relay.hub.heldFor(keys.id) - held} of the 60');
       await gone(relay, live: 0);
       expect(relay.hub.heldFor(keys.id), held + 61, reason: 'each once, and the mark');
@@ -705,19 +683,19 @@ void main() {
       await _until(() => call.said, 'the call here was never said');
       expect([for (final s in port.said) (s.body['t'], s.body['m'], s.live)], [('rcs', 0, false)]);
       port.said.clear();
-      call.beat();
-      call.beat();
+      await call.beat();
+      await call.beat();
       // Another device has just started, and asks.
-      call.call.received({'t': 'rcq', 'd': 'phone-1'}, mine: true);
+      await call.call.received({'t': 'rcq', 'd': 'phone-1'}, mine: true);
       expect([for (final s in port.said) (s.body['t'], s.body['m'], s.live)], [('rcs', 0, true), ('rcs', 0, true), ('rcs', 0, false)]);
       port.said.clear();
       // Muted, and the beat comes before that has been said: it is what says so, to every device, and the change's own
       // word a moment after has nothing to add.
       here.setMuted(true);
-      call.beat();
+      await call.beat();
       expect([for (final s in port.said) (s.body['t'], s.body['m'], s.live)], [('rcs', 1, false)]);
       await Future<void>.delayed(const Duration(milliseconds: 300));
-      call.beat();
+      await call.beat();
       expect([for (final s in port.said) (s.body['t'], s.body['m'], s.live)], [('rcs', 1, false), ('rcs', 1, true)]);
       port.said.clear();
       await here.leave();
@@ -726,31 +704,31 @@ void main() {
     });
   });
 
-  test('assistants1: a beat that comes behind what was said after it, by a quicker way, says nothing', () {
+  test('assistants1: a beat that comes behind what was said after it, by a quicker way, says nothing', () async {
     final phone = RemoteCall(port: _Saying(), here: _Here());
     addTearDown(phone.dispose);
-    void hears(int at, {bool muted = false, bool over = false}) => phone.received({
+    Future<void> hears(int at, {bool muted = false, bool over = false}) => phone.received({
           't': 'rcs',
           'd': 'mac-2',
           if (over) 'e': 1 else ...{'n': 'Mac', 'c': {'s': '7' * 64, 'n': 'Friday hang'}, 'm': muted ? 1 : 0, 'f': 0, 'o': 100},
         }, mine: true, at: at);
-    hears(1764850000000);
-    hears(1764850020000);
+    await hears(1764850000000);
+    await hears(1764850020000);
     expect(phone.shown?.muted, isFalse);
     // Muted a moment after a beat, and heard first.
-    hears(1764850040100, muted: true);
-    hears(1764850040000);
+    await hears(1764850040100, muted: true);
+    await hears(1764850040000);
     expect(phone.shown?.muted, isTrue);
-    hears(1764850060000);
+    await hears(1764850060000);
     expect(phone.shown?.muted, isFalse, reason: 'the next one is heard as ever');
     // Over a moment after a beat, and heard first.
-    hears(1764850080100, over: true);
-    hears(1764850080000);
+    await hears(1764850080100, over: true);
+    await hears(1764850080000);
     expect(phone.shown, isNull, reason: 'a call that is over is not shown again');
-    hears(1764850081000);
+    await hears(1764850081000);
     expect(phone.shown, isNotNull, reason: 'joined again at once');
     // That computer's clock set back an hour: believed all the same.
-    hears(1764850100000 - 3600000, muted: true);
+    await hears(1764850100000 - 3600000, muted: true);
     expect(phone.shown?.muted, isTrue);
   });
 

@@ -1,8 +1,12 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/voice/spotify_app.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:ghost_messaging/voice/spotify_deck.dart';
+import 'package:ghost_messaging/voice/voice.dart';
+import '../support/spotify_stand_ins.dart';
 import 'package:ghost_messaging/voice/spotify_lookup.dart';
 import 'package:ghost_messaging/voice/spotify_queue.dart';
 
@@ -12,7 +16,25 @@ const a = '4cOdK2wGLETKBW3PvgPWqT', b = '11dFghVXANMlKmJXsNCbNl', c = '3n3Ppam7v
 const cover = 'ab67616d00001e02baf89eb11ec7c657805d2da0';
 Song song(String id, [String title = '']) => Song(track: id, title: title);
 
+Future<SpotifyDeck> startDeck({bool opens = false}) async {
+  final call = VoiceSession(channel: VoiceChannel.make('Music'), route: FakeRoute(FakeHub(), 'dj'), media: FakeMedia(), name: 'DJ');
+  await call.join();
+  addTearDown(call.leave);
+  final deck = SpotifyDeck(call, opens);
+  addTearDown(deck.end);
+  return deck;
+}
+
+/// The button that Spotify should receive, with the track for a play.
+String? button(core.DeckChange? it) => switch (it!.button) {
+  core.SongButton.play => it.track!,
+  core.SongButton.pause => 'pause',
+  core.SongButton.resume => 'resume',
+  null => null,
+};
+
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   group('a pasted link', () {
     test('a song\'s link in each of its forms is its id', () {
       for (final s in [
@@ -63,6 +85,7 @@ void main() {
     });
 
     test('a cover is only ever 40 digits from Spotify\'s own picture servers', () {
+      String coverOf(Object? address) => core.songLookup(a, jsonEncode({'thumbnail_url': address})).cover;
       expect(coverOf('https://i.scdn.co/image/$cover'), cover);
       expect(coverOf('https://image-cdn-ak.spotifycdn.com/image/$cover'), cover);
       for (final s in [
@@ -86,46 +109,62 @@ void main() {
   });
 
   group('the queue', () {
-    test('in order, no more than a hundred, and no more than twenty of one person\'s', () {
-      final q = SongQueue();
-      for (var i = 0; i < songsEachMost; i++) {
-        expect(q.add(song(a), 'maya'), isNull);
-      }
-      expect(q.add(song(a), 'maya'), contains('20 songs from you'));
-      for (var p = 0; p < 4; p++) {
-        for (var i = 0; i < songsEachMost; i++) {
-          expect(q.add(song(b), 'p$p'), isNull);
-        }
-      }
-      expect(q.songs, hasLength(songsMost));
-      expect(q.add(song(a), 'late'), contains('full'));
-      expect({for (final s in q.songs) s.id}, hasLength(songsMost), reason: 'each has its own mark');
-      expect(q.take()!.song.track, a);
-      expect(q.add(song(a), 'late'), isNull);
-      expect(SongQueue().add(const Song(track: 'nope'), 'x'), isNotNull);
+    late SpotifyDeck deck;
+    final time = DateTime(2026);
+    List<QueuedSong> songs() => deck.state(time, trouble: '').next;
+    Future<String?> add(Song song, String by) async => noAdd((await deck.add(song, by, time))!.why);
+    Future<bool> change(String by, Map<String, dynamic> instruction) async {
+      final before = songs();
+      await deck.ask(by, instruction, time);
+      return !listEquals(before, songs());
+    }
+
+    Future<bool> remove(int id, String by) => change(by, {'w': 'rm', 'e': id});
+    Future<bool> move(int id, int to) => change('dj', {'w': 'mv', 'e': id, 'i': to});
+
+    setUp(() async {
+      deck = await startDeck();
+      // Leave one playing so each addition below goes into the waiting queue.
+      expect(button(await deck.add(song(d), 'dj', time)), d);
     });
 
-    test('someone takes away what they added, the DJ anything; moving keeps the rest in order', () {
-      final q = SongQueue()
-        ..add(song(a), 'maya')
-        ..add(song(b), 'sam')
-        ..add(song(c), 'maya');
-      final ids = [for (final s in q.songs) s.id];
-      expect(q.remove(ids[1], by: 'maya', dj: false), isFalse);
-      expect(q.remove(99, by: 'maya', dj: true), isFalse);
-      expect(q.remove(ids[0], by: 'maya', dj: false), isTrue);
-      expect(q.remove(ids[1], by: 'dj', dj: true), isTrue);
-      expect([for (final s in q.songs) s.song.track], [c]);
-      q
-        ..add(song(a), 'x')
-        ..add(song(b), 'x');
-      final last = q.songs.last.id;
-      expect(q.move(last, 0), isTrue);
-      expect([for (final s in q.songs) s.song.track], [b, c, a]);
-      expect(q.move(last, -5), isFalse, reason: 'already first');
-      expect(q.move(last, 1 << 30), isTrue);
-      expect([for (final s in q.songs) s.song.track], [c, a, b]);
-      expect(q.move(12345, 0), isFalse);
+    test('in order, no more than a hundred, and no more than twenty of one person\'s', () async {
+      for (var i = 0; i < songsEachMost; i++) {
+        expect(await add(song(a), 'maya'), isNull);
+      }
+      expect(await add(song(a), 'maya'), contains('20 songs from you'));
+      for (var p = 0; p < 4; p++) {
+        for (var i = 0; i < songsEachMost; i++) {
+          expect(await add(song(b), 'p$p'), isNull);
+        }
+      }
+      expect(songs(), hasLength(songsMost));
+      expect(await add(song(a), 'late'), contains('full'));
+      expect({for (final s in songs()) s.id}, hasLength(songsMost), reason: 'each has its own mark');
+      expect(button(await deck.ask('dj', {'w': 'skip'}, time)), a);
+      expect(await add(song(a), 'late'), isNull);
+      expect(await add(const Song(track: 'nope'), 'x'), isNotNull);
+    });
+
+    test('someone takes away what they added, the DJ anything; moving keeps the rest in order', () async {
+      await add(song(a), 'maya');
+      await add(song(b), 'sam');
+      await add(song(c), 'maya');
+      final ids = [for (final s in songs()) s.id];
+      expect(await remove(ids[1], 'maya'), isFalse);
+      expect(await remove(99, 'maya'), isFalse);
+      expect(await remove(ids[0], 'maya'), isTrue);
+      expect(await remove(ids[1], 'dj'), isTrue);
+      expect([for (final s in songs()) s.song.track], [c]);
+      await add(song(a), 'x');
+      await add(song(b), 'x');
+      final last = songs().last.id;
+      expect(await move(last, 0), isTrue);
+      expect([for (final s in songs()) s.song.track], [b, c, a]);
+      expect(await move(last, -5), isFalse, reason: 'already first');
+      expect(await move(last, 1 << 30), isTrue);
+      expect([for (final s in songs()) s.song.track], [c, a, b]);
+      expect(await move(12345, 0), isFalse);
     });
   });
 
@@ -133,14 +172,13 @@ void main() {
     MusicState? read(Object? j) => MusicState.fromWire((jsonDecode(jsonEncode(j)) as Map).cast<String, dynamic>(), at: DateTime(2026));
 
     test('a state goes there and back', () {
-      final q = SongQueue()
-        ..add(const Song(track: a, title: 'Never Gonna Give You Up', artist: 'Rick Astley', cover: cover, length: Duration(seconds: 213)), 'maya-id')
-        ..add(song(b), 'sam-id');
-      final now = q.take();
-      final s = MusicState(now: now, position: const Duration(seconds: 5), playing: true, next: q.songs, at: DateTime(2026), trouble: 'silent');
+      const track = Song(track: a, title: 'Never Gonna Give You Up', artist: 'Rick Astley', cover: cover, length: Duration(seconds: 213));
+      const now = QueuedSong(id: 1, song: track, by: 'maya-id');
+      final songs = [QueuedSong(id: 2, song: song(b), by: 'sam-id')];
+      final s = MusicState(now: now, position: const Duration(seconds: 5), playing: true, next: songs, at: DateTime(2026), trouble: 'silent');
       final back = read(s.toWire())!;
       expect(back.now, now);
-      expect(back.next, q.songs);
+      expect(back.next, songs);
       expect(back.playing, isTrue);
       expect(back.trouble, 'silent');
       expect(back.where(DateTime(2026).add(const Duration(seconds: 10))), const Duration(seconds: 15));
@@ -148,19 +186,35 @@ void main() {
     });
 
     test('a hundred songs of the longest names stay under what the relay carries', () {
-      final q = SongQueue();
+      final q = <QueuedSong>[];
       for (var i = 0; i < songsMost; i++) {
-        q.add(Song(track: a, title: '\u{6f22}' * Song.titleMost, artist: '"' * Song.artistMost, cover: cover, length: const Duration(hours: 1)), 'p${i ~/ 20}${'f' * 60}');
+        q.add(
+          QueuedSong(
+            id: i + 1,
+            song: Song(track: a, title: '\u{6f22}' * Song.titleMost, artist: '"' * Song.artistMost, cover: cover, length: const Duration(hours: 1)),
+            by: 'p${i ~/ 20}${'f' * 60}',
+          ),
+        );
       }
-      final s = MusicState(now: q.byHand(song(b), 'dj'), next: q.songs, at: DateTime(2026));
+      final s = MusicState(
+        now: QueuedSong(id: 101, song: song(b), by: 'dj'),
+        next: q,
+        at: DateTime(2026),
+      );
       expect(utf8.encode(jsonEncode({'t': 'mu', 'k': 'state', ...s.toWire()})).length, lessThan(60 * 1024));
       expect(read(s.toWire())!.next, hasLength(songsMost));
       // And so do a hundred in the widest script there is, with covers and artists left out where they don't fit.
-      final wide = SongQueue();
+      final wide = <QueuedSong>[];
       for (var i = 0; i < songsMost; i++) {
-        wide.add(Song(track: a, title: '\u{6f22}' * Song.titleMost, artist: '\u{6f22}' * Song.artistMost, cover: cover, length: const Duration(hours: 1)), 'p${i ~/ 20}');
+        wide.add(
+          QueuedSong(
+            id: i + 1,
+            song: Song(track: a, title: '\u{6f22}' * Song.titleMost, artist: '\u{6f22}' * Song.artistMost, cover: cover, length: const Duration(hours: 1)),
+            by: 'p${i ~/ 20}',
+          ),
+        );
       }
-      final w = MusicState(next: wide.songs, at: DateTime(2026));
+      final w = MusicState(next: wide, at: DateTime(2026));
       expect(utf8.encode(jsonEncode(w.toWire())).length, lessThan(60 * 1024));
       expect(read(w.toWire())!.next.last.song.title, '\u{6f22}' * Song.titleMost);
     });
@@ -178,7 +232,11 @@ void main() {
           {'t': a, 'i': -1, 'b': 0},
           {'t': a, 'i': 1.5, 'b': 0},
           {'t': '$a" & do shell script "rm', 'i': 2, 'b': 0},
-          {'t': ['x'], 'i': 3, 'b': 0},
+          {
+            't': ['x'],
+            'i': 3,
+            'b': 0,
+          },
           {'i': 4, 'b': 0, 'n': 'a name and no id'},
           {'t': b, 'i': 5, 'b': 0, 'n': 'x\u202e\u0000y\n\nz${'n' * 5000}', 'a': 12, 'c': 'https://evil.example/x.png', 'l': double.maxFinite},
           {'t': b, 'i': 5, 'b': 0},
@@ -203,10 +261,15 @@ void main() {
       expect(hostile.position, Duration.zero);
       expect(hostile.trouble, '');
       // Huge lists are read no further than a queue holds.
-      final huge = read({'q': [for (var i = 1; i < 5000; i++) {'t': a, 'i': i, 'b': 0}], 'by': [for (var i = 0; i < 5000; i++) 'p$i']})!;
+      final huge = read({
+        'q': [
+          for (var i = 1; i < 5000; i++) {'t': a, 'i': i, 'b': 0},
+        ],
+        'by': [for (var i = 0; i < 5000; i++) 'p$i'],
+      })!;
       expect(huge.next, hasLength(songsMost));
       // A name cut short is never cut inside a character.
-      expect(songWords('${'x' * 69}\u{1f600}', 70), 'x' * 69);
+      expect(Song.fromWire({'t': a, 'n': '${'x' * 69}\u{1f600}'})?.title, 'x' * 69);
     });
   });
 
@@ -250,159 +313,157 @@ void main() {
   group('a Mac\'s deck', () {
     var t = DateTime(2026, 11, 25, 20);
     late SpotifyDeck k;
-    setUp(() {
+    setUp(() async {
       t = DateTime(2026, 11, 25, 20);
-      k = SpotifyDeck(me: 'dj');
+      k = await startDeck();
     });
-    SpotifyNow at(String id, int seconds, {int length = 200, String state = 'playing', String title = 'A song'}) =>
-        SpotifyNow(state: state, uri: 'spotify:track:$id', title: title, artist: 'Someone', length: Duration(seconds: length), position: Duration(seconds: seconds));
-    DeckDo? hear(SpotifyNow s, {int after = 1}) {
+    SpotifyNow at(String id, int seconds, {int length = 200, String state = 'playing', String title = 'A song'}) => SpotifyNow(
+      state: state,
+      uri: 'spotify:track:$id',
+      title: title,
+      artist: 'Someone',
+      length: Duration(seconds: length),
+      position: Duration(seconds: seconds),
+    );
+    MusicState state() => k.state(t, trouble: '');
+    Future<String?> press(String what) async => button(await k.ask('dj', {'w': what}, t));
+    Future<String?> hear(SpotifyNow s, {int after = 1}) async {
       t = t.add(Duration(seconds: after));
-      return k.heard(s, t);
+      return button(await k.heard(s, t));
     }
 
-    void add(String id) => k.queue.add(song(id), 'maya');
+    Future<String?> add(String id) async => button(await k.add(song(id), 'maya', t));
 
-    test('the first added plays; at its end the next, and after the last Spotify is paused', () {
-      hear(const SpotifyNow());
-      add(a);
-      expect((k.added(t) as DeckPlay).track, a);
-      add(b);
-      expect(k.added(t), isNull, reason: 'one plays already');
-      expect(hear(at(a, 0)), isNull);
-      expect(hear(at(a, 1)), isNull);
-      expect(k.now!.song.artist, 'Someone', reason: 'Spotify itself said');
-      expect(k.now!.song.length, const Duration(seconds: 200));
-      hear(at(a, 198), after: 197);
+    test('the first added plays; at its end the next, and after the last Spotify is paused', () async {
+      await hear(const SpotifyNow());
+      expect(await add(a), a);
+      expect(await add(b), isNull, reason: 'one plays already');
+      expect(await hear(at(a, 0)), isNull);
+      expect(await hear(at(a, 1)), isNull);
+      expect(state().now!.song.artist, 'Someone', reason: 'Spotify itself said');
+      expect(state().now!.song.length, const Duration(seconds: 200));
+      await hear(at(a, 198), after: 197);
       // Spotify goes on to something of its own: the next of the queue plays in its place.
-      expect((hear(at(d, 0)) as DeckPlay).track, b);
-      expect(hear(at(d, 1)), isNull, reason: 'until it is there, what Spotify says is of the one before');
-      expect(hear(at(b, 0)), isNull);
-      hear(at(b, 199), after: 199);
+      expect(await hear(at(d, 0)), b);
+      expect(await hear(at(d, 1)), isNull, reason: 'until it is there, what Spotify says is of the one before');
+      expect(await hear(at(b, 0)), isNull);
+      await hear(at(b, 199), after: 199);
       // Nothing after it: Spotify's own next is paused, and held to it twice, not for ever.
-      expect(hear(at(d, 0)), isA<DeckPause>());
-      expect(k.now, isNull);
-      expect(hear(at(d, 1)), isA<DeckPause>());
-      expect(hear(at(d, 2)), isA<DeckPause>());
-      expect(hear(at(d, 3)), isNull, reason: 'the DJ wants it');
-      expect(k.now!.song.track, d);
-      expect(k.now!.by, 'dj');
+      expect(await hear(at(d, 0)), 'pause');
+      expect(state().now, isNull);
+      expect(await hear(at(d, 1)), 'pause');
+      expect(await hear(at(d, 2)), 'pause');
+      expect(await hear(at(d, 3)), isNull, reason: 'the DJ wants it');
+      expect(state().now!.song.track, d);
+      expect(state().now!.by, 'dj');
     });
 
-    test('a song that just stops at its end, or begins again (repeat), is over too', () {
-      add(a);
-      k.advance(t);
-      hear(at(a, 0));
-      hear(at(a, 199), after: 199);
-      expect(hear(at(a, 0, state: 'paused')), isNull, reason: 'already quiet');
-      expect(k.now, isNull);
-      add(a);
-      add(b);
-      k.advance(t);
-      hear(at(a, 0));
-      hear(at(a, 199), after: 199);
-      expect((hear(at(a, 1)) as DeckPlay).track, b, reason: 'repeat was on');
+    test('a song that just stops at its end, or begins again (repeat), is over too', () async {
+      await add(a);
+      await hear(at(a, 0));
+      await hear(at(a, 199), after: 199);
+      expect(await hear(at(a, 0, state: 'paused')), isNull, reason: 'already quiet');
+      expect(state().now, isNull);
+      await add(a);
+      await add(b);
+      await hear(at(a, 0));
+      await hear(at(a, 199), after: 199);
+      expect(await hear(at(a, 1)), b, reason: 'repeat was on');
     });
 
-    test('the DJ choosing a song in Spotify in the middle is not fought', () {
-      add(a);
-      add(b);
-      k.advance(t);
-      hear(at(a, 0));
-      hear(at(a, 60), after: 60);
-      expect(hear(at(d, 0)), isNull);
-      expect(k.now!.song.track, d);
-      expect(k.now!.by, 'dj');
+    test('the DJ choosing a song in Spotify in the middle is not fought', () async {
+      await add(a);
+      await add(b);
+      await hear(at(a, 0));
+      await hear(at(a, 60), after: 60);
+      expect(await hear(at(d, 0)), isNull);
+      expect(state().now!.song.track, d);
+      expect(state().now!.by, 'dj');
       for (var i = 1; i < 30; i++) {
-        expect(hear(at(d, i)), isNull, reason: 'no loop');
+        expect(await hear(at(d, i)), isNull, reason: 'no loop');
       }
-      hear(at(d, 199), after: 170);
-      expect((hear(at(c, 0)) as DeckPlay).track, b, reason: 'the queue goes on after it');
+      await hear(at(d, 199), after: 170);
+      expect(await hear(at(c, 0)), b, reason: 'the queue goes on after it');
     });
 
-    test('a podcast of the DJ\'s own stops the queue until they press play here', () {
-      add(a);
-      add(b);
-      k.advance(t);
-      hear(at(a, 0));
-      hear(at(a, 50), after: 50);
-      expect(hear(const SpotifyNow(state: 'playing', uri: 'spotify:episode:xyz', title: 'A podcast', length: Duration(hours: 1))), isNull);
-      expect(k.now, isNull);
-      expect((k.resume(t) as DeckPlay).track, b);
+    test('a podcast of the DJ\'s own stops the queue until they press play here', () async {
+      await add(a);
+      await add(b);
+      await hear(at(a, 0));
+      await hear(at(a, 50), after: 50);
+      expect(await hear(const SpotifyNow(state: 'playing', uri: 'spotify:episode:xyz', title: 'A podcast', length: Duration(hours: 1))), isNull);
+      expect(state().now, isNull);
+      expect(await press('play'), b);
     });
 
-    test('pausing and seeking in Spotify are only said', () {
-      add(a);
-      k.advance(t);
-      hear(at(a, 0));
-      expect(hear(at(a, 40, state: 'paused'), after: 40), isNull);
+    test('pausing and seeking in Spotify are only said', () async {
+      await add(a);
+      await hear(at(a, 0));
+      expect(await hear(at(a, 40, state: 'paused'), after: 40), isNull);
       expect(k.playing, isFalse);
-      expect(k.resume(t), isA<DeckResume>());
-      expect(hear(at(a, 90)), isNull);
-      expect(k.position, const Duration(seconds: 90));
-      expect(hear(at(a, 5)), isNull, reason: 'back near its start by hand is not its end');
-      expect(k.now!.song.track, a);
-      expect(k.pause(), isA<DeckPause>());
-      expect(k.pause(), isNull);
+      expect(await press('play'), 'resume');
+      expect(await hear(at(a, 90)), isNull);
+      expect(state().position, const Duration(seconds: 90));
+      expect(await hear(at(a, 5)), isNull, reason: 'back near its start by hand is not its end');
+      expect(state().now!.song.track, a);
+      expect(await press('pause'), 'pause');
+      expect(await press('pause'), isNull);
     });
 
-    test('the same song twice running plays twice', () {
-      add(a);
-      add(a);
-      k.advance(t);
-      hear(at(a, 0));
-      final first = k.now!.id;
-      hear(at(a, 199), after: 199);
-      expect((hear(at(d, 0)) as DeckPlay).track, a);
-      expect(k.now!.id, isNot(first));
-      expect(hear(at(a, 199)), isNull, reason: 'still of the one before');
-      expect(hear(at(a, 1)), isNull);
-      expect(k.now!.song.track, a);
+    test('the same song twice running plays twice', () async {
+      await add(a);
+      await add(a);
+      await hear(at(a, 0));
+      final first = state().now!.id;
+      await hear(at(a, 199), after: 199);
+      expect(await hear(at(d, 0)), a);
+      expect(state().now!.id, isNot(first));
+      expect(await hear(at(a, 199)), isNull, reason: 'still of the one before');
+      expect(await hear(at(a, 1)), isNull);
+      expect(state().now!.song.track, a);
     });
 
-    test('a song kept under another id counts; one that can\'t be had is passed over, and after three it stops', () {
-      add(a);
-      k.advance(t);
-      hear(at(d, 0, title: 'The same song'));
-      hear(at(d, 3));
-      expect(k.now!.song.track, a, reason: 'it is the song asked for, under another id');
-      hear(at(d, 199), after: 195);
+    test('a song kept under another id counts; one that can\'t be had is passed over, and after three it stops', () async {
+      await add(a);
+      await hear(at(d, 0, title: 'The same song'));
+      await hear(at(d, 3));
+      expect(state().now!.song.track, a, reason: 'it is the song asked for, under another id');
+      await hear(at(d, 199), after: 195);
       for (final id in [a, b, c, d]) {
-        add(id);
+        await add(id);
       }
       // Spotify is paused on the old one and never moves.
-      expect((k.advance(t) as DeckPlay).track, a);
+      expect(await press('skip'), a);
       final still = at(d, 199, state: 'paused');
-      expect(hear(still, after: 2), isNull);
-      expect((hear(still, after: 5) as DeckPlay).track, b);
-      expect(k.couldnt, isTrue);
-      expect((hear(still, after: 7) as DeckPlay).track, c);
-      expect(hear(still, after: 7), isNull);
-      expect(k.now, isNull, reason: 'it stops trying');
-      expect(k.queue.songs, hasLength(1));
+      expect(await hear(still, after: 2), isNull);
+      expect(await hear(still, after: 5), b);
+      expect(state().trouble == MusicTrouble.song, isTrue);
+      expect(await hear(still, after: 7), c);
+      expect(await hear(still, after: 7), isNull);
+      expect(state().now, isNull, reason: 'it stops trying');
+      expect(state().next, hasLength(1));
     });
 
-    test('an advertisement is waited out', () {
-      add(a);
-      hear(at(d, 10));
-      k.advance(t);
+    test('an advertisement is waited out', () async {
+      await hear(at(d, 10));
+      await add(a);
+      await press('skip');
       for (var i = 0; i < 30; i++) {
-        expect(hear(const SpotifyNow(state: 'playing', uri: 'spotify:ad:000', length: Duration(seconds: 30))), isNull);
+        expect(await hear(const SpotifyNow(state: 'playing', uri: 'spotify:ad:000', length: Duration(seconds: 30))), isNull);
       }
-      expect(k.now!.song.track, a);
-      expect(hear(at(a, 0)), isNull);
-      expect(k.couldnt, isFalse);
+      expect(state().now!.song.track, a);
+      expect(await hear(at(a, 0)), isNull);
+      expect(state().trouble == MusicTrouble.song, isFalse);
     });
 
-    test('skip with nothing after it pauses; with nothing at all does nothing', () {
-      expect(k.skip(t), isNull);
-      add(a);
-      k.advance(t);
-      hear(at(a, 0));
-      expect(k.skip(t), isA<DeckPause>());
-      expect(k.now, isNull);
-      expect(k.pause(), isNull);
-      expect(k.resume(t), isNull);
+    test('skip with nothing after it pauses; with nothing at all does nothing', () async {
+      expect(await press('skip'), isNull);
+      await add(a);
+      await hear(at(a, 0));
+      expect(await press('skip'), 'pause');
+      expect(state().now, isNull);
+      expect(await press('pause'), isNull);
+      expect(await press('play'), isNull);
     });
   });
 
@@ -410,149 +471,141 @@ void main() {
   group('a PC\'s deck', () {
     var t = DateTime(2026, 11, 25, 20);
     late SpotifyDeck k;
-    setUp(() {
+    setUp(() async {
       t = DateTime(2026, 11, 25, 20);
-      k = SpotifyDeck(me: 'dj', opens: true);
+      k = await startDeck(opens: true);
     });
-    SpotifyNow at(String title, int seconds, {int length = 200, String state = 'playing', String artist = 'Someone'}) => SpotifyNow(state: state, title: title, artist: artist, length: Duration(seconds: length), position: Duration(seconds: seconds));
-    DeckDo? hear(SpotifyNow s, {int after = 1}) {
+    SpotifyNow at(String title, int seconds, {int length = 200, String state = 'playing', String artist = 'Someone'}) => SpotifyNow(
+      state: state,
+      title: title,
+      artist: artist,
+      length: Duration(seconds: length),
+      position: Duration(seconds: seconds),
+    );
+    MusicState state() => k.state(t, trouble: '');
+    Future<String?> press(String what) async => button(await k.ask('dj', {'w': what}, t));
+    Future<String?> hear(SpotifyNow s, {int after = 1}) async {
       t = t.add(Duration(seconds: after));
-      return k.heard(s, t);
+      return button(await k.heard(s, t));
     }
 
-    void add(String id, [String title = '']) => k.queue.add(song(id, title), 'maya');
+    Future<String?> add(String id, [String title = '']) async => button(await k.add(song(id, title), 'maya', t));
 
-    test('a song asked for is known by its title; its end is followed by the next', () {
-      hear(at('Before', 30));
-      expect(k.now!.song.title, 'Before', reason: 'what was playing is what the call hears');
-      expect(k.now!.song.track, '', reason: 'and no id is made up for it');
-      add(a, 'Never Gonna Give You Up');
-      add(b, 'Cut To The Feeling');
-      expect((k.skip(t) as DeckPlay).track, a);
-      expect(hear(at('Before', 31)), isNull);
-      expect(hear(at('Never Gonna Give You Up - Remastered', 0)), isNull, reason: 'the same song, as Spotify writes it there');
-      expect(hear(at('Never Gonna Give You Up - Remastered', 2)), isNull);
+    test('a song asked for is known by its title; its end is followed by the next', () async {
+      await hear(at('Before', 30));
+      expect(state().now!.song.title, 'Before', reason: 'what was playing is what the call hears');
+      expect(state().now!.song.track, '', reason: 'and no id is made up for it');
+      await add(a, 'Never Gonna Give You Up');
+      await add(b, 'Cut To The Feeling');
+      expect(await press('skip'), a);
+      expect(await hear(at('Before', 31)), isNull);
+      expect(await hear(at('Never Gonna Give You Up - Remastered', 0)), isNull, reason: 'the same song, as Spotify writes it there');
+      expect(await hear(at('Never Gonna Give You Up - Remastered', 2)), isNull);
       expect(k.playing, isTrue);
-      hear(at('Never Gonna Give You Up - Remastered', 199), after: 197);
-      expect((hear(at('Something of its own', 0)) as DeckPlay).track, b);
-      hear(at('Cut To The Feeling', 0));
-      expect(k.now!.song.track, b);
-      expect(k.unstarted, isFalse);
+      await hear(at('Never Gonna Give You Up - Remastered', 199), after: 197);
+      expect(await hear(at('Something of its own', 0)), b);
+      await hear(at('Cut To The Feeling', 0));
+      expect(state().now!.song.track, b);
+      expect(state().trouble == MusicTrouble.unstarted, isFalse);
     });
 
-    test('a song only shown is asked to play once; then the DJ is told, and pressing play there goes on', () {
-      hear(at('Before', 30, state: 'paused'));
-      add(a, 'The One');
-      k.advance(t);
-      expect(hear(at('Before', 30, state: 'paused')), isNull);
-      expect(hear(at('Before', 30, state: 'paused'), after: 2), isA<DeckResume>(), reason: 'opened, not started');
-      expect(hear(at('The One', 0, state: 'paused')), isNull, reason: 'asked once, not over and over');
-      expect(hear(at('The One', 0, state: 'paused'), after: 6), isNull);
-      expect(k.unstarted, isTrue);
-      expect(k.state(t).trouble, MusicTrouble.unstarted);
+    test('a song only shown is asked to play once; then the DJ is told, and pressing play there goes on', () async {
+      await hear(at('Before', 30, state: 'paused'));
+      expect(await add(a, 'The One'), a);
+      expect(await hear(at('Before', 30, state: 'paused')), isNull);
+      expect(await hear(at('Before', 30, state: 'paused'), after: 2), 'resume', reason: 'opened, not started');
+      expect(await hear(at('The One', 0, state: 'paused')), isNull, reason: 'asked once, not over and over');
+      expect(await hear(at('The One', 0, state: 'paused'), after: 6), isNull);
+      expect(state().trouble == MusicTrouble.unstarted, isTrue);
+      expect(state().trouble, MusicTrouble.unstarted);
       expect(k.playing, isFalse);
-      expect(hear(at('The One', 1)), isNull, reason: 'the DJ pressed play there');
-      expect(k.unstarted, isFalse);
+      expect(await hear(at('The One', 1)), isNull, reason: 'the DJ pressed play there');
+      expect(state().trouble == MusicTrouble.unstarted, isFalse);
       expect(k.playing, isTrue);
-      expect(k.state(t).trouble, '');
+      expect(state().trouble, '');
     });
 
-    test('something else playing in its place is paused and said, never passed off as it', () {
-      hear(at('Before', 30, state: 'paused'));
-      add(a, 'The One');
-      k.advance(t);
-      hear(at('Before', 30, state: 'paused'), after: 3);
+    test('something else playing in its place is paused and said, never passed off as it', () async {
+      await hear(at('Before', 30, state: 'paused'));
+      expect(await add(a, 'The One'), a);
+      await hear(at('Before', 30, state: 'paused'), after: 3);
       // Asked to play, Spotify played what it had.
       for (var i = 0; i < 5; i++) {
-        hear(at('Before', 31 + i));
+        await hear(at('Before', 31 + i));
       }
-      expect(k.now!.song.title, 'The One');
-      expect(hear(at('Before', 40), after: 4), isA<DeckPause>());
-      expect(k.unstarted, isTrue);
-      expect(hear(at('Before', 40, state: 'paused')), isNull);
+      expect(state().now!.song.title, 'The One');
+      expect(await hear(at('Before', 40), after: 4), 'pause');
+      expect(state().trouble == MusicTrouble.unstarted, isTrue);
+      expect(await hear(at('Before', 40, state: 'paused')), isNull);
       // Play in the app asks for the song again.
-      expect((k.resume(t) as DeckPlay).track, a);
-      expect(k.unstarted, isFalse);
+      expect(await press('play'), a);
+      expect(state().trouble == MusicTrouble.unstarted, isFalse);
     });
 
-    test('the DJ going on with something else after that is what plays', () {
-      hear(at('Before', 30, state: 'paused'));
-      add(a, 'The One');
-      k.advance(t);
-      hear(at('Wrong', 1), after: 10);
-      expect(k.unstarted, isTrue);
-      hear(at('Wrong', 2), after: 1);
-      hear(at('Chosen', 5), after: 20);
-      expect(k.now!.song.title, 'Chosen');
-      expect(k.unstarted, isFalse);
+    test('the DJ going on with something else after that is what plays', () async {
+      await hear(at('Before', 30, state: 'paused'));
+      expect(await add(a, 'The One'), a);
+      await hear(at('Wrong', 1), after: 10);
+      expect(state().trouble == MusicTrouble.unstarted, isTrue);
+      await hear(at('Wrong', 2), after: 1);
+      await hear(at('Chosen', 5), after: 20);
+      expect(state().now!.song.title, 'Chosen');
+      expect(state().trouble == MusicTrouble.unstarted, isFalse);
     });
 
-    test('a song whose title isn\'t known is taken on the change', () {
-      hear(at('Before', 30));
-      add(a);
-      k.skip(t);
-      expect(hear(at('Before', 31)), isNull);
-      hear(at('Whatever it is', 0));
-      expect(k.now!.song.title, 'Whatever it is');
-      expect(k.now!.song.track, a);
+    test('a song whose title isn\'t known is taken on the change', () async {
+      await hear(at('Before', 30));
+      await add(a);
+      await press('skip');
+      expect(await hear(at('Before', 31)), isNull);
+      await hear(at('Whatever it is', 0));
+      expect(state().now!.song.title, 'Whatever it is');
+      expect(state().now!.song.track, a);
     });
 
-    test('two songs of one title running are told apart by the second beginning again', () {
-      hear(const SpotifyNow());
-      add(a, 'Intro');
-      add(b, 'Intro');
-      k.advance(t);
-      hear(at('Intro', 0, length: 100));
-      hear(at('Intro', 99, length: 100), after: 99);
-      expect((hear(at('Elsewhere', 0)) as DeckPlay).track, b);
-      final second = k.now!.id;
-      expect(hear(at('Intro', 99, length: 100)), isNull, reason: 'the first, still said');
-      expect(k.now!.id, second);
-      hear(at('Intro', 1, length: 100));
-      hear(at('Intro', 2, length: 100));
-      expect(k.now!.id, second);
-      expect(k.position, const Duration(seconds: 2));
+    test('two songs of one title running are told apart by the second beginning again', () async {
+      await hear(const SpotifyNow());
+      await add(a, 'Intro');
+      await add(b, 'Intro');
+      await hear(at('Intro', 0, length: 100));
+      await hear(at('Intro', 99, length: 100), after: 99);
+      expect(await hear(at('Elsewhere', 0)), b);
+      final second = state().now!.id;
+      expect(await hear(at('Intro', 99, length: 100)), isNull, reason: 'the first, still said');
+      expect(state().now!.id, second);
+      await hear(at('Intro', 1, length: 100));
+      await hear(at('Intro', 2, length: 100));
+      expect(state().now!.id, second);
+      expect(state().position, const Duration(seconds: 2));
       // The same name, and Spotify straight into it with no other between.
-      add(c, 'Intro');
-      hear(at('Intro', 98, length: 100), after: 96);
-      expect((hear(at('Intro', 0, length: 100)) as DeckPlay).track, c);
-      hear(at('Intro', 0, length: 100));
-      hear(at('Intro', 3, length: 100));
-      expect(k.now!.song.track, c);
+      await add(c, 'Intro');
+      await hear(at('Intro', 98, length: 100), after: 96);
+      expect(await hear(at('Intro', 0, length: 100)), c);
+      await hear(at('Intro', 0, length: 100));
+      await hear(at('Intro', 3, length: 100));
+      expect(state().now!.song.track, c);
     });
 
-    test('where no length is said, a song that has played a while and changes is over; sooner, it was the DJ', () {
-      hear(const SpotifyNow());
-      add(a, 'One');
-      add(b, 'Two');
-      k.advance(t);
-      hear(at('One', 0, length: 0));
-      hear(at('One', 0, length: 0), after: 10);
-      expect(k.position, const Duration(seconds: 10), reason: 'counted here');
-      expect(hear(at('By hand', 0, length: 0)), isNull);
-      expect(k.now!.song.title, 'By hand');
-      hear(at('By hand', 0, length: 0), after: 60);
-      expect((hear(at('Its own next', 0, length: 0)) as DeckPlay).track, b);
+    test('where no length is said, a song that has played a while and changes is over; sooner, it was the DJ', () async {
+      await hear(const SpotifyNow());
+      await add(a, 'One');
+      await add(b, 'Two');
+      await hear(at('One', 0, length: 0));
+      await hear(at('One', 0, length: 0), after: 10);
+      expect(state().position, const Duration(seconds: 10), reason: 'counted here');
+      expect(await hear(at('By hand', 0, length: 0)), isNull);
+      expect(state().now!.song.title, 'By hand');
+      await hear(at('By hand', 0, length: 0), after: 60);
+      expect(await hear(at('Its own next', 0, length: 0)), b);
     });
 
-    test('Spotify closed in the middle of a song is not a song ending over and over', () {
-      hear(const SpotifyNow());
-      add(a, 'One');
-      k.advance(t);
-      hear(at('One', 0));
-      hear(at('One', 60), after: 60);
-      expect(hear(const SpotifyNow()), isNull, reason: 'nothing to press in what is not there');
-      expect(k.now, isNull);
-    });
-
-    test('titles, as far as they tell', () {
-      expect(sameTitle('Never Gonna Give You Up', 'never gonna give you up (2022 Remaster)'), isTrue);
-      expect(sameTitle('Señorita', 'Señorita'), isTrue);
-      expect(sameTitle('One - Live', 'One'), isTrue);
-      expect(sameTitle('One', 'Two'), isFalse);
-      expect(sameTitle('!!!', '!!!'), isTrue);
-      expect(sameTitle('!!!', '???'), isFalse);
-      expect(sameTitle('漢字', '漢字'), isTrue);
+    test('Spotify closed in the middle of a song is not a song ending over and over', () async {
+      await hear(const SpotifyNow());
+      await add(a, 'One');
+      await hear(at('One', 0));
+      await hear(at('One', 60), after: 60);
+      expect(await hear(const SpotifyNow()), isNull, reason: 'nothing to press in what is not there');
+      expect(state().now, isNull);
     });
   });
 
@@ -560,7 +613,17 @@ void main() {
     for (final id in ['Spotify.exe', 'SPOTIFY.EXE', 'SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify']) {
       expect(isSpotifyAppId(id), isTrue, reason: id);
     }
-    for (final id in [null, 7, '', 'chrome.exe', 'notspotify.exe', 'spotify.exe.evil', 'C:\\evil\\spotify.exe.exe', 'SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Other', 'Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic']) {
+    for (final id in [
+      null,
+      7,
+      '',
+      'chrome.exe',
+      'notspotify.exe',
+      'spotify.exe.evil',
+      'C:\\evil\\spotify.exe.exe',
+      'SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Other',
+      'Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic',
+    ]) {
       expect(isSpotifyAppId(id), isFalse, reason: '$id');
     }
   });

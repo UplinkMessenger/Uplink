@@ -61,7 +61,7 @@ void main() {
 
   tearDown(() => remote.dispose());
 
-  void macInCall({bool muted = false, bool locked = false}) => remote.received({
+  Future<void> macInCall({bool muted = false, bool locked = false}) => remote.received({
         't': 'rcs', 'd': 'mac-1', 'n': 'Mac', 'c': {'s': 'f' * 64, 'n': 'Friday hang', 'c': 'circle-1'}, 'm': muted ? 1 : 0, 'f': 0, 'o': 100, if (locked) 'l': 1,
       }, mine: true);
 
@@ -80,7 +80,7 @@ void main() {
     addTearDown(tester.view.reset);
     await h.shoot(tester, page(), 'remote-call-none');
     expect(find.byKey(const ValueKey('remote-call-pill')), findsNothing);
-    macInCall();
+    await macInCall();
     for (final dark in [false, true]) {
       await h.shoot(tester, page(), 'remote-call-pill', dark: dark);
       expect(find.text('In a call on your Mac · Friday hang'), findsOneWidget);
@@ -100,7 +100,7 @@ void main() {
   testWidgets('the drawer: the big mute button, deafen, volume, Leave, and Switch to this device', (tester) async {
     final h = await SpaceHarness.load(tester);
     addTearDown(tester.view.reset);
-    macInCall();
+    await macInCall();
     await h.shoot(tester, page(), 'remote-call-panel');
     await tester.tap(find.byKey(const ValueKey('remote-call-pill')));
     await h.again(tester, 'remote-call-panel');
@@ -136,7 +136,7 @@ void main() {
   testWidgets('Leave from the drawer hangs up on the Mac and the drawer goes', (tester) async {
     final h = await SpaceHarness.load(tester);
     addTearDown(tester.view.reset);
-    macInCall();
+    await macInCall();
     await h.shoot(tester, page(), 'remote-call-leave');
     await tester.tap(find.byKey(const ValueKey('remote-call-pill')));
     await frames(tester);
@@ -150,7 +150,7 @@ void main() {
   testWidgets('muted by a moderator: shown so, and not unmuted from here', (tester) async {
     final h = await SpaceHarness.load(tester);
     addTearDown(tester.view.reset);
-    macInCall(muted: true, locked: true);
+    await macInCall(muted: true, locked: true);
     await h.shoot(tester, page(), 'remote-call-locked');
     await tester.tap(find.byKey(const ValueKey('remote-call-pill')));
     await frames(tester);
@@ -175,7 +175,7 @@ void main() {
     await showRemoteCallPanel(tester.element(find.byType(RemoteCallNote)));
     await frames(tester);
     expect(find.text('Remote control'), findsNothing);
-    macInCall();
+    await macInCall();
     await frames(tester);
     await tester.tap(find.byKey(const ValueKey('remote-call-pill')));
     await frames(tester);
@@ -211,10 +211,10 @@ void main() {
   });
 
   test('an old transfer does not clear a newer call on the same device', () async {
-    macInCall();
+    await macInCall();
     here.pending = Completer<void>();
     final transfer = remote.switchHere(remote.shown!);
-    remote.received({
+    await remote.received({
       't': 'rcs',
       'd': 'mac-1',
       'n': 'Mac',
