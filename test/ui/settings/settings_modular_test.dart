@@ -156,6 +156,7 @@ void main() {
         'Privacy & security',
         'Storage',
         'Devices & chat apps',
+        'Work apps',
         'Routes & VPN',
         'General',
       ]);

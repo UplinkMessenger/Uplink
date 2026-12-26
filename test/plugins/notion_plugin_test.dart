@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
@@ -13,6 +14,7 @@ import 'package:ghost_messaging/ui/work/work_card.dart';
 import 'package:ghost_messaging/ui/work/work_embed.dart';
 import 'package:ghost_messaging/ui/work/work_ledger.dart';
 import 'package:ghost_messaging/ui/work/work_source.dart';
+import 'package:ghost_messaging/work/work.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
 import '../support/list_harness.dart';
@@ -62,11 +64,15 @@ Future<({int status, String body})> _notion(String method, Uri url, Map<String, 
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() {
+    // No work accounts of the person's own.
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (_) async => null);
     NotionCircle.send = _notion;
     NotionCircle.forget();
   });
   tearDown(() async {
+    await Work.leave('');
     await Circles.instance.clear();
   });
 
