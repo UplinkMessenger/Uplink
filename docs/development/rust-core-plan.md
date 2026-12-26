@@ -320,6 +320,12 @@ Each figure is for one message on a Mac, in a chat that already holds 200,000:
 
 By stage 5 a message is one row, the rules that had copies have one, and the core has a door that has carried real screens. The rest is planned in detail when its turn comes.
 
+**Stages 5 and 6 are taken together, in three steps:**
+
+1. **The rules, in Rust alone.** Packets and their keys, the connection to a relay as a machine that is told what happened, the choice of a relay, what an account signs, what is said in a space and by whom, what is kept of it, a circle's record and its keys. Each was first recorded in the Dart, then held to the recording, then broken on purpose to see that a test fails.
+2. **Five engines, and the app switched to each:** the network, a space's room, circles, people, and how friends' messages travel. A Dart class keeps its name and what screens read of it, and holds no rule. Sockets, the system's keys and notices stay with it.
+3. **The wires between them pulled inside.** Until then one engine reaches another through Dart, as the old classes did.
+
 | Stage | In order |
 | --- | --- |
 | 5. The network | `native/p2p` in; the relay connection with Tor and hops; packets and the switchboard; forward secrecy; the account's room and homes; the local network and LoRa; direct connections; **one way out for all HTTP**, which files, plugins and the wallet wait for |
@@ -338,7 +344,7 @@ By stage 5 a message is one row, the rules that had copies have one, and the cor
 4. **The same bytes first.** A better format is a move of its own.
 5. **A whole path, not a function in the middle.** Data that crosses and comes back costs what was saved.
 6. **The old copy goes in the same change** where nothing is kept on a disk or sent. Where something is, it goes when 95% of people have the new version, on a date written down at the start.
-7. **At most two parts on the move at once.** A release goes out nearly every day, and it must never hold half of one.
+7. **No release holds half of a part.** One goes out nearly every day from main. On this branch several parts move at once, and each comes in whole, with its Dart gone and its tests passing.
 8. **Count every language, and what comes back.** A move that deletes Dart and adds more Rust than it took away has to say why.
 9. **Promise processor time, not instructions,** and measure the whole app. Seven earlier moves cut instructions by 40% and processor time by 19%.
 10. **The tests move too.** There are 360,057 lines of them. About 573 files need a stand-in for the core or become Rust tests.
