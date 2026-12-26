@@ -12,6 +12,8 @@ What Uplink knows and does is moving out of Dart into one Rust library, so that 
 
 The usage queue has a recording and Rust rules for saving, batching and retrying. The app still uses [analytics.dart](../../lib/analytics/analytics.dart) while the recording awaits replay.
 
+Game names, the first import of Notes to self, the queue of unsent edits and GT1 and GT2 look codes have [shared examples](../../test/small_rules_test.dart) or Rust tests. Their app switches are still ahead.
+
 The core is [a repository of its own](https://github.com/UplinkMessenger/core), pinned here at `native/core` as [the other parts](repos.md#parts-pinned-from-their-own-repositories) are. It holds the crate, the Dart package that asks it and the worker a browser runs it in. Its README says how it works and how to add to it. In the app it is one library, `uplink_core`, which Flutter builds whenever it builds the app or runs a test. There is no second implementation in Dart to fall back on.
 
 | Here | What it does |
