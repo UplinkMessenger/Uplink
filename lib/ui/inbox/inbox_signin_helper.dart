@@ -370,13 +370,12 @@ class _HelperSignInScreenState extends State<HelperSignInScreen> {
     final who = {'name': _s.name};
     return [
       PaneSection(
-        title: _synced == null ? 'Sign in on your computer' : 'Or sign in again on your computer',
-        description: Text((_s.passcode
-                ? 'Open Uplink on your computer, press Connect and sign in to {name} there. This phone then asks only for your {name} Chat passcode. Both have to be signed in to the same Uplink account.'
-                : 'Open Uplink on your computer, press Connect and sign in to {name} there. This phone is then signed in by itself. Both have to be signed in to the same Uplink account.')
-            .tf(who)),
+        title: _synced == null ? 'Sign in on your computer'.t : 'Or sign in again on your computer'.t,
+        description: Text(_s.passcode
+            ? 'Open Uplink on your computer, press Connect and sign in to {name} there. This phone then asks only for your {name} Chat passcode. Both have to be signed in to the same Uplink account.'.tf(who)
+            : 'Open Uplink on your computer, press Connect and sign in to {name} there. This phone is then signed in by itself. Both have to be signed in to the same Uplink account.'.tf(who)),
         children: [
-          if (_waits) SettingRow(key: const ValueKey('helper-waits'), icon: const GhostSpinner(size: 18), label: _n.signingIn ? 'Signing in…' : 'Waiting for your computer…', disabled: true),
+          if (_waits) SettingRow(key: const ValueKey('helper-waits'), icon: const GhostSpinner(size: 18), label: _n.signingIn ? 'Signing in…'.t : 'Waiting for your computer…'.t, disabled: true),
           SettingRow(key: const ValueKey('helper-alone'), icon: _icon(Lucide.globe), label: 'I don\'t have Uplink on a computer', onPress: () => setState(() => _alone = true)),
         ],
       ),
