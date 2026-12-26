@@ -214,7 +214,8 @@ Only disposable accounts and private spaces are used. Each username claim leaves
 The clients request username release at teardown. The Files suite uses a single temporary space and checks the owner's
 signed deletion response. Creation counts towards the service's daily limit even after deletion. To repeat a single
 network check, use Flutter's `--plain-name` filter and avoid re-running the Files suite. The public share viewer's
-byte comparison is independent of the functional tests and can run without creating a space.
+byte comparison is independent of the functional tests and can run without creating a space. It accepts any version in
+the website's history, because a change there is live only once the site is deployed. It needs `website/` with that history.
 
 ```sh
 UPLINK_LIVE=1 flutter test --no-pub test/live/files_live_test.dart --plain-name 'public share viewer matches'
