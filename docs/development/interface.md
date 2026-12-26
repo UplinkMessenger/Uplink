@@ -17,4 +17,4 @@ Ten rules for every screen, new or touched. They come from Matt (25 December 202
 
 - A look somebody picked on purpose, such as a space made to look like another app, keeps what makes it that look.
 - A name for a screen reader stays, also where the words on the screen go. So does whatever is there for people who can't tell colours apart.
-- Words that change need their translations. See `test/l10n`.
+- Words that change need their translations: run `dart run tool/l10n.dart`, and `test/l10n_test.dart` says what is missing.

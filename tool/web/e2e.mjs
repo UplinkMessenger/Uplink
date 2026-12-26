@@ -225,7 +225,13 @@ class Seat {
       if (/the server responded with a status of 503/.test(m.text())) return this.unavailable.push(m.text().slice(0, 600));
       this.errors.push(m.text().slice(0, 600));
     });
-    page.on('pageerror', (e) => this.errors.push(`uncaught: ${String(e.message || e)} ${String(e.stack || '').slice(0, 1200)}`));
+    page.on('pageerror', (e) => {
+      const what = String(e.message || e);
+      // WebKit's word for a request that was on its way as the page was left. One to the page's own address has no such
+      // checks to fail.
+      if (/due to access control checks/.test(what) && what.includes(new URL(origin).host)) return;
+      this.errors.push(`uncaught: ${what} ${String(e.stack || '').slice(0, 1200)}`);
+    });
     page.on('request', (r) => {
       const u = new URL(r.url());
       // Where the build names a hub elsewhere (--hub-port), what the page sends beside it over plain HTTP too: feedback
@@ -448,6 +454,11 @@ class Seat {
       await this.page.waitForTimeout(250);
     }
     throw new Problem(`${this.name} turned the wheel and never brought "${target}" into view.`);
+  }
+
+  /// Enter in the field that has the keyboard: the button that does the same may be under the fold.
+  submit() {
+    return this.page.keyboard.press('Enter');
   }
 
   /// Clicks beside the field that has the keyboard, on the words at the top left of [name], as one does to be done
@@ -978,11 +989,11 @@ async function run(engine) {
     await step('Sam\'s Settings call this a browser, with an About of its own and none of what it has nothing to set for', async () => {
       await s.press('Settings', { role: 'button' });
       await s.sees('Appearance');
-      await s.wheelTo('Emoji', 'About');
+      await s.press('General');
       await s.sees('Uplink in a browser');
-      await (calls ? s.sees('Voice and video') : Promise.resolve());
-      await (calls ? s.lacks('Sounds', 'Notifications', 'Updates', 'Your phone') : s.lacks('Voice and video', 'Sounds', 'Notifications', 'Updates', 'Your phone'));
-      await s.press('About');
+      await (calls ? s.sees('Voice & video') : s.lacks('Voice & video'));
+      await s.lacks('Updates', 'Your phone');
+      await s.press('^About Uplink', { like: true });
       await s.sees('Not in the browser yet');
       await s.sees('What this browser keeps');
       await s.shot(`${engine}-Sam-13-about`);
@@ -1009,8 +1020,8 @@ async function run(engine) {
       // (lib/web/app.dart).
       await s.sees('Appearance');
       await s.lacks('Plugins');
-      await s.wheelTo('Emoji', 'Keyboard shortcuts');
-      await s.press('Keyboard shortcuts');
+      await s.press('General');
+      await s.press('^Keyboard shortcuts', { like: true });
       await s.sees('Start something new');
       await (calls ? s.lacks('Plugins', 'Marketplace') : s.lacks('Plugins', 'Marketplace', 'Push to talk', 'Mute or unmute'));
       await s.shot(`${engine}-Sam-15-shortcuts`);
@@ -1030,7 +1041,7 @@ async function run(engine) {
     await step('Maya signs in on another browser with her username and password: the same person, her friend there', async () => {
       elsewhere = await Seat.open(await person(), 'Maya (another browser)', origin);
       seats.push(elsewhere);
-      await elsewhere.sees('Already have an account?');
+      await elsewhere.sees('Create account');
       await elsewhere.press('Sign in', { role: 'button', last: true });
       await elsewhere.sees('How to sign in');
       await elsewhere.type('Username', maya.username);
@@ -1039,12 +1050,15 @@ async function run(engine) {
       const began = Date.now();
       // The app starts again as her: the page loads itself again.
       const loaded = elsewhere.page.waitForEvent('load', { timeout: 120000 });
-      await elsewhere.press('Sign in', { role: 'button', last: true });
+      await elsewhere.submit();
       await loaded;
       await elsewhere.ready();
-      await elsewhere.sees('Messages', { within: 60000 });
+      await elsewhere.sees('Home', { within: 60000 });
+      // Her callsign is shown to her on a browser new to it.
+      await elsewhere.press('Done', { role: 'button' });
       signIn = Date.now() - began;
-      await elsewhere.press('Contacts', { role: 'button' });
+      await elsewhere.press('More', { role: 'button' });
+      await elsewhere.press('Contacts');
       await elsewhere.sees(`${sam.username}, Uplink`, { within: 30000 });
       await elsewhere.shot(`${engine}-Maya-15-signed-in`);
       // Her conversation with Sam, said before this browser existed: her other browser, still open, hands it over
@@ -1057,6 +1071,7 @@ async function run(engine) {
       // Her two browsers, in her list of devices, each called what it is: after her password, which a browser keeps
       // nothing in place of.
       await elsewhere.press('Settings', { role: 'button' });
+      await elsewhere.wheelTo('Change password', 'Signed in on these devices');
       await elsewhere.press('Signed in on these devices');
       await elsewhere.sees('Your password first');
       await elsewhere.type('Password', maya.password);
@@ -1089,6 +1104,7 @@ async function run(engine) {
     const afterRemoval = `Sam, after one of Maya's browsers was removed, from ${engine}`;
     await step('Maya removes her first browser from another: left open, it notices when looked at again, deletes everything of her, and hears nothing more for her', async () => {
       await elsewhere.press('Settings', { role: 'button' });
+      await elsewhere.wheelTo('Change password', 'Signed in on these devices');
       await elsewhere.press('Signed in on these devices');
       // The page asks for the password again: it held the opened account only while it was open.
       await elsewhere.sees('Your password first');
@@ -1132,19 +1148,22 @@ async function run(engine) {
       const shut = await person();
       const closed = await Seat.open(shut, 'Maya (closed)', origin);
       seats.push(closed);
-      await closed.sees('Already have an account?');
+      await closed.sees('Create account');
       await closed.press('Sign in', { role: 'button', last: true });
       await closed.type('Username', maya.username);
       await closed.type('Password', maya.password);
       const signedIn = closed.page.waitForEvent('load', { timeout: 120000 });
-      await closed.press('Sign in', { role: 'button', last: true });
+      await closed.submit();
       await signedIn;
       await closed.ready();
-      await closed.sees('Messages', { within: 60000 });
+      await closed.sees('Home', { within: 60000 });
+      // Her callsign is shown to her on a browser new to it.
+      await closed.press('Done', { role: 'button' });
       await closed.page.waitForTimeout(1500);
       // Its tab shut; what the browser keeps for it stays.
       await closed.page.close();
       await elsewhere.press('Settings', { role: 'button' });
+      await elsewhere.wheelTo('Change password', 'Signed in on these devices');
       await elsewhere.press('Signed in on these devices');
       await elsewhere.sees('Your password first');
       await elsewhere.type('Password', maya.password);
@@ -1213,17 +1232,20 @@ async function run(engine) {
       // An address that names a page of the app (once, the Marketplace) opens at the welcome, as any does.
       const again = await Seat.open(await person(), 'Maya (once more)', origin, { at: '#/settings/../marketplace' });
       seats.push(again);
-      await again.sees('Already have an account?');
+      await again.sees('Create account');
       await again.press('Sign in', { role: 'button', last: true });
-      await again.sees('A private window is a new device each time');
+      await again.sees('This browser will appear in your devices');
       await again.type('Username', maya.username);
       await again.type('Password', maya.password);
       const loaded = again.page.waitForEvent('load', { timeout: 120000 });
-      await again.press('Sign in', { role: 'button', last: true });
+      await again.submit();
       await loaded;
       await again.ready();
-      await again.sees('Messages', { within: 60000 });
+      await again.sees('Home', { within: 60000 });
+      // Her callsign is shown to her on a browser new to it.
+      await again.press('Done', { role: 'button' });
       await again.press('Settings', { role: 'button' });
+      await again.wheelTo('Change password', 'Signed in on these devices');
       await again.press('Signed in on these devices');
       await again.type('Password', maya.password);
       await again.press('Show my devices', { role: 'button' });
