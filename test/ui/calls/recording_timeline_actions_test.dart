@@ -192,7 +192,8 @@ void main() {
   }
 
   testWidgets('the recording banner shows startup, the live meter, a marker and the final save result', (t) async {
-    final session = crowdSession(1)..joined = true;
+    final session = crowdSession(1);
+    await session.join();
     Voice.instance.session = session;
     final recorder = CallRecorder.instance;
     const channel = MethodChannel('ghost/recorder');
@@ -235,12 +236,15 @@ void main() {
       expect(find.textContaining("can't be recorded"), findsWidgets);
       expect(calls, isEmpty);
       await close(t);
+      await session.leave();
       return;
     }
     expect(_button('starting'), findsOneWidget);
     start.complete();
     await settle(t);
     expect(_button('mine'), findsOneWidget);
+    expect(session.recording, isNotNull);
+    expect(session.recording, recorder.recording);
     expect(find.text('Me'), findsOneWidget);
     expect(find.byType(LevelMeter), findsOneWidget);
     await t.pump(const Duration(seconds: 1));
@@ -267,8 +271,10 @@ void main() {
     expect(recorder.finishing, isFalse);
     expect(calls, containsAllInOrder(['start', 'stop', Platform.isWindows ? 'encode' : 'mux']));
     expect(recorder.kept.first.markers, hasLength(1));
+    expect(session.recording, isNull);
     await tap(t, find.text('Open'));
     expect(find.byType(RecordingsScreen), findsOneWidget);
     await close(t);
+    await session.leave();
   });
 }

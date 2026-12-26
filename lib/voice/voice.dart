@@ -1215,7 +1215,12 @@ class VoiceSession extends ChangeNotifier {
   void sayMusic(Map<String, Object?> what) => _say({'t': 'mu', ...what});
   void sayPlace(Map<String, Object?> what) => _say(what);
   void _say(Map<String, Object?> what) {
-    if (joined && _seat != null) _core.callSay(_number, jsonEncode(what)).ignore();
+    if (!joined || _seat == null) return;
+    try {
+      _core.callSay(_number, jsonEncode(what)).ignore();
+    } on JsonUnsupportedObjectError {
+      // A non-finite coordinate, for example, cannot go on the wire.
+    }
   }
 
   @override

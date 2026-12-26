@@ -403,6 +403,12 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     expect(b.w.blocked && b.audio.opened, isTrue);
     final other = b.hold(c);
+    // The host closes immediately. The refusal arrives in the core's reply.
+    expect(b.w.blocked, isTrue);
+    expect(b.media.muted, isTrue);
+    b.speak(934);
+    expect(c.media.room, isNot(contains(934)));
+    await tester.pump();
     expect(b.w.failed, isTrue);
     b.speak(934);
     b.w.release(other);
@@ -433,7 +439,7 @@ void main() {
     }
 
     Voice.instance.session = a.call;
-    a.call.setWantsCaptions(true);
+    await a.call.setWantsCaptions(true);
     final captions = CallCaptions.instance..follow();
     try {
       final turn = a.hold(b);
@@ -461,9 +467,10 @@ void main() {
     final (a, b, c) = await _room(tester);
     final token = a.hold(b);
     await _live(tester, a);
-    a.call.setMuted(true);
-    a.call.setMuted(false);
+    final mute = a.call.setMuted(true);
+    final unmute = a.call.setMuted(false);
     a.speak(888);
+    await Future.wait([mute, unmute]);
     await tester.pump(tick);
     expect(a.w.failed && a.media.muted, isTrue);
     expect(b.audio.heard, isEmpty);
@@ -500,7 +507,7 @@ void main() {
     expect(a.w.failed, isTrue);
     a.w.release(again);
     a.takesOne = true;
-    a.call.setMuted(true);
+    await a.call.setMuted(true);
     final muted = a.hold(c);
     await tester.pump();
     expect(a.w.failed, isTrue);

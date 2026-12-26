@@ -212,6 +212,7 @@ void main() {
     final c = VoiceChannel.make('Lounge');
     final brought = <VoiceChannel>[];
     final note = MovedAway(bring: (c) async => brought.add(c));
+    addTearDown(note.dispose);
     final sheet = (await tester.runAsync(() => loadTokenSheet(more: const ['assets/css/ink.css', 'assets/css/app.css'])))!;
     // As the app has it: round the pages, inside the toasts, above the navigator.
     await tester.pumpWidget(WidgetsApp(

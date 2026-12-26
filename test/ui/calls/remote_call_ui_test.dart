@@ -201,7 +201,9 @@ void main() {
   testWidgets('an unsuccessful reconnect from the moved note explains why it failed', (tester) async {
     final h = await SpaceHarness.load(tester);
     addTearDown(tester.view.reset);
-    final note = MovedAway(bring: (_) async => throw StateError('Connection lost'))..moved(VoiceChannel.make('Planning'));
+    final note = MovedAway(bring: (_) async => throw StateError('Connection lost'));
+    addTearDown(note.dispose);
+    await note.moved(VoiceChannel.make('Planning'));
     await h.shoot(tester, CallMovedNote(note: note, child: const SizedBox.expand()), 'remote-call-return');
     await tester.tap(find.text('Bring it back here'));
     await frames(tester);

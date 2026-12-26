@@ -259,7 +259,7 @@ void main() {
     expect(sam.ears.last.closed, isFalse);
     // The DJ muted for everyone: their music stops.
     maya.mayNot.add('maya');
-    maya.session.setMuted(true);
+    await maya.session.setMuted(true);
     await settle();
     expect(maya.music.mine, isFalse);
     expect(maya.source.begun, isFalse);
@@ -269,7 +269,7 @@ void main() {
 
   test('a DJ who may no longer speak, their microphone off already, stops at the next look; and a listener lets go of theirs', () async {
     final (maya, sam) = await playing();
-    maya.session.setMuted(true);
+    await maya.session.setMuted(true);
     await settle();
     expect(maya.music.mine, isTrue, reason: 'muting their own microphone is nothing to the music');
     sam.mayNot.add('maya');
@@ -287,7 +287,7 @@ void main() {
   test('off in the circle, nothing is said, taken or sent, on either side', () async {
     final (maya, sam) = await playing();
     sam.on = false;
-    sam.session.setMuted(true);
+    await sam.session.setMuted(true);
     await settle();
     expect(sam.music.dj, isNull);
     expect(sam.ears.last.closed, isTrue);
@@ -297,7 +297,7 @@ void main() {
     sam.session.sayMusic({'k': 'ask', 'to': 'maya', 'n': 0});
     await settle();
     expect(maya.spotify.log, ['play $a']);
-    maya.session.setMuted(true);
+    await maya.session.setMuted(true);
     await settle();
     expect(maya.music.mine, isFalse);
     expect(maya.source.begun, isFalse);
@@ -456,14 +456,14 @@ void main() {
     sam.music.setVolume(25);
     expect(sam.ear.volume, closeTo(0.25, 0.001));
     expect(sam.app.choice(SpotifyMusic.volumeKey, ''), '25');
-    sam.session.setDeafened(true);
+    await sam.session.setDeafened(true);
     await settle();
     expect(sam.ear.silent, isTrue);
-    sam.session.setDeafened(false);
+    await sam.session.setDeafened(false);
     await settle();
     expect(sam.ear.silent, isFalse);
     // Muting the microphone has nothing to do with it.
-    sam.session.setMuted(true);
+    await sam.session.setMuted(true);
     await settle();
     expect(sam.ear.silent, isFalse);
     final was = sam.ear;

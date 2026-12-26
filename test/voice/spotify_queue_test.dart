@@ -129,6 +129,8 @@ void main() {
     });
 
     test('in order, no more than a hundred, and no more than twenty of one person\'s', () async {
+      expect(await add(const Song(track: 'nope'), 'x'), pasteASong);
+      expect(songs(), isEmpty);
       for (var i = 0; i < songsEachMost; i++) {
         expect(await add(song(a), 'maya'), isNull);
       }
@@ -143,7 +145,7 @@ void main() {
       expect({for (final s in songs()) s.id}, hasLength(songsMost), reason: 'each has its own mark');
       expect(button(await deck.ask('dj', {'w': 'skip'}, time)), a);
       expect(await add(song(a), 'late'), isNull);
-      expect(await add(const Song(track: 'nope'), 'x'), isNotNull);
+      expect(await add(const Song(track: 'nope'), 'x'), pasteASong);
     });
 
     test('someone takes away what they added, the DJ anything; moving keeps the rest in order', () async {
@@ -153,6 +155,7 @@ void main() {
       final ids = [for (final s in songs()) s.id];
       expect(await remove(ids[1], 'maya'), isFalse);
       expect(await remove(99, 'maya'), isFalse);
+      expect(await remove(99, 'dj'), isFalse);
       expect(await remove(ids[0], 'maya'), isTrue);
       expect(await remove(ids[1], 'dj'), isTrue);
       expect([for (final s in songs()) s.song.track], [c]);
@@ -516,7 +519,7 @@ void main() {
       expect(await hear(at('Before', 30, state: 'paused'), after: 2), 'resume', reason: 'opened, not started');
       expect(await hear(at('The One', 0, state: 'paused')), isNull, reason: 'asked once, not over and over');
       expect(await hear(at('The One', 0, state: 'paused'), after: 6), isNull);
-      expect(state().trouble == MusicTrouble.unstarted, isTrue);
+      expect(k.last!.state.trouble, core.SongTrouble.unstarted);
       expect(state().trouble, MusicTrouble.unstarted);
       expect(k.playing, isFalse);
       expect(await hear(at('The One', 1)), isNull, reason: 'the DJ pressed play there');

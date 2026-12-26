@@ -11,6 +11,7 @@ import 'package:ghost_messaging/ui/calls/hangout_screen.dart';
 import 'package:ghost_messaging/ui/calls/voice_screen.dart';
 import 'package:ghost_messaging/ui/spaces/space_invite.dart' show showSpaceInvite;
 import 'package:ghost_messaging/voice/channels.dart';
+import 'package:ghost_messaging/voice/friend_calls.dart';
 import 'package:ghost_messaging/voice/remote_call.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
@@ -150,15 +151,22 @@ void main() {
   });
 
   testWidgets('accepting a texting invitation without voice adds it just once', (tester) async {
-    final c = VoiceChannel.make('Plans', kind: SpaceKind.text);
-    final ring = VoiceRing(c, 'Maya', DateTime.now(), offer: true, invite: true);
-    v.offers = [ring];
-    v.ringing = ring;
+    final previous = FriendCalls.instance;
+    final calls = FriendCalls.instance = FriendCalls();
+    addTearDown(() => FriendCalls.instance = previous);
+    addTearDown(calls.close);
+    final offered = VoiceChannel.make('Plans', kind: SpaceKind.text);
+    expect(await v.offerSpace(offered, 'Maya'), isTrue);
+    final c = v.offers.single.channel;
+    expect(c.wire, offered.wire);
+    expect((v.ringing?.channel, v.ringing?.from, v.ringing?.offer, v.ringing?.invite), (c, 'Maya', true, true));
+    expect(v.own, isEmpty);
     await show(tester, const RingCard());
     await press(tester, find.byKey(const ValueKey('ring-answer')));
     expect(v.ringing, isNull);
     expect(v.offers, isEmpty);
     expect(v.own, [c]);
+    expect((v.own.single.wire, v.own.single.web), (offered.wire, offered.web));
     expect(v.session, isNull);
     expect(find.text('Join'), findsNothing);
   });

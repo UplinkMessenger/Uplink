@@ -308,7 +308,7 @@ void main() {
       expect(v.offers.map((o) => o.channel.seed), [c.seed]);
       expect((v.ringing?.offer, v.ringing?.from), (true, 'Someone (not a friend)'), reason: 'never the name written in it');
       // Not now keeps it, for the next time the app opens; it is still not among the spaces.
-      v.dismissRing();
+      await v.dismissRing();
       expect(v.ringing, isNull);
       expect(v.offers, hasLength(1));
       expect(v.own.any((o) => o.seed == c.seed), isFalse);

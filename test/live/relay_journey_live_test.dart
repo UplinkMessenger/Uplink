@@ -134,7 +134,7 @@ Future<void> _ringAndDecline(WidgetTester tester, LiveFriend a, LiveFriend b) as
     _step(JourneyStep.ringCard);
     Buddies.instance = b.buddies;
     FriendCalls.instance = callee;
-    expect(callee.received(incoming.single, mine: false), isTrue);
+    expect(await callee.received(incoming.single, mine: false), isTrue);
     expect(voice.ringing?.callId, caller.ringingOut);
     expect(voice.ringing?.channel.room, joined!.room);
     debugPrint('${b.relay.code}: incoming call received');
@@ -145,16 +145,18 @@ Future<void> _ringAndDecline(WidgetTester tester, LiveFriend a, LiveFriend b) as
     await waitForUi(tester, 'decline returned to caller', () => replies.isNotEmpty && find.text('Video call').evaluate().isEmpty);
     expect(voice.ringing, isNull);
     Buddies.instance = a.buddies;
-    expect(caller.received(replies.single, mine: false), isTrue);
+    expect(await tester.runAsync(() => caller.received(replies.single, mine: false)), isTrue);
     expect(caller.ringingOut, isNull);
     expect(caller.ended.value, endsWith(' declined'));
     debugPrint('${a.relay.code}: decline received');
   } finally {
-    if (joined != null) caller.left(joined!);
     if (voice.ringing case final ring?) voice.clearRing(ring);
     FriendCalls.instance = saved;
     Buddies.instance = null;
     await tester.runAsync(() async {
+      if (joined != null) await caller.left(joined!);
+      await caller.close();
+      await callee.close();
       await sa.cancel();
       await sb.cancel();
     });

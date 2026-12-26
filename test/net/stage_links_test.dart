@@ -132,13 +132,13 @@ void main() {
     expect(b.members.keys, containsAll([host, ann]), reason: 'still in the call together');
 
     // A hand up, said to everyone.
-    a.raiseHand(true);
+    await a.raiseHand(true);
     await _settle();
     expect(h.members[ann]!.hand, isTrue);
 
     // Ann brought up to speak: she and Bob now connect, the lower id offering, once.
     listening.remove(ann);
-    a.raiseHand(false);
+    await a.raiseHand(false);
     for (final s in [h, a, b]) {
       s.relink();
     }

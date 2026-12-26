@@ -339,7 +339,7 @@ void main() {
     await _settle();
     expect(maya.anyoneWantsCaptions, isFalse);
 
-    sam.setWantsCaptions(true);
+    await sam.setWantsCaptions(true);
     await _settle();
     expect(maya.members['sam-id']!.captions, isTrue);
     expect(maya.anyoneWantsCaptions, isTrue, reason: 'Maya\'s device writes out her voice for Sam');
@@ -351,7 +351,7 @@ void main() {
     await _settle();
     expect(heard, ['maya-id the troll is false', 'maya-id the troll is under the bridge true']);
 
-    sam.setWantsCaptions(false);
+    await sam.setWantsCaptions(false);
     await _settle();
     expect(maya.anyoneWantsCaptions, isFalse);
     await maya.leave();
@@ -370,8 +370,8 @@ void main() {
     expect(maya.members['sam-id']!.notices, isTrue, reason: 'this build says it shows recordings and asks');
     expect(sam.recordingsByOthers, isEmpty);
 
-    maya.setRecording('rec1', destination: 'Band › Takes › Recordings');
-    maya.answerRecording('rec1', true);
+    await maya.setRecording('rec1', destination: 'Band › Takes › Recordings');
+    await maya.answerRecording('rec1', true);
     await _settle();
     expect(sam.members['maya-id']!.recording, 'rec1');
     expect(sam.recordingsByOthers, {'rec1': 'maya-id'});
@@ -379,25 +379,25 @@ void main() {
     expect(sam.unanswered, ['rec1'], reason: 'asked, and not in it until answered');
     expect(maya.members['sam-id']!.agreed, isEmpty);
 
-    sam.answerRecording('rec1', true);
+    await sam.answerRecording('rec1', true);
     await _settle();
     expect(maya.members['sam-id']!.agreed, {'rec1'});
     expect(maya.members['sam-id']!.shareApproved, {'rec1'});
     expect(sam.unanswered, isEmpty);
 
-    sam.answerRecording('rec1', false);
+    await sam.answerRecording('rec1', false);
     await _settle();
     expect(maya.members['sam-id']!.agreed, isEmpty, reason: 'taking it back takes the voice out');
     expect(maya.members['sam-id']!.declined, {'rec1'});
     expect(maya.members['sam-id']!.shareApproved, isEmpty);
-    sam.answerRecording('rec1', true);
+    await sam.answerRecording('rec1', true);
     await _settle();
-    maya.setRecording('rec1', destination: 'Another circle › New folder');
+    await maya.setRecording('rec1', destination: 'Another circle › New folder');
     await _settle();
     expect(sam.agreed, isEmpty, reason: 'a wider audience needs new consent');
     expect(maya.members['sam-id']!.shareApproved, isEmpty);
 
-    maya.setRecording(null);
+    await maya.setRecording(null);
     await _settle();
     expect(sam.recordingsByOthers, isEmpty);
     await maya.leave();
@@ -414,31 +414,31 @@ void main() {
     await _settle();
 
     // Sound only, as every recording was before: a yes is to the voice, and no picture follows from it.
-    maya.setRecording('rec1');
+    await maya.setRecording('rec1');
     await _settle();
     expect(sam.members['maya-id']!.recordsVideo, isFalse);
     expect(sam.takesVideo('rec1'), isFalse);
-    sam.answerRecording('rec1', true);
+    await sam.answerRecording('rec1', true);
     await _settle();
     expect(maya.members['sam-id']!.agreed, {'rec1'});
     expect(maya.members['sam-id']!.pictured, isEmpty);
     expect(maya.members['sam-id']!.picturedIn('rec1'), isFalse);
 
     // With pictures: said beside the recording's id, and the yes then covers both.
-    maya.setRecording('rec2', video: true);
-    maya.answerRecording('rec2', true);
+    await maya.setRecording('rec2', video: true);
+    await maya.answerRecording('rec2', true);
     await _settle();
     expect(maya.pictured, {'rec2'}, reason: 'its maker is in their own picture');
     expect(sam.members['maya-id']!.recordsVideo, isTrue);
     expect(sam.takesVideo('rec2'), isTrue);
     expect(sam.unanswered, ['rec2']);
     expect(maya.members['sam-id']!.picturedIn('rec2'), isFalse, reason: 'not until answered; the yes to rec1 is not one to rec2');
-    sam.answerRecording('rec2', true);
+    await sam.answerRecording('rec2', true);
     await _settle();
     expect(maya.members['sam-id']!.picturedIn('rec2'), isTrue);
 
     // Taken back: voice and picture both go.
-    sam.answerRecording('rec2', false);
+    await sam.answerRecording('rec2', false);
     await _settle();
     expect(maya.members['sam-id']!.pictured, isEmpty);
     expect(maya.members['sam-id']!.picturedIn('rec2'), isFalse);
@@ -448,7 +448,7 @@ void main() {
     // And a picture never outlasts a no, whatever is said beside it.
     expect(const VoiceMember('odd', notices: true, agreed: {'rec2'}, declined: {'rec2'}, pictured: {'rec2'}).picturedIn('rec2'), isFalse);
 
-    maya.setRecording(null);
+    await maya.setRecording(null);
     await _settle();
     expect(maya.recordingVideo, isFalse);
     expect(sam.takesVideo('rec2'), isFalse);
@@ -508,11 +508,11 @@ void main() {
     expect(samMedia.isVideo, isTrue);
 
     // Muted, deafened, video: said to the others.
-    maya.setMuted(true);
+    await maya.setMuted(true);
     await _settle();
     expect(mayaMedia.isMuted, isTrue);
     expect(sam.members['maya-id']!.muted, isTrue);
-    sam.setDeafened(true);
+    await sam.setDeafened(true);
     await _settle();
     expect(samMedia.isDeaf, isTrue);
     expect(samMedia.isMuted, isTrue, reason: 'deafened is muted too');

@@ -194,9 +194,9 @@ void main() {
     expect(route.speaking.value, {'discord:12'});
 
     // Muted and deafened here: Discord is told, once for each change.
-    s.setMuted(true);
+    await s.setMuted(true);
     await settle();
-    s.setMuted(true);
+    await s.setMuted(true);
     await settle();
     expect(link.asked.where((a) => a.$1 == 'voice_mute').map((a) => a.$2), [
       {'mute': true, 'deaf': false},
@@ -244,7 +244,7 @@ void main() {
     expect(s.members['discord:11']?.video, isTrue);
     await s.setVideo(true);
     await settle();
-    s.setMuted(true);
+    await s.setMuted(true);
     expect(await s.setScreen(true), isTrue);
     await s.setVideo(false);
     await s.setScreen(false);

@@ -174,10 +174,10 @@ void main() {
 
   test('deafened, or in a large call, nobody is heard coming in', () async {
     await start(['ann']);
-    call.setDeafened(true);
+    await call.setDeafened(true);
     came('bob');
     expect(await heard(), 0);
-    call.setDeafened(false);
+    await call.setDeafened(false);
     came('cat');
     expect(await heard(), 1);
     await call.leave();
