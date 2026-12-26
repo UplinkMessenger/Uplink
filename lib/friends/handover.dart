@@ -69,7 +69,7 @@ Future<Object?> answerHandover(Map<String, Object?> what) async {
   return {
     'scalar': NetCrypto.hex(scalar),
     'buddies': list(),
-    if (calls is OverlayCalls) 'chats': calls.chats.toJson(),
+    if (calls is OverlayCalls) 'chats': jsonDecode(utf8.decode(await calls.chats.oldForm())),
     'me': who,
     'account': account,
   };

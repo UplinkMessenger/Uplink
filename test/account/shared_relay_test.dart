@@ -12,7 +12,6 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/plugins/portable_sync.dart' show Fields, PortableTopic;
-import 'package:ghost_messaging/standalone/chat_marks.dart';
 import 'package:ghost_messaging/standalone/chats.dart';
 import 'package:ghost_relay/handles.dart';
 import 'package:ghost_relay/hub.dart';
@@ -40,7 +39,7 @@ class _Port implements SharedChoicesPort {
 class _Device {
   final app = AppState();
   final store = MemoryMeStore();
-  final chats = UsernameChats(save: () {}, buddies: () => const []);
+  final chats = UsernameChats(buddies: () => const []);
   late final Me me;
   late final List<SharedChoices> shared;
   String of(String key) => app.choice(key, '');
@@ -95,9 +94,8 @@ void main() {
       ], port: _Port(d.me, PortableTopic.preferences.index), device: device.substring(0, 4)),
       SharedChoices(d.app, sharedLook(d.app), port: _Port(d.me, PortableTopic.packs.index), device: device.substring(0, 4)),
     ];
-    d.chats.marks
-      ..start(d.app)
-      ..onSaid = d.shared.first.touched;
+    await d.chats.open();
+    d.chats.onMarked = d.shared.first.touched;
     d.me.onSharedChoices = () {
       for (final s in d.shared) {
         s.soon();
@@ -121,13 +119,13 @@ void main() {
 
     // Only the relay's word that the record changed has the other look: nothing here asks it to.
     phone.app.set('theme', 'system');
-    laptop.chats.flag('pinned', laptop.chats.threadWith('@ben').id, true);
+    await laptop.chats.flag('pinned', await laptop.chats.threadWith('@ben'), true);
     laptop.app.set('font', 'readable');
-    await _until(() => laptop.of('theme') == 'system' && phone.of('font') == 'readable' && (phone.chats.marks.of(ChatMark.pinned, '@ben') ?? 0) > 0);
-    expect(phone.chats.threadWith('@ben').pinned, isTrue);
+    await _until(() => laptop.of('theme') == 'system' && phone.of('font') == 'readable' && (phone.chats.marks['pinned:@ben'] ?? 0) > 0);
+    expect(phone.chats[await phone.chats.threadWith('@ben')]!.pinned, isTrue);
 
     final tablet = await open('c' * 16, here);
-    await _until(() => tablet.of('font') == 'readable' && tablet.of('discord_workspaces_hidden') == '7' && tablet.chats.marks.of(ChatMark.pinned, '@ben') != null);
+    await _until(() => tablet.of('font') == 'readable' && tablet.of('discord_workspaces_hidden') == '7' && tablet.chats.marks.containsKey('pinned:@ben'));
 
     // What the relay holds says none of it.
     final held = [for (final f in dir.listSync(recursive: true)) if (f is File) latin1.decode(f.readAsBytesSync())].join();

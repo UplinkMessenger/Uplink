@@ -261,7 +261,7 @@ Future<void> _startDesktop({
   DeskOwnCalls? own;
   if (adopted) {
     own = DeskOwnCalls(calls, ownDir, keychain: store.keychain);
-    await own.load();
+    if (!await own.load()) return runApp(const StoreUnreadableNotice(device: 'computer'));
   }
   if (!alone) Sms.calls = own ?? calls;
   // The look, for the launch splash (lib/desktop/ui/launch_splash.dart): it shows while the app looks for an update
@@ -760,7 +760,7 @@ class _DesktopAppState extends State<DesktopApp> {
   String _syncProgress() {
     final calls = Sms.calls;
     final own = calls is DeskTexts ? calls.own : calls;
-    final chats = own is StandaloneCalls ? own.chats.threads.length : 0;
+    final chats = own is StandaloneCalls ? own.chats.all.length : 0;
     final discord = Inbox.instance.named('discord');
     final servers = discord is InboxWorkspaces ? (discord as InboxWorkspaces).everyWorkspace.length : 0;
     final count = Circles.instance.all.length;

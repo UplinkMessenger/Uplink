@@ -63,7 +63,7 @@ import '../../sms.dart';
 import '../../chat/snooze.dart';
 import '../../souls/souls_send.dart' show SoulsCard;
 import '../../app/sounds.dart';
-import '../../standalone/chats.dart' show UsernameChats;
+import '../../standalone/friend_directory.dart';
 import '../../stardust/stardust_here.dart';
 import '../../stardust/stardust_v2.dart' show StardustV2;
 import '../../stardust/tips.dart';
@@ -158,7 +158,7 @@ class ThreadScreen extends StatefulWidget implements UsagePage {
 
   /// What usage events call this page (lib/analytics).
   @override
-  String get usagePage => people.length > 1 ? 'conversation/group' : (people.isNotEmpty && UsernameChats.isUsername(people.first.address) ? 'conversation/friend' : 'conversation/text');
+  String get usagePage => people.length > 1 ? 'conversation/group' : (people.isNotEmpty && FriendDirectory.isUsername(people.first.address) ? 'conversation/friend' : 'conversation/text');
 
   /// How many of the chat map's marks ([ChatRail.marks]) have been made (a test counts them).
   @visibleForTesting
@@ -454,7 +454,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     }
     if (!_isGhost) {
       final to = _people.map((p) => p.address).toList();
-      if (to.any(UsernameChats.isUsername)) {
+      if (to.any(FriendDirectory.isUsername)) {
         if (to.length != 1 || !Sms.ownNetwork) {
           throw _NotSent('a friend by username is written to from the phone itself, or from a computer with an account of its own');
         }
@@ -1038,7 +1038,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         if (_isGhost) {
           await _sendWords(value);
         } else {
-          if (addresses.any(UsernameChats.isUsername)) throw StateError('Chat changed');
+          if (addresses.any(FriendDirectory.isUsername)) throw StateError('Chat changed');
           sent = await Sms.instance.send(addresses, value, thread: thread);
         }
       },
@@ -1056,7 +1056,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     if (to.isEmpty) return;
     final files = List<String>.of(_attachments);
     final thread = widget.thread;
-    final friend = to.length == 1 && UsernameChats.isUsername(to.first) ? to.first : null;
+    final friend = to.length == 1 && FriendDirectory.isUsername(to.first) ? to.first : null;
     final destination = friend == null ? null : friendDestination(friend);
     bool sameFriend() => friend == null || friendDestination(friend) == destination;
     final googleGroup = _gmGroup;
@@ -1114,7 +1114,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
           await _sendWords(body);
         } else {
           // A computer with friends of its own (lib/desktop/own_calls.dart) writes to a friend by username itself.
-          final own = !Sms.paired || (Sms.ownNetwork && to.length == 1 && UsernameChats.isUsername(to.first));
+          final own = !Sms.paired || (Sms.ownNetwork && to.length == 1 && FriendDirectory.isUsername(to.first));
           final byRoute = files.isEmpty && to.length == 1 && body.isNotEmpty && own && await Friends.instance.sendText(to.first, body);
           // A friend by username has no number: what the routes didn't take is never handed to texting (here, or on the
           // phone a computer is paired with), which would write the words, unsealed, into the phone's own store of texts
@@ -1122,7 +1122,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
           // fails here with the reason, and what was written is put back.
           // Pictures and files to a friend by username: put up sealed, and a card sent that says where they are
           // (lib/friends/file_card.dart). Then the words, as a message of their own.
-          final asCard = files.isNotEmpty && to.length == 1 && own && UsernameChats.isUsername(to.first);
+          final asCard = files.isNotEmpty && to.length == 1 && own && FriendDirectory.isUsername(to.first);
           if (asCard) {
             await _sendFilesToFriend(to.first, files);
             // The caption goes separately. If it fails, retry only the words.
@@ -1130,7 +1130,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
             if (body.isNotEmpty && !sameFriend()) throw _NotSent('Files sent. The account or friend changed before the caption could be sent.');
             if (body.isNotEmpty && !await Friends.instance.sendText(to.first, body)) throw _NotSent('the files went, the words did not: ${Friends.instance.lastRefusal ?? 'no connection'}');
             if (pending != null && mounted) _dropPending(pending);
-          } else if (!byRoute && to.any(UsernameChats.isUsername)) {
+          } else if (!byRoute && to.any(FriendDirectory.isUsername)) {
             throw _NotSent(files.isNotEmpty
                 ? 'pictures and files go to a friend by username from the phone itself, or from a computer with an account of its own'
                 : own
@@ -1326,7 +1326,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   Future<void> _attach() async {
     final thread = widget.thread;
     final addresses = [for (final p in _people) p.address];
-    final friend = addresses.length == 1 && UsernameChats.isUsername(addresses.single) ? addresses.single : null;
+    final friend = addresses.length == 1 && FriendDirectory.isUsername(addresses.single) ? addresses.single : null;
     final destination = friend == null ? null : friendDestination(friend);
     try {
       final uris = await Sms.instance.pickImages();
@@ -1786,7 +1786,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   /// (a computer that shows its phone's conversations leaves it to the phone). Where they are here under two ids, the
   /// newest, which is the one the relay knows their username by.
   Buddy? get _soulsFriend {
-    if (_group || _people.length != 1 || !UsernameChats.isUsername(_people.first.address) || !Sms.ownNetwork) return null;
+    if (_group || _people.length != 1 || !FriendDirectory.isUsername(_people.first.address) || !Sms.ownNetwork) return null;
     final name = _people.first.address.substring(1).toLowerCase();
     return Buddies.instance.shownFriends.where((b) => b.state == 'yes' && b.username.toLowerCase() == name).firstOrNull;
   }
@@ -2612,7 +2612,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     if (p == null) return null;
     final photo = p.photo ?? '', who = subjectOfAddress(p.address), here = Presence.of(p.address);
     return (
-      photo.startsWith(UsernameChats.photoPrefix) ? Buddies.instance.byId(photo.substring(UsernameChats.photoPrefix.length))?.picture : null,
+      photo.startsWith(FriendDirectory.photoPrefix) ? Buddies.instance.byId(photo.substring(FriendDirectory.photoPrefix.length))?.picture : null,
       who?.network, who?.id, who?.username, who?.name, here?.network, here?.online, here?.busy, here?.away,
     );
   }

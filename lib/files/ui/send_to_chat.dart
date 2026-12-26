@@ -32,7 +32,7 @@ import '../../me/me.dart';
 import '../../net/net.dart';
 import '../../platform_info.dart';
 import '../../sms.dart';
-import '../../standalone/chats.dart';
+import '../../standalone/friend_directory.dart';
 import '../../voice/channels.dart';
 import '../chat_uploads.dart' show ChatUploads, OutgoingFile;
 import '../../voice/hangout.dart';
@@ -142,7 +142,7 @@ Future<String?> sendPathToFriend(
   }
   if (canSend?.call() == false) return _destinationChanged;
   final card = FileCard(seed: seed, files: [up]);
-  if (!await (send ?? Friends.instance.sendText)(UsernameChats.addressOf(friend.username), card.words)) {
+  if (!await (send ?? Friends.instance.sendText)(FriendDirectory.addressOf(friend.username), card.words)) {
     return (refusal ?? () => Friends.instance.lastRefusal)() ?? 'No connection. A friend by username is reached over the internet, through the relay.';
   }
   return null;

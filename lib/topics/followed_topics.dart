@@ -23,7 +23,7 @@ import '../plugins/workspace_access.dart';
 import '../sms.dart';
 import '../chat/snooze.dart';
 import '../standalone/chat_notice.dart';
-import '../standalone/chats.dart';
+import '../standalone/friend_directory.dart';
 import '../ai/summaries.dart';
 import '../voice/channels.dart' show Voice;
 import '../voice/hangout.dart' show HangoutMessage;
@@ -122,7 +122,7 @@ class TopicSource {
   String get via {
     if (line != null) return 'Call · ${Transcript.clock(line!.start)}';
     final c = conversation;
-    if (c != null && !direct && c.groupId == null && !c.people.any((p) => UsernameChats.isUsername(p.address))) {
+    if (c != null && !direct && c.groupId == null && !c.people.any((p) => FriendDirectory.isUsername(p.address))) {
       return 'Text message';
     }
     return network?.name ?? 'Uplink';
@@ -147,7 +147,7 @@ class TopicSource {
     if (!eligibleText(m) || c.archived || Summaries.ignored(c) || Snoozed.instance.hides(Snoozed.text(c.id))) {
       return null;
     }
-    final direct = !c.group && c.people.length == 1 && UsernameChats.isUsername(c.people.single.address);
+    final direct = !c.group && c.people.length == 1 && FriendDirectory.isUsername(c.people.single.address);
     // A phone number can fall back to another transport. Offer drafts only
     // for an Uplink username, which the composer never sends by SMS.
     final words = ChatNotice.words(sentWith(m.body).text);

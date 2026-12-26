@@ -12,6 +12,7 @@ import 'package:ghost_messaging/inbox/workspace_layout.dart';
 import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/standalone/chats.dart';
 import 'package:ghost_messaging/topics/followed_topics.dart';
+import 'package:uplink_core/uplink_core.dart' show ChatLine;
 
 import '../support/shared_record.dart';
 
@@ -146,39 +147,43 @@ void main() {
     });
   });
 
-  group('conversations with friends', () {
-    UsernameChats store() => UsernameChats(save: () {}, buddies: () => [_friend('ben'), _friend('amy')]);
-    bool pinned(UsernameChats c, String a) => c.threadWith(a).pinned;
-    bool archived(UsernameChats c, String a) => c.threadWith(a).archived;
+  test('conversations pinned, muted and archived on one are so on the other, also before there is anything of them there', () => fakeAsync((async) {
+        final record = FakeRecord();
+        T now<T>(Future<T> work) {
+          late T done;
+          work.then((it) => done = it);
+          async.flushMicrotasks();
+          return done;
+        }
 
-    test('pinned, muted and archived on one are so on the other, also before there is anything of it there', () => fakeAsync((async) {
-          final record = FakeRecord();
-          final a = store(), b = store();
-          a.textIn('@ben', 'hi', 1000);
-          final phone = _Device(record, 'p', parts: (app) => [ChatMarksPart(() => a)]), laptop = _Device(record, 'l', parts: (app) => [ChatMarksPart(() => b)]);
-          a.marks
-            ..start(phone.app)
-            ..onSaid = phone.shared.touched;
-          b.marks
-            ..start(laptop.app)
-            ..onSaid = laptop.shared.touched;
-          void pass() => passRecord(async, [phone.shared, laptop.shared]);
-          a.flag('pinned', a.threadWith('@ben').id, true);
-          a.archive(a.threadWith('@amy').id, true);
-          pass();
-          expect((pinned(b, '@ben'), archived(b, '@amy')), (true, true));
-          b.flag('pinned', b.threadWith('@ben').id, false);
-          pass();
-          expect(pinned(a, '@ben'), isFalse);
-          // A message after it was archived has it back on both, and no later look puts it away again.
-          final later = DateTime.now().millisecondsSinceEpoch + 100000;
-          for (final c in [a, b]) {
-            c.textIn('@amy', 'hello', later);
-          }
-          pass();
-          expect((archived(a, '@amy'), archived(b, '@amy')), (false, false));
-          phone.shared.dispose();
-          laptop.shared.dispose();
-        }, initialTime: DateTime(2026, 12, 25)));
-  });
+        (UsernameChats, _Device) device(String name) {
+          final chats = UsernameChats(buddies: () => [_friend('ben'), _friend('amy')]);
+          now(chats.open());
+          final it = _Device(record, name, parts: (app) => [ChatMarksPart(() => chats)]);
+          chats.onMarked = it.shared.touched;
+          return (chats, it);
+        }
+
+        final (a, phone) = device('p');
+        final (b, laptop) = device('l');
+        void pass() => passRecord(async, [phone.shared, laptop.shared]);
+        ChatLine chat(UsernameChats c, String address) => c[now(c.threadWith(address))]!;
+        now(a.textIn('@ben', 'hi', 1000));
+        now(a.flag('pinned', chat(a, '@ben').id, true));
+        now(a.archive(chat(a, '@amy').id, true));
+        pass();
+        expect((chat(b, '@ben').pinned, chat(b, '@amy').archived), (true, true));
+        now(b.flag('pinned', chat(b, '@ben').id, false));
+        pass();
+        expect(chat(a, '@ben').pinned, isFalse);
+        // A message after it was archived has it back on both, and no later look puts it away again.
+        final later = DateTime.now().millisecondsSinceEpoch + 100000;
+        for (final c in [a, b]) {
+          now(c.textIn('@amy', 'hello', later));
+        }
+        pass();
+        expect((chat(a, '@amy').archived, chat(b, '@amy').archived), (false, false));
+        phone.shared.dispose();
+        laptop.shared.dispose();
+      }, initialTime: DateTime(2026, 12, 25)));
 }

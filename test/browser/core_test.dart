@@ -21,14 +21,14 @@ void main() {
       final [[piece]] = core.recapPieces([(text: said, room: 1 << 20)]);
       expect((piece.text, piece.letters), (said, said.length));
     }
-    final row = {'i': 9007199254740991, 't': -1735000000000, 'o': true, 'b': '日本', 's': ''};
-    final page = core.historyPage(page: utf8.encode(jsonEncode([row])), inflated: 0, take: 9).rows.single;
-    expect((page.id, page.at, page.out, page.body), (9007199254740991, -1735000000000, true, '日本'));
+    final begun = core.checksumOf(bytes: Uint8List(1), last: false);
+    final sum = core.checksumOf(after: (sha: null, read: 9007199254740000, state: begun.state), bytes: Uint8List(991), last: true);
+    expect((sum.read, sum.sha?.length), (9007199254740991, 64));
   });
 
   test('a fault in the page is told, and the next is answered', () {
     for (var i = 0; i < 3; i++) {
-      expect(() => core.historyPage(page: Uint8List(9), inflated: 0, take: 1), throwsA(isA<core.CoreFault>()));
+      expect(() => core.checksumOf(after: (sha: null, read: 1, state: Uint8List(1)), bytes: Uint8List(1), last: true), throwsA(isA<core.CoreFault>()));
       expect(core.sha256(Uint8List(0)).take(4), [0xe3, 0xb0, 0xc4, 0x42]);
     }
   });

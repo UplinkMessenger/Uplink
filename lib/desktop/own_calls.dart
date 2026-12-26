@@ -8,7 +8,7 @@ import '../friends/buddies.dart';
 import 'package:uplink_crypto/crypto.dart';
 import '../sms.dart';
 import '../standalone/chat_notice.dart';
-import '../standalone/chats.dart';
+import '../standalone/friend_directory.dart';
 import '../standalone/overlay.dart';
 import 'desk.dart' show restartApp;
 import 'platform.dart';
@@ -128,7 +128,7 @@ class DeskOwnCalls extends UsernameOverlay implements CapableCalls, OwnNetworkCa
         if (cut.hasMatch(f.uri.pathSegments.last)) f.deleteSync();
       }
     }
-    chats.forgetPeers();
+    chats.friends.forgetPeers();
     _keys = null;
   }
 
@@ -136,9 +136,9 @@ class DeskOwnCalls extends UsernameOverlay implements CapableCalls, OwnNetworkCa
   static bool adoptedIn(Directory dir) => File('${dir.path}/adopted.json').existsSync();
 
   @override
-  Future<void> load() async {
+  Future<bool> load() async {
     dir.createSync(recursive: true);
-    await super.load();
+    if (!await super.load()) return false;
     try {
       _buddyJson = await _buddyFile.readAsString();
     } catch (_) {
@@ -151,6 +151,7 @@ class DeskOwnCalls extends UsernameOverlay implements CapableCalls, OwnNetworkCa
         _keys = NetKeys.fromScalar(NetCrypto.unhex(kept));
       } catch (_) {}
     }
+    return true;
   }
 
   /// Takes on what the phone handed over ([handover]): its identity, its friends by username and its conversations
@@ -228,7 +229,7 @@ class DeskOwnCalls extends UsernameOverlay implements CapableCalls, OwnNetworkCa
       case 'netSign' when keys != null:
         return NetCrypto.sign(keys, (a['message'] as List).cast<int>());
       case 'netPeers' when keys != null:
-        return chats.peers(keys);
+        return chats.friends.peers(keys);
       // An Uplink account on this computer ([accountCalls]): its identity, the account's words and password key kept
       // beside it (the Keychain, or this folder in a build of one's own, as the standalone computer keeps them), and a
       // clean start. None of these reaches the phone.
@@ -240,7 +241,7 @@ class DeskOwnCalls extends UsernameOverlay implements CapableCalls, OwnNetworkCa
         final hex = NetCrypto.hex(made.scalar);
         // The Keychain, or Windows' or Linux's vault; a key left in the folder from before is not read in its place.
         await VaultFiles.keep(_keyFile, _account, hex, vault: keychain);
-        chats.forgetPeers();
+        chats.friends.forgetPeers();
         _keys = made;
         return null;
       case 'identityForget':
@@ -271,11 +272,11 @@ class DeskOwnCalls extends UsernameOverlay implements CapableCalls, OwnNetworkCa
       case 'e2eList':
         List<Object?> phone;
         try {
-          phone = UsernameChats.phoneRecords(await inner.invokeMethod<List>('e2eList'));
+          phone = FriendDirectory.phoneRecords(await inner.invokeMethod<List>('e2eList'));
         } catch (_) {
           phone = const [];
         }
-        return [...phone, ...chats.states()];
+        return [...phone, ...chats.friends.states()];
       // The computer has no texts route of its own: what a friend is sent goes by the hub.
       case 'netSmsAvailable':
         return false;

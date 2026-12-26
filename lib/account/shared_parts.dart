@@ -439,14 +439,14 @@ class ChatMarksPart extends SharedStanding {
 
   @override
   Map<String, Object?> read() => {
-    for (final e in _chats()!.marks.said.entries) e.key: {'at': e.value.abs(), 'on': e.value > 0},
+    for (final e in _chats()!.marks.entries) e.key: {'at': e.value.abs(), 'on': e.value > 0},
   };
 
   @override
-  void apply(Map<String, Object?> lines) => _chats()!.takeMarks({
+  void apply(Map<String, Object?> lines) => unawaited(_chats()!.takeMarks({
     for (final e in lines.entries)
       if (e.value case {'at': final int at, 'on': final bool on} when at > 0) e.key: on ? at : -at,
-  });
+  }));
 }
 
 /// Who and what the person is with: a record of their own, as they take the most room.

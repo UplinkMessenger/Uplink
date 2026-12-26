@@ -63,8 +63,8 @@ void main() {
     tester.view.devicePixelRatio = 2.0;
     addTearDown(tester.view.reset);
     final sheet = (await SpaceHarness.load(tester)).sheet;
-    final own = StandaloneCalls(Directory('${dir.path}/standalone'), keychain: false);
-    await tester.runAsync(own.load);
+    late final StandaloneCalls own;
+    await tester.runAsync(() => (own = StandaloneCalls(Directory('${dir.path}/standalone'), keychain: false)).load());
     Sms.calls = own;
     Sms.standalone = true;
     await tester.runAsync(() => Me.instance.start(MemoryMeStore()..set('me_username', 'matt'), ValueNotifier(0), () => null));

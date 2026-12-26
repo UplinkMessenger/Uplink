@@ -25,7 +25,7 @@ import 'package:ghost_messaging/plugins/plugin.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/plugins/ui.dart' show SectionTabs;
 import 'package:ghost_messaging/sms.dart';
-import 'package:ghost_messaging/standalone/chats.dart' show UsernameChats;
+import 'package:ghost_messaging/standalone/friend_directory.dart';
 import 'package:ghost_messaging/standalone/standalone.dart' show StandaloneCalls;
 import 'package:ghost_messaging/ai/summaries.dart';
 import 'package:ghost_messaging/ui/chat/chat_rail.dart' show ChatRail, RailMark;
@@ -580,14 +580,14 @@ void main() {
   group('mend4, mend5, mend6, mend7, mend8: a friend\'s picture on their face', () {
     final keys = NetKeys.generate();
     Buddy maya(String picture, {String status = ''}) => Buddy(username: 'maya', id: keys.id, key: base64Encode(keys.public), name: 'Maya', picture: picture, status: status);
-    final photo = '${UsernameChats.photoPrefix}${keys.id}';
+    final photo = '${FriendDirectory.photoPrefix}${keys.id}';
     final person = Person(address: '@maya', name: 'Maya', photo: photo);
 
     testWidgets('another, and none, on their row of Messages where the app keeps its own friends, as on an iPhone', (tester) async {
       ListPhone(const []).install();
       final dir = Directory.systemTemp.createTempSync('perf-mend');
-      final own = _IPhone(dir);
-      await tester.runAsync(own.load);
+      late final _IPhone own;
+      await tester.runAsync(() => (own = _IPhone(dir)).load());
       Sms.calls = own;
       Sms.standalone = true;
       final state = classicListState();
@@ -682,7 +682,7 @@ void main() {
       final friends = _Friends([for (var i = 0; i < 29; i++) pal(i), maya(_pictureA)]);
       Buddies.instance = friends;
       await pumpScreen(tester, await loadSheet(tester), Wrap(children: [
-        for (var i = 0; i < 29; i++) Avatar(people: [Person(address: '@pal$i', name: 'Pal $i', photo: '${UsernameChats.photoPrefix}pal-$i')], size: 24),
+        for (var i = 0; i < 29; i++) Avatar(people: [Person(address: '@pal$i', name: 'Pal $i', photo: '${FriendDirectory.photoPrefix}pal-$i')], size: 24),
         Avatar(people: [person], size: 24),
       ]), AppState());
       List<Image> faces() => tester.widgetList<Image>(find.byType(Image)).toList();

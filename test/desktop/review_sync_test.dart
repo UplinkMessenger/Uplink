@@ -5,6 +5,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/desktop/review_sync.dart';
+import 'package:ghost_messaging/standalone/chats.dart';
 import 'package:ghost_messaging/standalone/standalone.dart';
 
 void main() {
@@ -45,7 +46,7 @@ void main() {
             'id': 1,
             'a': '@one',
             'rows': [
-              {'s': 'received'},
+              {'i': 1, 's': 'received', 'b': 'hello', 't': 1},
             ],
           },
           {
@@ -53,7 +54,7 @@ void main() {
             'a': '@two',
             'd': 'draft',
             'rows': [
-              {'s': 'sent'},
+              {'i': 2, 's': 'sent', 'o': true, 'b': 'hi', 't': 2},
             ],
           },
           {
@@ -69,6 +70,17 @@ void main() {
     review = ReviewSync(profile);
   });
   tearDown(() => root.delete(recursive: true));
+
+  /// The profile as the app has it once it is started.
+  Future<StandaloneCalls> opened() async {
+    final calls = StandaloneCalls(state.parent, keychain: false);
+    addTearDown(() async {
+      await calls.flushed();
+      await calls.chats.close();
+    });
+    await calls.load();
+    return calls;
+  }
 
   test('a cold start discards warm lists before the stores open, once only', () async {
     final original = await state.readAsString();
@@ -96,12 +108,8 @@ void main() {
     expect(await File('${recovery.path}/standalone.json').readAsString(), original);
     expect(await File('${recovery.path}/discord-chats.json').readAsString(), contains('server'));
     expect(await File('${recovery.path}/spaces/ab.json').readAsString(), 'history');
-    final calls = StandaloneCalls(state.parent, keychain: false);
-    await calls.load();
-    expect(calls.chats.threads.keys, unorderedEquals([2, 3]));
-    expect(calls.chats.threads[2]!.draft, 'draft');
-    expect(calls.chats.threads[2]!.rows, isEmpty);
-    expect(calls.chats.threads[3]!.rows.single.body, 'queued');
+    final calls = await opened();
+    expect([for (final chat in calls.chats.all) (chat.id, chat.draft, chat.last?.body)], unorderedEquals([(2, 'draft', null), (3, null, 'queued')]));
     await discord.writeAsString('new');
     final reopened = ReviewSync(profile);
     await reopened.prepare(() async => fail('must not clear again'));
@@ -111,6 +119,25 @@ void main() {
     final dismissed = ReviewSync(profile);
     await dismissed.prepare(() async => fail('must not clear again'));
     expect(dismissed.watching, isFalse);
+  });
+
+  test('of conversations the app has opened since, what was never sent and what is half written stay, and all of them are put aside', () async {
+    final before = await opened();
+    await before.chats.textIn('@four', 'hello', 3);
+    await before.chats.setDraft(await before.chats.threadWith('@four'), 'half');
+    await before.flushed();
+    await before.chats.close();
+    expect(jsonDecode(await state.readAsString()), isNot(contains('threads')));
+    await review.request(() async => true);
+    await review.prepare(() async => spaces);
+    expect(review.error, isNull);
+    final chats = (await opened()).chats;
+    expect([for (final chat in chats.all) (chat.address, chat.draft, chat.last?.body)], unorderedEquals([('@two', 'draft', null), ('@three', null, 'queued'), ('@four', 'half', null)]));
+    final recovery = profile.listSync().whereType<Directory>().singleWhere((d) => d.path.contains('before-resync-'));
+    final had = UsernameChats(buddies: () => const []);
+    addTearDown(had.close);
+    await had.open(file: '${recovery.path}/secret-chats.key');
+    expect(had.withAddress('@four')!.last!.body, 'hello');
   });
 
   test('the Review monitor expires after a brief relaunch window', () async {

@@ -16,7 +16,7 @@ import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show NetSigner;
 import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/friends/presence.dart';
-import 'package:ghost_messaging/standalone/chats.dart';
+import 'package:ghost_messaging/standalone/friend_directory.dart';
 import 'package:ghost_messaging/ui/people/add_friend_drawer.dart';
 import 'package:ghost_messaging/ui/people/username_friends.dart';
 import 'package:ghost_messaging/app_state.dart';
@@ -51,7 +51,7 @@ class _Port implements BuddiesPort {
   final _in = StreamController<({String from, Envelope envelope})>.broadcast();
   final _hellos = StreamController<({String from, Envelope envelope})>.broadcast();
 
-  /// Whether a key is held for [id]: only for those the routes reach (UsernameChats.peersOf, android Buddies.peers),
+  /// Whether a key is held for [id]: only for those the routes reach (FriendDirectory.peers, android Buddies.peers),
   /// friends and those asked or asking. Nobody once let go of, and nobody blocked.
   bool _holds(String id) => (jsonDecode(list) as List).any((b) => (b as Map)['i'] == id && const {'yes', 'asked', 'invited'}.contains(b['s']));
 
@@ -538,9 +538,8 @@ void main() {
     expect(b.standingFor('@maya')?.id, maya.keys.id);
     expect(Presence.ghostIdOf('@maya'), maya.keys.id);
     expect(Presence.ghostIdOf('@nobody'), isNull);
-    // And the conversation's name, as the overlay gives it (UsernameChats.person).
-    final chats = UsernameChats(save: () {}, buddies: () => b.all);
-    expect(chats.person('@maya')['name'], 'Maya');
+    // And the conversation's name, as the overlay gives it (FriendDirectory.person).
+    expect(FriendDirectory(() => b.all).person('@maya')['name'], 'Maya');
   });
 
   // An iPhone or iPad of its own has no contacts' photos: a friend's own picture is their face in a conversation, named
@@ -548,10 +547,10 @@ void main() {
   test('a friend\'s own picture is their face in a conversation on an iPhone, and not on a phone\'s overlay', () {
     final maya = Buddy(username: 'maya', id: 'a' * 32, key: 'x', name: 'Maya', picture: '/9j/AAAA');
     final sam = Buddy(username: 'sam', id: 'b' * 32, key: 'x', name: 'Sam');
-    final iphone = UsernameChats(save: () {}, buddies: () => [maya, sam], photos: true);
-    expect(iphone.person('@maya')['photo'], '${UsernameChats.photoPrefix}${'a' * 32}');
+    final iphone = FriendDirectory(() => [maya, sam], photos: true);
+    expect(iphone.person('@maya')['photo'], '${FriendDirectory.photoPrefix}${'a' * 32}');
     expect(iphone.person('@sam').containsKey('photo'), isFalse, reason: 'no picture of their own');
-    expect(UsernameChats(save: () {}, buddies: () => [maya]).person('@maya').containsKey('photo'), isFalse);
+    expect(FriendDirectory(() => [maya]).person('@maya').containsKey('photo'), isFalse);
   });
 
   test('a request in someone else\'s name is not taken: its key must be the sender\'s', () async {
@@ -820,7 +819,7 @@ Map<String, String> _wordsOf(String lang) {
   final there = Words.parseArb(File('assets/l10n/app_$lang.arb').readAsStringSync());
   return {
     for (final e in there.entries)
-      if (en[e.key] case final english? when e.value.trim().isNotEmpty) english: e.value,
+      if (e.value.trim().isNotEmpty) ?en[e.key]: e.value,
   };
 }
 

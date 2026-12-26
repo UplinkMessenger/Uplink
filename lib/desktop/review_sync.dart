@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../standalone/bookkeeping.dart';
+import '../standalone/chats.dart';
 import '../standalone/store_files.dart';
 
 /// A one-shot cold start. Run before opening the stores, so no running helper
@@ -119,14 +120,20 @@ class ReviewSync {
       final text = revision is String ? await store.readBeside(name) : null;
       if (text != null) prefs.addAll(Bookkeeping.read(text, revision, of) ?? const {});
     }
-    final split = !roomsOnly && state['history'] == 1 && !state.containsKey('threads');
-    if (split) {
-      final history = jsonDecode((await store.readHistory())!) as Map;
-      state['threads'] = history['threads'];
-      state['next'] = history['next'];
-      state.remove('history');
-    }
     if (!roomsOnly) {
+      // The conversations, written into the record as the version before had them, for the core to begin anew from.
+      final chats = UsernameChats(buddies: () => const []);
+      await chats.open(
+        file: store.chatsFile,
+        oldForm: store.oldChatsFile,
+        record: state.containsKey('threads') ? utf8.encode(raw) : null,
+        unreadable: () => throw const FormatException('Conversations that make no sense'),
+      );
+      final kept = jsonDecode(utf8.decode(await chats.oldForm())) as Map;
+      await chats.close();
+      state
+        ..remove('history')
+        ..addAll({'next': kept['next'], 'threads': kept['threads']});
       // Preserve unsent or failed messages, drafts, and the next local row ID.
       final threads = state['threads'] as List;
       threads.removeWhere((thread) {
@@ -155,10 +162,10 @@ class ReviewSync {
         final old = await spaces.rename('${recovery.path}/spaces');
         undo.add(() => old.rename(spaces.path));
       }
-      if (split) {
-        final history = File('${local.path}/standalone.json.history');
-        final old = await history.rename('${recovery.path}/standalone.json.history');
-        undo.add(() => old.rename(history.path));
+      for (final file in roomsOnly ? const <File>[] : [File(store.chatsFile), File(store.oldChatsFile)]) {
+        if (!await file.exists()) continue;
+        final old = await file.rename('${recovery.path}/${file.uri.pathSegments.last}');
+        undo.add(() => old.rename(file.path));
       }
       // Atomic rename is last. On failure the original profile is still active.
       await store.writeState(clean);

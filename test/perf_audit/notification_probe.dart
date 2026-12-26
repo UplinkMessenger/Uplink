@@ -181,7 +181,7 @@ void main() {
       final reference = peersOf(people, me);
       for (var i = 0; i < 3; i++) {
         final clock = Stopwatch()..start();
-        final peers = await calls.chats.peers(me);
+        final peers = await calls.chats.friends.peers(me);
         setup.add(clock.elapsedMicroseconds);
         expect(peers, hasLength(size));
         expect(peers, reference);
@@ -196,7 +196,7 @@ void main() {
     for (final size in [100, 1000, 10000]) {
       final store = _CountingStore();
       final calls = StandaloneCalls.on(store);
-      calls.chats.load({
+      final old = {
         'threads': [
           {
             'id': 1,
@@ -206,7 +206,10 @@ void main() {
             ],
           },
         ],
-      });
+      };
+      await calls.chats.open(record: utf8.encode(jsonEncode(old)));
+      addTearDown(calls.chats.close);
+      expect(await calls.chats.messages(1, 0), hasLength(size));
       Future<void> put(int i) => calls.invokeMethod<void>('setPref', {'key': 'example', 'value': '$i'});
       await put(-1);
       await calls.flushed();
@@ -221,9 +224,7 @@ void main() {
       }
       await calls.flushed();
       expect(store.lengths, hasLength(1));
-      final legacy = jsonDecode(store.lastState!) as Map;
-      expect(legacy['prefs'], containsPair('example', '9'));
-      expect(legacy['threads'].single['rows'], hasLength(size));
+      expect(jsonDecode(store.lastState!), {'prefs': containsPair('example', '9'), 'buddies': '[]', 'history': 1}, reason: 'the conversations are not written with it');
       micros.sort();
       stdout.writeln(
         'rows=$size median synchronous us=${(micros[4] + micros[5]) / 2} writes=${store.lengths.length} total chars=${store.lengths.fold<int>(0, (a, b) => a + b)}',

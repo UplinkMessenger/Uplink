@@ -3,7 +3,7 @@
 // each other (Friends.copyKind) carry only what is said from then on: so any device signed in on (a browser, an iPhone
 // or a computer of its own) had its friends and an empty list. Now a device asks its account's other devices for the
 // conversations they hold until one answers to the end, and keeps them in place (Friends.historyAsk, historyKind,
-// historyGot; UsernameChats history and keepHistory). With what the independent review of it found (H1-H6).
+// historyGot; UsernameChats historyAnswer and keepHistory). With what the independent review of it found (H1-H6).
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
@@ -316,52 +316,64 @@ void main() {
 
   group('kept by UsernameChats', () {
     final friends = [friend('ben'), friend('amy')];
-    UsernameChats chats() => UsernameChats(save: () {}, buddies: () => friends);
+    Future<UsernameChats> chats() async {
+      final c = UsernameChats(buddies: () => friends);
+      await c.open();
+      return c;
+    }
 
-    test('in place by when each was written, once each, as past messages: nothing unread', () {
-      final c = chats();
-      c.textIn('@ben', 'live, after sign-in', 5000);
-      final t = c.threadWith('@ben')..unread = false;
-      final past = <PastRow>[(t: 'first', at: 1000, o: true), (t: 'second', at: 2000, o: false), (t: 'live, after sign-in', at: 5000, o: false)];
-      expect(c.keepHistory('@ben', past), 2);
-      expect([for (final r in t.rows) r.body], ['first', 'second', 'live, after sign-in']);
-      expect(t.rows.first.state, 'sent');
-      expect(t.unread, isFalse);
-      expect(c.keepHistory('@ben', past), 0);
-      expect(UsernameChats.pastRows([['a', 1, 1], ['b', 2, 0], 'junk', [3, 4, 5]]), [(t: 'a', at: 1, o: true), (t: 'b', at: 2, o: false)]);
+    /// Has [c] keep what another device holds of the conversation with [address]. Each of [rows]: the words, when, and 1
+    /// where they are ours.
+    Future<int> keeps(UsernameChats c, String address, List<List<Object>> rows) => c.keepHistory(address, UsernameChats.pastRows(rows));
+
+    test('in place by when each was written, once each, as past messages: nothing unread', () async {
+      final c = await chats();
+      final ben = (await c.textIn('@ben', 'live, after sign-in', 5000)).thread;
+      await c.markRead(ben);
+      const past = [['first', 1000, 1], ['second', 2000, 0], ['live, after sign-in', 5000, 0], ['read over there', 6000, 0]];
+      expect(await keeps(c, '@ben', past), 3);
+      final rows = (await c.messages(ben, 0)).reversed;
+      expect([for (final r in rows) r['body']], ['first', 'second', 'live, after sign-in', 'read over there']);
+      expect(rows.first['state'], 'sent');
+      expect(c[ben]!.unread, isFalse);
+      expect(await keeps(c, '@ben', past), 0);
+      expect(UsernameChats.pastRows([['a', 1, 1], ['b', 2, 0], 'junk', [3, 4, 5]]), [
+        (body: 'a', at: 1, out: true, mid: '', kept: 0),
+        (body: 'b', at: 2, out: false, mid: '', kept: 0),
+      ]);
     });
 
     // P3: two devices hold one message a few milliseconds apart (one from before the stamping fix).
-    test('the same words the same way a moment apart are one message; the same words much later are another', () {
-      final c = chats();
-      expect(c.keepHistory('@ben', [(t: 'see you at 8', at: 1700000000000, o: true)]), 1);
-      expect(c.keepHistory('@ben', [(t: 'see you at 8', at: 1700000000004, o: true)]), 0);
-      expect(c.keepHistory('@ben', [(t: 'see you at 8', at: 1700000000004, o: false)]), 1, reason: 'theirs, not ours');
-      expect(c.keepHistory('@ben', [(t: 'see you at 8', at: 1700000600000, o: true)]), 1, reason: 'ten minutes on');
+    test('the same words the same way a moment apart are one message; the same words much later are another', () async {
+      final c = await chats();
+      expect(await keeps(c, '@ben', [['see you at 8', 1700000000000, 1]]), 1);
+      expect(await keeps(c, '@ben', [['see you at 8', 1700000000004, 1]]), 0);
+      expect(await keeps(c, '@ben', [['see you at 8', 1700000000004, 0]]), 1, reason: 'theirs, not ours');
+      expect(await keeps(c, '@ben', [['see you at 8', 1700000600000, 1]]), 1, reason: 'ten minutes on');
     });
 
     // P4, H6: nothing kept for anyone who isn't a friend, and no more than [historyMost] at once.
-    test('no conversation made for anyone who isn\'t a friend; at most 300 at once; quick with a long conversation', () {
-      final c = chats();
+    test('no conversation made for anyone who isn\'t a friend; at most 300 at once; quick with a long conversation', () async {
+      final c = await chats();
       for (var i = 0; i < 50; i++) {
-        expect(c.keepHistory('@nobody$i', [(t: 'x', at: 1, o: false)]), 0);
+        expect(await keeps(c, '@nobody$i', [['x', 1, 0]]), 0);
       }
-      expect(c.threads, isEmpty);
-      expect(c.keepHistory('@amy', [for (var i = 0; i < 400; i++) (t: 'x$i', at: 10000 + i, o: false)]), 300);
+      expect(c.all, isEmpty);
+      expect(await keeps(c, '@amy', [for (var i = 0; i < 400; i++) ['x$i', 10000 + i, 0]]), 300);
       final clock = Stopwatch()..start();
       for (var k = 0; k < 20; k++) {
-        c.keepHistory('@amy', [for (var i = 0; i < 300; i++) (t: 'y$k $i', at: 50000 + k * 1000 + i, o: true)]);
+        await keeps(c, '@amy', [for (var i = 0; i < 300; i++) ['y$k $i', 50000 + k * 1000 + i, 1]]);
       }
-      expect(c.threadWith('@amy').rows.length, 300 + 20 * 300);
+      expect(await c.messages(c.all.single.id, 0), hasLength(300 + 20 * 300));
       expect(clock.elapsedMilliseconds, lessThan(3000));
     });
 
     // H1 (P5): another account's conversations, kept at a plain sign-out, go to nobody.
-    test('only conversations with a friend of the account signed in now are handed over', () {
-      final c = chats();
-      c.textIn('@alice_of_account_a', 'my bank pin is 1234', 1000);
-      c.textIn('@ben', 'hello', 2000);
-      expect([for (final h in c.history()) h.address], ['@ben']);
+    test('only conversations with a friend of the account signed in now are handed over', () async {
+      final c = await chats();
+      await c.textIn('@alice_of_account_a', 'my bank pin is 1234', 1000);
+      await c.textIn('@ben', 'hello', 2000);
+      expect([for (final held in await c.historyAnswer()) held['a']], ['@ben']);
     });
   });
 

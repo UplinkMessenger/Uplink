@@ -33,7 +33,7 @@ class _Person extends VouchPort implements IntroductionPort {
   late Buddies book;
   String get id => keys.id;
   Introductions get intros => book.introductions;
-  late final chats = UsernameChats(save: () {}, buddies: () => book.all);
+  late final chats = UsernameChats(buddies: () => book.all);
 
   @override
   String get username => renamed ?? name;
@@ -72,6 +72,7 @@ class _Trio {
     final books = await makeFriends([(a, b), (b, c)]);
     for (final p in [a, b, c]) {
       p.book = books[p]!;
+      await p.chats.open();
     }
   }
 
@@ -87,10 +88,10 @@ class _Trio {
   }
 
   void noChat() {
-    expect(a.chats.stateOf('@casey')['state'], 'none');
-    expect(c.chats.stateOf('@alice')['state'], 'none');
-    expect(a.chats.threads, isEmpty);
-    expect(c.chats.threads, isEmpty);
+    expect(a.chats.friends.stateOf('@casey')['state'], 'none');
+    expect(c.chats.friends.stateOf('@alice')['state'], 'none');
+    expect(a.chats.all, isEmpty);
+    expect(c.chats.all, isEmpty);
   }
 }
 
@@ -110,7 +111,7 @@ void main() {
     addTearDown(receiver.shutdown);
     void read(FakePort port, _Person p) {
       port.book.clear();
-      for (final state in p.chats.states().map(E2eState.from)) {
+      for (final state in p.chats.friends.states().map(E2eState.from)) {
         port.book[state.address] = state;
       }
     }
@@ -197,17 +198,17 @@ void main() {
     expect(a.intros.items.single.username, 'casey');
     expect(c.intros.items.single.username, 'alice');
     expect(b.intros.items, isEmpty);
-    expect(a.chats.stateOf('@casey')['id'], c.id);
-    expect(c.chats.stateOf('@alice')['id'], a.id);
-    final thread = a.chats.threadWith('@casey');
+    expect(a.chats.friends.stateOf('@casey')['id'], c.id);
+    expect(c.chats.friends.stateOf('@alice')['id'], a.id);
+    final thread = await a.chats.threadWith('@casey');
     for (final s in b.sent.where((s) => s.envelope.kind == Introductions.kind)) {
       b.deliver(s.to == a.id ? a : c, s.envelope);
     }
     c.deliver(b, c.packets('yes').single);
     await pumpEventQueue();
     expect(a.book.friends.where((f) => f.id == c.id), hasLength(1));
-    expect(a.chats.threadWith('@casey').id, thread.id);
-    expect(a.chats.threads, hasLength(1));
+    expect(await a.chats.threadWith('@casey'), thread);
+    expect(a.chats.all, hasLength(1));
     expect(b.intros.items, isEmpty);
     expect(a.book.requests, isEmpty);
     expect(c.book.asked, isEmpty);

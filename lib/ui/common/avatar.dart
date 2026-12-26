@@ -15,7 +15,7 @@ import '../../kit/settings_kit.dart';
 import '../../platform_info.dart';
 import '../../friends/presence.dart';
 import '../../sms.dart';
-import '../../standalone/chats.dart' show UsernameChats;
+import '../../standalone/friend_directory.dart';
 import '../calls/watched.dart' show Watched;
 import 'boned.dart';
 import '../dialup/dialup.dart';
@@ -305,8 +305,8 @@ class _Face extends StatelessWidget {
           return display(FileImage(File(photo)));
         }
         if (photo.startsWith('https://')) return display(NetworkImage(photo));
-        if (photo.startsWith(UsernameChats.photoPrefix)) {
-          final id = photo.substring(UsernameChats.photoPrefix.length);
+        if (photo.startsWith(FriendDirectory.photoPrefix)) {
+          final id = photo.substring(FriendDirectory.photoPrefix.length);
           String picture() => Buddies.instance.byId(id)?.picture ?? '';
           // Another, or none any more, comes with a word of the friends' alone: [photo] stays as it is, and nobody else
           // is told of it (lib/friends/buddies.dart, keep).

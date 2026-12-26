@@ -10,6 +10,7 @@ import '../account/shared_parts.dart';
 import '../account/strangers.dart';
 import '../ai/summary_sync.dart';
 import '../net/moves.dart';
+import '../app/app_seen.dart';
 import '../app_core.dart';
 import '../app_state.dart';
 import '../platform_info.dart';
@@ -81,13 +82,22 @@ Future<void> startOwnFriends(AppState app) {
   return Future.wait<void>([rooms, _hearBuddies()]);
 }
 
+/// As the app is put away, its conversations are kept in the form the version before reads, too.
+void _putAway() {
+  if (!AppSeen.now.value) unawaited(UsernameChats.app?.keepOldForm().catchError((_) {}));
+}
+
 /// What the account's devices keep the same (lib/account/shared_choices.dart): how the app is arranged, and who and what
 /// this person is with, each in a record of its own.
 void _shareChoices(AppState app) {
-  UsernameChats.app
-    ?..marks.start(app)
-    ..marks.onSaid = SharedChoices.changed
-    ..findMarks();
+  if (UsernameChats.app case final chats?) {
+    chats.onMarked = SharedChoices.changed;
+    unawaited(chats.findMarks());
+  }
+  AppSeen.follow();
+  AppSeen.now
+    ..removeListener(_putAway)
+    ..addListener(_putAway);
   SharedChoices.startApp(
     app,
     {PortableTopic.preferences: sharedParts(app), PortableTopic.connections: sharedPeople(), PortableTopic.packs: sharedLook(app)},

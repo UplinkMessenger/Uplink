@@ -38,6 +38,7 @@ import 'package:glacier/glacier.dart' show TokenSheet;
 import 'package:image/image.dart' as img;
 
 import '../support/list_harness.dart';
+import '../support/unreadable_store.dart';
 
 void _perf(String finding, String what, num number, String unit) {
   // ignore: avoid_print
@@ -288,9 +289,7 @@ void main() {
       });
       // A computer whose store can't be read and a browser that can't run the app: neither goes on to start anything else.
       // (A phone's start is run in test/ui/shell/phone_launch_test.dart, which asks this of it.)
-      File('${home.path}/standalone/standalone.json')
-        ..createSync(recursive: true)
-        ..writeAsStringSync('{"history":1,"prefs":{"me_username":"local"}}');
+      UnreadableStore(Directory('${home.path}/standalone'));
       for (final (what, start) in [
         ('a computer', () => desktopMain(folder: home.path, peers: const [], bonjour: false, updates: false)),
         ('a browser', () => webMain(browser: MemoryBrowser(unfit: 'This browser can\'t run Uplink.'))),

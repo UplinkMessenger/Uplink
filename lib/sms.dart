@@ -551,7 +551,7 @@ class E2eState {
   /// Their install's name: the id the key held for them makes (android E2e.state), 32 hex digits; null where no key
   /// of theirs is held, or the record came from somewhere that does not say. Who is a friend to the direct route, who
   /// sent a friend's words and where they are sent are decided by this, never by an address (lib/net/net.dart,
-  /// lib/friends/friends.dart). For a friend by username, the install their username stands for (UsernameChats.states).
+  /// lib/friends/friends.dart). For a friend by username, the install their username stands for (FriendDirectory.states).
   final String? id;
 
   /// For a friend by username, their other installs that are friends here too, by name: one that came again with a
@@ -1562,7 +1562,7 @@ class Sms {
   Future<void> openAppInfo() => _calls.invokeMethod('openAppInfo');
   Future<void> openDefaultApps() => _calls.invokeMethod('openDefaultApps');
   Future<void> openRcsOff() => _calls.invokeMethod('openRcsOff');
-  Future<void> deleteMessage(Message m) => _calls.invokeMethod('deleteMessage', {'kind': m.kind, 'id': m.id}).then(_wentAway);
+  Future<void> deleteMessage(Message m) => _calls.invokeMethod('deleteMessage', {'kind': m.kind, 'id': m.id, 'address': m.address}).then(_wentAway);
   Future<void> editMessage(Message m, String body) => _calls.invokeMethod('editMessage', {'kind': m.kind, 'id': m.id, 'body': body});
   /// Archives [thread], or brings it back out, then says so on [changes], as a change to its flags is said: Android's
   /// own store says nothing of it (MainActivity's `archive`), and Messages, the archive and the conversation's settings

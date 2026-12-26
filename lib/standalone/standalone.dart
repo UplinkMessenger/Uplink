@@ -1,12 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 import '../me/me.dart' show Me;
 import '../platform_info.dart';
 
 import 'package:flutter/foundation.dart';
 
+import 'package:uplink_core/uplink_core.dart' show CoreRefusal;
 import 'package:uplink_crypto/aside.dart';
 import '../desktop/desk_voice.dart';
 import '../desktop/platform.dart';
@@ -17,8 +17,7 @@ import '../sms.dart';
 import 'bookkeeping.dart';
 import 'chat_notice.dart';
 import 'chats.dart';
-import 'history_codec.dart';
-import 'restore.dart';
+import 'friend_directory.dart';
 import 'store.dart';
 import 'store_files.dart';
 
@@ -34,10 +33,10 @@ import 'store_files.dart';
 /// - **Who this iPhone is**: a P-256 key made here, kept in the Keychain ([NetKeys]); the same arithmetic the phone's
 ///   E2eCrypto does, so an iPhone and an Android phone seal to each other.
 /// - **Friends by username** ([Buddies]): their list is kept here, and each one's sealing key is made here from it,
-///   as android Buddies.kt does. Each friend is a conversation, addressed `@username` ([UsernameChats.addressOf]), so what
+///   as android Buddies.kt does. Each friend is a conversation, addressed `@username` ([FriendDirectory.addressOf]), so what
 ///   [Friends] does for a phone-number friend (send, acknowledge, take back) it does for them.
-/// - **The conversations** are kept in `standalone.json`, with what was written and what came, and
-///   each conversation's read, archived, pinned and muted.
+/// - **The conversations** are the core's to keep ([UsernameChats]): what was written and what came, and each one's read,
+///   archived, pinned and muted.
 ///
 /// Where all of that is kept is [StandaloneStore] (store.dart): a folder and the Keychain here, a browser's own store
 /// for the app in a web page, which runs these same calls (lib/web).
@@ -47,7 +46,7 @@ class StandaloneCalls implements SmsCalls {
 
   /// Kept wherever [store] keeps things: a browser's own store (lib/web), which has no folder.
   StandaloneCalls.on(this.store, {SmsCalls? updates}) : _updates = updates {
-    chats = UsernameChats(save: _save, saveDraft: _saveDraft, buddies: () => _buddyList, onRead: (address, at) => Friends.ifStarted?.noteRead(address, at), photos: true, notes: () => Me.instance.username != null);
+    chats = UsernameChats(buddies: () => _buddyList, onRead: (address, at) => Friends.ifStarted?.noteRead(address, at), photos: true, notes: () => Me.instance.username != null);
   }
 
   /// Where the JSON, the identity's key and the secrets are kept (store.dart).
@@ -114,58 +113,71 @@ class StandaloneCalls implements SmsCalls {
 
   Future<void> _load() async {
     await store.open();
-    _forgetFields();
     _held = const {};
-    _whole = true;
-    _revised = false;
-    _drafted.clear();
-    var split = false;
-    final files = store;
-    final path = files is StandaloneFiles && !kIsWeb ? files.largeStatePath(_long) : null;
-    final text = path == null ? await store.readState() : null;
-    if (path != null || text != null) {
+    _record = null;
+    _due = _revised = false;
+    _prefs = {};
+    _buddies = '[]';
+    final text = await store.readState();
+    // An older version keeps the conversations in the record itself, and does again where it was put back since.
+    var within = false, ours = false;
+    if (text != null) {
       try {
-        final (record, length) = path != null
-            ? await _decodeFileAside(path)
-            : (!kIsWeb && text!.length >= _long ? await _decodeStringAside(text) : (jsonDecode(text!) as Map, text.length));
+        final record = text.length < _long ? _withoutChats(text) : await _withoutChatsAside(text);
         _prefs = {for (final e in ((record['prefs'] as Map?) ?? const {}).entries) '${e.key}': '${e.value}'};
         _buddies = (record['buddies'] as String?) ?? '[]';
-        split = record['history'] == 1 && !record.containsKey('threads');
-        if (!split) {
-          chats.load(record);
-          final revision = record['rev'] is String ? record['rev'] as String : null;
-          _revised = revision != null;
-          _record = _Record(revision, Map.of(_prefs), _buddies, length);
-          _whole = false;
-        }
+        final revision = record['rev'] is String ? record['rev'] as String : null;
+        _revised = revision != null;
+        _record = _Record(revision, Map.of(_prefs), _buddies, text.length);
+        within = record.containsKey('threads');
+        ours = record['core'] == 1;
+        await _readBeside();
       } catch (error) {
-        // I/O failures must abort startup without moving or replacing the original.
+        // One that couldn't be read just now is left where it is, and stops the start.
         if (error is! FormatException && error is! TypeError) rethrow;
         _prefs = {};
         _buddies = '[]';
-        chats.load(const {});
+        _record = null;
         await store.unreadableState();
       }
     }
-    if (!_whole) await _readBeside();
-    if (split) {
-      // A missing, unreadable or malformed side record must leave both
-      // originals intact. A newer combined record always wins on restart.
-      final source = store as SplitHistory;
-      final raw = await source.readHistory();
-      if (raw == null) throw StateError('Missing conversation history');
-      final history = jsonDecode(raw);
-      if (history is! Map || history['threads'] is! List) throw const FormatException('Invalid conversation history');
-      chats.load(history);
-      _keys = await _identity();
-      final combined = jsonEncode({'prefs': _prefs, 'buddies': _buddies, 'next': history['next'], 'threads': history['threads']});
-      await store.writeState(combined);
-      if (await store.readState() != combined) throw StateError('Conversation migration was not saved');
-      await source.removeHistory();
-      return;
-    }
     _keys = await _identity();
+    try {
+      await chats.open(
+        file: store.chatsFile,
+        oldForm: store.oldChatsFile,
+        blocks: await store.readBlocks(old: !ours),
+        keepBlock: _keepBlock,
+        marks: _prefs[_marks] ?? '',
+        keepMarks: (marks) {
+          _prefs[_marks] = marks;
+          _save();
+        },
+        record: within ? utf8.encode(text!) : null,
+        unreadable: store.unreadableState,
+      );
+    } on CoreRefusal {
+      // Every block was sealed whole by this page: one that makes no sense says none of them can be trusted.
+      if (store.chatsFile == null) throw StoreLost('chats');
+      rethrow;
+    }
+    if (!within) return;
+    // Written without them, now that they are kept twice over.
+    _record = null;
+    _save();
   }
+
+  /// The choice the core keeps the person's words on conversations under.
+  static const _marks = 'chat_marks';
+
+  /// The record in [text], with no more of the conversations than that they were in it.
+  static Map _withoutChats(String text) {
+    final record = jsonDecode(text) as Map;
+    if (record.containsKey('threads')) record['threads'] = null;
+    return record;
+  }
+
+  static Future<Map> _withoutChatsAside(String text) => runAside(() => _withoutChats(text));
 
   /// [load], tried [tries] times a moment apart where what is kept couldn't be read just now; the last error where it
   /// never could, for the caller to say (StoreUnreadableNotice) rather than start with nothing. A store lost is not
@@ -211,30 +223,19 @@ class StandaloneCalls implements SmsCalls {
 
   bool _queued = false;
   Timer? _preferences;
-  String? _historyFields;
-  int _historyVersion = 0;
 
-  /// Maximum encoded history snapshot size retained in memory between writes.
-  /// Larger histories are streamed on demand off the drawing thread instead of pinning megabytes in Dart heap.
-  static const historySnapshotCacheMax = _long;
-
-  /// For tests: whether a serialized history snapshot is currently retained in memory.
-  @visibleForTesting
-  bool get hasCachedHistorySnapshot => _historyFields != null;
-
-  /// The record as it was last read or written; and whether the next write is the record whatever has changed since: a
-  /// conversation did, there is no record yet, or the write before failed.
+  /// Whether a choice or a friend is to be kept that the last write did not have; and the record as it was last read or
+  /// written, null where the next write is the whole of it whatever has changed: there is none yet, or the write before
+  /// failed.
+  bool _due = false;
   _Record? _record;
-  bool _whole = true;
 
   /// Whether the record says its revision, for the files beside it to name ([FolderStore]): from the first time there is
   /// something to keep there, so that a store that needs none is written as it always was.
   bool _revised = false;
 
-  /// The conversations whose draft has changed since the record was written, and whether one has since the file of them
-  /// beside it was ([Bookkeeping.drafts]).
-  final _drafted = <int>{};
-  bool _redrafted = false;
+  /// The core's blocks to be written, by name (a browser's: [StandaloneStore.writeBlock]).
+  final _blocks = <String, Uint8List?>{};
 
   FolderStore? get _folder {
     final s = store;
@@ -251,72 +252,32 @@ class StandaloneCalls implements SmsCalls {
       if (text != null) _prefs.addAll(Bookkeeping.read(text, revision, of) ?? const {});
     }
     record.kept = Map.of(_prefs);
-    final drafts = await folder.readBeside(Bookkeeping.drafts);
-    if (drafts == null) return;
-    for (final MapEntry(:key, :value) in (Bookkeeping.read(drafts, revision) ?? const <String, String>{}).entries) {
-      final thread = chats.threads[int.tryParse(key)];
-      if (thread == null) continue;
-      thread.draft = value.isEmpty ? null : value;
-      _drafted.add(thread.id);
-    }
   }
 
-  /// What is written beside the record for [prefs] and [buddies], by name, where nothing but bookkeeping and drafts has
-  /// changed since it was written ([Bookkeeping.beside]); null where the record is to be written.
+  /// What is written beside the record for [prefs] and [buddies], by name, where nothing but bookkeeping has changed
+  /// since it was written ([Bookkeeping.beside]); null where the record is to be written.
   Map<String, String>? _beside(Map<String, String> prefs, String buddies) {
     final record = _record;
-    if (_whole || record == null || record.buddies != buddies || _folder == null) return null;
+    if (record == null || record.buddies != buddies || _folder == null) return null;
     final changes = Bookkeeping.beside(base: record.prefs, kept: record.kept, now: prefs);
     final texts = changes?.map((name, changes) => MapEntry(name, Bookkeeping.write(record.revision ?? '', changes)));
     if (texts == null || Bookkeeping.tooLong(texts['marks']?.length ?? 0, record.length)) return null;
-    if (_redrafted) {
-      texts[Bookkeeping.drafts] = Bookkeeping.write(record.revision ?? '', {for (final id in _drafted) '$id': chats.draft(id) ?? ''});
-    }
     if (texts.isEmpty || record.revision != null) return texts;
     _revised = true;
     return null;
   }
 
-  // Keep the original top-level next and threads fields on every durable write.
-  // Cache small encoded snapshots for repeated pref saves, but never retain large histories in memory.
-  Future<String> _encodeFields() async {
-    final cached = _historyFields;
-    if (cached != null) return cached;
-    final version = _historyVersion;
-    final json = await chats.encodeHistory();
-    final fields = json.substring(1, json.length - 1);
-    if (!_closed && version == _historyVersion && fields.length <= historySnapshotCacheMax) {
-      _historyFields = fields;
-    }
-    return fields;
-  }
-
-  void _forgetFields() {
-    _historyFields = null;
-    _historyVersion++;
-  }
-
-  void _saveDraft(int thread) {
+  void _save() {
     if (_closed) return;
-    _forgetFields();
-    _drafted.add(thread);
-    _redrafted = true;
+    _due = true;
+    // Choices changed together, even across awaited platform calls.
+    if (!_queued) _preferences ??= Timer(Duration.zero, _queueWrite);
+  }
+
+  void _keepBlock(String name, Uint8List? bytes) {
+    if (_closed) return;
+    _blocks[name] = bytes;
     if (!_queued) _queueWrite();
-  }
-
-  void _save({bool history = true}) {
-    if (_closed) return;
-    if (history) {
-      _forgetFields();
-      _whole = true;
-    }
-    if (_queued) return;
-    if (history) {
-      _queueWrite();
-    } else {
-      // Group settings changed together, even across awaited platform calls.
-      _preferences ??= Timer(Duration.zero, _queueWrite);
-    }
   }
 
   /// For a test: how many characters of the choices and the friends' list writes of the record have made into JSON.
@@ -328,9 +289,10 @@ class StandaloneCalls implements SmsCalls {
   // JSON, at most four million characters of it, which is used again while the value is the same.
   Map<String, ({String of, String json})> _held = const {};
 
-  /// The record, to the letter as jsonEncode writes it: [prefs], [buddies], its [revision] where it says one, and the
-  /// conversations' [fields] as they are.
-  String _compose(Map<String, String> prefs, String buddies, String? revision, String fields) {
+  /// The record, to the letter as jsonEncode writes it: [prefs], [buddies], its [revision] where it says one, that the
+  /// conversations are beside it (`history`), where an older version looks ([StandaloneStore.oldChatsFile]), and that no
+  /// such version has written it since (`core`).
+  String _compose(Map<String, String> prefs, String buddies, String? revision) {
     final had = _held, hold = _held = <String, ({String of, String json})>{};
     var room = 4 * 1024 * 1024;
     // `"key":"value"` for every one of [values], with commas between.
@@ -368,112 +330,78 @@ class StandaloneCalls implements SmsCalls {
     }
     add();
     final friends = long('buddies', buddies), says = revision == null ? '' : '"rev":"$revision",';
-    return '{"prefs":{${parts.join(',')}},$friends,$says$fields}';
+    return '{"prefs":{${parts.join(',')}},$friends,$says"history":1,"core":1}';
   }
 
-  /// The same record in UTF-8, made by a worker: made here, a long one held the screen for tens of milliseconds at every
-  /// message. Nothing waits that did not before: the write is the same link of [_last], and is over sooner.
-  static Future<Uint8List> _composeAside(Map<String, String> prefs, String buddies, String? revision, String fields) => runAside(() {
-        final header = JsonUtf8Encoder().convert({'prefs': prefs, 'buddies': buddies, 'rev': ?revision});
-        // A comma for its closing brace, and the conversations.
-        header.last = 0x2c;
-        return (BytesBuilder(copy: false)..add(header)..add(utf8.encode(fields))..addByte(0x7d)).takeBytes();
-      });
+  /// The same record in UTF-8, made by a worker: made here, a long one held the screen for tens of milliseconds.
+  static Future<Uint8List> _composeAside(Map<String, String> prefs, String buddies, String? revision) => runAside(
+    () => Uint8List.fromList(JsonUtf8Encoder().convert({'prefs': prefs, 'buddies': buddies, 'rev': ?revision, 'history': 1, 'core': 1})),
+  );
 
   /// From how many characters a folder's record is made by a worker. A shorter one is made here sooner than one starts.
   static const _long = 256 * 1024;
 
-  // The SDK handles JSON syntax, UTF-8 boundaries and legacy escaping. Pack
-  // completed conversations as they arrive, so their row maps can be collected
-  // before the next conversation is decoded.
-  static Object? _reviveThread(Object? key, Object? value) {
-    if (key is int && value is Map && value['id'] is num && value['a'] is String && value['rows'] is List) {
-      return ChatThread.fromJson(value);
-    }
-    return value;
+  /// Runs [write] once the writes before it are done. The caller can await it, or [flushed], for errors.
+  Future<void> _write(Future<void> Function() write) {
+    final writing = _last = _last.catchError((_) {}).then((_) => write());
+    unawaited(writing.catchError((_) {}));
+    return writing;
   }
-
-  static Future<(Map, int)> _decodeFileAside(String path) => runAside(() async {
-    if (await restorePackedHistory(path) case final made?) return made;
-    final file = File(path);
-    final record = await file.openRead().transform(utf8.decoder).transform(const JsonDecoder(_reviveThread)).single;
-    return (record as Map, await file.length());
-  });
-
-  static Future<(Map, int)> _decodeStringAside(String text) =>
-      runAside(() => (jsonDecode(text, reviver: _reviveThread) as Map, text.length));
-
-  // Build isolate closures outside the write queue so the captured context
-  // cannot include the store or its pending futures.
-  static Future<int> _writeHistoryAside(String path, Map<String, String> prefs, String buddies, String? revision, HistoryWriteSnapshot snapshot) =>
-      runAside(() => writeStandaloneStateToFile(path, prefs, buddies, revision, snapshot));
-
-  static Future<Uint8List> _historyBytesAside(Map<String, String> prefs, String buddies, String? revision, HistoryWriteSnapshot snapshot) =>
-      runAside(() => encodeStandaloneStateBytes(prefs, buddies, revision, snapshot));
 
   void _queueWrite() {
     _preferences?.cancel();
     _preferences = null;
     _queued = true;
-    _last = _last.catchError((_) {}).then((_) async {
+    unawaited(_write(() async {
       _queued = false;
-      final prefs = Map.of(_prefs), buddies = _buddies;
-      final beside = _beside(prefs, buddies);
-      _whole = _redrafted = false;
-      if (beside == null) _drafted.clear();
       try {
-        if (beside != null) {
-          for (final MapEntry(key: name, value: text) in beside.entries) {
-            await _folder!.writeBeside(name, text);
-          }
-          _record!.kept = prefs;
-          return;
+        // One that fails is written with the next.
+        for (final name in [..._blocks.keys]) {
+          final bytes = _blocks[name];
+          await store.writeBlock(name, bytes);
+          if (identical(_blocks[name], bytes)) _blocks.remove(name);
         }
-        final revision = _revised ? NetCrypto.hex(NetCrypto.randomBytes(8)) : null;
-        final folder = _folder;
-        final estimated = prefs.values.fold(buddies.length + chats.estimatedJsonLength(), (n, value) => n + value.length);
-        final int length;
-        if (folder != null && estimated >= _long) {
-          _historyFields = null;
-          _held = const {};
-          final snapshot = chats.snapshotForWrite();
-          if (folder is StandaloneFiles && !kIsWeb) {
-            length = await folder.writeStateStreaming(
-              (path) => _writeHistoryAside(path, prefs, buddies, revision, snapshot),
-            );
-          } else {
-            final bytes = await _historyBytesAside(prefs, buddies, revision, snapshot);
-            length = bytes.length;
-            await folder.writeStateBytes(bytes);
-          }
-        } else {
-          final fields = await _encodeFields();
-          length = prefs.values.fold(buddies.length + fields.length, (n, value) => n + value.length);
-          if (folder != null && length >= _long) {
-            _historyFields = null;
-            _held = const {};
-            await folder.writeStateBytes(await _composeAside(prefs, buddies, revision, fields));
-          } else {
-            await store.writeState(_compose(prefs, buddies, revision, fields));
-          }
-        }
-        _record = _Record(revision, prefs, buddies, length);
-      } catch (_) {
-        _historyFields = null;
-        _whole = true;
-        rethrow;
+      } finally {
+        if (_due) await _writeRecord();
       }
-      // All of it is in the record now. Where a file can't be deleted, it names a record that is gone.
-      await _folder?.removeBeside().catchError((_) {});
-    });
-    // The caller can await flushed() for errors. A subsequent save always
-    // captures the entire current state, including any failed write.
-    unawaited(_last.catchError((_) {}));
+    }).catchError((_) {}));
+  }
+
+  Future<void> _writeRecord() async {
+    _due = false;
+    final prefs = Map.of(_prefs), buddies = _buddies;
+    try {
+      final beside = _beside(prefs, buddies);
+      if (beside != null) {
+        for (final MapEntry(key: name, value: text) in beside.entries) {
+          await _folder!.writeBeside(name, text);
+        }
+        _record!.kept = prefs;
+        return;
+      }
+      final revision = _revised ? NetCrypto.hex(NetCrypto.randomBytes(8)) : null;
+      final folder = _folder, length = prefs.values.fold(buddies.length, (n, value) => n + value.length);
+      if (folder != null && length >= _long) {
+        _held = const {};
+        await folder.writeStateBytes(await _composeAside(prefs, buddies, revision));
+      } else {
+        await store.writeState(_compose(prefs, buddies, revision));
+      }
+      _record = _Record(revision, prefs, buddies, length);
+    } catch (_) {
+      // The next save has everything of this one.
+      _record = null;
+      _due = true;
+      rethrow;
+    }
+    // All of it is in the record now. Where a file can't be deleted, it names a record that is gone.
+    await _folder?.removeBeside().catchError((_) {});
   }
 
   /// Every write done: before the app starts again, before a page in a browser hands over to another tab of itself
   /// (lib/web), and for a test.
   Future<void> flushed() async {
+    await chats.settled();
     while (true) {
       if (_preferences != null) _queueWrite();
       final writing = _last;
@@ -488,7 +416,6 @@ class StandaloneCalls implements SmsCalls {
     _closed = true;
     _preferences?.cancel();
     _preferences = null;
-    _forgetFields();
     _held = const {};
     store.close();
   }
@@ -503,14 +430,15 @@ class StandaloneCalls implements SmsCalls {
     _preferences?.cancel();
     _preferences = null;
     await _last.catchError((_) {});
-    _forgetFields();
     _held = const {};
+    _blocks.clear();
+    await chats.close();
     await store.wipe();
     endNote = note;
-    chats.forgetPeers();
+    chats.friends.forgetPeers();
     _prefs = {};
     _buddies = '[]';
-    chats.load(const {});
+    await chats.open();
     if (note != null) {
       try {
         await store.writeState(jsonEncode({
@@ -554,7 +482,7 @@ class StandaloneCalls implements SmsCalls {
       case 'netSign':
         return NetCrypto.sign(_keys!, (a['message'] as List).cast<int>());
       case 'netPeers':
-        return chats.peers(_keys!);
+        return chats.friends.peers(_keys!);
 
       // An Uplink account (lib/account): this
       // install's key to seal into the account's backup, a restored key put in its place, the account's words kept
@@ -566,7 +494,7 @@ class StandaloneCalls implements SmsCalls {
         if (_closed) return null;
         final made = NetKeys.fromScalar((a['scalar'] as List).cast<int>());
         await store.writeIdentity(NetCrypto.hex(made.scalar), imported: true);
-        chats.forgetPeers();
+        chats.friends.forgetPeers();
         _keys = made;
         return null;
       case 'secretKeep':
@@ -589,18 +517,15 @@ class StandaloneCalls implements SmsCalls {
         return restart();
       case 'buddiesKeep':
         _buddies = (a['json'] as String?) ?? '[]';
-        // A friend no longer labelled by their relay: their conversation under that label joins their own.
-        chats.joinRelabelled();
-        _save(history: false);
+        _save();
         if (a['quiet'] != true) Sms.instance.prefsChanged.add(null);
         return null;
       case 'buddiesKept':
         return _buddies;
       case 'e2eList':
-        return chats.states();
+        return chats.friends.states();
       case 'e2e':
-        final address = '${a['address']}';
-        return chats.stateOf(address);
+        return chats.friends.stateOf('${a['address']}');
       case 'friendSet':
         return null;
 
@@ -610,22 +535,21 @@ class StandaloneCalls implements SmsCalls {
       case 'netTextOut':
         return chats.textOut('${a['address']}', '${a['body']}', at: (a['at'] as num?)?.toInt(), mid: a['mid'] as String?, state: a['state'] as String?);
       case 'netTextState':
-        chats.textState((a['id'] as num).toInt(), '${a['state']}');
+        await chats.textState((a['id'] as num).toInt(), '${a['state']}');
         return null;
       case 'netTextDrop':
-        chats.dropRow((a['id'] as num).toInt());
+        await chats.dropRow((a['id'] as num).toInt());
         return null;
       case 'callNote':
-        chats.callNote('${a['address']}', '${a['body']}', (a['at'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch, out: a['out'] == true);
+        await chats.callNote('${a['address']}', '${a['body']}', (a['at'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch, out: a['out'] == true);
         return null;
       case 'netTextIn':
-        final address = '${a['address']}', body = '${a['body']}';
-        final kept = chats.textIn(address, body, (a['at'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch, fresh: a['fresh'] != false, mid: a['mid'] as String?);
+        final body = '${a['body']}';
+        final kept = await chats.textIn('${a['address']}', body, (a['at'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch, fresh: a['fresh'] != false, mid: a['mid'] as String?);
         // Said by the computer's own notifications, where it has them ([notices]). Not of a copy the account has
         // read already on another device, nor in a conversation that is muted or open in front of the person; nor of
         // one that is here already (its copy, or the friend's app sending it again): the person was told when it came.
-        final t = chats.threadWith(address);
-        if (kept.added && !t.muted && t.unread) notices.soon(t, body, score: a['score']);
+        if (kept.tell) notices.soon(kept.thread, body, score: a['score']);
         // When it is kept at here, for its copy to say (lib/sms.dart netTextIn).
         return kept.at;
 
@@ -633,11 +557,10 @@ class StandaloneCalls implements SmsCalls {
       case 'netReadMarks':
         return chats.readMarks();
       case 'netReadKeep':
-        final moved = chats.readUpTo('${a['address']}', (a['at'] as num?)?.toInt() ?? 0);
+        final address = '${a['address']}', moved = await chats.readUpTo(address, (a['at'] as num?)?.toInt() ?? 0);
         // Read on another device: its notification here goes, as it does when it is read here.
         if (moved) {
-          final t = chats.threadWith('${a['address']}');
-          if (!t.unread) ChatNotice.offComputer?.call(t.id);
+          if (chats.withAddress(address) case final chat? when !chat.unread) ChatNotice.offComputer?.call(chat.id);
         }
         return moved;
 
@@ -646,80 +569,76 @@ class StandaloneCalls implements SmsCalls {
       case 'netHistory':
         return chats.historyAnswer(keptSince: (a['since'] as num?)?.toInt(), keptBefore: (a['before'] as num?)?.toInt());
       case 'netHistoryKeep':
-        return chats.keepHistory('${a['address']}', UsernameChats.pastRows(a['rows']), readAt: (a['readAt'] as num?)?.toInt(), ids: UsernameChats.pastIds(a['rows']));
+        return chats.keepHistory('${a['address']}', UsernameChats.pastRows(a['rows']), readAt: (a['readAt'] as num?)?.toInt());
 
       // The list and a conversation.
       case 'conversations':
-        return [for (final t in chats.sorted()) chats.conversation(t)];
+        return [for (final chat in await chats.sorted()) chats.conversation(chat)];
       case 'conversationsPage':
         // `pinned` asks for the pinned ones as well as the newest, as Android's does (pinnedToo): they head the list
         // however old they are.
-        final all = chats.sorted(archived: a['archived'] == true);
+        final all = await chats.sorted(archived: a['archived'] == true);
         final offset = (a['offset'] as num?)?.toInt() ?? 0, limit = (a['limit'] as num?)?.toInt() ?? 0;
         final page = limit <= 0 ? all.skip(offset).toList() : all.skip(offset).take(limit).toList();
         if (a['pinned'] == true && offset == 0) page.addAll(all.where((t) => t.pinned && !page.contains(t)));
         final next = limit > 0 && offset + limit < all.length ? offset + limit : null;
         return {'items': [for (final t in page) chats.conversation(t)], 'next': next};
       case 'conversation':
-        final t = chats.threads[thread()];
-        return t == null ? null : chats.conversation(t);
+        final chat = chats[thread()];
+        return chat == null ? null : chats.conversation(chat);
       case 'archivedCount':
-        return chats.sorted(archived: true).length;
+        return (await chats.sorted(archived: true)).length;
       case 'messages':
         return chats.messages(thread(), (a['limit'] as num?)?.toInt() ?? 0);
       case 'people':
-        final t = chats.threads[thread()];
-        return t == null ? const [] : [chats.person(t.address)];
+        final chat = chats[thread()];
+        return chat == null ? const [] : [chats.friends.person(chat.address)];
       case 'threadFor':
         final addresses = ((a['addresses'] as List?) ?? const []).map((x) => '$x').toList();
         if (addresses.length != 1) return -1;
-        final had = chats.threads.length, t = chats.threadWith(addresses.first);
-        // One that was there is only looked up; what a write before failed to keep is written now ([_whole]).
-        if (chats.threads.length > had || _whole) _save();
-        return t.id;
+        return chats.threadWith(addresses.first);
       case 'send':
         final addresses = ((a['addresses'] as List?) ?? const []).map((x) => '$x').toList();
         if (addresses.length != 1) throw StateError('Only words to one friend can be sent from this iPhone yet');
         return chats.send(addresses.first, '${a['body'] ?? ''}');
       case 'markRead':
-        chats.markRead(thread());
+        await chats.markRead(thread());
         ChatNotice.offComputer?.call(thread());
         return null;
       case 'setOpenThread':
-        chats.open = (a['thread'] as num?)?.toInt() ?? -1;
+        await chats.setOpen((a['thread'] as num?)?.toInt() ?? -1);
         return null;
       case 'deleteThread':
-        chats.delete([thread()]);
+        await chats.delete([thread()]);
         return null;
       case 'deleteThreads':
-        chats.delete([for (final id in (a['threads'] as List? ?? const [])) (id as num).toInt()]);
+        await chats.delete([for (final id in (a['threads'] as List? ?? const [])) (id as num).toInt()]);
         return null;
       case 'deleteMessage':
-        chats.deleteRow((a['id'] as num).toInt());
+        await chats.deleteRow((a['id'] as num).toInt());
         return null;
       case 'archive':
-        chats.archive(thread(), a['archived'] == true);
+        await chats.archive(thread(), a['archived'] == true);
         return null;
       case 'threadFlag':
-        chats.flag('${a['name']}', thread(), a['on'] == true);
+        await chats.flag('${a['name']}', thread(), a['on'] == true);
         return null;
       case 'draft':
         return chats.draft(thread());
       case 'setDraft':
-        chats.setDraft(thread(), '${a['text'] ?? ''}');
-        if (_whole) _save();
+        await chats.setDraft(thread(), '${a['text'] ?? ''}');
         return null;
       case 'contact':
-        return chats.person('${a['address']}');
+        return chats.friends.person('${a['address']}');
       case 'searchContacts':
-        return chats.search('${a['query'] ?? ''}');
+        return chats.friends.search('${a['query'] ?? ''}');
 
       // The app's choices, kept with the rest.
       case 'prefs':
         return Map<String, String>.from(_prefs);
       case 'setPref':
         _prefs['${a['key']}'] = '${a['value']}';
-        _save(history: false);
+        _save();
         return null;
 
       // Where it stands: set up (there is nothing to be made the default for), no texts, nothing waiting.

@@ -10,7 +10,7 @@ import 'package:ghost_messaging/net/net.dart';
 import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/friends/presence.dart';
 import 'package:ghost_messaging/sms.dart';
-import 'package:ghost_messaging/standalone/chats.dart' show UsernameChats;
+import 'package:ghost_messaging/standalone/friend_directory.dart';
 import 'package:ghost_messaging/ui/common/common.dart';
 
 import '../support/list_harness.dart';
@@ -349,7 +349,7 @@ void main() {
       Inbox.instance = Inbox.of([net]);
       buddies.all = _crowd();
       final sheet = await loadSheet(tester);
-      final people = [for (var i = 50; i < 80; i++) Person(address: '@pal${1000000 + i}', name: 'Pal $i', photo: '${UsernameChats.photoPrefix}id-$i')];
+      final people = [for (var i = 50; i < 80; i++) Person(address: '@pal${1000000 + i}', name: 'Pal $i', photo: '${FriendDirectory.photoPrefix}id-$i')];
 
       Buddies.debugPasses = 0;
       Buddies.debugIdScans = 0;
@@ -420,7 +420,7 @@ void main() {
       Inbox.instance = Inbox.of([_Net()]);
       buddies.all = [..._crowd(), const Buddy(username: 'maya', id: 'maya-id', key: 'k', name: 'Maya', picture: _pictureA)];
       final sheet = await loadSheet(tester);
-      const person = Person(address: '@maya', name: 'Maya', photo: '${UsernameChats.photoPrefix}maya-id');
+      const person = Person(address: '@maya', name: 'Maya', photo: '${FriendDirectory.photoPrefix}maya-id');
       await pumpScreen(tester, sheet, const _Faces([person]), AppState());
       MemoryImage shown() {
         final image = tester.widget<Image>(find.byType(Image)).image;

@@ -232,7 +232,7 @@ class _Held implements TabHold {}
 /// The page's own IndexedDB: one database, one store of named records, every one sealed: twelve random bytes and then
 /// AES-256-GCM's output under the key kept as [_keyName], the record's name bound in. The key is made by the browser
 /// as not extractable, so the page's code can't read it out; what that is worth is said in lib/web/store.dart.
-class _PageStore implements BrowserStore {
+class _PageStore extends BrowserStore {
   _PageStore(this._db, this._key) {
     // Another page deleting the database (the app wiping it from the tab that is it): this connection goes, so the
     // deletion isn't held up by it.
@@ -252,9 +252,6 @@ class _PageStore implements BrowserStore {
 
   /// Nothing more is written ([close]); and the database is gone ([wipe]).
   bool _closed = false, _gone = false;
-
-  @override
-  void Function(String name)? onLost;
 
   /// Opens the database, made with its one store of records where it is new, and finds or makes the key.
   static Future<_PageStore> open() async {
@@ -333,7 +330,7 @@ class _PageStore implements BrowserStore {
     if (_gone) return null;
     final got = await _get(_db, name);
     if (got == null) return null;
-    return got.isA<JSString>() ? (text: (got as JSString).toDart, plain: true) : (text: await _opened(name, got), plain: false);
+    return got.isA<JSString>() ? (text: (got as JSString).toDart, plain: true) : (text: utf8.decode(await _opened(name, got)), plain: false);
   }
 
   @override
@@ -351,10 +348,10 @@ class _PageStore implements BrowserStore {
   }
 
   @override
-  Future<void> writeSealed(String name, String value) async {
+  Future<void> writeBytes(String name, Uint8List value) async {
     if (_closed) return;
     final filled = _random(12);
-    final sealed = (await web.window.crypto.subtle.encrypt(_params(filled, name), _key, Uint8List.fromList(utf8.encode(value)).toJS).toDart) as JSArrayBuffer;
+    final sealed = (await web.window.crypto.subtle.encrypt(_params(filled, name), _key, value.toJS).toDart) as JSArrayBuffer;
     final out = Uint8List(12 + sealed.toDart.lengthInBytes)
       ..setRange(0, 12, filled)
       ..setRange(12, 12 + sealed.toDart.lengthInBytes, sealed.toDart.asUint8List());
@@ -379,11 +376,22 @@ class _PageStore implements BrowserStore {
   Future<String?> readSealed(String name) async {
     if (_gone) return null;
     final got = await _get(_db, name);
-    return got == null ? null : _opened(name, got);
+    return got == null ? null : utf8.decode(await _opened(name, got));
   }
 
+  @override
+  Future<Map<String, Uint8List>> readAll(String start) async {
+    if (_gone) return const {};
+    final these = web.IDBKeyRange.bound(start.toJS, '$start\uffff'.toJS), store = _db.transaction(_records.toJS).objectStore(_records);
+    final (names, kept) = await (_asked(store.getAllKeys(these)), _asked(store.getAll(these))).wait;
+    final opened = [for (final (n, name) in (names! as JSArray<JSString>).toDart.indexed) _named(name.toDart, (kept! as JSArray<JSAny>).toDart[n])];
+    return Map.fromEntries(await Future.wait(opened));
+  }
+
+  Future<MapEntry<String, Uint8List>> _named(String name, JSAny got) async => MapEntry(name, await _opened(name, got));
+
   /// [got], what the database holds as [name], opened with the store's key.
-  Future<String> _opened(String name, JSAny got) async {
+  Future<Uint8List> _opened(String name, JSAny got) async {
     if (!got.isA<JSUint8Array>()) _lost(name);
     final bytes = (got as JSUint8Array).toDart;
     if (bytes.length < 12 + 16) _lost(name);
@@ -394,7 +402,7 @@ class _PageStore implements BrowserStore {
       // Sealed under another key, or changed: what this page kept can't be trusted, nor anything beside it.
       _lost(name);
     }
-    return utf8.decode(clear.toDart.asUint8List());
+    return clear.toDart.asUint8List();
   }
 
   @override

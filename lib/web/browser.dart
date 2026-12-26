@@ -5,6 +5,8 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
 import 'browser_none.dart' if (dart.library.js_interop) 'browser_web.dart' as platform;
 
@@ -128,7 +130,13 @@ abstract class BrowserStore {
 
   /// Keeps [value] as [name], whole or not at all, sealed first with a key the browser holds for this page and hands
   /// out to no one, the page included (a script running in the page can still ask it to open what it sealed).
-  Future<void> writeSealed(String name, String value);
+  Future<void> writeSealed(String name, String value) => writeBytes(name, utf8.encode(value));
+
+  /// The same for what is bytes.
+  Future<void> writeBytes(String name, Uint8List value);
+
+  /// Everything kept under a name that begins with [start], opened. Throws as [readSealed] does.
+  Future<Map<String, Uint8List>> readAll(String start);
 
   /// Everything kept for the page deleted, the key with it (the whole database). Nothing is written after, and
   /// nothing more is read.
@@ -261,7 +269,7 @@ class _MemoryHold implements TabHold {
 
 /// A [BrowserStore] in memory, for a test: it "seals" by a marker and the value backwards, so a test can see that
 /// nothing is held as it was written.
-class MemoryBrowserStore implements BrowserStore {
+class MemoryBrowserStore extends BrowserStore {
   /// Records kept plain, as a build from before kept the state: never written by this one.
   final Map<String, String> plain = {};
 
@@ -281,10 +289,7 @@ class MemoryBrowserStore implements BrowserStore {
   /// The records read, by name, in order: in a browser each is a request of its own to the store.
   final List<String> reads = [];
 
-  @override
-  void Function(String name)? onLost;
-
-  static String _seal(String value) => 'sealed:${String.fromCharCodes(value.codeUnits.reversed)}';
+  static String _seal(Uint8List value) => 'sealed:${String.fromCharCodes(value.reversed)}';
 
   @override
   Future<({String text, bool plain})?> read(String name) async {
@@ -315,11 +320,22 @@ class MemoryBrowserStore implements BrowserStore {
       onLost?.call(name);
       throw BrowserStoreLost(name);
     }
-    return String.fromCharCodes(kept.substring(7).codeUnits.reversed);
+    return utf8.decode(_opened(kept));
+  }
+
+  static Uint8List _opened(String kept) => Uint8List.fromList([...kept.substring(7).codeUnits.reversed]);
+
+  @override
+  Future<Map<String, Uint8List>> readAll(String start) async {
+    if (failReads) throw StateError('the browser\'s store: busy');
+    return {
+      for (final MapEntry(:key, :value) in sealed.entries)
+        if (key.startsWith(start)) key: _opened(value),
+    };
   }
 
   @override
-  Future<void> writeSealed(String name, String value) async {
+  Future<void> writeBytes(String name, Uint8List value) async {
     if (closed) {
       dropped++;
       return;

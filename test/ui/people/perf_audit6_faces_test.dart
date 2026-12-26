@@ -1666,8 +1666,8 @@ void main() {
       addTearDown(tester.view.reset);
       final dir = Directory.systemTemp.createTempSync('uplink-faces');
       final sheet = await loadSheet(tester);
-      final own = StandaloneCalls(Directory('${dir.path}/standalone'), keychain: false);
-      await tester.runAsync(own.load);
+      late final StandaloneCalls own;
+      await tester.runAsync(() => (own = StandaloneCalls(Directory('${dir.path}/standalone'), keychain: false)).load());
       final calls = Sms.calls;
       Sms.calls = own;
       Sms.standalone = true;

@@ -961,7 +961,7 @@ class Buddies extends ChangeNotifier {
   /// Friends kept as `name@relay` for a relay of this app's network ([sameNetwork]) named by `name` alone again: those
   /// labelled while the official relays were apart (a Mac on New Jersey had its friends on the box as
   /// `kevin@deepspaceshipping.co`, and nothing written to them went). Their conversations under the label join their own
-  /// (UsernameChats.joinRelabelled), every message kept.
+  /// (UsernameChats.directoryChanged), every message kept.
   void _plainOnNetwork() {
     final homes = _homes;
     if (homes == null || !homes.onOfficial) return;
@@ -1287,7 +1287,7 @@ class Buddies extends ChangeNotifier {
   }
 
   /// The friend by username [username] stands for: of those who said yes under it, the one [onePerUsername] picks, which
-  /// is the record a conversation with `@username` is (UsernameChats.states). Never one who only asked, or was asked.
+  /// is the record a conversation with `@username` is (FriendDirectory.states). Never one who only asked, or was asked.
   Buddy? standingFor(String username) {
     if (!identical(all, _standingOf)) {
       _standing = {for (final b in onePerUsername(friends)) b.username.toLowerCase(): b};

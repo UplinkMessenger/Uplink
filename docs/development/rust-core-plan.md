@@ -290,12 +290,31 @@ About 250 patterns look behind or ahead, which Rust's engines do not. All those 
 
 ### Stage 4. Friends' messages and the database
 
-The rules of a conversation, the database, the import, the choices that belong with messages, and the open chat with a friend as a watch. Linked networks' kept messages become rows in the same database.
+**The rules and the database are in this branch.** Every message with a friend, sent and received, goes into the core and is kept by it: a row in SQLite, or in a browser one of the sealed blocks the page keeps. The core knows what has come before, what is unread, what the account's other devices have read, and what the person pinned, muted, archived or half wrote. Dart asks, and draws the answer.
 
-**Not the list of chats.** A join lives where all its parts live, and most of what that list joins is still in Dart until stage 7. Until then its cost is cured in Dart, by refreshing only the chats that changed.
+Each figure is for one message on a Mac, in a chat that already holds 200,000:
 
-- **Deletes:** the whole-record writer and the files beside it, and their twins for a paired computer and a phone. The browser runs the same writer, so its host has to exist in this stage too.
-- **The risk** is the import. It is tried first on copies of real accounts, by a command line that reads the old files, writes the database, writes the old files again and compares every row.
+| What | Time |
+| --- | ---: |
+| One comes in | 0.11 ms |
+| One goes out | 0.07 ms |
+| The newest 60 read | 0.02 ms |
+| The app opens its messages | 0.14 ms |
+| The move to the database, once | 2.3 s |
+
+- **Held by** 23,057 steps answered by the old Dart first, each compared after it, with the core opened again at every third. One thing differs, and is meant: notes that were deleted and made again stay as the person last pinned them.
+- **The files.** `secret-chats.key` stands beside `standalone.json`, `username_chats.db` on Android, `own/chats.db` on a computer that follows its phone. Android's backup leaves it out.
+- **Going back.** The old form is written at the first start, as the app is put away (at most once an hour), and a second after something is deleted. Version 0.16.6 reads it. What that version goes on to write is taken in when this one returns, and what it deleted goes here too.
+- **A damaged database** is set aside, wherever the damage is, and the conversations come back from the old form.
+- **A full disk.** Nothing is taken in that can't be kept: a friend's message is asked for again until there is room.
+- **One core runs for the whole app.** The rail and the conversations are parts of it, and the network, spaces and circles join them. The list of chats is told only which lines changed.
+
+**Not in it yet:**
+
+- The cipher. The database is as open to this computer's user as the JSON was, no more and no less.
+- The words of one search over everything, and the linked networks' messages in the same file.
+- The other choices, still in `standalone.json`.
+- **The list of chats.** A join lives where all its parts live, and most of what that list joins is still in Dart until stage 7.
 
 ### Stages 5 to 9
 

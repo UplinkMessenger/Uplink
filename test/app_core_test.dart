@@ -46,7 +46,9 @@ class _Device {
   }
   final app = AppState();
   final routes = _Routes();
-  late final core = AppCore(app, network: routes)..start();
+  late final core = AppCore(network: routes)
+    ..keepRail(app)
+    ..start();
   late final rail = RailOrder(core, app);
   late final part = RailPart(rail);
 }
@@ -157,7 +159,7 @@ void main() {
 
   test('nothing is said to other devices, nor in the record, where the app runs no network of the account\'s', () => fakeAsync((async) {
     final app = AppState(), routes = _Routes();
-    final rail = RailOrder(AppCore(app, network: routes), app);
+    final rail = RailOrder(AppCore(network: routes)..keepRail(app), app);
     rail.change.railPlace(present: _all, id: 'c:owls');
     async.elapse(const Duration(minutes: 1));
     expect((rail.said, routes.sent.length, async.nonPeriodicTimerCount), (null, 0, 0));

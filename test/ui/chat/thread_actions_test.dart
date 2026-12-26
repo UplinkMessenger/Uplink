@@ -432,7 +432,7 @@ void main() {
     expect(phone.args('deleteMessage'), isEmpty);
     pending.complete();
     await settle(t);
-    expect(phone.args('deleteMessage').single, {'kind': 'sms', 'id': 6});
+    expect(phone.args('deleteMessage').single, {'kind': 'sms', 'id': 6, 'address': _mayaAddress});
     expect(phone.args('send'), isEmpty);
     await close(t);
   });
@@ -674,7 +674,7 @@ void main() {
           expect(phone.args('deleteMessage'), isEmpty);
           expect(phone.args('send'), isEmpty);
         } else {
-          expect(phone.args('deleteMessage').single, {'kind': 'sms', 'id': 6});
+          expect(phone.args('deleteMessage').single, {'kind': 'sms', 'id': 6, 'address': _mayaAddress});
           expect(phone.args('send').single['body'], edit ? 'Changed before retry' : 'Try again');
         }
         await close(t);
@@ -1733,7 +1733,7 @@ void main() {
       await t.pump(const Duration(seconds: 6));
       await settle(t);
       await choose(t, 'Keep the draft', 'Send again');
-      expect(phone.args('deleteMessage').single, {'kind': 'sms', 'id': 6});
+      expect(phone.args('deleteMessage').single, {'kind': 'sms', 'id': 6, 'address': _mayaAddress});
       if (group) {
         expect(members!.sent.length, 2);
         expect(phone.args('send'), isEmpty);
@@ -2190,7 +2190,7 @@ void main() {
         await tap(t, find.text('Delete message'));
         await settle(t);
         await settle(t);
-        expect(phone.args('deleteMessage').single, {'kind': 'sms', 'id': 6});
+        expect(phone.args('deleteMessage').single, {'kind': 'sms', 'id': 6, 'address': _mayaAddress});
         expect(message.hitTestable(), denied ? findsOneWidget : findsNothing);
         if (denied) expect(find.textContaining('deleteMessage refused'), findsOneWidget);
         await close(t);

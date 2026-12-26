@@ -29,7 +29,7 @@ import '../../net/name_watch.dart';
 import '../../net/net.dart';
 import '../../friends/presence.dart';
 import '../../sms.dart';
-import '../../standalone/chats.dart' show UsernameChats;
+import '../../standalone/friend_directory.dart';
 import '../../voice/hangout.dart';
 import '../chat/activity_card.dart';
 import '../common/boned.dart';
@@ -267,7 +267,7 @@ Choice? _primaryAction(BuildContext context, ProfileSubject who, _Ghost? g) {
   if (network != null) return Choice('Message on ${network.name}', Lucide.messageSquare, () => unawaited(_openNetworkChat(context, who)), mark: inboxMark(network, size: 20));
   final ghost = g!;
   if (ghost.me) return Choice('Edit your profile', Lucide.pencil, () => unawaited(openProfileEditor(context)));
-  if (ghost.friend) return Choice('Open chat', Lucide.messageSquare, () => unawaited(_openConversation(context, UsernameChats.addressOf(ghost.username), ghost.name)));
+  if (ghost.friend) return Choice('Open chat', Lucide.messageSquare, () => unawaited(_openConversation(context, FriendDirectory.addressOf(ghost.username), ghost.name)));
   if (ghost.buddy?.state == 'invited') return Choice('Accept friend request', Lucide.userCheck, () => unawaited(acceptRequest(context, ghost.buddy!)));
   if (ghost.buddy == null && ghost.username.isNotEmpty && Me.instance.username != null) {
     return Choice('Add @${ghost.username} as a friend', Lucide.userPlus, () => unawaited(_addFriend(context, ghost.username)), hint: 'You can write to them once they say yes');
@@ -452,7 +452,7 @@ class _ProfileCardState extends State<_ProfileCard> {
     if (words.isEmpty || _sending) return;
     setState(() => _sending = true);
     try {
-      await Sms.instance.send([UsernameChats.addressOf(g.username)], words);
+      await Sms.instance.send([FriendDirectory.addressOf(g.username)], words);
       if (!mounted) return;
       if (_dm.text == draft) _dm.clear();
       toast(context, 'Sent to ${g.name.isNotEmpty ? g.name : '@${g.username}'}');

@@ -12,7 +12,7 @@ import '../files/received_file.dart';
 import '../friends/file_card.dart';
 import '../friends/friend_files.dart';
 import '../platform_info.dart';
-import '../standalone/chats.dart' show UsernameChats;
+import '../standalone/friend_directory.dart';
 import '../voice/voice.dart' show VoiceChannel;
 import '../friends/friends.dart';
 import '../sms.dart';
@@ -58,7 +58,7 @@ class MergedChats extends InboxNetwork {
     if (isFriend(address) && await Friends.instance.sendText(address, words)) return;
     // Usernames have no carrier destination. Never hand unsealed words
     // to the phone when the Uplink route fails or the friendship ends.
-    if (UsernameChats.isUsername(address)) throw StateError('This Uplink friend cannot be reached');
+    if (FriendDirectory.isUsername(address)) throw StateError('This Uplink friend cannot be reached');
     await Sms.instance.send([address], words);
   };
 
@@ -159,7 +159,7 @@ class MergedChats extends InboxNetwork {
   static String viaOf(String address) {
     if (!address.startsWith('text:')) return address.substring(0, address.indexOf(':'));
     final recipient = address.substring(5);
-    return UsernameChats.isUsername(recipient) || isFriend(recipient) ? 'uplink' : 'sms';
+    return FriendDirectory.isUsername(recipient) || isFriend(recipient) ? 'uplink' : 'sms';
   }
 
   /// What a member's place is called: its network's name, "Uplink", or "Text message".
@@ -609,7 +609,7 @@ class MergedChats extends InboxNetwork {
     if (n != null) return n.sendFiles(m.chatId, paths, caption: caption, voice: voice, sticker: sticker);
     // A conversation kept with the phone's messages: to a friend by username as a card of files, then the words; to a
     // number as a picture message with the words.
-    if (UsernameChats.isUsername(m.chatId)) {
+    if (FriendDirectory.isUsername(m.chatId)) {
       final destination = friendDestination(m.chatId);
       await sendFriendFiles(m.chatId, paths);
       if (caption.trim().isNotEmpty) {

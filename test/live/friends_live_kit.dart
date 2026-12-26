@@ -172,14 +172,14 @@ class LiveFriend implements PeerBook, BuddiesPort, BuddiesAcross, BuddiesSigner,
     was._claimed = false;
     all.add(f);
     addTearDown(f.stop);
-    await f._start(claim: false, chats: was.chats.toJson());
+    await f._start(claim: false, chats: await was.chats.oldForm());
     return f;
   }
 
   bool _stopped = false;
   bool _claimed = false;
 
-  Future<void> _start({required bool claim, Map<String, Object?>? chats}) async {
+  Future<void> _start({required bool claim, Uint8List? chats}) async {
     hub = HubCarrier(url: relay.hub, signer: signer, dial: (url) async => _DeviceLink(await dialHub(url), device));
     homes = Homes(signer: signer, read: recall, write: remember)..attach(hub);
     fs = ForwardSecrecy(device: device, secrets: fsSecrets, plain: fsPlain)..wantsPq = true;
@@ -224,13 +224,20 @@ class LiveFriend implements PeerBook, BuddiesPort, BuddiesAcross, BuddiesSigner,
     // In the app's order (lib/friends/people.dart): friends by username first, which has the hub dialled, each friend watched
     // on it for their presence; the routes; then Friends, which hears what came before it listened (_AppPort's early).
     buddies = Buddies(this);
-    this.chats = UsernameChats(save: () {}, buddies: () => buddies.all, onRead: (address, at) => friends.noteRead(address, at));
-    if (chats != null) this.chats.load(chats);
+    this.chats = UsernameChats(buddies: () => buddies.all, onRead: (address, at) => friends.noteRead(address, at));
+    await this.chats.open(record: chats);
+    for (final chat in this.chats.all) {
+      await _readRows(chat.id);
+    }
+    _subs.add(Sms.instance.changes.stream.listen(_readRows));
     port = LivePort(this);
     friends = Friends(port);
     this.chats.sendBy = friends.sendText;
     await buddies.start();
-    void hear() => hub.watch([for (final b in buddies.friends) if (!buddies.apart(b)) b.id]);
+    void hear() {
+      this.chats.directoryChanged();
+      hub.watch([for (final b in buddies.friends) if (!buddies.apart(b)) b.id]);
+    }
     buddies.addListener(hear);
     hear();
     unawaited(hub.start());
@@ -361,15 +368,20 @@ class LiveFriend implements PeerBook, BuddiesPort, BuddiesAcross, BuddiesSigner,
   Buddy? buddyNamed(String username) => buddies.all.where((b) => b.username.toLowerCase() == username.toLowerCase()).firstOrNull;
 
   /// The conversation with [other] as this install's store holds it: each message's words and whether it was its own.
-  List<(String, bool)> said(String address) => [for (final r in chats.threadWith(address).rows) (r.body, r.out)];
+  List<(String, bool)> said(String address) => [for (final r in rows(address)) (r.body, r.outgoing)];
 
-  /// The rows of the conversation with [address].
-  List<ChatRow> rows(String address) => chats.threadWith(address).rows;
+  /// The rows of the conversation with [address], the oldest first, as they were when it last changed.
+  List<Message> rows(String address) => _rows[address] ?? const [];
+  final _rows = <String, List<Message>>{};
+
+  Future<void> _readRows(int thread) async {
+    if (chats[thread] case final chat?) _rows[chat.address] = [for (final m in (await chats.messages(thread, 0)).reversed) Message.from(m)];
+  }
 
   /// The words of every text that came from [from], in order.
   List<String> textsFrom(String from) => [for (final h in heard) if (h.from == from && h.envelope.kind == 'text') '${h.envelope.body['t']}'];
 
-  // --- the people the routes reach (Net.byId: the account's own name, and UsernameChats.peersOf) -------------------
+  // --- the people the routes reach (Net.byId: the account's own name, and FriendDirectory.peers) -------------------
   Peer get self => Peer(id: id, key: mine);
 
   String? _peersOf;
@@ -489,7 +501,7 @@ class LivePort implements FriendsPort {
   Stream<String> get acked => f.board.acked;
 
   @override
-  Future<List<E2eState>> states() async => [for (final m in f.chats.states()) E2eState.from(m)];
+  Future<List<E2eState>> states() async => [for (final m in f.chats.friends.states()) E2eState.from(m)];
 
   @override
   bool get numbers => false;
@@ -517,13 +529,11 @@ class LivePort implements FriendsPort {
   bool isMine(Peer peer) => peer.id == f.id && peer.key != null;
 
   @override
-  Future<List<Held>> history({int? keptSince, int? keptBefore}) async => Friends.heldIn(f.chats.historyAnswer(keptSince: keptSince, keptBefore: keptBefore));
+  Future<List<Held>> history({int? keptSince, int? keptBefore}) async => Friends.heldIn(await f.chats.historyAnswer(keptSince: keptSince, keptBefore: keptBefore));
 
   @override
-  Future<int> keepHistory(String address, List<PastRow> rows, {int? readAt, List<String?>? ids}) async {
-    final j = Friends.rowsOf(rows, ids);
-    return f.chats.keepHistory(address, UsernameChats.pastRows(j), readAt: readAt, ids: UsernameChats.pastIds(j));
-  }
+  Future<int> keepHistory(String address, List<PastRow> rows, {int? readAt, List<String?>? ids}) =>
+      f.chats.keepHistory(address, UsernameChats.pastRows(Friends.rowsOf(rows, ids)), readAt: readAt);
 
   @override
   Future<Map<String, int>?> readMarks() async => f.chats.readMarks();
@@ -543,7 +553,7 @@ class LivePort implements FriendsPort {
   @override
   Future<void> dropRow(int id) async => f.chats.dropRow(id);
   @override
-  Future<int?> storeIn(String address, String words, int at, {bool fresh = true, String? id, String? score}) async => f.chats.textIn(address, words, at, fresh: fresh, mid: id).at;
+  Future<int?> storeIn(String address, String words, int at, {bool fresh = true, String? id, String? score}) async => (await f.chats.textIn(address, words, at, fresh: fresh, mid: id)).at;
 
   @override
   Listenable get changed => f._bump;

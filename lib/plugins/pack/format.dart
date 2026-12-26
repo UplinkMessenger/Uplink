@@ -34,7 +34,7 @@ bool packSees(MessageFacts f) =>
     f.thread >= 0 &&                                // a texts conversation: other networks' chats are ListPlugins.chatThread (below -2^40), inbox and space messages -1, bridged ones below -1
     (f.network == null || f.network == 'sms') &&    // texts only
     f.senders.length == 1 &&
-    !f.senders.single.startsWith('@');              // not a friend by username (UsernameChats.addressOf is '@<name>')
+    !f.senders.single.startsWith('@');              // not a friend by username (FriendDirectory.addressOf is '@<name>')
 
 /// What a pack may do to a conversation it sees: sort it, keep it filed, draw its row, mark it read or take its
 /// notification away. Never for a text with a sign-in code in it (as Codes finds them, and the wider

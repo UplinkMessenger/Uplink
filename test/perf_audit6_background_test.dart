@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/widgets.dart';
@@ -364,6 +365,14 @@ class _Memory extends Fake implements StandaloneStore {
   Future<void> writeIdentity(String hex, {bool imported = false}) async => _identity = hex;
   @override
   Future<String?> readSecret(String name) async => null;
+  @override
+  String? get chatsFile => null;
+  @override
+  String? get oldChatsFile => null;
+  @override
+  Future<Map<String, Uint8List>> readBlocks({required bool old}) async => {};
+  @override
+  Future<void> writeBlock(String name, Uint8List? bytes) async {}
   @override
   void close() {}
 }
@@ -1491,7 +1500,7 @@ void main() {
           ];
 
       await looks(first);
-      calls.chats.textIn('@friend1', 'Hello', DateTime.now().millisecondsSinceEpoch);
+      await calls.chats.textIn('@friend1', 'Hello', DateTime.now().millisecondsSinceEpoch);
       await pumpScreen(tester, await loadSheet(tester), const ConversationsScreen(), state);
       expect(find.text('Friend 1'), findsOneWidget);
       expect(drawn(), [first]);

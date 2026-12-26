@@ -622,6 +622,11 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
     });
   }
 
+  /// Conversations with friends that could not be opened are tried again, and said to be missing where they still can't.
+  Future<void> _openChats(OverlayCalls calls) async {
+    if (!await calls.load() && mounted) toast(context, 'Couldn\'t open your chats with friends. Free up some storage and open Uplink again.'.t, tone: GlacierToastTone.danger);
+  }
+
   /// Asks whether the app can run (the texting app, beside Google Messages, or texts passed by), as it opens and
   /// each time it comes back to the screen. As soon as the app can open, everything that runs behind the screens
   /// is started, once: sounds, keys, the app's network and friends, files, the inbox, alerts, a paired computer's
@@ -636,6 +641,7 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
     SmsFacts.heardStatus(s);
     // Texts may be passed by: the app opens without them, and asks Android for none (Sms.textsOff).
     final app = AppState.of(context);
+    if (Sms.calls case final OverlayCalls calls when !calls.chats.isOpen) unawaited(_openChats(calls));
     // The page that asked to be the phone's texting app is no longer shown as the app starts, and there is no
     // walkthrough since 2026-12-12: a phone that can't send texts has
     // passed them by, and goes on to its username (lib/app/first_start.dart).

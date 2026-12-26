@@ -166,7 +166,7 @@ typedef Held = ({String address, List<PastRow> rows, List<String?> ids, List<int
 ///
 /// **Who someone is** comes from the records that say so, by the name of their key (found in review, 2026-11-23):
 /// a number friend is the encryption record for that number, whose key gives an id (android E2e.state); a friend by
-/// username is the record their username stands for (UsernameChats.states), by the ids of their installs. What comes
+/// username is the record their username stands for (FriendDirectory.states), by the ids of their installs. What comes
 /// is from whoever the record naming the id that sealed it is for ([addressOf]); what goes, goes to the id the record
 /// for an address names ([idOf]). The address the routes have for someone is never asked: on Android they reach the
 /// members of this phone's groups too, each under whatever address the group's admin wrote, which may be a friend's
@@ -219,6 +219,11 @@ class Friends extends ChangeNotifier {
     _seen.add(id);
     if (_seen.length > keepSeen) _seen.removeRange(0, _seen.length - keepSeen);
     _app?.keep('friends_in', _seen.join(','));
+  }
+
+  /// It could not be kept: sent again, it is taken.
+  void _unsee(String id) {
+    if (_seen.remove(id)) _app?.keep('friends_in', _seen.join(','));
   }
 
   /// When something unanswered is next sent: twenty seconds after, then twice as long each time, five minutes at most.
@@ -749,7 +754,20 @@ class Friends extends ChangeNotifier {
       await _say(address, 'end');
     }
     final score = CallSign.readScore(e.body['cs']);
-    final kept = await _port.storeIn(address, words, e.at, id: e.id, score: score);
+    int? kept;
+    for (var wait = const Duration(seconds: 1);; wait *= 2) {
+      try {
+        kept = await _port.storeIn(address, words, e.at, id: e.id, score: score);
+        break;
+      } catch (_) {
+        // A full disk, say. The friend has been told that it came and may not send it again, so it is tried for a while.
+        _unsee(e.id);
+        if (wait > const Duration(minutes: 5)) rethrow;
+        await Future<void>.delayed(wait);
+        if (!_started || _seen.contains(e.id)) return;
+        _see(e.id);
+      }
+    }
     // And for this account's other devices: one closed when it came, or whose copy the relay gave to another. Said to
     // be news (`n`): it has just come, so it is unread there whatever its time says. With the time it is kept at here,
     // so every device holds it at the same moment.
@@ -986,7 +1004,7 @@ class Friends extends ChangeNotifier {
       }
     } catch (_) {
       // Not kept: not said to be, so the copy sent again or the next catching up keeps it.
-      if (_seen.remove(id)) _app?.keep('friends_in', _seen.join(','));
+      _unsee(id);
       return;
     }
     if (b['p'] != 1) unawaited(_copy(address, id, words, at.toInt(), out: out, passedOn: true, score: score));
@@ -1146,23 +1164,27 @@ class Friends extends ChangeNotifier {
   Future<void> _takeRead(Envelope e) async {
     final marks = e.body['r'];
     if (marks is! Map) return;
-    var taken = 0;
-    for (final m in marks.entries) {
-      if (++taken > readMost) break;
-      final key = m.key, at = m.value;
-      // Never later than now (with a little room for clocks that differ): a mark far ahead would read everything
-      // that is said until then.
-      if (key is! String || at is! num || at <= 0 || at > DateTime.now().millisecondsSinceEpoch + readAhead.inMilliseconds) continue;
+    // Never later than now (with a little room for clocks that differ): a mark far ahead would read everything that is
+    // said until then.
+    final last = DateTime.now().millisecondsSinceEpoch + readAhead.inMilliseconds;
+    final said = [
+      for (final MapEntry(:key, value: at) in marks.entries.take(readMost))
+        if (key is String && at is num && at > 0 && at <= last) (key, at.toInt()),
+    ];
+    // All of them before any is kept: a copy of a message that one covers may come meanwhile.
+    for (final (key, at) in said) {
+      if (key.startsWith('@')) _marksHeard[key] = max(_marksHeard[key] ?? 0, at);
+    }
+    for (final (key, at) in said) {
       var moved = false;
       try {
         if (key.startsWith('@')) {
-          moved = await _port.keepRead(key, at.toInt());
+          moved = await _port.keepRead(key, at);
         } else if (key.startsWith('s:')) {
-          moved = spaceRead?.call(key.substring(2), at.toInt()) ?? false;
+          moved = spaceRead?.call(key.substring(2), at) ?? false;
         }
       } catch (_) {}
-      if (moved) noteRead(key, at.toInt(), passedOn: true);
-      if (key.startsWith('@')) _marksHeard[key] = max(_marksHeard[key] ?? 0, at.toInt());
+      if (moved) noteRead(key, at, passedOn: true);
     }
   }
 
@@ -2465,7 +2487,6 @@ class Friends extends ChangeNotifier {
       unawaited(_copy(address, envelope.id, words, envelope.at, out: true));
       return true;
     }
-    await _port.rowState(row, 'sent');
     _rows[envelope.id] = row;
     _sentAs(envelope.id);
     unawaited(_copy(address, envelope.id, words, envelope.at, out: true));
@@ -2474,6 +2495,8 @@ class Friends extends ChangeNotifier {
     final first = DateTime.fromMillisecondsSinceEpoch(envelope.at);
     _out[envelope.id] = _Out(id: envelope.id, score: score, address: address, to: peer.id, words: words, row: row, first: first, next: DateTime.now().add(resendAfter(1)));
     _saveOut();
+    // After that, as the friend's answer may come while it is kept.
+    await _port.rowState(row, 'sent');
     if (d.handed == Handed.held) _wake(peer);
     return true;
   }

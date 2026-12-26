@@ -86,8 +86,8 @@ void main() {
     addTearDown(tester.view.reset);
     final sheet = (await tester.runAsync(() => loadTokenSheet(more: const ['assets/css/ink.css', 'assets/css/app.css'])))!;
     installSettingsStyles(sheet);
-    final own = StandaloneCalls(Directory('${dir.path}/standalone'), keychain: false);
-    await tester.runAsync(own.load);
+    late final StandaloneCalls own;
+    await tester.runAsync(() => (own = StandaloneCalls(Directory('${dir.path}/standalone'), keychain: false)).load());
     Sms.calls = own;
     Sms.standalone = true;
     final meStore = MemoryMeStore();

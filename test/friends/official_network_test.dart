@@ -104,26 +104,34 @@ void main() {
   group('conversations of a friend once labelled by their relay', () {
     Buddy friend(String username) => Buddy(username: username, id: 'id-$username', key: 'k');
 
-    test('join their own, every message kept in the order written, unread and read marks kept', () {
-      var friends = [friend('kevin')];
-      final chats = UsernameChats(save: () {}, buddies: () => friends);
-      final plain = chats.threadWith('@kevin'), labelled = chats.threadWith('@kevin@deepspaceshipping.co');
-      plain.rows.addAll([ChatRow(id: 1, body: 'old one', out: false, at: 100, state: 'received'), ChatRow(id: 3, body: 'older reply', out: true, at: 300, state: 'delivered')]);
-      labelled.rows.add(ChatRow(id: 2, body: 'while labelled', out: false, at: 200, state: 'received'));
-      labelled
-        ..unread = true
-        ..readAt = 150;
-      expect(chats.joinRelabelled(), isTrue);
-      expect(chats.threads.values.map((t) => t.address), ['@kevin']);
-      final t = chats.threads.values.single;
-      expect(t.rows.map((r) => r.body), ['old one', 'while labelled', 'older reply']);
-      expect([t.unread, t.readAt], [true, 150]);
+    test('join their own, every message kept in the order written, unread and read marks kept', () async {
+      var friends = <Buddy>[];
+      final chats = UsernameChats(buddies: () => friends);
+      final kept = [
+        {'id': 1, 'a': '@kevin', 'ra': 1, 'rows': [{'i': 1, 'b': 'old one', 't': 100}, {'i': 3, 'b': 'older reply', 't': 300, 'o': true, 's': 'delivered'}]},
+        {'id': 3, 'a': '@kevin@deepspaceshipping.co', 'ra': 150, 'u': true, 'rows': [{'i': 2, 'b': 'while labelled', 't': 200}]},
+      ];
+      await chats.open(record: utf8.encode(jsonEncode({'threads': kept})));
+      List<String> addresses() => [for (final chat in chats.all) chat.address];
+      expect(addresses(), ['@kevin', '@kevin@deepspaceshipping.co']);
+      Future<void> hear() {
+        chats.directoryChanged();
+        return pumpEventQueue();
+      }
+
+      friends = [friend('kevin')];
+      await hear();
+      expect(addresses(), ['@kevin']);
+      final chat = chats.all.single;
+      expect([for (final message in await chats.messages(chat.id, 0)) message['body']], ['older reply', 'while labelled', 'old one']);
+      expect([chat.unread, chat.readAt], [true, 150]);
       // Nothing more to join, and a friend still kept by their relay keeps their conversation apart.
-      expect(chats.joinRelabelled(), isFalse);
+      await hear();
+      expect(chats.all, [chat]);
       friends = [friend('kevin'), friend('sam@relay.example')];
-      chats.threadWith('@sam@relay.example');
-      expect(chats.joinRelabelled(), isFalse);
-      expect(chats.threads.values.map((t) => t.address), containsAll(['@kevin', '@sam@relay.example']));
+      await chats.threadWith('@sam@relay.example');
+      await hear();
+      expect(addresses(), ['@kevin', '@sam@relay.example']);
     });
   });
 

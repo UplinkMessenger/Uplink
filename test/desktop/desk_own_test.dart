@@ -13,6 +13,8 @@ import 'package:ghost_messaging/standalone/chat_notice.dart';
 import 'package:ghost_messaging/standalone/chats.dart';
 import 'package:ghost_messaging/standalone/overlay.dart';
 
+import '../support/version_before.dart';
+
 /// A computer paired with a phone, with friends and circles of its own (lib/desktop/own_calls.dart): the phone's
 /// identity taken on here, friends by username kept and written to here, texts
 /// still the phone's.
@@ -58,6 +60,9 @@ void main() {
 
   test('the phone\'s identity, friends and conversations are taken on; friends are this computer\'s, texts the phone\'s', () async {
     final keys = NetKeys.generate();
+    final onPhone = UsernameChats(base: UsernameOverlay.base, buddies: () => const []);
+    await onPhone.open();
+    await onPhone.textOut('@kevin', 'Hello', at: 1);
     final dir = Directory('${root.path}/own');
     expect(DeskOwnCalls.adoptedIn(dir), isFalse);
     await DeskOwnCalls.adopt(
@@ -67,6 +72,7 @@ void main() {
         'buddies': jsonEncode([
           {'u': 'kevin', 'i': 'k1', 'k': base64Encode(NetKeys.generate().public), 'n': 'Kevin', 'b': '', 's': 'yes', 'a': 0},
         ]),
+        'chats': jsonDecode(utf8.decode(await onPhone.oldForm())),
       },
       keychain: false,
     );
@@ -86,6 +92,7 @@ void main() {
     expect(phone.asked, isNot(contains('netIdentity')));
 
     // Kevin's conversation is kept here, beside the phone's texts.
+    expect(await wordsWith(own.chats, '@kevin'), ['Hello']);
     final thread = (await own.invokeMethod<int>('threadFor', {'addresses': ['@kevin']}))!;
     expect(thread, greaterThanOrEqualTo(UsernameOverlay.base));
     await own.invokeMethod('netTextIn', {'address': '@kevin', 'body': 'You there?', 'at': 5});
@@ -99,23 +106,27 @@ void main() {
   });
 
   for (final connected in [false, true]) {
-    test('a delayed preview never crosses desktop notification sessions (connected $connected)', () {
+    test('a delayed preview never crosses desktop notification sessions (connected $connected)', () async {
       final original = ChatNotice.onComputer;
       addTearDown(() => ChatNotice.onComputer = original);
       final old = <String>[], next = <String>[];
       ChatNotice.onComputer = connected ? (notice) => old.add(notice['body'] as String) : null;
-      final chats = UsernameChats(save: () {}, buddies: () => const []);
+      final chats = UsernameChats(buddies: () => const []);
+      await chats.open();
       final notices = ChatNotice(chats, say: (notice) => ChatNotice.onComputer?.call(notice));
       fakeAsync((clock) {
-        chats.textIn('@alex', 'Earlier session', 5);
-        notices.soon(chats.threadWith('@alex'), 'Earlier session');
+        void comes(String address, String words) {
+          chats.textIn(address, words, 5).then((kept) => notices.soon(kept.thread, words));
+          clock.flushMicrotasks();
+        }
+
+        comes('@alex', 'Earlier session');
         ChatNotice.onComputer = (notice) => next.add(notice['body'] as String);
         clock.elapse(ChatNotice.after);
         expect(old, isEmpty);
         expect(next, isEmpty);
 
-        chats.textIn('@riley', 'Current session', 6);
-        notices.soon(chats.threadWith('@riley'), 'Current session');
+        comes('@riley', 'Current session');
         clock.elapse(ChatNotice.after);
         expect(next, ['Current session']);
       });

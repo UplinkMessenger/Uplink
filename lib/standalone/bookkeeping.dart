@@ -14,9 +14,6 @@ import 'dart:convert';
 /// A version of the app from before the files does not read them: what it sees is the record alone, as it was when it was
 /// last written whole. So a choice may be kept beside the record only where being told an older value costs a second
 /// asking or a mark, never a message, a friend, a key or a setting.
-///
-/// What is half written in a conversation ([drafts]) is kept there too, on a device of its own: it is said every half a
-/// second while someone writes, and the version before finds what was half written when the record was last whole.
 abstract final class Bookkeeping {
   static const _marks = {
     // What was read, here and on the account's other devices, and what they are still to be told of it.
@@ -57,10 +54,6 @@ abstract final class Bookkeeping {
   /// The files beside the record, by name, and what each keeps; in the order they are written, so that a packet is
   /// never kept as seen before what it said was read or held.
   static const files = {'marks': mark, 'activity': activity};
-
-  /// The file of what is half written, by the conversation's id; empty where nothing is any more. Not one of the
-  /// choices, so not in [files]: a computer beside a paired phone has none.
-  static const drafts = 'drafts';
 
   /// What is written for the choices [now], where the record holds [base] and the record with the files beside it
   /// [kept]: for each file that no longer says what it should, all it has to say over the record. Null for the record

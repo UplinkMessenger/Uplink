@@ -78,7 +78,7 @@ void main() {
           await mine.load();
           await mine.invokeMethod('setPref', {'key': 'me_username', 'value': 'robin'});
           await mine.flushed();
-          mine.close();
+          await mine.chats.close();
         }
         await desktopMain(
           folder: root.path,

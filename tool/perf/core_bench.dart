@@ -39,9 +39,6 @@ Future<void> main(List<String> args) async {
   await time('a call that does next to nothing, at once', () => core.oldestFirst(const []));
   await time('a call that does next to nothing, on the core\'s thread', () => core.checksum(path: tiny, most: 1));
 
-  final page = [for (var i = 0; i < 256; i++) {'i': i, 't': 1760000000000 + i * 60000, 'o': i.isOdd, 'b': line(12), 's': ''}];
-  final plain = utf8.encode(jsonEncode(page)), packed = Uint8List.fromList(ZLibCodec(raw: true).encode(plain));
-  await time('a page of 256 messages, unpacked, the newest 120', () => core.historyPage(page: packed, inflated: plain.length, take: 120));
   final times = [for (var i = 0; i < 50000; i++) chance.nextInt(1 << 40)];
   await time('50,000 dates put in order', () => core.oldestFirst(times));
 
