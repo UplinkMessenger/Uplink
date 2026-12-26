@@ -89,7 +89,7 @@ As of 26 December 2026. They come in one at a time, in this order. Where one has
 | 14 | Games, notes, usage counts, theme codes | `lib/games`, `lib/notes`, `lib/analytics`, `lib/appearance` | new, a file each | Codex | | Being recorded |
 | 15 | Help with signing in, and connection checks | `lib/inbox` | `sign_ins`, `linked/check` | Codex | 7, 8 | Rules written |
 | 16 | Playing a file while it comes down | `lib/files/file_stream.dart` | new `shared_files/stream` | Codex | 2 | Not begun |
-| 17 | Shared music, recording and spoken words | `lib/voice`, `packages/uplink_voice` | `talk`, new files | Codex | 3 | Not begun |
+| 17 | Shared music, recording and spoken words | `lib/voice`, `packages/uplink_voice` | `talk` | Codex | 3 | Mix, clock and caption rules written |
 
 Beside these, Codex is making the core's library smaller.
 
