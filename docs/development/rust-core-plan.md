@@ -330,7 +330,7 @@ By stage 5 a message is one row, the rules that had copies have one, and the cor
 | --- | --- |
 | 5. The network | `native/p2p` in; the relay connection with Tor and hops; packets and the switchboard; forward secrecy; the account's room and homes; the local network and LoRa; direct connections; **one way out for all HTTP**, which files, plugins and the wallet wait for |
 | 6. People and places | Friends; the shared record; an account's own devices; the rules, records and keys of spaces and circles; a space's room; the lists of both; the account last, and whole |
-| 7. Other apps' chats | One client for the helpers; the shared model; then Matrix, WhatsApp, Signal; Telegram; **the list of chats** |
+| 7. Other apps' chats | One client for the helpers, which stay programs of their own; when each network is asked whether it answers; sign-ins that reach every device; the shared model; then Matrix, WhatsApp, Signal; Telegram; **the list of chats** |
 | 8. Files and calls | The Files list, client and transfers; streaming; folder sync; then the call as a machine with WebRTC outside it |
 | 9. The rest | The assistant's record; kept summaries; wallet; app lock and vault; packs; settings pages described as data |
 

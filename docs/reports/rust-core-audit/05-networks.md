@@ -138,10 +138,24 @@ The list of networks and their switches (`inbox.dart`, 246), the people one can 
 - **The screens** in `lib/ui/inbox`, 3,925 lines in `inbox_ui.dart` alone, and every translated word.
 - **Sign-in in a web view** (`sign_in_page.dart`, 112 lines, and the Swift behind it). A page and its cookies belong to the system's browser view.
 - **Notifications, the keystore, phone contacts, opening an address, and Android's service** that keeps the app alive. The core asks, the host does.
-- **The Go helpers.** 33,512 lines without tests or the vendored voice code. They stand on Go libraries for each network, and rewriting those in Rust would be a project of its own with no gain measured.
+- **The Go helpers.** 33,512 lines without tests or the vendored voice code. They stand on Go libraries for each network, and rewriting those in Rust would be a project of its own with no gain measured. Most of their code is AGPL and the app is MIT, so they stay programs of their own and are never linked into the core.
 - **TDLib**, for the same reason.
 - **Discord voice** (`discord_voice.dart`, 422), covered with calls.
 - **What no release runs**, until the owner decides: Bluesky 440, Mastodon 428, Teams 933, Google Chat 954, the runtime those two share 538, Discord's browser sign-in 210. Porting 3,503 lines nobody can use would be waste.
+
+## Came after this chapter
+
+Main gained sign-ins that reach every device, and checks of each connection, as this was being written (`1eeabddc1`, 25 December 2026). It is not released, and nobody has tried it with a real account yet. How it works is in [sign-ins on every device](../../app/sign-ins-on-every-device.md) and [connection checks](../../app/connection-checks.md). The lines below are whole files, and the table above does not count them again.
+
+| Logic with no screen in it | Lines | Goes with |
+| --- | ---: | --- |
+| Whether a device takes a sign-in the account keeps (`sign_in_rules.dart`). Its cases are in `test/sign_in_vectors.json`, which any copy is held to | 90 | Unit 8 |
+| Joining the kept sign-ins of several devices (`curl_sync.dart`, `synced_sign_in.dart`) | 622 | Unit 8 |
+| Which plugins are on, on every device (`lib/plugins/plugin_sync.dart`) | 664 | Unit 8, whose rules ask it who switched what, and when |
+| Two exchanges between an account's own devices: Telegram's approval, and a code drawn on the computer (`telegram_approval.dart`, `code_on_computer.dart`) | 520 | Unit 8. The first was in unit 7 |
+| When a network is asked whether it answers, and when its connection is begun afresh (`connection_check.dart`, `helper_watch.dart`) | 494 | Unit 2 |
+
+The names `curl_*` and `tg_in_on` among the app's choices are what released phones hold, so they are read as they are.
 
 ## Said more than once
 
