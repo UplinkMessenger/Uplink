@@ -95,6 +95,7 @@ class UploadQueue {
 
   void show(List<core.UploadView> changed, List<int> gone) {
     var notify = gone.isNotEmpty;
+    var moved = false;
     for (final handle in gone) {
       final item = _items.remove(handle);
       if (item != null) store.transfers.remove(item);
@@ -103,11 +104,17 @@ class UploadQueue {
       final item = _items[row.handle];
       if (item == null || item._cancel) continue;
       final next = TransferState.values[row.state.index];
-      notify |= next != item.state || item.blob != row.blob;
+      // The relay has finished. Show "Added" once up() has also placed
+      // the local copy, so the row can open it on the same frame.
+      if (next == TransferState.done) continue;
+      if (item.blob != row.blob) store._untold = true;
+      final error = next == TransferState.waiting && (store._spaces[item.space.seed]?.waitingForKey ?? false) ? 'Waiting for keys…' : row.error;
+      notify |= next != item.state || item.error != error || item.retryable != row.retryable;
+      moved |= item.done != row.done;
       item
         ..state = next
         ..retryable = row.retryable
-        ..error = next == TransferState.waiting && (store._spaces[item.space.seed]?.waitingForKey ?? false) ? 'Waiting for keys…' : row.error
+        ..error = error
         ..done = row.done
         ..tries = row.tries
         ..blob = row.blob;
@@ -121,7 +128,7 @@ class UploadQueue {
     }
     if (notify) {
       store.notifyListeners();
-    } else {
+    } else if (moved) {
       store._moved();
     }
   }
@@ -267,11 +274,20 @@ class UploadQueue {
     if (t == null || t._cancel) return;
     final f = SpaceFile.fromJson({...jsonDecode(file) as Map, 'u': author}, by: store._meOf(t.space) ?? '', at: at, verified: true);
     if (f == null) {
+      t
+        ..state = TransferState.failed
+        ..retryable = false
+        ..error = 'Invalid file.';
       t._chatDone?.completeError(FilesError(0, 'Invalid file.'));
+      store.notifyListeners();
       return;
     }
     await store._keepLocal(t, f);
     if (_ended || queue != _queue || t._cancel) return;
+    t
+      ..state = TransferState.done
+      ..status = null
+      ..done = t.size;
     if (t.chat) {
       t._chatFile = f;
       final done = t._chatDone;

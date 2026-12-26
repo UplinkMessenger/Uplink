@@ -375,6 +375,8 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   /// isolate has it: lib/inbox/kept_writer.dart) has landed.
   @visibleForTesting
   Future<void> clear() async {
+    _notifySoon?.cancel();
+    _notifySoon = null;
     final stopped = diskCache.stop();
     if (_started && identical(this, instance)) Voice.instance.removeListener(_voiceChanged);
     Circles.instance.removeListener(_circlesStarted);
@@ -609,10 +611,14 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   void _moved() {
     _notifySoon ??= Timer(const Duration(milliseconds: 120), () {
       _notifySoon = null;
-      if (_untold) return notifyListeners();
-      // Only how far it has got: every file is where it was ([cachedSeen]).
-      super.notifyListeners();
+      _showProgress();
     });
+  }
+
+  void _showProgress() {
+    if (_untold) return notifyListeners();
+    // Only how far it has got: every file is where it was ([cachedSeen]).
+    super.notifyListeners();
   }
 
   final Map<String, FilesApi> _apis = {};
@@ -1476,16 +1482,28 @@ class FilesSpace {
     }
   }
 
+  String? _shownInfo;
+
   void _take(core.FileChanges it) {
     if (_gone) return;
     // The first feed echoes what was loaded from disk synchronously.
-    if (it.after == 0 && _log.isNotEmpty && it.entries.length == _log.length && it.keep == null) return;
+    if (it.after == 0 && _log.isNotEmpty && it.entries.length == _log.length && it.keep == null) {
+      _shownInfo = it.info;
+      return;
+    }
     if (it.entries.isNotEmpty || it.after != seq) {
+      _store._untold = true;
       _log = [..._log.take(it.after), for (final text in it.entries) ?LoggedOp.fromJson(jsonDecode(text))];
     }
     seq = _log.length;
     _strictAfter = it.strict;
-    if (it.info case final text?) info = FilesInfo.from(jsonDecode(text) as Map<String, dynamic>);
+    if (it.info case final text?) {
+      if (_shownInfo != text) {
+        _shownInfo = text;
+        info = FilesInfo.from(jsonDecode(text) as Map<String, dynamic>);
+        _store._untold = true;
+      }
+    }
     _list = _list.changed(it, _log);
     _waitKey(it.locked);
     if (it.keep case final write?) {

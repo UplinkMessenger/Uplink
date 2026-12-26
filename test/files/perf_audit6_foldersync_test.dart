@@ -138,6 +138,11 @@ class _DiskFile implements File {
   @override
   bool existsSync() => at.existsSync();
   @override
+  void createSync({bool recursive = false, bool exclusive = false}) => disk.change(
+        exclusive ? '$_what created exclusively' : '$_what created',
+        () => at.createSync(recursive: recursive, exclusive: exclusive),
+      );
+  @override
   Future<RandomAccessFile> open({FileMode mode = FileMode.read}) => at.open(mode: mode);
   @override
   Future<int> length() => at.length();
@@ -358,7 +363,9 @@ void main() {
         drive.put('film $i.bin', '$i' * (1 << 20));
       }
       var r = await disk.run(() => engine().run());
+      expect(r.stopped, isNull);
       expect(r.down, 3);
+      expect(disk.steps.where((step) => step == '.ghost-sync-n.part created exclusively'), hasLength(3));
       perf('foldersync1', 'bytes checked on the drawing thread for three files of 1 MB brought down', disk.read, 'bytes');
       expect(disk.read, 0);
       for (var i = 0; i < 3; i++) {
@@ -366,7 +373,9 @@ void main() {
       }
       disk.read = 0;
       r = await disk.run(() => engine().run());
+      expect(r.stopped, isNull);
       expect(r.down, 3);
+      expect(disk.steps.where((step) => step == '.ghost-sync-n.part created exclusively'), hasLength(6));
       expect(r.both, 0);
       perf('foldersync1', 'bytes checked on the drawing thread for three files of 1 MB replaced by newer ones', disk.read, 'bytes');
       expect(disk.read, 0);
@@ -541,9 +550,15 @@ void main() {
 
     test('is held up by none of the removals before it', () async {
       final away = cutOff(), sync = StoreDrive(away, mine);
-      for (var i = 0; i < 300; i++) {
-        away.of(mine).files['$i'] = SpaceFile(id: '$i', name: '$i.txt', size: 1, mime: '', sha: '', key: Uint8List(32), prefix: Uint8List(8), by: '', byName: '', at: i);
-        await expectLater(sync.delete(DriveFile(id: '$i', path: '$i.txt', size: 1, sha: '', at: i)), throwsA(isA<SyncSkip>()));
+      final owner = Drive.signerOf(mine)!.id;
+      final files = [
+        for (var i = 0; i < 300; i++)
+          SpaceFile(id: '$i'.padLeft(32, '0'), name: '$i.txt', size: 1, mime: 'text/plain', sha: '', key: Uint8List(32), prefix: Uint8List(8), by: owner, byName: '', at: i),
+      ];
+      away.put(mine, files);
+      expect(away.of(mine).files, hasLength(300));
+      for (final file in files) {
+        await expectLater(sync.delete(DriveFile(id: file.id, path: file.name, size: file.size, sha: file.sha, at: file.at)), throwsA(isA<SyncSkip>()));
       }
       await away.clear();
       final one = Stopwatch()..start();

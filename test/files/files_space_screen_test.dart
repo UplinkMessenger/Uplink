@@ -13,6 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/appearance/looks.dart' show ghostAttrs;
 import 'package:ghost_messaging/files/file_platform.dart';
+import 'package:ghost_messaging/files/files_api.dart' show FilesApi;
 import 'package:ghost_messaging/files/media_inside.dart' show NotPlayable;
 import 'package:ghost_messaging/files/files_http.dart';
 import 'package:ghost_messaging/files/files_store.dart';
@@ -121,6 +122,23 @@ class _AudioStore extends _PictureStore {
 }
 
 void main() {
+  testWidgets('relay replies finish on the widget clock, enforce the byte limit and cancel idle reads', (tester) async {
+    Future<Uint8List> read(Stream<List<int>> body) => FilesApi.readBody((status: 200, body: body), 2);
+    Uint8List? received;
+    final reading = read(Stream<List<int>>.value([1, 2])).then((bytes) => received = bytes);
+    await tester.pump();
+    expect(received, [1, 2]);
+    await reading;
+    await expectLater(read(Stream<List<int>>.fromIterable([[1], [2, 3]])), throwsA(isA<FilesError>()));
+
+    final silent = StreamController<List<int>>();
+    final timedOut = expectLater(read(silent.stream), throwsA(isA<TimeoutException>()));
+    await tester.pump(filesIdle);
+    await timedOut;
+    expect(silent.hasListener, isFalse);
+    await silent.close();
+  });
+
   group('the Files space screen', () {
     const space = VoiceChannel(seed: '9191919191919191919191919191919191919191919191919191919191919191', name: 'Drop box', kind: SpaceKind.files);
     late Directory dir;
@@ -185,12 +203,16 @@ void main() {
       await settle(t);
       await choose(t, 'Move to folder');
       await choose(t, 'The top of the space');
+      expect(store.of(space).error, isNull);
+      expect(store.of(space).seq, 2);
       expect(store.of(space).files[owned.id]!.folder, 'Summer');
       expect(find.byKey(const ValueKey('crumb-Summer')), findsOneWidget);
       await t.tap(find.bySemanticsLabel('Folder options'));
       await settle(t);
       await choose(t, 'Delete');
       await choose(t, "Delete the folder, keep what's in it");
+      expect(store.of(space).error, isNull);
+      expect(store.of(space).seq, 3);
       expect(store.of(space).files[owned.id]!.folder, isNull);
       expect(rows(), ['agenda.txt']);
       expect(find.byKey(const ValueKey('crumb-Summer')), findsNothing);

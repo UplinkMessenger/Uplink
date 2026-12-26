@@ -19,14 +19,13 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data' show BytesBuilder;
 
 import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/foundation.dart';
 
 import 'package:uplink_crypto/crypto.dart' show NetCrypto;
 import '../net/hub_carrier.dart' show NetSigner;
-import 'files_api.dart' show FilesError;
+import 'files_api.dart' show FilesApi, FilesError;
 import 'files_http.dart';
 import 'files_model.dart';
 import '../site.dart';
@@ -206,12 +205,8 @@ class DealRooms extends ChangeNotifier {
     final url = base.replace(path: '${base.path}${request.path}');
     final headers = await _signed(signer, request.method, url.path, request.body ?? const [], token: token);
     final res = await _client.send(request.method, url, headers, request.body).timeout(Duration(milliseconds: request.wait));
-    final bytes = BytesBuilder(copy: false);
-    await for (final piece in res.body.timeout(filesIdle)) {
-      if (piece.length > request.most - bytes.length) throw FilesError(0, 'The relay sent too much data.');
-      bytes.add(piece);
-    }
-    final text = utf8.decode(bytes.takeBytes());
+    final bytes = await FilesApi.readBody(res, request.most, tooLarge: 'The relay sent too much data.');
+    final text = utf8.decode(bytes);
     Map<String, dynamic> m;
     try {
       m = (jsonDecode(text) as Map).cast<String, dynamic>();

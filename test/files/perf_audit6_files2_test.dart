@@ -29,6 +29,7 @@ import '../support/circle_devices.dart';
 import '../support/circle_records.dart';
 import '../support/list_harness.dart';
 import '../support/open_space_fakes.dart';
+import '../support/space_store.dart' show ChangedRoster;
 
 /// What one new entry costs a Files space, and what reading a space's list costs a browser (the sixth performance
 /// audit, batch "files2"). Each number is printed as `PERF|<finding>|<what>|<number>|<unit>`.

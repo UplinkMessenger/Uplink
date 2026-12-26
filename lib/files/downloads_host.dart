@@ -73,7 +73,8 @@ class DownloadHost {
         _lots.remove(job.number);
       case core.DownloadStep.moved:
         transfer.done = job.length;
-        store._moved();
+        // The core already paces these updates, including the last one in a burst.
+        store._showProgress();
       case core.DownloadStep.failed:
         final why = job.failure!;
         unawaited(_finish(error: FilesError(why.status, why.message.isEmpty ? 'The file could not be downloaded.' : why.message)));
@@ -92,15 +93,13 @@ class DownloadHost {
     try {
       final bytes = BytesBuilder(copy: false);
       final stream = await api.read(file.id, start: job.start, end: job.start + job.length - 1).timeout(Duration(milliseconds: job.wait));
-      var next = 0;
       await for (final piece in stream.timeout(filesIdle)) {
         if (_ended) return;
         final left = job.length - bytes.length;
         bytes.add(piece.length > left ? piece.sublist(0, left) : piece);
-        if (bytes.length >= next || bytes.length == job.length) {
-          next = bytes.length + (128 << 10);
-          unawaited(running.downloadReading(handle: handle, number: job.number, got: bytes.length));
-        }
+        // Even a few bytes can take seconds on a slow link. Bound pending
+        // reports to one per range and leave the display cadence to the core.
+        await running.downloadReading(handle: handle, number: job.number, got: bytes.length);
         if (bytes.length == job.length) break;
       }
       if (!_ended && bytes.length == job.length) {
@@ -135,10 +134,9 @@ class DownloadHost {
     if (_ended && job.step != core.DownloadStep.drop) return;
     switch (job.step) {
       case core.DownloadStep.cut:
+        // Moved reports the resume offset. Reads can advance while the disk seeks.
         await _out?.truncate(job.length);
         await _out?.setPosition(job.length);
-        transfer.done = job.length;
-        store._moved();
       case core.DownloadStep.write:
         final bytes = _lots.remove(job.number)!;
         _held?.add(bytes);

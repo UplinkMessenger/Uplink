@@ -4,10 +4,12 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:clock/clock.dart' as time show clock;
 import 'package:flutter/rendering.dart' show RenderObject, debugOnProfilePaint;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/ui/motion/roll.dart' show RollText;
+import 'package:ghost_messaging/app_core.dart' show AppCore;
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/art/app_icon.dart' show AppIcon, Lucide;
 import 'package:ghost_messaging/desktop/ui/qr.dart' show QrView;
@@ -137,7 +139,9 @@ class _Relay implements FilesHttp {
   Future<void> Function()? place;
   Future<void>? Function(String method, int after)? log;
 
-  var blob = StreamController<List<int>>();
+  final blob = StreamController<List<int>>();
+  bool offline = false;
+  int failedReads = 0;
   final _waiting = <Completer<void>>[];
   int get waiting => _waiting.length;
   void take() => _waiting.removeAt(0).complete();
@@ -147,7 +151,14 @@ class _Relay implements FilesHttp {
     if (down) throw FilesError(0, 'Out of reach.');
     final path = url.path, q = url.queryParameters;
     if (path.endsWith('/log')) await log?.call(method, int.parse(q['after'] ?? '0'));
-    if (method == 'GET' && path.contains('/blobs/')) return (status: 206, body: blob.stream);
+    if (method == 'GET' && path.contains('/blobs/')) {
+      // Each retry opens a new response, even when every response fails.
+      if (offline) {
+        failedReads++;
+        return (status: 206, body: Stream<List<int>>.error(const SocketException('Out of reach')));
+      }
+      return (status: 206, body: blob.stream);
+    }
     Object said = info.toJson();
     if (path.endsWith('/log')) {
       if (method == 'POST') {
@@ -272,6 +283,10 @@ void main() {
   late FilesStore store;
 
   setUp(() {
+    // Progress in the core and the frames that show it must use the same clock.
+    final previousClock = AppCore.clock;
+    AppCore.clock = () => time.clock.now();
+    addTearDown(() => AppCore.clock = previousClock);
     dir = Directory.systemTemp.createTempSync('uplink-perf-files');
     final cache = Directory('${dir.path}/cache');
     relay = _Relay(me.id);
@@ -289,25 +304,6 @@ void main() {
     });
   });
 
-  /// The Files page of a space holding [files], in a window the size of a laptop's screen.
-  Future<void> open(WidgetTester tester, List<SpaceFile> files, {required bool grid}) async {
-    relay.start = files.length;
-    store.put(space, files, info: relay.info);
-    await pumpScreen(tester, await loadSheet(tester), FilesSpaceScreen(channel: space, store: store), AppState()..set('files_view', grid ? 'grid' : 'columns'), size: const Size(1440, 900), platform: 'desktop');
-    expect(tester.takeException(), isNull);
-  }
-
-  Future<void> leave(WidgetTester tester) async {
-    await tester.pumpWidget(const SizedBox());
-    await tester.pump(const Duration(seconds: 5));
-  }
-
-  /// The row of a file that just began to go up, open to its whole height: the list under it gives it the room meanwhile.
-  Future<void> opened(WidgetTester tester) async {
-    await tester.pump(const Duration(milliseconds: 16));
-    await tester.pump(const Duration(milliseconds: 600));
-  }
-
   /// Lets the disk, other isolates and the clock run until [so], the clock [step] at a time.
   Future<void> until(WidgetTester tester, bool Function() so, {Duration step = const Duration(milliseconds: 3)}) async {
     for (var i = 0; i < 1000 && !so(); i++) {
@@ -315,6 +311,36 @@ void main() {
       await tester.pump(step);
     }
     expect(so(), isTrue, reason: 'waited three seconds and more');
+  }
+
+  /// The Files page of a space holding [files], in a window the size of a laptop's screen.
+  Future<void> open(WidgetTester tester, List<SpaceFile> files, {required bool grid}) async {
+    relay.start = files.length;
+    store.put(space, files, info: relay.info);
+    await pumpScreen(tester, await loadSheet(tester), FilesSpaceScreen(channel: space, store: store), AppState()..set('files_view', grid ? 'grid' : 'columns'), size: const Size(1440, 900), platform: 'desktop');
+    await until(tester, () => !store.of(space).loading);
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+  }
+
+  Future<void> leave(WidgetTester tester, [FilesStore? page]) async {
+    await tester.pumpWidget(const SizedBox());
+    // Release pending requests before Flutter checks for live timers.
+    var closed = false;
+    final closing = (page ?? store).clear().whenComplete(() => closed = true);
+    if (relay.blob.hasListener) unawaited(relay.blob.close());
+    while (relay.waiting != 0) {
+      relay.take();
+    }
+    await until(tester, () => closed);
+    await closing;
+    await tester.pump(const Duration(seconds: 5));
+  }
+
+  /// The row of a file that just began to go up, open to its whole height: the list under it gives it the room meanwhile.
+  Future<void> opened(WidgetTester tester) async {
+    await tester.pump(const Duration(milliseconds: 16));
+    await tester.pump(const Duration(milliseconds: 600));
   }
 
   final sealed = sealRun(key: report.key, prefix: report.prefix, fileId: report.id, size: size, first: 0, plain: Uint8List(size));
@@ -678,6 +704,8 @@ void main() {
       relay.start = documents.length;
       store.put(own, documents, info: relay.info);
       await pumpScreen(tester, await loadSheet(tester), FilesSpaceScreen(channel: own, store: store), AppState()..set('files_view', 'columns'), size: const Size(1440, 900));
+      await until(tester, () => !store.of(own).loading);
+      await tester.pump();
       Future<_Drawn> after(void Function() change) => _Drawn.during(() async {
             change();
             await tester.pump(const Duration(milliseconds: 20));
@@ -696,6 +724,8 @@ void main() {
       final hold = Completer<void>();
       relay.place = () => hold.future;
       await pumpScreen(tester, await loadSheet(tester), FilesSpaceScreen(channel: space, store: page), AppState()..set('files_view', 'columns'), size: const Size(1440, 900));
+      await until(tester, () => !page.of(space).loading);
+      await tester.pump();
       final source = _Steps('Backup.zip', 40 << 20);
       page.uploadSources(space, [source]);
       await until(tester, () => source.waiting != null);
@@ -718,7 +748,7 @@ void main() {
       unawaited(page.cancel(page.transfers.single));
       source.end();
       hold.complete();
-      await leave(tester);
+      await leave(tester, page);
     });
   });
 
@@ -812,14 +842,16 @@ void main() {
     testWidgets('for a picture in the grid that didn\'t come by itself, once it has been brought down', (tester) async {
       final (photo, bytes) = await beach(tester);
       final original = find.byKey(ValueKey('tile-original-${photo.id}'));
-      relay.blob.addError(const SocketException('Out of reach'));
+      relay.offline = true;
       await open(tester, [photo, ...documents.skip(1)], grid: true);
       await until(tester, () => store.downloading(photo) != null);
       await until(tester, () => store.downloading(photo) == null, step: const Duration(milliseconds: 20));
+      expect(relay.failedReads, 3);
       await tester.pump();
       expect(original, findsNothing);
       expect(kept(photo), findsNothing);
-      relay.blob = StreamController<List<int>>()..add(bytes);
+      relay.offline = false;
+      relay.blob.add(bytes);
       unawaited(store.fetch(space, photo));
       await until(tester, () => original.evaluate().isNotEmpty);
       expect(kept(photo), findsOneWidget);

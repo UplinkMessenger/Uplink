@@ -95,11 +95,20 @@ class FilesApi {
   /// The address of [path] (which may carry a query) on the relay.
   Uri _url(String path) => base.replace(path: path.split('?').first, query: path.contains('?') ? path.substring(path.indexOf('?') + 1) : null);
 
-  Future<Uint8List> _bytes(FilesAnswer answer, int most) async {
+  /// Bound each wait and the whole reply. A timeout on the stream itself
+  /// can hold up its done event waiting for cancellation in another zone.
+  static Future<Uint8List> readBody(FilesAnswer answer, int most, {String tooLarge = 'Incomplete files log.'}) async {
     final bytes = BytesBuilder(copy: false);
-    await for (final piece in answer.body.timeout(filesIdle)) {
-      if (piece.length > most - bytes.length) throw FilesError(0, 'Incomplete files log.');
-      bytes.add(piece);
+    final input = StreamIterator(answer.body);
+    try {
+      while (await input.moveNext().timeout(filesIdle)) {
+        final piece = input.current;
+        if (piece.length > most - bytes.length) throw FilesError(0, tooLarge);
+        bytes.add(piece);
+      }
+    } catch (_) {
+      input.cancel().ignore();
+      rethrow;
     }
     return bytes.takeBytes();
   }
@@ -139,7 +148,7 @@ class FilesApi {
         signBody: request.method == 'GET' ? null : body ?? const [], preparedHash: await piece?.checksum, sayHash: piece != null);
     try {
       final answer = await _http.send(request.method, _url(path), headers, body).timeout(Duration(milliseconds: request.wait));
-      return (status: answer.status, body: await _bytes(answer, request.most), pause: FilesWait.of(answer));
+      return (status: answer.status, body: await readBody(answer, request.most), pause: FilesWait.of(answer));
     } on TimeoutException {
       throw FilesError(0, 'Not connected to the relay yet.');
     }
@@ -210,7 +219,7 @@ class FilesApi {
       throw FilesError(0, 'Not connected to the relay yet.');
     }
     if (res.status != 200 && res.status != 206) {
-      _json((status: res.status, body: await _bytes(res, core.filesInfo().most), pause: FilesWait.of(res)));
+      _json((status: res.status, body: await readBody(res, core.filesInfo().most), pause: FilesWait.of(res)));
       throw FilesError(res.status, 'Incomplete files log.');
     }
     return _range(res.body, res.status == 200 ? range.skipIfWhole : 0, range.length);
