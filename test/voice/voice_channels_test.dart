@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' show MediaStream;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/net/net.dart';
+import 'package:uplink_core/uplink_core.dart' show CoreFault;
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/voice/channels.dart';
@@ -69,6 +70,30 @@ class _Route implements VoiceRoute {
   Stream<({String room, String from, Uint8List bytes})> get packets => _packets.stream;
   @override
   Stream<({String room, List<String> members})> get looks => _looks.stream;
+}
+
+/// Like the relay, two joins of the same room share the answer until the room is left.
+class _WaitingRoute extends _Route {
+  _WaitingRoute(super.hub, super.me);
+  Completer<List<String>>? pending;
+  int exits = 0;
+
+  @override
+  Future<List<String>> join(String room, String token) => (pending ??= Completer<List<String>>()).future;
+
+  Future<void> answer(VoiceChannel channel) async {
+    final asked = pending!;
+    pending = null;
+    asked.complete(await super.join(channel.room, channel.token));
+  }
+
+  @override
+  void leave(String room) {
+    exits++;
+    pending?.completeError(StateError('not in that room'));
+    pending = null;
+    super.leave(room);
+  }
 }
 
 class _Media implements VoiceMedia {
@@ -203,6 +228,52 @@ class _Engine extends VideoEngine {
 }
 
 void main() {
+  test('leaving finishes local work when a queued turn restarts the core', () async {
+    final hub = _Hub(), c = VoiceChannel.make('Friday');
+    final other = _Route(hub, 'a');
+    await other.join(c.room, c.token);
+    final media = _Media();
+    final call = VoiceSession(channel: c, route: _Route(hub, 'b'), media: media, name: 'Ben');
+    await call.join();
+    await _settle();
+    expect(media.started, isTrue);
+    expect(media.log, contains('offer to a'));
+    final failed = expectLater(call.deckHost.core.debugFail(), throwsA(isA<CoreFault>()));
+    await call.leave();
+    await failed;
+    expect(hub.rooms[c.room]!.keys, ['a']);
+    expect(media.log.where((item) => item == 'closed a'), hasLength(1));
+    expect(media.started, isFalse);
+    expect(call.joined, isFalse);
+  });
+
+  testWidgets('a second join after a timeout owns the next relay answer', (tester) async {
+    final hub = _Hub(), c = VoiceChannel.make('Friday');
+    final route = _WaitingRoute(hub, 'b');
+    VoiceSession session() => VoiceSession(channel: c, route: route, media: _Media(), name: 'Ben');
+    final first = session();
+    final timedOut = expectLater(first.join(), throwsA(isA<StateError>().having((e) => e.message, 'message', 'the relay server did not answer')));
+    await tester.pump();
+    final old = route.pending;
+    expect(old, isNotNull);
+    await tester.pump(const Duration(seconds: 15));
+    await timedOut;
+    expect(route.exits, 1);
+    expect(route.pending, isNull);
+
+    final second = session();
+    final joined = second.join();
+    await tester.pump();
+    expect(route.pending, isNot(same(old)));
+    await route.answer(c);
+    await joined;
+    expect(second.joined, isTrue);
+    expect(hub.rooms[c.room]!['b'], same(route));
+    expect(route.exits, 1);
+    await second.leave();
+    expect(route.exits, 2);
+  });
+
   test('a player with no track controls ignores saved language choices while watching', () async {
     final engine = _Engine();
     addTearDown(engine.dispose);

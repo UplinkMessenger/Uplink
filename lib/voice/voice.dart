@@ -757,10 +757,20 @@ class VoiceSession extends ChangeNotifier {
     _core.callBlend(call: _number, epochs: keys.epochs, keys: keys.keys, newestAt: keys.newestAt).ignore();
   }
 
+  bool _askedRoom = false;
+
+  void _exit() {
+    if (!_askedRoom) return;
+    _askedRoom = false;
+    route.leave(channel.room);
+  }
+
   Future<void> _enter(int call) async {
+    final joining = _joining!;
+    bool current() => !_gone && identical(_joining, joining) && !joining.isCompleted;
     try {
       await _camera;
-      if (_gone || call != _number) return;
+      if (!current()) return;
       final room = channel.room;
       _subs.add(
         route.packets.where((p) => p.room == room).listen((p) {
@@ -784,20 +794,19 @@ class VoiceSession extends ChangeNotifier {
         );
       }
       final r = route, only = adminsOnly;
+      _askedRoom = true;
       final there = await (only != null && r is ReadOnlyRoute && r is AdminsOnlyRoute && (r as AdminsOnlyRoute).takesAdminsOnly
           ? (r as ReadOnlyRoute).joinReadOnly(room, channel.token, only)
           : r.join(room, channel.token));
-      if (_gone || call != _number) {
-        r.leave(room);
-        return;
-      }
+      // A later attempt may already have asked for the same room.
+      if (!current() || !_askedRoom) return;
       _known.addAll(there);
       _tell();
       whispers._observe();
       await _core.callEntered(call, there);
-      if (_joining case final done? when !done.isCompleted) done.complete();
+      if (current()) joining.complete();
     } catch (error, trace) {
-      _error(error, trace);
+      if (current()) joining.completeError(error, trace);
     }
   }
 
@@ -870,7 +879,7 @@ class VoiceSession extends ChangeNotifier {
       case rust.MediaStep.enter:
         unawaited(_enter(_number));
       case rust.MediaStep.exit:
-        route.leave(channel.room);
+        _exit();
       case rust.MediaStep.check:
         _paths();
       case rust.MediaStep.missing:
@@ -1032,19 +1041,49 @@ class VoiceSession extends ChangeNotifier {
   void _reset() {
     if (_gone) return;
     media.muted = true;
-    route.leave(channel.room);
-    for (final line in _lines.keys.toList()) {
-      peer(line, rust.PeerStep.close, '');
-    }
+    _stopping ??= _stopLocally();
     _error(StateError('The call ended'));
     onPutOut?.call();
     unawaited(leave());
   }
 
   Future<void> _stop() async {
-    await _started;
-    await Future.wait([..._after.values]);
-    await media.stop();
+    for (final line in _lines.keys.toList()) {
+      peer(line, rust.PeerStep.close, '');
+    }
+    try {
+      await _started;
+      await Future.wait([..._after.values]);
+    } finally {
+      await media.stop();
+    }
+  }
+
+  /// A restarted core has no commands left for this call.
+  Future<void> _stopLocally() async {
+    try {
+      _exit();
+    } finally {
+      await _stop();
+      if (whisperAudio != null) {
+        await whispers.player(false);
+        await whispers.gate(rust.WhisperGate.room);
+      }
+    }
+  }
+
+  Future<void> _close(int call) async {
+    try {
+      await _core.callLeave(call, quietLeave);
+    } on rust.CoreFault {
+      // Finish locally if the core could not send the stop command.
+    } finally {
+      try {
+        await (_stopping ??= _stopLocally());
+      } finally {
+        await whispers._closed();
+      }
+    }
   }
 
   Future<void> leave() => _leaving ??= _leave();
@@ -1064,9 +1103,7 @@ class VoiceSession extends ChangeNotifier {
     }
     _subs.clear();
     try {
-      await _core.callLeave(call, quietLeave);
-      await (_stopping ??= _stop());
-      await whispers._closed();
+      await _close(call);
     } finally {
       seat.forgetCall(call);
       if (_own) await seat.end();

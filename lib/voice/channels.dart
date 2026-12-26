@@ -361,7 +361,6 @@ class Voice extends ChangeNotifier {
     standings.load(app, _gone);
     read('voice_came', '{}', (j) => _cameAt.addAll((j as Map).map((k, v) => MapEntry('$k', v is int ? v : 0))));
     read('voice_archived', '[]', (j) => _archived.addAll((j as List).whereType<String>()));
-    await FriendCalls.instance.start();
     read('voice_people', '{}', (j) {
       _silenced.addAll((((j as Map)['m'] as List?) ?? const []).whereType<String>());
       _volumes.addAll({for (final e in ((j['v'] as Map?) ?? const {}).entries) if (e.value is num) '${e.key}': (e.value as num).toDouble()});
@@ -374,6 +373,7 @@ class Voice extends ChangeNotifier {
     Groups.instance.addListener(_look);
     Net.instance.listen(_received);
     _follow();
+    await FriendCalls.instance.start();
   }
 
   /// Every channel: each group's, then those made or shared; on a computer, the phone's too.
@@ -1634,10 +1634,13 @@ class Voice extends ChangeNotifier {
       try {
         await before;
       } catch (_) {}
-      await s.leave();
-      final r = s.route;
-      if (r is SessionRoute) (r as SessionRoute).detach();
-      if (room != null) await release(s.channel);
+      try {
+        await s.leave();
+      } finally {
+        final r = s.route;
+        if (r is SessionRoute) (r as SessionRoute).detach();
+        if (room != null) await release(s.channel);
+      }
     }();
     try {
       await closing;
