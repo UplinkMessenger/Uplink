@@ -321,12 +321,12 @@ in hex: a hub and a stranger learn no number from it.
 
 Two installs seal with a key made from their conversation key and used for nothing else
 (`HMAC(conversation key, "ghost-net pair" 01)`): AES-256-GCM, a random nonce, "ghost-net-v1" bound in. Kotlin makes
-it on the phone and hands it to Dart; `packages/uplink_crypto/lib/crypto.dart` makes the same in Dart for a computer and the tests
+it on the phone and hands it to Dart; `packages/crypto/lib/crypto.dart` makes the same in Dart for a computer and the tests
 (`NetCryptoTest.kt` and `test/net/net_test.dart` hold both to the same bytes from the same two key pairs).
 
 ## What crosses
 
-An **envelope** (`packages/uplink_crypto/lib/packet.dart`): a name of 16 hex digits made by the sender, a kind (`text`, `read`,
+An **envelope** (`packages/crypto/lib/packet.dart`): a name of 16 hex digits made by the sender, a kind (`text`, `read`,
 `typing`, `call`, `room`, `hello`, `ping`, `ack`), when, a body, and whether an answer is wanted. JSON, so a newer
 build can say more and an older one passes over what it does not know.
 

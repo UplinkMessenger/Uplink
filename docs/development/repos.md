@@ -62,7 +62,6 @@ These folders are submodules. Uplink builds with the commit it pins, and the cod
 | native/p2p | [p2p](https://github.com/UplinkMessenger/p2p) | Direct connections, Tor and post-quantum keys |
 | native/voicefx | [voicefx](https://github.com/UplinkMessenger/voicefx) | Noise removal and voice effects for calls |
 | packages/glacier | [glacier-flutter](https://github.com/UplinkMessenger/glacier-flutter) | The UI kit |
-| packages/uplink_crypto | [crypto](https://github.com/UplinkMessenger/crypto) | Message sealing, keys and account cryptography |
 | packages/uplink_icons | [icons](https://github.com/UplinkMessenger/icons) | The icons |
 | packages/uplink_plugin_kit | [plugin-kit](https://github.com/UplinkMessenger/plugin-kit) | The format of installable plugins |
 | packages/uplink_routes | [routes](https://github.com/UplinkMessenger/routes) | The local network and LoRa |
@@ -97,6 +96,7 @@ These use Uplink's code or are used by it, and are released on their own.
 | [design](https://github.com/UplinkMessenger/design) | The artwork, and the scripts that make the app's icons, stickers, effects, sounds and cosmetics from it. It holds this repository as a submodule and writes into it |
 | [website](https://github.com/UplinkMessenger/website) | The website and the docs, and the tools that build them. [More below](#website) |
 | [contracts](https://github.com/UplinkMessenger/contracts) | The Monad contracts, their tests and deployment scripts |
+| [crypto](https://github.com/UplinkMessenger/crypto) | The app's sealing and keys in Dart alone, for programs without the core. The app's own is [packages/crypto](../../packages/crypto/), over [the core](rust-core.md), and seals the same bytes |
 
 Admin and Relay pin one commit of Uplink. A change here reaches them when their pin moves. Each also runs nightly against the newest main here, so a change that breaks them shows the next day.
 

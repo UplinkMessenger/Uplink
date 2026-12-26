@@ -1,4 +1,4 @@
-// Command ml_kem_vectors writes the ML-KEM-768 answers packages/uplink_crypto/lib/ml_kem.dart is held to (packages/uplink_crypto/test/ml_kem_test.dart), as
+// Command ml_kem_vectors writes the ML-KEM-768 answers native/core/src/crypto/kem.rs is held to, as
 // Go's standard library gives them:
 //
 //	go run tool/vectors/ml_kem_vectors.go > test/vectors/ml_kem_768.json
@@ -162,8 +162,8 @@ func mostBlocks(seed []byte) int {
 
 func main() {
 	var out file
-	out.About = "ML-KEM-768 (NIST FIPS 203) as Go's standard library gives it, for test/ml_kem_test.dart to hold " +
-		"packages/uplink_crypto/lib/ml_kem.dart to. All bytes are hex. A key's seed is d || z (64 bytes); ek is 1184 bytes, dk the " +
+	out.About = "ML-KEM-768 (NIST FIPS 203) as Go's standard library gives it, to hold " +
+		"native/core/src/crypto/kem.rs to. All bytes are hex. A key's seed is d || z (64 bytes); ek is 1184 bytes, dk the " +
 		"2400-byte expanded key. Each encapsulation is ML-KEM.Encaps_internal(ek, m) (crypto/mlkem/mlkemtest); each " +
 		"tampered ciphertext is one of them with a bit flipped, and k is what Go's Decapsulate gives for it, the " +
 		"implicit rejection value J(z || c). The refused keys are ones Go's NewEncapsulationKey768 turns away " +

@@ -111,7 +111,7 @@ object Friends {
     // --- the wake -------------------------------------------------------------------------------------------------------
 
     /**
-     * Whether [bytes], a data text's, are the wake: a whole packet (packages/uplink_crypto/lib/packet.dart: a byte of version and
+     * Whether [bytes], a data text's, are the wake: a whole packet (packages/crypto/lib/packet.dart: a byte of version and
      * flags, the sender's name in 16 bytes, the envelope), not sealed, whose envelope's kind is `wake`. It is sent
      * in the clear on purpose: there is nothing in it, and the phone can know it for one without the app's screens.
      */

@@ -19,7 +19,7 @@ works with one account on several devices and with builds from before it.
 Post-quantum (ML-KEM-768 beside P-256) is in docs/security/post-quantum.md: for friends since 0.13.18, and for handing out
 circles' keys since 2026-12-06.
 
-Code: `packages/uplink_crypto/lib/forward_secrecy.dart` (friends and an account's own devices), `lib/circles/circle_keys.dart` (circles),
+Code: `packages/crypto/lib/forward_secrecy.dart` (friends and an account's own devices), `lib/circles/circle_keys.dart` (circles),
 with the switchboard (`lib/net/switchboard.dart`), the circle's room (`CircleRoom` in `lib/circles/circles.dart`) and a
 space's chat (`HangoutRoom` in `lib/voice/hangout.dart`) using them. Tests: `test/friends/forward_secrecy_test.dart`,
 `test/circles/circle_keys_test.dart`.
@@ -102,19 +102,10 @@ The envelope's additional data is `"ghost fs v1" | from | to | everything before
 added or removed. Copies to the account's own devices use the same scheme. There, `from` and `to` are both the
 account's id, the salt is the words' key, and the targets are the account's other devices.
 
-The primitives are only ones the app already used: P-256 ECDH (pointycastle), HKDF-SHA256 built from the existing
-HMAC, and AES-256-GCM (`FastGcm`). There are no new ciphers. Each EC operation takes about 7 ms in a debug build, so
-sealing for three devices takes about 20 ms. The old sealing takes about 0.06 ms. So sealing and opening run on one
-long-lived worker isolate, not on the one that draws the screens. Jobs go through it in a queue, in the order asked.
-What arrives is handled one packet at a time, in the order it came, so a ring, its cancel, or an edit can't be
-reordered by one packet taking longer to open than the next. The worker is supervised:
-- each job has 5 seconds;
-- if the worker dies or errs, every job waiting is failed and the next job starts a new worker;
-- a start that failed is not kept.
-
-A job that fails is done on the main isolate instead, so a packet is never stuck and the queue moves on. A packet
-that can't be opened even then is dropped, not acknowledged. Old-sealed packets wait their turn behind forward-secret
-ones rather than skip ahead, to keep the order.
+The primitives are only ones the app already used: P-256 ECDH, HKDF-SHA256 and AES-256-GCM. There are no new ciphers.
+Sealing and opening are the core's (`native/core/src/crypto/packets.rs`): about 0.2 ms for each device sealed for, so
+both are done at once, where they are asked for. What arrives is handled one packet at a time, in the order it came, so
+a ring, its cancel, or an edit can't be reordered.
 
 Acknowledgements and `fsk` carry nothing worth keeping secret, so they get the old sealing (still with our prekey in
 them).
@@ -422,7 +413,7 @@ circle's key", right to left in ar, fa, he and ur).
 
 Matt, 2026-12-06, of the gap "Keys heal after a device is broken into" (D10, "Start any remaining work now"). A Files
 space's log holds an entry for each file, sealed, and each file's own key (32 random bytes, with the eight bytes of its
-nonces) and its small picture travel in that entry; the file's chunks are sealed under its own key (packages/uplink_crypto/lib/file_seal.dart).
+nonces) and its small picture travel in that entry; the file's chunks are sealed under its own key (packages/crypto/lib/file_seal.dart).
 So whoever opens the entries opens the files. Until now the entries were sealed with the space's files key alone, made
 from the seed, which someone put out still holds.
 
@@ -500,13 +491,9 @@ signs it again.
 - **Why it can't be moved.** The room is in every signature, so nothing signed in one space passes in another; a
   message's thread, time and id are in its own, so it can't be moved or dated again; an edit's id and time are in its,
   so an older edit can't be passed off as newer or put on another message.
-- **Checking** is P-256 in Dart, about 3 ms a signature (`P256`, packages/uplink_crypto/lib/p256_check.dart, against pointycastle's 12),
-  more than a few at once on an isolate of their own; in a browser, the browser's own WebCrypto
-  (lib/voice/seal_check_web.dart), as Dart compiled to JavaScript takes hundreds of milliseconds a signature.
-  Signing is the device's own net key (`netSign`), and in a browser the browser's own too: pointycastle compiled to
-  JavaScript held the page still for some 190 ms at each thing said, WebCrypto takes about one. The check was run over
-  Wycheproof's 260 cases for P-256 with SHA-256 (none differed) and is held to pointycastle's in
-  `test/voice/space_seals_test.dart`.
+- **Checking** is the core's P-256 (`native/core/src/crypto/p256.rs`), about 0.1 ms a signature, more than a few at once
+  off the app's own isolate; in a browser too, at about 0.3 ms. Signing is the device's own net key (`netSign`), on the
+  core as well. Both are held to the relay's own arithmetic in `test/crypto/signatures_test.dart`.
 - **Builds from before** read none of it: the fields are ones they pass over, a vote's and a reaction's signatures go
   in maps of their own beside them (`vs`, `rs`), and `dels` is a kind they have no case for.
 - **What it costs:** a signature is proof anyone can check. A member who shows someone a message with its signature shows

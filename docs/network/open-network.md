@@ -351,11 +351,11 @@ What stood in the way, surveyed 2026-11-22, and what answers each:
 | --- | --- |
 | The import graph is one piece (`net.dart` reaches 355 of 377 files), so nothing can be left out by not importing it | One build of the whole app (dart2js), with its own entry, `lib/web/main.dart` |
 | `dart:ffi` in two files (TDLib, Apple's SHA): a compile error | Split by conditional import; the browser's half says "not here" |
-| `fast_gcm.dart` needs 64-bit integers | A browser half that uses the browser's own AES-GCM, or 32-bit halves |
+| Sealing in Dart needs 64-bit integers | The Rust core as WebAssembly ([the core](../development/rust-core.md)) |
 | `Platform.isX` 166 times in 59 files: compiles, then throws in a browser | `lib/platform_info.dart`: the same questions, answered from `dart:io` where there is one and "a browser" where not |
 | `Isolate.run` in 14 files | `runAside()`: an isolate where there is one, in place where not |
-| `gzip` from `dart:io` on the sign-in path | A Dart one (`package:archive`) in the browser |
-| Argon2id (64 MiB, 3 passes) would freeze the page | The same JavaScript one the extension uses (`src/ghost/crypto.ts` in UplinkMessenger/keys-extension), which gives way as it works |
+| `gzip` from `dart:io` on the sign-in path | The core's |
+| Argon2id (64 MiB, 3 passes) would freeze the page | The core's, in its worker |
 | The platform seam (`SmsCalls`: about 40 calls) | `WebCalls`, beside `StandaloneCalls`: `UsernameChats` as it is, kept in IndexedDB as one record |
 | The Keychain | Every record in IndexedDB sealed with a key the page can use but not read out (WebCrypto, not extractable); the recovery words and the password's key not kept at all, and the password asked again whenever they are wanted (below: what a browser keeps) |
 | The hub's WebSocket | `hub_link_web.dart` (the seam) |
@@ -390,7 +390,7 @@ more reason the app has an address of its own.
 
 **Files spaces** (GMFB-30's last box) are the app's own files layer (`lib/files/`) with the few places it touches the
 device split off, as the rest of the web client was. What a browser does differently is only where bytes come from and
-go to; every rule stays in one place for both: the sealing and its chunks (`packages/uplink_crypto/lib/file_seal.dart`), the relay's
+go to; every rule stays in one place for both: the sealing and its chunks (`packages/crypto/lib/file_seal.dart`), the relay's
 files routes, their signing and their errors (`FilesApi`), and the log, the roster, the queue and the rules of who may
 do what (`FilesStore`). The split, smallest first:
 
@@ -398,7 +398,7 @@ do what (`FilesStore`). The split, smallest first:
 | --- | --- |
 | dart:io's `HttpClient` under `FilesApi` | The page's own `fetch`, its answer read as it streams (`lib/files/files_http.dart`: a pair, with the request built and its answer read in plain Dart, `files_http_fetch.dart`, so a test drives it with a stand-in fetch) |
 | A file's path, read a piece at a time and hashed on another isolate (`FileSource`, `lib/files/file_source.dart`) | The picked or dropped `File`, read a piece at a time with `Blob.slice` and hashed a megabyte at a time between frames |
-| AES-GCM in Dart on isolates (`FastGcm`) | The browser's own AES-GCM (WebCrypto), chunk by chunk, with `FileSeal`'s own nonces and bindings (`packages/uplink_crypto/lib/file_seal_async.dart`); the Dart one in a browser is a megabyte or two a second and holds the page still |
+| The core's AES-GCM on a thread of its own (`FileSeal`) | The same, in the core's worker |
 | The part file and the cache folder | What comes down goes into a `Blob` a chunk at a time (`lib/files/file_sink.dart`), checked against its SHA-256 as it comes, then saved with the browser's own download or shown in the page (pictures, videos and sounds where the app shows them) |
 | The lists, the queue and the cache kept on disk | Nothing kept: a space's list is read from the relay each time the page opens it, an upload stops with the tab (the relay lets its part go a day later, or Remove does), and what came down lasts until the tab closes |
 
@@ -455,7 +455,7 @@ browser is words alone: a page can't choose a picture yet.
 
 Both addresses tell the browser the same things on every answer (`tool/web/headers.json`, held to by
 `test/web/web_build_test.dart` and `services/relay/test/web_app_test.dart`): the page's own policy as a header, with
-`frame-ancestors 'none'` (the worker, `argon2id.js`, which the page's `<meta>` doesn't reach, is held to it too);
+`frame-ancestors 'none'` (the worker, `uplink_core.js`, which the page's `<meta>` doesn't reach, is held to it too);
 `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`,
 `Cross-Origin-Opener-Policy` and `Cross-Origin-Resource-Policy` of `same-origin`, and a `Permissions-Policy` that lets
 the page itself (and nothing framed in it) ask for the camera and the microphone, for calls, and nothing for location

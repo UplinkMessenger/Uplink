@@ -9,7 +9,7 @@
 #     and `dart compile exe bin/relay.dart` + `--help` smoke check.
 #   - Uplink Admin and Uplink Relay are UplinkMessenger/admin and UplinkMessenger/relay-app, with checks of their own there.
 #   - Affected packages (`packages/*`): full suites with no test exclusions; `uplink_notes` and `uplink_voice` (with verified
-#     Homebrew `ffmpeg`/`ffprobe`) run on `macos-26`; pure-Dart `uplink_crypto` and `uplink_plugin_kit` use Dart 3.11.6.
+#     Homebrew `ffmpeg`/`ffprobe`) run on `macos-26`; pure-Dart `uplink_plugin_kit` uses Dart 3.11.6.
 #   - Native P2P (`native/p2p`): `cargo test --release --locked` and `cargo build --release --locked` using `rust-toolchain.toml`.
 #
 # See docs/development/ci.md for the full matrix, SDK pins, and security model.
@@ -127,7 +127,6 @@ jobs:
           run_relay = any_prefix(("services/relay/", ".github/workflows/relay.yml"))
           run_p2p = run_app or any_prefix((
               "native/p2p/",
-              "packages/uplink_crypto/test/vectors/",
               "test/vectors/",
               ".github/workflows/p2p-core.yml",
           ))
@@ -152,22 +151,13 @@ jobs:
                   "triggers": ("packages/uplink_icons/", "packages/glacier/"),
               },
               {
-                  "name": "uplink_crypto",
-                  "dir": "packages/uplink_crypto",
-                  "os": "ubuntu-24.04",
-                  "sdk": "dart",
-                  "test": True,
-                  "brew": "",
-                  "triggers": ("packages/uplink_crypto/",),
-              },
-              {
                   "name": "uplink_plugin_kit",
                   "dir": "packages/uplink_plugin_kit",
                   "os": "ubuntu-24.04",
                   "sdk": "dart",
                   "test": True,
                   "brew": "",
-                  "triggers": ("packages/uplink_plugin_kit/", "packages/uplink_crypto/"),
+                  "triggers": ("packages/uplink_plugin_kit/",),
               },
               {
                   "name": "uplink_routes",
@@ -176,7 +166,7 @@ jobs:
                   "sdk": "flutter",
                   "test": True,
                   "brew": "",
-                  "triggers": ("packages/uplink_routes/", "packages/uplink_crypto/"),
+                  "triggers": ("packages/uplink_routes/",),
               },
               {
                   "name": "uplink_voice",

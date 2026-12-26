@@ -5,13 +5,12 @@ of modern standards ranked post-quantum key exchange first (the Website session,
 what is added to forward secrecy (docs/security/forward-secrecy.md), what it protects, what it costs, the wire format, and how
 it works with builds from before.
 
-Code: `packages/uplink_crypto/lib/ml_kem.dart` (ML-KEM-768, FIPS 203, in Dart), `native/p2p/src/mlkem.rs` and `packages/uplink_crypto/lib/ml_kem_native.dart`
-(the same in the app's Rust core, Cryspen's libcrux, used wherever the core is there), `packages/uplink_crypto/lib/forward_secrecy.dart` (the hybrid sealing, the offers),
+Code: `native/core/src/crypto/kem.rs` (ML-KEM-768, FIPS 203: Cryspen's libcrux, in the core), `native/core/src/crypto/packets.rs`
+(the hybrid sealing), `packages/crypto/lib/forward_secrecy.dart` (the keys and the offers),
 `lib/net/switchboard.dart` (when a packet is sealed which way), `lib/net/net.dart` (the kept choice),
-`lib/ui/account/post_quantum.dart` (Settings › Security › Encryption method). Tests: `packages/uplink_crypto/test/ml_kem_test.dart` (against Go's crypto/mlkem,
-with vectors `tool/vectors/ml_kem_vectors.go` writes to `test/vectors/ml_kem_768.json`, and OpenSSL run live),
-`test/friends/forward_secrecy_test.dart` (its "post-quantum" group), `test/ui/account/post_quantum_test.dart` (the setting),
-`test/ml_kem_native_test.dart` (the core held to the Dart one byte for byte, run with `GHOST_P2P_LIB` naming a built core).
+`lib/ui/account/post_quantum.dart` (Settings › Security › Encryption method). Tests: `native/core/src/crypto/kem.rs` (against
+Go's crypto/mlkem, with vectors `tool/vectors/ml_kem_vectors.go` writes to `test/vectors/ml_kem_768.json`),
+`test/friends/forward_secrecy_test.dart` (its "post-quantum" group), `test/ui/account/post_quantum_test.dart` (the setting).
 
 ## Why
 
@@ -109,7 +108,7 @@ them. So that is what changes:
   The ciphertext goes in the box (`c`). Opening needs both of the inbox's private keys; without its ciphertext, or with
   another, the box opens to nothing (implicit rejection: no error to learn from). Whatever the admin's own setting,
   every box to an inbox that said an ML-KEM key is hybrid: one side's choice covers both, as for friends. The work is
-  the Rust core's (libcrux) where it is built, Dart's elsewhere (`MlKem768`), on the boxes' own isolate.
+  the core's (`native/core/src/crypto/boxes.rs`), on a thread of its own.
 - **Mixed circles:** an inbox from a build from before, or from a device set to Standard, gets a P-256 box in the same
   change, so nobody loses access. Its key is then open to someone who recorded that box and later breaks P-256: one
   such device in a circle is enough for that epoch's key, as one build from before is for a friend's messages.
@@ -251,11 +250,9 @@ never sent one: its devices offer no ML-KEM key.
   set to Standard keeps it, and builds from before 0.13.17 are still never sent a post-quantum packet.
 - **ML-KEM-768,** not 512 (smaller, the AES-128 level) or 1024 (the AES-256 level, 1,568-byte ciphertexts): what the
   rest of the field chose, and the level NIST recommends for general use.
-- **libcrux in the Rust core, our own Dart beside it.** The Dart one was written first, as `fast_gcm.dart` is, so it
-  runs the same everywhere, the browser included; checked byte for byte against Go's standard library and OpenSSL 3.6.
-  Then (Matt, 2026-12-05: "write the dart implementation for native MLKEM") the work went to the core where it is
-  there: formally verified, constant time and a hundred times as quick, at about 115 KB of library. The Dart one stays
-  for a browser, an iPhone and a core from before, and as the reference the core is held to.
+- **libcrux in the Rust core,** formally verified and constant time, on every device and in a browser. Until December
+  2026 a Dart one stood beside it, for a browser and an iPhone. It is still in the public
+  [crypto](https://github.com/UplinkMessenger/crypto) package.
 - **Circles' boxes post-quantum only up to 2,000 member devices**, for the relay's room (see "Circles").
 - **Not yet:** a post-quantum identity signature (ML-DSA) for account keys and for circles' manifests, headers and
   inboxes, and the per-prekey reuse above.
