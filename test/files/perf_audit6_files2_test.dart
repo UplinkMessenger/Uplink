@@ -272,6 +272,27 @@ void main() {
       s.flushKept();
     }
 
+    test('a large first list appears whole and the next reading goes on from disk', () async {
+      final space = store.of(_space);
+      final lengths = <int>{};
+      store.addListener(() => lengths.add(space.log.length));
+      for (var i = 0; i < 521; i++) {
+        await relay.add(_sam, FileOp.folder('Folder $i'));
+      }
+      await space.refresh();
+      expect(space.error, isNull);
+      expect(space.seq, 521);
+      expect(space.folders, {for (var i = 0; i < 521; i++) 'Folder $i'});
+      expect(lengths.difference({0, 521}), isEmpty);
+      space.flushKept();
+      final reopened = device().of(_space);
+      expect(entries(reopened), entries(space));
+      await comes(reopened, FileOp.folder('More'));
+      expect(reopened.seq, 522);
+      expect(reopened.folders, {...space.folders, 'More'});
+      expect(entries(device().of(_space)), entries(reopened));
+    });
+
     /// Five pictures kept by a build from before, long enough for a tail: what comes next has all six written, and then
     /// come [more], a line each.
     Future<FilesSpace> space(int more) async {

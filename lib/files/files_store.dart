@@ -1426,10 +1426,29 @@ class FilesSpace {
     final circle = group == null ? null : _seat?.circles?.bySeed(group);
     final roomHash = circle == null ? null : NetCrypto.hex(NetCrypto.sha256(utf8.encode(circle.room)));
     _shownRoster = _roster();
+    _shownInfo = info == null ? null : jsonEncode(info!.toJson());
+    _staging = [];
+    // Queue every part before the first read, upload or edit for this space.
+    // The final turn checks that all entries arrived in order.
+    var restored = 0;
+    if (_kept && _log.length > 128) {
+      while (restored < _log.length) {
+        final from = restored;
+        final entries = <String>[];
+        var size = 0;
+        while (restored < _log.length && entries.length < 128 && size < 256 << 10) {
+          final entry = jsonEncode(_log[restored++].toJson());
+          entries.add(entry);
+          size += entry.length;
+        }
+        running.filesRestore(space: _handle, seed: channel.seed, from: from, entries: entries).ignore();
+      }
+    }
+    final held = restored > 0 ? jsonEncode({'log': [], 'sa': ?_strictAfter, 'info': ?info?.toJson()}) : (_kept ? _held() : '');
     _begun = running.filesBegin(space: _handle, room: (
       seed: channel.seed, owner: channel.owner, key: signer.publicKey,
       own: Drive.isDrive(channel), roster: _shownRoster, circle: group, roomHash: roomHash,
-    ), held: _kept ? _held() : '', stamp: _stamp);
+    ), held: held, restored: restored, stamp: _stamp);
     _stamp = null;
   }
 
@@ -1483,15 +1502,21 @@ class FilesSpace {
   }
 
   String? _shownInfo;
+  List<LoggedOp> _staging = [];
 
   void _take(core.FileChanges it) {
     if (_gone) return;
-    // The first feed echoes what was loaded from disk synchronously.
-    if (it.after == 0 && _log.isNotEmpty && it.entries.length == _log.length && it.keep == null) {
-      _shownInfo = it.info;
-      return;
-    }
-    if (it.entries.isNotEmpty || it.after != seq) {
+    if (it.part case final from?) {
+      if (from == 0) _staging = [];
+      if (_staging.length != from) throw StateError('Incomplete files log.');
+      for (final text in it.entries) {
+        _staging.add(LoggedOp.fromJson(jsonDecode(text))!);
+      }
+      if (it.more) return;
+      _store._untold = true;
+      _log = _staging;
+      _staging = [];
+    } else if (it.entries.isNotEmpty || it.after != seq) {
       _store._untold = true;
       _log = [..._log.take(it.after), for (final text in it.entries) ?LoggedOp.fromJson(jsonDecode(text))];
     }
@@ -1612,6 +1637,7 @@ class FilesSpace {
   /// next ([FilesStore.wipe]: signed out with everything deleted), and the log was written back into it a moment after.
   void _dispose() {
     _gone = true;
+    _staging = [];
     _stopTasks();
     _feed?.cancel();
     if (_seat case final seat?) {
