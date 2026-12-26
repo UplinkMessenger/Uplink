@@ -32,6 +32,7 @@ import 'package:ghost_messaging/site.dart';
 import 'package:ghost_messaging/vpn/vpn.dart';
 import 'package:uplink_voice/rtc.dart' show RtcMedia;
 
+import '../support/friend_homes.dart';
 import '../support/home_records.dart';
 import '../support/relays.dart';
 import '../support/website.dart';
@@ -173,7 +174,7 @@ void main() {
     await x.up();
     expect((await xSaid)['ok'], isTrue, reason: 'Sydney did not take X\'s own record');
     final gave = _homeAnswer(x, bKeys.id);
-    xHomes.give(bRec.toJson());
+    await friendsLive(x.hub.core, [bRec]);
     expect((await gave)['ok'], isTrue, reason: 'Sydney did not take B\'s record');
 
     final packet = NetCrypto.randomBytes(40);
@@ -210,7 +211,7 @@ void main() {
     await x.up();
     expect((await xSaid)['ok'], isTrue);
     final gave = _homeAnswer(x, bKeys.id);
-    xHomes.give(bRec.toJson());
+    await friendsLive(x.hub.core, [bRec]);
     expect((await gave)['ok'], isTrue);
     // London keeps nothing for a name that has never signed in there, record or not (services/relay/lib/federation.dart, the
     // `!_knows(to)` refusal): Sydney says B's record to it and tries once more (`to`), and is refused again. Either way
@@ -256,7 +257,7 @@ void main() {
     await x.up();
     expect((await xSaid)['ok'], isTrue);
     final gave = _homeAnswer(x, bKeys.id);
-    xHomes.give(oldRec.toJson());
+    await friendsLive(x.hub.core, [oldRec]);
     expect((await gave)['ok'], isTrue);
 
     // B moves to London as Net.setHub does: the new record to the relay being left, then signed in at the new one.
@@ -315,7 +316,7 @@ void main() {
 
     // X's app has heard B's new record (friends are told a friend at a time) and given it Frankfurt; X writes.
     final gave = _homeAnswer(x, bKeys.id);
-    xHomes.give(moved.toJson());
+    await friendsLive(x.hub.core, [moved]);
     expect((await gave)['ok'], isTrue);
     final packet = NetCrypto.randomBytes(40);
     final Handed handed;

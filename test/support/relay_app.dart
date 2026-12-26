@@ -3,11 +3,11 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:uplink_core/uplink_core.dart' show OwnHow, OwnPace;
 import 'package:uplink_routes/carrier.dart';
 import 'package:uplink_crypto/crypto.dart';
+import 'package:ghost_messaging/net/home_record.dart';
 import 'package:ghost_messaging/net/homes.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/hub_link.dart';
@@ -38,7 +38,7 @@ class RelayApp implements PeerBook, BuddiesPort, BuddiesAcross {
   /// of one account.
   RelayApp(this.net, this.name, MemoryHub relay, {NetKeys? keys, Map<String, String>? kept, Duration busyAgain = const Duration(seconds: 3), DateTime Function()? now, this.device})
       : keys = keys ?? NetKeys.generate(),
-        core = AppCore(now: now) {
+        time = GoingClock(now ?? DateTime.now) {
     if (kept != null) choices.addAll(kept);
     signer = KeysSigner(this.keys);
     homes = Homes(
@@ -49,7 +49,7 @@ class RelayApp implements PeerBook, BuddiesPort, BuddiesAcross {
       core: core,
       pace: (busy: busyAgain.inMilliseconds, answer: 2000, arrive: 10000, leave: 4000, renew: const Duration(days: 10).inMilliseconds),
     );
-    buddies = Buddies(this, seat: time.core());
+    buddies = Buddies(this, seat: core);
     buddies.addListener(() => board?.know());
     _use(relay);
   }
@@ -58,8 +58,8 @@ class RelayApp implements PeerBook, BuddiesPort, BuddiesAcross {
   final String name;
   final NetKeys keys;
 
-  /// The one core of the install, which its routes, its switchboard and its homes are parts of.
-  final AppCore core;
+  /// The one core of the install, which its routes, its switchboard, its homes and its friends are parts of.
+  late final core = time.core();
 
   /// Its name among its account's devices, said in each hello it signs in with in place of the one name the whole app
   /// has (HubCarrier.device); null says that one, as ever.
@@ -74,8 +74,7 @@ class RelayApp implements PeerBook, BuddiesPort, BuddiesAcross {
   late final Homes homes;
   late final Buddies buddies;
 
-  /// The time its friends go by, which stands still until a test lets it pass.
-  final time = StillClock();
+  final GoingClock time;
 
   /// Whom it told where it lives, each time it did.
   final toldHome = <String>[];
@@ -192,6 +191,12 @@ class RelayApp implements PeerBook, BuddiesPort, BuddiesAcross {
     await until(() => hub.state.value == CarrierState.up, '$name never signed in to the new relay');
     hub.sayHandles({'dir': 'claim', 'name': name});
   }
+
+  /// It hears where [who] lives, as they tell their friends.
+  void hearsHome(RelayApp who) => _in.add((from: who.id, envelope: Envelope(kind: 'home', body: {'rec': who.homes.mine!.toJson()})));
+
+  /// Another device of its account says that it lives by [record].
+  void ownHome(HomeRecord record) => _in.add((from: id, envelope: Envelope(kind: 'home-mine', body: {'rec': record.toJson()})));
 
   /// Writes [words] to the friend [to], sealed, by the relay.
   Future<Delivery> write(RelayApp to, String words) => board!.send(byId(to.id)!, Envelope(kind: 'text', body: {'t': words}), only: const {'hub'});

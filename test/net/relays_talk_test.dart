@@ -16,6 +16,7 @@ import 'package:ghost_relay/hub.dart';
 import '../support/friend_home.dart';
 import '../support/home_records.dart';
 import '../support/hub_pair.dart';
+import '../support/friend_homes.dart';
 import '../support/relay_app.dart';
 import '../support/relay_net.dart';
 
@@ -278,7 +279,7 @@ void main() {
       // heard it (a friend at a time) and given it his relay, as it does.
       final now = maya.homes.mine!;
       expect([now.h, net.feds[b.url]!.homes.of(maya.id)!.n], [['wss://c.test/hub'], now.n]);
-      alex.homes.give(now.toJson());
+      alex.hearsHome(maya);
       await until(() => net.feds[a.url]!.homes.of(maya.id)?.n == now.n, 'Alex\'s relay never took her new record');
       sent.add(await alex.write(maya, 'from a'));
       sent.add(await bea.write(maya, 'from b'));
@@ -404,9 +405,9 @@ void main() {
     apps.add(alex);
     // Two friends' records, known before it signs in: with its own that is three to check, and the relay checks one.
     final one = KeysSigner(NetKeys.generate()), two = KeysSigner(NetKeys.generate());
-    final recs = [for (final s in [one, two]) (await homeRecord(s, addresses: ['wss://b.test/hub'], count: 1, now: clock)).toJson()];
+    final recs = [for (final s in [one, two]) await homeRecord(s, addresses: ['wss://b.test/hub'], count: 1, now: clock)];
     final said = alex.homesSaid;
-    recs.forEach(alex.homes.give);
+    await friendsLive(alex.core, recs);
     await alex.hub.start();
     await until(() => alex.hub.state.value == CarrierState.up && said.any((m) => m['err'] == 'busy'), 'the relay was never too busy');
     expect(net.feds[a.url]!.homes.others, lessThan(2));
@@ -430,13 +431,13 @@ void main() {
     await until(() => net.feds[a.url]!.homes.isOwn(alex.id), 'its own record was never taken');
     // The relay's clock stands still, and this second's one check went on alex's own record: a friend's is turned away,
     // given again five times, and left (it is given again at the next sign-in).
-    alex.homes.give((await homeRecord(friend, addresses: ['wss://b.test/hub'], count: 1, now: clock)).toJson());
+    await friendsLive(alex.core, [await homeRecord(friend, addresses: ['wss://b.test/hub'], count: 1, now: clock)]);
     await until(() => busy() == 6, 'given again ${busy() - 1} times, not five');
     await Future<void>.delayed(const Duration(milliseconds: 100));
     expect(busy(), 6, reason: 'and no more');
     // A newer one of theirs is turned away too: given again five times as well.
     said.clear();
-    alex.homes.give((await homeRecord(friend, addresses: ['wss://b.test/hub'], count: 2, now: clock)).toJson());
+    await friendsLive(alex.core, [await homeRecord(friend, addresses: ['wss://b.test/hub'], count: 2, now: clock)]);
     await until(() => busy() == 6, 'given again ${busy() - 1} times, not five: the count of tries was never started again');
   });
 

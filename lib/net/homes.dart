@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:uplink_core/uplink_core.dart';
@@ -38,9 +37,7 @@ class HomeError implements Exception {
 
 /// Where this account lives, as it signs it, and what its relay is told of where its friends live
 /// (docs/network/open-network.md, section 4). The core sees to both (native/core/src/net/homes.rs): this shows its record,
-/// and tells it of friends' records and of a move to another relay.
-///
-/// It tells its listeners when the record changes, so friends can be told (lib/friends/buddies.dart).
+/// and tells it of a move to another relay.
 class Homes extends ChangeNotifier {
   /// For the account of [signer], whose record and count are read with [read] and given to [write]. [dial]: how a relay is
   /// reached that is not the account's. [pace]: how long things are given, for a test.
@@ -68,7 +65,6 @@ class Homes extends ChangeNotifier {
     _host._none();
     unawaited(core.homesBegin(me: signer.id, key: signer.publicKey, pace: pace));
     unawaited(core.homesAt(_hub?.link));
-    _tell(_friends.values);
   }
 
   /// This account's own record; null until one is made.
@@ -136,42 +132,13 @@ class Homes extends ChangeNotifier {
 
   // What it is told.
 
-  /// Told as a move is made, before the relay being left is left (lib/friends/buddies.dart): the friends on it are told
-  /// where this account lives now while they can still be reached through it. Waited for, a few seconds at most.
-  Future<void> Function()? beforeLeaving;
-
   /// Sees to it that there is a record for the relay in use, and new enough. Done once there is, or it could not be made.
   Future<void> ensure() => _host._wait(_host._done, _core.running.homesEnsure);
 
   /// The account is about to move to the relay at [address] (what a record names for it: [addressOf]), dialled at
   /// [dialled]. A record is made for it and given to the new relay first, then to the one being left, and then to the
-  /// friends there ([beforeLeaving]). [pass]: the pass phrase the new relay asks for, where it asks one.
+  /// friends there, while they can still be reached through it. [pass]: the pass phrase the new relay asks for, where it asks one.
   Future<void> moveTo(String address, {String? dialled, String? pass}) => _host._wait(_host._done, (number) => _core.running.homesMove(number: number, address: address, url: dialled ?? address, pass: pass));
-
-  /// A record of this account's own, made by another of its devices and told by it (lib/friends/buddies.dart): the relay it
-  /// names first is that device's, named in this one's from now on.
-  void fromOwnDevice(Object? json) => unawaited(_core.running.homesOfMine(jsonEncode(json)));
-
-  /// The records of friends, by their name.
-  final _friends = <String, Map<String, Object?>>{};
-
-  /// A friend's record ([rec], already checked): given to the relay where they live on another, so that it can route to
-  /// them. Only friends' and those this account asked, never a stranger's who only asked.
-  void give(Map<String, Object?> rec) {
-    if (rec['a'] case final String id) {
-      _friends[id] = rec;
-      _tell([rec]);
-    }
-  }
-
-  void _tell(Iterable<Map<String, Object?>> recs) {
-    if (identical(_host._homes, this)) unawaited(_core.running.homesGive([...recs.map(jsonEncode)]));
-  }
-
-  /// [id] is no longer a friend (or never was one): their record is no longer given.
-  void forget(String id) {
-    if (_friends.remove(id) != null && identical(_host._homes, this)) unawaited(_core.running.homesForget([id]));
-  }
 
   /// Who has the username [name] on the relay at [host] (`relay.example`, as written after the `@`): asked when the person
   /// asks to add them, never while they type. Of this app's own relay where it talks to others; else of that relay itself,
@@ -222,9 +189,4 @@ mixin HomesHost implements Host {
   void homesDone(int number) => _done.remove(number)?.complete();
   @override
   void whoisSaid(int number, Whois who) => _asked.remove(number)?.complete(who);
-  @override
-  Future<bool> beforeLeaving() async {
-    await _homes?.beforeLeaving?.call();
-    return true;
-  }
 }

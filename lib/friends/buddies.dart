@@ -205,7 +205,7 @@ abstract class BuddiesAcross {
   /// This account's home record and what the relay is told of where friends live; null until the routes are set up.
   Homes? get homes;
 
-  /// Tells when [homes] is another one, or this account's record in it changed.
+  /// Tells when [homes] is another one, or its relay.
   Listenable get homesChanged;
 
   /// Whether the last thing sent to [id] was passed by this app's relay to another relay (or is kept for one). False
@@ -539,8 +539,6 @@ class Buddies extends ChangeNotifier {
   String? _said;
   core.MyPictures? _pictures;
   core.RelayHere? _relay;
-  Homes? _homesTold;
-  static const _nowhere = (address: '', dialled: '', up: false, since: 0, home: '');
 
   /// Tells the core what changed of this account and its relay.
   void _tell(core.Core it) {
@@ -570,18 +568,11 @@ class Buddies extends ChangeNotifier {
     }
 
     final homes = _homes, hub = homes?.hub, held = _port is BuddiesHeld ? (_port as BuddiesHeld).holder : null;
-    if (!identical(homes, _homesTold)) {
-      _homesTold = homes;
-      homes?.beforeLeaving = () => _do((it, number) => it.friendsTellLeaving(number));
-      // The new routes know nobody's home yet.
-      if (_relay != null) it.peopleRelay(_relay = _nowhere).ignore();
-    }
     final relay = (
       address: homes?.here ?? '',
       dialled: hub?.url ?? held?.relay ?? '',
       up: hub == null || hub.state.value == CarrierState.up,
       since: held?.since ?? 0,
-      home: homes?.mine == null ? '' : jsonEncode(homes!.mine!.toJson()),
     );
     if (relay != _relay) it.peopleRelay(_relay = relay).ignore();
   }
@@ -1122,8 +1113,7 @@ class _AppBuddiesPort implements BuddiesPort, BuddiesAcross, IntroductionPort, B
     _follow();
   }
 
-  /// Tells when the routes' [Homes] or their hub is another one, when the hub comes or goes, and when this account's record
-  /// changed.
+  /// Tells when the routes' [Homes] or their hub is another one, and when the hub comes or goes.
   final _homesChanged = ValueNotifier<int>(0);
   Homes? _homes;
   HubCarrier? _hub;
@@ -1151,9 +1141,7 @@ class _AppBuddiesPort implements BuddiesPort, BuddiesAcross, IntroductionPort, B
   void _follow() {
     final homes = Net.instance.homes;
     if (!identical(homes, _homes)) {
-      _homes?.removeListener(_homeMoved);
       _homes = homes;
-      homes?.addListener(_homeMoved);
       _homeMoved();
     }
     final hub = Net.instance.hub;

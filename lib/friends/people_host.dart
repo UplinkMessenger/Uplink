@@ -97,12 +97,6 @@ mixin PeopleHost implements core.Host {
   void myWordsDue() => unawaited(Me.instance.syncOwnWords());
 
   @override
-  void friendHome(String id, String home) => home.isEmpty ? _homes?.forget(id) : _homes?.give(jsonDecode(home) as Map<String, Object?>);
-
-  @override
-  void ownHome(String record) => _homes?.fromOwnDevice(jsonDecode(record));
-
-  @override
   void friendNews({required String id, required core.FriendNews news, required String what}) {
     void count(String event, [Map<String, Object> of = const {}]) => Analytics.instance.capture(event, of);
     void sound() => Sounds.instance.play(UiSound.notification);

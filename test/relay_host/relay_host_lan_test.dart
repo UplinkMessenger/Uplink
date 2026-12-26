@@ -11,6 +11,7 @@ import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/relay_host/hosting.dart';
 import 'package:ghost_relay/fed_dial.dart' show connectPinned;
 
+import '../support/friend_homes.dart';
 import '../support/host_support.dart';
 
 /// A relay hosted from the app, over real sockets and in other processes (lib/relay_host; docs/network/open-network.md, section
@@ -113,8 +114,8 @@ void main() {
     await waitFor(() => xenaHomes.mine != null && zedHomes.mine != null, 'their home records were never made');
     expect(xenaHomes.mine!.h, ['${GhostRelayAddress(relay: host.relayId!, via: via)}'], reason: 'Xena lives on the hosted relay, reached through the public one');
     expect(zedHomes.mine!.h, [via]);
-    xenaHomes.give(zedHomes.mine!.toJson());
-    zedHomes.give(xenaHomes.mine!.toJson());
+    await friendsLive(xena.carrier.core, [zedHomes.mine!]);
+    await friendsLive(zed.core, [xenaHomes.mine!]);
 
     /// Sends until a relay takes it: the records are given a moment before.
     Future<Handed> sendTaken(HubCarrier from, String to, List<int> packet) async {

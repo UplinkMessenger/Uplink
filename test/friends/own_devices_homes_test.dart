@@ -105,12 +105,12 @@ void main() {
     expect(alex.homes.mine!.h, [ewrUrl]);
     // Another device of the account, on another relay, says its record.
     final theirs = await homeRecord(alex.signer, addresses: [ytoUrl, ewrUrl], count: alex.homes.count + 1, now: clock);
-    alex.homes.fromOwnDevice(theirs.toJson());
+    alex.ownHome(theirs);
     await until(() => alex.homes.mine!.n > theirs.n, 'no record was made naming the other device\'s relay');
     expect(alex.homes.mine!.h, [ewrUrl, ytoUrl], reason: 'its own relay first, then the other device\'s');
     // Told it again: nothing new.
     final made = alex.homes.mine!.n;
-    alex.homes.fromOwnDevice(theirs.toJson());
+    alex.ownHome(theirs);
     await alex.homes.ensure();
     expect(alex.homes.mine!.n, made);
     // Kept with the app's choices: opened again, it still names it.
