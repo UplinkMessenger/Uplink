@@ -3,12 +3,61 @@
 //
 //   dart build cli --target=tool/perf/core_bench.dart --output=build/core_bench
 //   build/core_bench/bundle/bin/core_bench [part of a name]
-import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:uplink_core/uplink_core.dart' as core;
+
+/// An app with 250 chats of 200 messages in another network, all of which it hands over to be searched.
+class _Chats implements core.Host {
+  _Chats(this._line);
+  final String Function() _line;
+  late final running = core.Core(this);
+  late final _answers = running.searchAnswer().asBroadcastStream();
+  int _asked = 0;
+
+  /// The answer once all of it was gone through.
+  Future<core.SearchAnswer> find(String typed) {
+    final number = ++_asked;
+    final found = _answers.firstWhere((it) => it.ask == number && it.whole);
+    final spec = (text: typed, filters: const <core.SearchFilter>[], kind: core.SearchKind.all, deep: false, scope: null);
+    running.searchAsk(number, (spec: spec, only: null, picking: null, needle: '', trying: null, again: false, rows: const [])).ignore();
+    return found;
+  }
+
+  late final _places = [
+    for (var i = 0; i < 250; i++)
+      (
+        name: '$i', title: _line(), chat: null, room: null, me: '', seed: '', network: 'telegram', networkName: 'Telegram', account: 'me',
+        isConversation: false, isGroup: true, group: null, people: const <core.SearchPerson>[], tag: null, readTo: 0, unread: false,
+        isApart: false, isAside: false,
+      ),
+  ];
+  late final _said = [
+    for (final it in _places)
+      (
+        place: it.name,
+        messages: [
+          for (var i = 0; i < 200; i++)
+            (key: '$i', at: i, who: '${i % 20}', name: 'Someone ${i % 20}', text: _line(), files: const <String>[], hasImage: false, unread: false, isApart: false, isFile: false),
+        ],
+      ),
+  ];
+
+  @override
+  Future<bool> searchFill({required bool anew, required bool deep, String? scope, required bool files}) async {
+    await running.searchPlaces(you: 'You', blocked: const [], places: _places);
+    for (var at = 0; at < _said.length; at += 10) {
+      await running.searchHand(_said.sublist(at, at + 10));
+    }
+    return true;
+  }
+
+  /// Nothing else is asked here.
+  @override
+  dynamic noSuchMethod(Invocation asked) => throw UnsupportedError('${asked.memberName}');
+}
 
 const _words = ['harbor', 'invoice', 'lunch', 'train', 'maybe', 'the', 'and', 'tomorrow', 'photos', 'résumé', 'ok', 'really'];
 
@@ -54,19 +103,12 @@ Future<void> main(List<String> args) async {
 
   final rows = [for (var i = 0; i < 1000; i++) (group: i % 4, at: i, title: line(3), text: line(14), about: line(2))];
   await time('1,000 rows searched for two words', () => core.searchRows(rows: rows, matching: core.Matching.ranked, query: 'harbor train', words: ['harbor', 'train'], limit: 60));
-  final kept = [for (var i = 0; i < 50000; i++) (at: i, title: line(12), about: i % 30 == 0 ? line(2) : null)];
-  Future<int> open() async {
-    final search = await core.searchOpen();
-    for (var at = 0; at < kept.length; at += 1024) {
-      await core.searchAdd(search, kept.sublist(at, min(at + 1024, kept.length)));
-    }
-    return search;
-  }
-
-  await time('50,000 messages made ready to be searched', () async => core.searchClose(await open()));
-  final search = await open();
-  var ask = 0;
-  await time('50,000 messages searched for two words', () => core.searchFind(search: search, typed: 'harbor train', ask: ask++));
+  final chats = _Chats(() => line(12))..running.searchBegin('me', const []).ignore();
+  await time('50,000 messages handed over, and two words found in them', () async {
+    await chats.running.searchEnd();
+    return chats.find('harbor train');
+  });
+  await time('50,000 messages searched for two words', () => chats.find('harbor train'));
 
   final picture = Uint8List(2048 * 2048 * 4);
   for (var i = 0; i < picture.length; i++) {
@@ -115,6 +157,6 @@ Future<void> main(List<String> args) async {
   await time('ten minutes of a voice, as a WAV', () => core.voiceWav(raw: voice, rate: 48000, channels: 1, wav: wav));
   await time('three voices of ten minutes mixed', () => core.mixVoices(voices: [for (var i = 0; i < 3; i++) (path: voice, gains: const [], alone: null)], header: 0, out: '${folder.path}/mix'));
 
-  await core.searchClose(search);
+  await chats.running.end();
   folder.deleteSync(recursive: true);
 }

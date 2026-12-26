@@ -20,6 +20,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
@@ -41,7 +42,7 @@ import '../dialup/bevel.dart';
 import '../inbox/inbox_ui.dart' show turnOffNetwork;
 import '../market/dev_plugins.dart' show DevPluginScreen, devPackCounts;
 import '../market/market_flows.dart';
-import '../settings/settings.dart' show SettingsSeek, settingsMatcher;
+import '../settings/settings.dart' show SettingsSeek;
 import 'market_parts.dart';
 import 'plugin_cards.dart';
 import 'plugin_detail.dart';
@@ -501,8 +502,8 @@ class _PluginsPageState extends State<PluginsPage> {
           _dev => p.source == PluginSource.dev,
           final name => p.shelf.name == name,
         };
-    final matches = query.isEmpty ? null : pluginMatcher(query);
-    final found = [for (final p in every) if (chosen(p) && (matches == null || matches(p))) p];
+    final there = every.where(chosen);
+    final found = query.isEmpty ? there.toList() : pluginsAnswering(there, query);
     return (every: every, found: found, shelf: shelf, fromDevelopers: fromDevelopers, inDevelopment: inDevelopment, circled: circled);
   }
 
@@ -880,21 +881,12 @@ void switchPlugin(BuildContext context, PluginRegistry registry, GhostPlugin p, 
   registry.setOn(p, AppStore(AppState.of(context)), on);
 }
 
-/// Whether [plugin] answers [query]: its name, its lines, its shelf, what it adds, who made it and its tags by the
-/// names they are shown by. The Marketplace's own search reads the same.
-bool pluginMatches(GhostPlugin plugin, String query) => pluginMatcher(query)(plugin);
-
-/// [pluginMatches] of one [query] against many plugins: the query is split into its words once.
-bool Function(GhostPlugin plugin) pluginMatcher(String query) {
-  pluginQueriesSplit++;
-  final matches = settingsMatcher(query);
-  return (plugin) => matches(pluginSearchText(plugin));
+/// Those of [plugins] that answer [query]: by their name, their lines, their shelf, what they add, who made them and their
+/// tags by the names they are shown by. The Marketplace's own search reads the same.
+List<GhostPlugin> pluginsAnswering(Iterable<GhostPlugin> plugins, String query) {
+  final all = plugins.toList();
+  return [for (final at in core.searchWords([for (final p in all) pluginSearchText(p)], query)) all[at]];
 }
-
-/// How many times a plugin search's query has been split into its words, counted in a test
-/// (test/ui/workspace/perf_audit6_workspace_test.dart).
-@visibleForTesting
-int pluginQueriesSplit = 0;
 
 String pluginSearchText(GhostPlugin plugin) => [plugin.name, plugin.tagline, plugin.description, plugin.shelf.label, ...plugin.adds, plugin.settingsPage?.label ?? '', plugin.developer ?? '', for (final l in plugin.labels) packLabels[l] ?? l].join(' ');
 

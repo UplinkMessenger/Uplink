@@ -55,33 +55,32 @@ void main() {
   });
 
   test('filters: everyone, the phone\'s, or one network\'s', () {
-    final people = gather(
-      [const PhoneContact(address: '+15550000001', name: 'Amy First')],
-      [tg('1', 'Amy First', number: '+15550000001'), tg('2', 'Bea Telegram'), sg('s', 'Cy Signal')],
-    );
-    expect([for (final s in narrowed(people, 'all')) s.name], ['Amy First', 'Bea Telegram', 'Cy Signal']);
-    expect([for (final s in narrowed(people, 'phone')) s.name], ['Amy First']);
-    expect([for (final s in narrowed(people, 'telegram')) s.name], ['Amy First', 'Bea Telegram']);
-    expect([for (final s in narrowed(people, 'signal')) s.name], ['Cy Signal']);
+    List<String> names(String whom) => [
+      for (final s in gather(
+        [const PhoneContact(address: '+15550000001', name: 'Amy First')],
+        [tg('1', 'Amy First', number: '+15550000001'), tg('2', 'Bea Telegram'), sg('s', 'Cy Signal')],
+        whom: whom,
+      ))
+        s.name,
+    ];
+    expect(names('all'), ['Amy First', 'Bea Telegram', 'Cy Signal']);
+    expect(names('phone'), ['Amy First']);
+    expect(names('telegram'), ['Amy First', 'Bea Telegram']);
+    expect(names('signal'), ['Cy Signal']);
   });
 
   test('search finds by name, number or handle', () {
-    final s = gather(const [], [tg('1', 'Jo Park', number: '+15551234567', handle: '@jopark')]).single;
-    expect(answers(s, 'jo'), isTrue);
-    expect(answers(s, '1234'), isTrue);
-    expect(answers(s, '@jopark'), isTrue);
-    expect(answers(s, 'jopark'), isTrue);
-    expect(answers(s, 'maya'), isFalse);
+    int found(String typed) => gather(const [], [tg('1', 'Jo Park', number: '+15551234567', handle: '@jopark')], typed: typed).length;
+    expect([for (final typed in ['jo', '1234', '@jopark', 'jopark', 'maya']) found(typed)], [1, 1, 1, 1, 0]);
   });
 
   test('aliases remain searchable after merging, including an empty handle', () {
-    final s = gather(
+    int found(String typed) => gather(
       [const PhoneContact(address: '+15551234567', name: 'Home')],
       [tg('1', 'Jordan Lee', number: '+15551234567', handle: ''), sg('2', 'Jay', number: '+15551234567')],
-    ).single;
-    expect(answers(s, 'jordan'), isTrue);
-    expect(answers(s, 'JAY'), isTrue);
-    expect(answers(s, 'other'), isFalse);
+      typed: typed,
+    ).length;
+    expect([for (final typed in ['jordan', 'JAY', 'other']) found(typed)], [1, 1, 0]);
   });
 
   test('a friend by username is written to on Uplink by it (Matt, 2026-11-19: "the message with isn\'t working")', () {

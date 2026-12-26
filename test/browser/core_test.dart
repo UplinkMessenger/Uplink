@@ -55,7 +55,7 @@ void main() {
     expect(turns, greaterThan(10));
   });
 
-  test('the worker answers each with its own, and keeps what it is told to', () async {
+  test('the worker answers each with its own', () async {
     Uint8List square(int side) => Uint8List.fromList([for (var i = 0; i < side * side; i++) ...[i, i >> 8, side, 255]]);
     final made = await Future.wait([for (var side = 8; side < 40; side++) core.jpegWhole(rgba: square(side), width: side, height: side, quality: 80)]);
     // Its height and width, in a JPEG's frame header.
@@ -65,9 +65,6 @@ void main() {
     }
 
     expect([for (final jpeg in made) across(jpeg!)], [for (var side = 8; side < 40; side++) side]);
-
-    final search = await core.searchOpen();
-    await core.searchClose(search);
   });
 
   test('a fault in the worker is the one call\'s', () async {

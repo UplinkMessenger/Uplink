@@ -54,6 +54,7 @@ import '../chat/message_card_view.dart';
 import '../spaces/plugin_note_card.dart';
 import '../people/profile_card.dart';
 import '../chat/report_sheet.dart' show reportSpaceMessage;
+import '../../app/finding.dart' show Writing;
 import '../../app_state.dart';
 import '../../appearance/backgrounds.dart';
 import '../../sms.dart' show Person;
@@ -3504,10 +3505,10 @@ class SpaceComposerState extends State<SpaceComposer> {
 
   /// The "@…" being written and the people it finds, while the list over the composer is open; which of them is
   /// chosen for Enter; and the query Escape closed it on, which keeps it closed until the query changes.
-  MentionQuery? _query;
+  Writing? _query;
   List<MentionPerson> _found = const [];
   int _chosen = 0;
-  MentionQuery? _closedOn;
+  Writing? _closedOn;
 
   bool _typing = false;
   int _commandIndex = 0;

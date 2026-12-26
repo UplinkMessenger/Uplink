@@ -575,19 +575,15 @@ void main() {
             for (final e in _cards.evaluate()) (e.widget.key! as ValueKey<String>).value.substring('plugins-card-'.length),
           ];
       final all = found();
-      pluginQueriesSplit = 0;
       for (var i = 1; i <= 6; i++) {
         final query = 'record'.substring(0, i);
         await tester.enterText(field, query);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 50));
         // What is found is what each plugin says of itself.
-        expect(found().toSet(), {for (final p in marketPlugins(PluginRegistry.instance, market)) if (pluginMatches(p, query)) p.id}, reason: query);
-        pluginQueriesSplit -= marketPlugins(PluginRegistry.instance, market).length;
+        expect(found().toSet(), {for (final p in pluginsAnswering(marketPlugins(PluginRegistry.instance, market), query)) p.id}, reason: query);
       }
       perf('spaces24', 'plugins on the catalog that is searched', marketPlugins(PluginRegistry.instance, market).length, 'plugins');
-      perf('spaces24', 'times the query was split into its words while six letters were typed', pluginQueriesSplit, 'times');
-      expect(pluginQueriesSplit, 6);
       await tester.enterText(field, 'zzzz');
       await settle(tester);
       expect(found(), isEmpty);
@@ -618,13 +614,7 @@ void main() {
         ];
       }
 
-      final each = timed(() => hundred.where((p) => pluginMatches(p, 'record')).length);
-      perf('spaces24', 'noisy timing: 100 plugins searched, the query split for each, the median of 50 (debug build)', _median(each), 'microseconds');
-      final once = timed(() => hundred.where(pluginMatcher('record')).length);
-      perf('spaces24', 'noisy timing: the same 100 searched, the query split once, the median of 50 (debug build)', _median(once), 'microseconds');
-      for (final query in ['record', 'a', 'voice mail', 'zzzz', '?!']) {
-        expect(hundred.where(pluginMatcher(query)).toList(), hundred.where((p) => pluginMatches(p, query)).toList(), reason: query);
-      }
+      perf('spaces24', 'noisy timing: 100 plugins searched, the median of 50 (debug build)', _median(timed(() => pluginsAnswering(hundred, 'record').length)), 'microseconds');
     });
   });
 }

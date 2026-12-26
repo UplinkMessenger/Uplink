@@ -1,5 +1,5 @@
 // Search in the command palette (lib/ui/command_palette/command_palette.dart) over everything it reads: messages,
-// people, circles, files, reminders and saved searches. test/ui/command_palette/command_search_test.dart covers the filters alone.
+// people, circles, files, reminders and saved searches. The filters alone are tested in Rust (native/core/src/search/tests).
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -12,7 +12,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/account/account.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/art/app_icon.dart' show AppIcon, Lucide;
-import 'package:ghost_messaging/app/command_search.dart';
 import 'package:ghost_messaging/files/drive.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/circles/circles.dart';
@@ -38,6 +37,7 @@ import 'package:glacier/glacier.dart';
 
 import '../../inbox/inbox_screens_test.dart' show FakeNetwork;
 import '../../support/circle_records.dart';
+import '../../support/kept_searches.dart';
 import '../../support/list_harness.dart';
 import '../../support/open_space_fakes.dart' show FakeHub, FakeMedia, FakeRoute;
 import '../../support/space_store.dart';
@@ -101,7 +101,7 @@ class _SearchPhone implements SmsCalls, PhoneSide {
     if (method == 'threadFor' && failWrite) throw StateError('not connected');
     if (method == 'messages') {
       loads++;
-      if (failLoad) throw StateError('unavailable');
+      if (failLoad) throw PlatformException(code: 'unavailable');
     }
     return original.invokeMethod<T>(method, arguments);
   }
@@ -118,6 +118,8 @@ void main() {
   late VoiceChannel chat, files;
   late FakeNetwork network;
   late AppShellState shell;
+
+  final petals = KeptSearches.search('Petals', 'Petals', kind: 'files', trigger: 'arrival', effect: 'digest', since: 1);
 
   Finder by(String id) => find.byKey(ValueKey('command-$id'));
   Finder button(String label) => find.descendant(
@@ -244,22 +246,23 @@ void main() {
     files = circle.channels.firstWhere((c) => c.kind == SpaceKind.files);
     store.put(files, [file(1, 'Lavender.png'), file(2, 'Species.txt', image: false)]);
     Voice.instance.testApp = app;
-    AppHangoutStore(app).keepMessages(chat.chatRoom, [
-      HangoutMessage(
-        id: 'post',
-        from: 'ava',
-        name: 'Ava',
-        text: 'Greenhouse photos',
-        at: now.millisecondsSinceEpoch,
-        files: [file(3, 'Fern.png')],
-      ),
-    ]);
-    Voice.instance.messagesIn(chat);
+    // The core is not begun here: its timers belong to the test.
+    final post = HangoutMessage(
+      id: 'post',
+      from: 'ava',
+      name: 'Ava',
+      text: 'Greenhouse photos',
+      at: now.millisecondsSinceEpoch,
+      files: [file(3, 'Fern.png')],
+    );
+    app.keep('hangout_${chat.chatRoom}_m', jsonEncode([post.toStored()]));
     await pumpEventQueue();
   });
   tearDown(() async {
     PluginRegistry.instance = shipped;
-    Voice.instance.testApp = null;
+    Voice.instance
+      ..testApp = null
+      ..clearHangouts();
     Inbox.instance = null;
     FilesStore.instance = oldStore;
     await store.clear();
@@ -281,6 +284,11 @@ void main() {
       platform: 'desktop',
       size: const Size(1240, 850),
     );
+    // What was kept of the space is read from where an earlier version had it.
+    for (var i = 0; i < 200 && Voice.instance.messagesIn(chat).isEmpty; i++) {
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+      await t.pump();
+    }
     await settle(t);
     shell = AppShellState.live!;
     if (search) {
@@ -565,9 +573,7 @@ void main() {
   });
 
   testWidgets('An unavailable saved chat reports the loss but still permits deleting the search', (t) async {
-    final library = SearchLibrary((raw) => app.keep('local_search_v1_${paletteId(['|'])}', raw));
-    library.searches.add(SavedSearch('Old texts', SearchSpec('proposal', const [], scope: 'missing')));
-    library.commit();
+    KeptSearches(app).keep(searches: [KeptSearches.search('Old texts', 'proposal', scope: 'missing')]);
     await open(t);
     await type(t, '>Old texts');
     await key(t, LogicalKeyboardKey.enter);
@@ -579,41 +585,25 @@ void main() {
   });
 
   testWidgets('A malformed saved-search preference survives reopening the unavailable list', (t) async {
-    final pref = 'local_search_v1_${paletteId(['|'])}';
-    app.keep(pref, 'broken');
+    final kept = KeptSearches(app);
+    app.keep(kept.name, 'broken');
     await open(t);
     await tap(t, by('saved'));
     expect(labels(), ['Saved searches could not be read']);
     await key(t, LogicalKeyboardKey.enter);
-    expect(app.choice(pref, ''), 'broken');
+    expect(kept.raw, 'broken');
     await close(t);
   });
 
-  test('weekday searches run at nine and skip the weekend across a month boundary', () {
-    final friday = DateTime(2026, 1, 30, 9);
-    final monday = DateTime(2026, 2, 2, 9);
-    expect(nextWeekdaySearch(DateTime(2026, 1, 30, 8, 59, 59)), friday);
-    expect(nextWeekdaySearch(friday), monday);
-    expect(nextWeekdaySearch(DateTime(2026, 1, 31, 7)), monday);
-    expect(nextWeekdaySearch(DateTime(2026, 2, 1, 19)), monday);
-    expect(nextWeekdaySearch(DateTime(2026, 2, 2, 12)), DateTime(2026, 2, 3, 9));
-  });
-
   testWidgets('Due reminders are acknowledged once when a weekday rule is scheduled', (t) async {
-    final pref = 'local_search_v1_${paletteId(['|'])}';
-    final library = SearchLibrary((raw) => app.keep(pref, raw));
-    final now = DateTime.now().millisecondsSinceEpoch;
-    library.reminders['missing'] = now - 86400000;
-    library.searches.add(
-      SavedSearch('Travel', SearchSpec('Parking', const [], kind: 'messages'))
-        ..configure(SearchTrigger.weekday, SearchEffect.digest)
-        ..enabledAt = now,
+    final kept = KeptSearches(app), now = DateTime.now().millisecondsSinceEpoch;
+    kept.keep(
+      searches: [KeptSearches.search('Travel', 'Parking', kind: 'messages', trigger: 'weekday', effect: 'digest', since: now)],
+      reminders: {'missing': now - 86400000},
     );
-    library.commit();
     await open(t);
-    final saved = SearchLibrary((_) {}, raw: app.choice(pref, ''));
-    expect(saved.reminders['missing'], isNegative);
-    expect(saved.searches.single.enabled, isTrue);
+    expect(kept.reminders['missing'], isNegative);
+    expect(kept.searches.single['since'], now);
     await close(t);
   });
 
@@ -681,19 +671,16 @@ void main() {
   });
 
   testWidgets('The reminder collection narrows the available places and overdue items can be dismissed', (t) async {
-    final pref = 'local_search_v1_${paletteId(['|'])}';
     await open(t);
     await type(t, 'Afternoon at the park');
     await tap(t, by('remind'));
-    final saved = SearchLibrary((raw) => app.keep(pref, raw), raw: app.choice(pref, ''));
-    final ref = saved.reminders.keys.single;
+    final ref = KeptSearches(app).reminders.keys.single;
     await close(t);
     // A new app state reloads persisted reminders on the next launch.
     app = AppState()
       ..setTheme('dark')
       ..set(NavStyle.pref, NavStyle.rail.name);
-    saved.reminders[ref] = -DateTime.now().millisecondsSinceEpoch;
-    saved.commit();
+    final kept = KeptSearches(app)..keep(reminders: {ref: -DateTime.now().millisecondsSinceEpoch});
     await open(t);
     await tap(t, by('saved'));
     await hit(t, 'reminders');
@@ -704,7 +691,7 @@ void main() {
     expect(button('Dismiss reminder'), findsOneWidget);
     await tap(t, by('remind'));
     expect(rows(), isEmpty);
-    expect(SearchLibrary((_) {}, raw: app.choice(pref, '')).reminders, isEmpty);
+    expect(kept.reminders, isEmpty);
     await close(t);
   });
 
@@ -907,20 +894,12 @@ void main() {
       Sms.calls = calls.original;
       Account.instance = oldAccount;
     });
-    final pref = 'local_search_v1_${paletteId(['|account-a'])}';
-    final library = SearchLibrary((raw) => app.keep(pref, raw));
-    library.searches.add(
-      SavedSearch('Petals', SearchSpec('Petals', const [], kind: 'files'))
-        ..configure(SearchTrigger.arrival, SearchEffect.digest)
-        ..enabledAt = 1,
-    );
-    library.commit();
+    final kept = KeptSearches(app, 'account-a')..keep(searches: [petals]);
     final drive = Drive.channelOf(List.filled(32, 0x1a));
     store.put(drive, [file(5, 'Petals.png')]);
     await open(t, search: false);
     await settle(t);
-    final saved = SearchLibrary((_) {}, raw: app.choice(pref, ''));
-    expect(saved.digest, hasLength(1));
+    expect(kept.digest, hasLength(1));
     shell.show(const SearchDigestStrip());
     await settle(t);
     await tap(t, find.textContaining('Saved searches · 1'));
@@ -951,26 +930,16 @@ void main() {
       }
       t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     });
-    final pref = 'local_search_v1_${paletteId(['|account-a'])}';
-    final library = SearchLibrary((raw) => app.keep(pref, raw));
     final now = DateTime.now().millisecondsSinceEpoch;
-    library.reminders['later'] = now + 86400000;
-    library.reminders['soon'] = now + 12000;
-    library.reminders['today'] = now - 20000;
-    library.searches.add(
-      SavedSearch('Petals', SearchSpec('Petals', const [], kind: 'files'))
-        ..configure(SearchTrigger.arrival, SearchEffect.digest)
-        ..enabledAt = 1,
-    );
-    library.commit();
+    final kept = KeptSearches(app, 'account-a')
+      ..keep(searches: [petals], reminders: {'later': now + 86400000, 'soon': now + 12000, 'today': now - 20000});
     final drive = Drive.channelOf(List.filled(32, 0x1a));
     store.put(drive, [file(5, 'Petals.png')]);
     await open(t, search: false);
     await settle(t);
-    SearchLibrary snapshot() => SearchLibrary((_) {}, raw: app.choice(pref, ''));
     expect(calls.readingKeys, greaterThan(0));
-    expect(snapshot().reminders['today'], isNegative);
-    expect(snapshot().reminders['later'], isPositive);
+    expect(kept.reminders['today'], isNegative);
+    expect(kept.reminders['later'], isPositive);
     store.put(drive, [file(5, 'Petals.png'), file(6, 'Petals copy.png')]);
     // Advance past the next alarm during a slow secret-store read. Both
     // notifications should requeue search, without concurrent key reads.
@@ -981,13 +950,13 @@ void main() {
     t.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
     calls.gate!.complete();
     await t.pump();
-    expect(snapshot().digest, isEmpty);
+    expect(kept.digest, isEmpty);
     t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await settle(t);
     await settle(t);
-    expect(snapshot().digest, hasLength(2));
-    expect(snapshot().reminders['later'], now + 86400000);
+    expect(kept.digest, hasLength(2));
+    expect(kept.reminders['later'], now + 86400000);
     await close(t);
   });
 
@@ -1040,13 +1009,8 @@ void main() {
       Sms.calls = calls.original;
       Account.instance = oldAccount;
     });
-    final pref = 'local_search_v1_${paletteId(['|account-a'])}';
-    final library = SearchLibrary((raw) => app.keep(pref, raw));
-    library.searches.add(
-      SavedSearch('Petals', SearchSpec('Petals', const [], kind: 'files'))
-        ..configure(SearchTrigger.manual, SearchEffect.digest),
-    );
-    library.commit();
+    final kept = KeptSearches(app, 'account-a')
+      ..keep(searches: [KeptSearches.search('Petals', 'Petals', kind: 'files', effect: 'digest')]);
     store.put(Drive.channelOf(List.filled(32, 0x1a)), [file(5, 'Petals.png')]);
     await open(t);
     await tap(t, by('filter-files'));
@@ -1070,7 +1034,7 @@ void main() {
     await settle(t);
     expect(labels(), ['Apply to 1 results', 'Petals.png']);
     await hit(t, 'apply');
-    expect(SearchLibrary((_) {}, raw: app.choice(pref, '')).digest, hasLength(1));
+    expect(kept.digest, hasLength(1));
     await close(t);
   });
 
@@ -1192,26 +1156,17 @@ void main() {
       Sms.calls = calls.original;
       Account.instance = previous;
     });
-    final pref = 'local_search_v1_${paletteId(['|account-a'])}';
-    final library = SearchLibrary((raw) => app.keep(pref, raw));
-    library.searches.add(
-      SavedSearch('Busy', SearchSpec('On busy-124 message 28', const []))
-        ..configure(SearchTrigger.arrival, SearchEffect.digest)
-        ..enabledAt = 1,
-    );
-    library.commit();
+    final kept = KeptSearches(app, 'account-a')
+      ..keep(searches: [KeptSearches.search('Busy', 'On busy-124 message 28', trigger: 'arrival', effect: 'digest', since: 1)]);
     manyChats();
     await open(t, search: false);
-    expect(calls.readingKeys, greaterThan(0));
-    final batches = countBatches();
-    calls.gate!.complete();
-    await t.pump();
-    expect(batches(), greaterThan(0), reason: 'the first account has started scanning its conversations');
-    expect(SearchLibrary((_) {}, raw: app.choice(pref, '')).digest, isEmpty);
+    expect(calls.readingKeys, greaterThan(0), reason: 'all of the first account but its files has been gone through');
+    expect(kept.digest, isEmpty);
     account.change('account-b');
+    calls.gate!.complete();
     await settle(t);
-    expect(SearchLibrary((_) {}, raw: app.choice(pref, '')).digest, isEmpty);
-    expect(app.choice('local_search_v1_${paletteId(['|account-b'])}', ''), isEmpty);
+    expect(kept.digest, isEmpty);
+    expect(KeptSearches(app, 'account-b').raw, isEmpty);
     expect(network.read, isEmpty);
     await close(t);
   });

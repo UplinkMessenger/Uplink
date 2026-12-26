@@ -25,6 +25,7 @@ import 'package:glacier/glacier.dart';
 import '../motion/motion.dart';
 
 import '../../voice/voice_changer.dart';
+import '../../app/finding.dart' show Writing;
 import '../../app_state.dart';
 import '../../chat/reaction_usage.dart';
 import '../../chat/reactions.dart' show bareEmoji;
@@ -53,7 +54,7 @@ import '../../kit/settings_kit.dart';
 import '../../kit/graphite.dart';
 import '../../me/me.dart' as me;
 import '../../me/me.dart' show Me;
-import '../../chat/mentions.dart' show Mention, MentionPerson, MentionQuery, matchMentions;
+import '../../chat/mentions.dart' show Mention, MentionPerson, matchMentions;
 import '../../sms.dart';
 import '../chat/link_cards.dart';
 import '../assistant/claude_ui.dart' show ClaudeFace;
@@ -2862,7 +2863,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
   int _choice = 0;
   bool _channelQuery = false;
   List<MentionPerson> _people = const [];
-  MentionQuery? _query;
+  Writing? _query;
   Object? _scope, _suggestionScope, _editScope, _draftScope;
   InboxMessage? _draftReply;
   bool _notify = false, _broadcast = false;
@@ -2884,7 +2885,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     final cursor = _text.selection.baseOffset;
     final q = _text.query;
     final channel = cursor > 0 && _text.selection.isCollapsed
-        ? MentionQuery.at(value.replaceAll('#', '@'), cursor, mentions: _text.mentions)
+        ? Writing.name(value.replaceAll('#', '@'), cursor, made: [for (final m in _text.mentions) (from: m.start, to: m.end)])
         : null;
     final next = channel != null && value[channel.start] == '#' ? channel : q;
     // No "@" or "#" is being written, nor was one, and nobody is offered: nothing to look for, or to put away.

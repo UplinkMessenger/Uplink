@@ -7,6 +7,7 @@ import 'dart:async';
 
 import 'package:uplink_core/uplink_core.dart';
 
+import '../app/calendar.dart';
 import '../app_core.dart';
 import '../app_state.dart';
 import '../sms.dart';
@@ -94,7 +95,7 @@ class OpenChat {
 
   /// Opens it in [core], again too where that had to begin anew.
   void _begin(Core core) {
-    core.openChat(chat: _number, own: _own ? thread : null, kind: _kind, folds: _folds, most: limit, calendar: _calendar()).ignore();
+    core.openChat(chat: _number, own: _own ? thread : null, kind: _kind, folds: _folds, most: limit, calendar: calendar()).ignore();
     if (_lines.isNotEmpty) core.openChatLines(_number, _lines.map(_said).toList()).ignore();
     if (_heldOlder != null) _put(_held.values, const []).ignore();
     for (final (m, :flat) in _sends.values) {
@@ -281,30 +282,5 @@ class OpenChat {
       _ => _held[r.message] ?? _sends[r.message]?.$1 ?? _lineOf[r.message] ?? had!,
     };
     return had != null && had.same(now) ? had : now;
-  }
-
-  static (Object, List<Ahead>)? _calendarOf;
-
-  /// From when on the clock of this device is how far ahead of UTC, for the years that messages are of.
-  static List<Ahead> _calendar() {
-    int by(int at) => DateTime.fromMillisecondsSinceEpoch(at).timeZoneOffset.inMilliseconds;
-    final now = DateTime.now(), here = (now.timeZoneName, now.timeZoneOffset);
-    if (_calendarOf case (final of, final all) when of == here) return all;
-    const step = 14 * Duration.millisecondsPerDay;
-    final end = now.millisecondsSinceEpoch + 2 * step;
-    var at = DateTime.utc(2000).millisecondsSinceEpoch;
-    final all = [(from: at, by: by(at))];
-    for (; at < end; at += step) {
-      if (by(at + step) == all.last.by) continue;
-      // The moment it changes: the last with the hour before, and the first with the one after.
-      var before = at, after = at + step;
-      while (after - before > 1) {
-        final middle = (before + after) ~/ 2;
-        by(middle) == all.last.by ? before = middle : after = middle;
-      }
-      all.add((from: after, by: by(at + step)));
-    }
-    _calendarOf = (here, all);
-    return all;
   }
 }

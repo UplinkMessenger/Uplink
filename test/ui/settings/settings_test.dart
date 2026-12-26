@@ -141,13 +141,6 @@ void main() {
   });
 
   group('search', () {
-    test('every word typed starts a word of what is found, in any order', () {
-      expect(settingsMatch('read rec', 'Read receipts On picture and group messages.'), isTrue);
-      expect(settingsMatch('receipts read', 'Read receipts'), isTrue);
-      expect(settingsMatch('eceipts', 'Read receipts'), isFalse);
-      expect(settingsMatch('', 'Read receipts'), isFalse);
-    });
-
     testWidgets('finds sections by name and settings on their pages', (tester) async {
       // The pages are read under the app's theme, as Settings reads them.
       final sheet = (await tester.runAsync(() => loadTokenSheet(more: const ['assets/css/ink.css', 'assets/css/app.css'])))!;

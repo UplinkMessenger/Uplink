@@ -28,19 +28,15 @@ import 'dart:async';
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/cupertino.dart' show CupertinoTextField;
-import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../motion/motion.dart';
-import '../../account/account.dart';
-import '../../app_lock/app_lock.dart';
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
 import 'package:uplink_plugin_sdk/plugin_icon.dart';
 import '../../circles/circles.dart';
-import '../../app/command_search.dart';
 import '../../app/finding.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
 import '../../files/drive.dart';
@@ -50,6 +46,7 @@ import '../../friends/file_card.dart';
 import '../../inbox/inbox.dart';
 import '../../inbox/people.dart' show numberKey;
 import '../../app/keys.dart';
+import '../../app/searches.dart';
 import '../../kit/fold.dart';
 import '../../kit/graphite.dart';
 import '../../kit/settings_type.dart' show pageText;
@@ -58,13 +55,14 @@ import '../../market/listing_plugin.dart' show ListingPlugin;
 import '../../market/market_state.dart' show MarketState;
 import '../../net/net.dart' show Net;
 import '../../net/tunnel/tunnel.dart';
-import '../../plugins/pack/format.dart' show packMayHoldCode;
 import '../../plugins/registry.dart' show PluginRegistry;
 import '../../sms.dart';
+import '../../standalone/chats.dart' show UsernameChats;
 import '../../chat/snooze.dart';
 import '../../store_build.dart';
 import '../../topics/followed_topics.dart' show FollowedTopics;
 import '../../voice/channels.dart';
+import '../../voice/hangout_message.dart' show HangoutMessage;
 import '../../voice/voice.dart' show VoiceChannel, SpaceKind;
 import '../../vpn/vpn.dart';
 import '../common/boned.dart';
@@ -95,7 +93,6 @@ part 'command_results.dart';
 part 'command_preview.dart';
 part 'command_filters.dart';
 part 'command_tasks.dart';
-part 'command_messages.dart';
 
 /// One row of the palette: what the kit lists ([command]), the icon at its start, and what choosing it does.
 @immutable
@@ -150,10 +147,7 @@ class CommandPalette extends StatefulWidget {
 
   /// The most rows of people, circles and spaces a search lists: more than anyone reads down, with the names that
   /// start with what was typed kept first.
-  static const peopleMost = MessageSearch.most;
-
-  @visibleForTesting
-  static MessageSearch Function(int length, core.SearchMessage Function(int place) message)? debugMessageSearch;
+  static const peopleMost = 60;
 
   /// Which commands answer what is typed. The kit still draws the words around a keyword, and moves the cursor.
   @visibleForTesting
@@ -181,10 +175,6 @@ class CommandPalette extends StatefulWidget {
   @visibleForTesting
   static CommandPaletteState? live;
 
-  /// How many messages have been gone through for its index, counted in a test (test/inbox/perf_audit6_sources_test.dart).
-  @visibleForTesting
-  static int debugMessagesRead = 0;
-
   @override
   State<CommandPalette> createState() => CommandPaletteState();
 }
@@ -193,6 +183,9 @@ class CommandPaletteState extends State<CommandPalette> {
   /// What is typed, trimmed.
   String _query = '';
   late final _tasks = _PaletteTasks(this);
+
+  /// Looks in one place alone, while the preview is there to do it.
+  void Function(_Hit)? _searchIn;
 
   // A slow local source can span many frames. Tests advance a per-palette
   // clock without sleeping or changing the production scan budget.
@@ -249,6 +242,7 @@ class CommandPaletteState extends State<CommandPalette> {
     _pages = null;
     _plugins = null;
     if (!widget.open) _rows = const {};
+    _tasks.follow();
   }
 
   @override

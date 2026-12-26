@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'package:uplink_core/uplink_core.dart';
 import 'package:uplink_crypto/packet.dart';
 
+import 'app/searches.dart' show SearchHost;
 import 'app_state.dart';
 import 'chat/scheduled.dart';
 import 'chat/snooze.dart';
@@ -30,7 +31,7 @@ import 'standalone/chats.dart';
 import 'voice/channels.dart' show Voice;
 import 'voice/rooms_host.dart';
 
-class AppCore with LinkHost, BoardHost, HomesHost, OwnRoomHost, RelaysHost, FallbackHost, PeopleHost, FriendsHost, CirclesHost, RoomsHost, AssistantHost {
+class AppCore with LinkHost, BoardHost, HomesHost, OwnRoomHost, RelaysHost, FallbackHost, PeopleHost, FriendsHost, CirclesHost, RoomsHost, AssistantHost, SearchHost {
   /// A test may give it a clock and timers of its own.
   AppCore({Net? network, DateTime Function()? now, Timer Function(Duration, void Function())? timer}) : _given = network, _now = now, _timer = timer;
 

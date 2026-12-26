@@ -29,7 +29,7 @@ import '../../voice/channels.dart' show Voice;
 import '../common/boned.dart';
 import '../common/common.dart';
 import '../plugins_page/plugin_art.dart';
-import '../plugins_page/plugins_page.dart' show pluginsHere, pluginMatches;
+import '../plugins_page/plugins_page.dart' show pluginsHere, pluginsAnswering;
 import 'market_forms.dart' show MarketLengthLimit;
 import '../../plugins/plugin_sync.dart';
 import '../../l10n/words.dart';
@@ -303,7 +303,7 @@ class _MarketUpdatesPageState extends State<MarketUpdatesPage> {
       builder: (context, _) {
         final t = context.tokens;
         final query = widget.query.trim();
-        final ups = m.updates.where((u) => query.isEmpty || pluginMatches(u.listing, query)).toList();
+        final ups = m.updates.where((u) => query.isEmpty || pluginsAnswering([u.listing], query).isNotEmpty).toList();
         final quiet = [for (final u in ups) if (() { final g = packGrew(u.listing.pack, u.installed.pack); return g.reaches.isEmpty && g.adds.isEmpty; }()) u];
         final list = ListView(
             key: const ValueKey('market-updates-list'),

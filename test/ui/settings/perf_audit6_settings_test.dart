@@ -21,7 +21,7 @@ import '../../support/fake_p2p.dart';
 import '../../support/list_harness.dart';
 import '../../support/settings_actions.dart' show drawSettings, keyed;
 
-/// What Settings costs (the sixth performance audit, batch "settings"): what a letter typed in its search reads, splits
+/// What Settings costs (the sixth performance audit, batch "settings"): what a letter typed in its search reads
 /// and fetches, and what a message to or from a friend builds again while Settings is open. Each number is printed as
 /// `PERF|<finding>|<what>|<number>|<unit>`.
 void _perf(String finding, String what, num n, String unit) {
@@ -81,6 +81,13 @@ Future<void> _type(WidgetTester tester, String text) async {
 /// The rows the search shows, by name.
 List<String> _hits(WidgetTester tester) => [for (final r in tester.widgetList<SettingsSectionRow>(find.byType(SettingsSectionRow))) r.label];
 
+/// Every word of [query] starts a word of [text].
+bool _answers(String query, String text) {
+  List<String> words(String of) => fold(of).split(RegExp(r'[^\p{L}\p{N}]+', unicode: true)).where((w) => w.isNotEmpty).toList();
+  final want = words(query), have = words(text);
+  return want.isNotEmpty && want.every((w) => have.any((h) => h.startsWith(w)));
+}
+
 /// What the search found before it kept an index: every page read ([entriesOf]), and every line's words split, for one
 /// [query].
 List<(String, String?)> _asItWas(SettingsModel model, List<SettingsSection> sections, List<(String, String)> Function(SettingsSection) entriesOf, String query, {int limit = 40}) {
@@ -99,18 +106,18 @@ List<(String, String?)> _asItWas(SettingsModel model, List<SettingsSection> sect
       _ => '',
     };
     final duplicate = !s.apart && destinations[s.inside]?.label == s.label;
-    if (settingsMatch(query, '${s.label} $alias ${s.summary?.call(model) ?? ''}') && !(duplicate && settingsMatch(query, s.label))) found.add((s, null));
+    if (_answers(query, '${s.label} $alias ${s.summary?.call(model) ?? ''}') && !(duplicate && _answers(query, s.label))) found.add((s, null));
     if (s.id == 'emoji-effects' || (folded.contains(s.id) && s.id != 'developer' && s.id != 'voice')) continue;
     for (final (label, detail) in entriesOf(s)) {
       if (label == s.label || (s.inside != null && direct.contains(label)) || !seen.add('${s.id}|$label')) continue;
-      if (settingsMatch(query, '$label $detail ${s.label}')) settings.add((s, label));
+      if (_answers(query, '$label $detail ${s.label}')) settings.add((s, label));
     }
   }
   final ranked = List.generate(4, (_) => <(String, String?)>[]);
   final needle = fold(query.trim());
   for (final (section, setting) in [...found, ...settings]) {
     final label = fold(setting ?? section.label);
-    final rank = label == needle ? 0 : label.startsWith(needle) ? 1 : settingsMatch(query, label) ? 2 : 3;
+    final rank = label == needle ? 0 : label.startsWith(needle) ? 1 : _answers(query, label) ? 2 : 3;
     ranked[rank].add((section.id, setting));
   }
   return ranked.expand((group) => group).take(limit).toList();
@@ -196,24 +203,17 @@ void main() {
       expect(asked, 1);
     });
 
-    testWidgets('the pages read and the words split, for five letters', (tester) async {
+    testWidgets('the pages are read once for five letters', (tester) async {
       final probe = _probe();
       await drawSettings(tester, const SettingsScreen());
       probe.zero();
-      final splits = <int>[];
       for (final q in ['n', 'no', 'not', 'noti', 'notif']) {
-        final before = settingsWordSplits;
         await _type(tester, q);
-        splits.add(settingsWordSplits - before);
         expect(_hits(tester), isNotEmpty);
       }
       expect(_hits(tester), contains('Notifications'));
       _perf('settings1', 'times each page is read to type a five-letter word', probe.pages, 'reads');
-      _perf('settings1', 'times words are split for the first letter typed', splits.first, 'splits');
-      _perf('settings1', 'times words are split for the fifth letter typed', splits.last, 'splits');
       expect(probe.pages, 1);
-      expect(splits.first, lessThan(800));
-      expect(splits.skip(1), everyElement(lessThan(20)), reason: 'what is typed, and here and there a name not ranked before');
     });
 
     for (final language in ['en', 'tr']) {

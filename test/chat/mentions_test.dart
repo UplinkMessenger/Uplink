@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app/finding.dart' show Writing;
 import 'package:ghost_messaging/chat/mentions.dart';
 
 /// Mentions as words and numbers (lib/chat/mentions.dart): what a message's mentions are believed for, the "@…" found at
@@ -62,22 +63,23 @@ void main() {
   });
 
   group('the "@…" at the cursor', () {
-    MentionQuery? at(String words, {int? cursor, List<Mention> mentions = const []}) => MentionQuery.at(words, cursor ?? words.length, mentions: mentions);
+    Writing? at(String words, {int? cursor, List<Mention> mentions = const []}) =>
+        Writing.name(words, cursor ?? words.length, made: [for (final m in mentions) (from: m.start, to: m.end)]);
 
     test('an "@" at the start of the words or of a word starts one, with what follows it', () {
-      expect(at('@'), const MentionQuery(0, ''));
-      expect(at('@ma'), const MentionQuery(0, 'ma'));
-      expect(at('hello @ma'), const MentionQuery(6, 'ma'));
-      expect(at('hello\n@ma'), const MentionQuery(6, 'ma'));
-      expect(at('(@ma'), const MentionQuery(1, 'ma'));
-      expect(at('😀@ma'), const MentionQuery(2, 'ma'), reason: 'an emoji is not a letter');
-      expect(at('hello @ma', cursor: 8), const MentionQuery(6, 'm'), reason: 'only up to the cursor');
+      expect(at('@'), const Writing(0, ''));
+      expect(at('@ma'), const Writing(0, 'ma'));
+      expect(at('hello @ma'), const Writing(6, 'ma'));
+      expect(at('hello\n@ma'), const Writing(6, 'ma'));
+      expect(at('(@ma'), const Writing(1, 'ma'));
+      expect(at('😀@ma'), const Writing(2, 'ma'), reason: 'an emoji is not a letter');
+      expect(at('hello @ma', cursor: 8), const Writing(6, 'm'), reason: 'only up to the cursor');
       expect(at('@ma')!.end, 3);
     });
 
     test('a name of two words is followed across its space', () {
-      expect(at('@maya ch'), const MentionQuery(0, 'maya ch'));
-      expect(at('hey @maya chen is'), const MentionQuery(4, 'maya chen is'), reason: 'ended by finding nobody, not here');
+      expect(at('@maya ch'), const Writing(0, 'maya ch'));
+      expect(at('hey @maya chen is'), const Writing(4, 'maya chen is'), reason: 'ended by finding nobody, not here');
     });
 
     test('an address, a link, a bare "@ " and another line start none', () {
@@ -93,8 +95,9 @@ void main() {
     });
 
     test('too far back is not followed', () {
-      final far = '@${'a' * MentionQuery.longest}';
-      expect(at(far), MentionQuery(0, 'a' * MentionQuery.longest));
+      const longest = 40;
+      final far = '@${'a' * longest}';
+      expect(at(far), Writing(0, 'a' * longest));
       expect(at('${far}a'), isNull);
     });
 
@@ -102,7 +105,7 @@ void main() {
       const made = [Mention(0, 10, _maya)];
       expect(at('@Maya Chen ', mentions: made), isNull);
       expect(at('@Maya Chen', cursor: 5, mentions: made), isNull, reason: 'the cursor inside it');
-      expect(at('@Maya Chen @d', mentions: made), const MentionQuery(11, 'd'));
+      expect(at('@Maya Chen @d', mentions: made), const Writing(11, 'd'));
     });
   });
 

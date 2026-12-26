@@ -394,7 +394,7 @@ void main() {
       final times = <int>[];
       for (var i = 0; i < 200; i++) {
         final watch = Stopwatch()..start();
-        final people = friendsFirst(gather(phoneBook, contacts));
+        final people = gather(phoneBook, contacts);
         watch.stop();
         expect(people, isNotEmpty);
         times.add(watch.elapsedMicroseconds);

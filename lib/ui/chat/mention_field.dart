@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../../app/finding.dart' show Writing;
 import '../../kit/settings_type.dart';
 import '../../chat/mentions.dart';
 import '../dialup/bevel.dart' show isBevelChrome;
@@ -75,14 +76,14 @@ class MentionController extends MarkdownController {
   }
 
   /// The "@…" at the cursor, or null where none is being written.
-  MentionQuery? get query {
+  Writing? get query {
     final s = selection;
     if (!s.isValid || !s.isCollapsed) return null;
-    return MentionQuery.at(text, s.baseOffset, mentions: _mentions);
+    return Writing.name(text, s.baseOffset, made: [for (final m in _mentions) (from: m.start, to: m.end)]);
   }
 
   /// [p] in [q]'s place: "@Name" and a space, the cursor after it.
-  void pick(MentionQuery q, MentionPerson p, {String prefix = '@'}) {
+  void pick(Writing q, MentionPerson p, {String prefix = '@'}) {
     final name = MentionPerson.written(p.name);
     if (name.isEmpty || q.end > text.length) return;
     final words = '$prefix$name';
@@ -108,7 +109,7 @@ class MentionController extends MarkdownController {
     final before = text.substring(0, at);
     final lead = before.isEmpty || before.endsWith(' ') || before.endsWith('\n') ? '' : ' ';
     super.value = TextEditingValue(text: '$before$lead@${text.substring(s.end)}', selection: TextSelection.collapsed(offset: at + lead.length + 1));
-    final q = MentionQuery(at + lead.length, '');
+    final q = Writing(at + lead.length, '');
     _mentions = [for (final m in _mentions) if (m.end <= s.start) m else if (m.start >= s.end) m.moved(lead.length + 1 - (s.end - s.start))];
     pick(q, p);
   }

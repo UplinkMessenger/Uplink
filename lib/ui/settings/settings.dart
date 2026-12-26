@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../motion/motion.dart';
 import '../common/boned.dart';
@@ -18,7 +19,6 @@ import '../../analytics/analytics.dart';
 import '../../me/me.dart';
 import '../../app_state.dart';
 import '../../appearance/backgrounds.dart' show lookCorner;
-import '../../kit/fold.dart';
 import '../../l10n/words.dart';
 import '../../kit/settings_kit.dart';
 import '../../kit/semantic_colors.dart';
@@ -655,27 +655,6 @@ class SettingsSectionRow extends StatelessWidget {
 // Ghost Keyboard's settings_search.dart: nothing is listed by hand. The index is read off the pages themselves (each
 // is a list of the kit's cards and rows, which say their own names), so a setting is found the day it is added.
 
-final RegExp _notWord = RegExp(r'[^\p{L}\p{N}]+', unicode: true);
-
-/// How many times words have been split so far ([_words]): counted for test/ui/settings/perf_audit6_settings_test.dart.
-@visibleForTesting
-int settingsWordSplits = 0;
-
-/// [text] as its words, folded for matching: letters and numbers kept, everything else a gap.
-List<String> _words(String text) {
-  settingsWordSplits++;
-  return fold(text).split(_notWord).where((w) => w.isNotEmpty).toList();
-}
-
-/// Every word of [query] starts a word of [text].
-bool settingsMatch(String query, String text) {
-  final want = _words(query);
-  return want.isNotEmpty && _starts(want, _words(text));
-}
-
-/// Every one of [want] starts one of [have].
-bool _starts(List<String> want, List<String> have) => want.every((w) => have.any((h) => h.startsWith(w)));
-
 /// One thing found: a section, or a setting on its page.
 class SettingsHit {
   const SettingsHit(this.section, {this.setting});
@@ -715,38 +694,19 @@ List<(String, String)> pageEntries(List<Widget> widgets) {
   return out;
 }
 
-/// What can be found, with the words it is found by split once for every letter typed.
-class _Findable {
-  _Findable(this.hit, String text, {this.duplicate = false}) : words = _words(text);
-  final SettingsHit hit;
-  final List<String> words;
-
-  /// A part named as the page it is drawn on, which that name finds instead: this, only by what else it says.
-  final bool duplicate;
-
-  /// Its name, which ranks it: folded, and as words.
-  late final String name = fold(hit.setting ?? hit.section.label);
-  late final List<String> nameWords = _words(name);
-}
-
 /// Everything the search can find ([settingsIndex]): sections, then settings, each in the order they stand.
 class SettingsIndex {
-  SettingsIndex._(this._all);
-  final List<_Findable> _all;
+  final List<SettingsHit> _hits = [];
+  final List<core.SearchSetting> _said = [];
 
-  /// Rank exact names and prefixes above matches in hints and state lines.
-  List<SettingsHit> search(String query, {int limit = 40}) {
-    final want = _words(query);
-    if (want.isEmpty) return [];
-    final ranked = List.generate(4, (_) => <SettingsHit>[]);
-    final needle = fold(query.trim());
-    for (final f in _all) {
-      if (!_starts(want, f.words) || (f.duplicate && _starts(want, f.nameWords))) continue;
-      final rank = f.name == needle ? 0 : f.name.startsWith(needle) ? 1 : _starts(want, f.nameWords) ? 2 : 3;
-      ranked[rank].add(f.hit);
-    }
-    return ranked.expand((group) => group).take(limit).toList();
+  /// [text] is all it is found by. [duplicate]: a part named as the page it is drawn on, which that name finds instead.
+  void _add(SettingsHit hit, String text, {bool duplicate = false}) {
+    _hits.add(hit);
+    _said.add((name: hit.setting ?? hit.section.label, text: text, isNamedAsPage: duplicate));
   }
+
+  List<SettingsHit> search(String query, {int limit = 40}) =>
+      [for (final at in core.searchSettings(all: _said, typed: query, most: limit)) _hits[at]];
 }
 
 /// What [query] finds in [sections], read for it alone; the search field keeps its index for all that is typed.
@@ -756,8 +716,8 @@ List<SettingsHit> searchSettings(BuildContext context, SettingsModel model, List
 /// Reads [sections] and their pages for the search.
 /// Include the page name so "notifications preview" finds the switch.
 SettingsIndex settingsIndex(BuildContext context, SettingsModel model, List<SettingsSection> sections) {
-  final found = <_Findable>[];
-  final settings = <_Findable>[];
+  final index = SettingsIndex();
+  final settings = <(SettingsHit, String)>[];
   final seen = <String>{};
   // A section folded from parts (GMFB-112) is found by its name; what is on its page, by its parts', each found where
   // it is.
@@ -777,25 +737,18 @@ SettingsIndex settingsIndex(BuildContext context, SettingsModel model, List<Sett
       _ => '',
     };
     final duplicate = !s.apart && destinations[s.inside]?.label == s.label;
-    found.add(_Findable(SettingsHit(s), '${s.label} $alias ${model.said(s) ?? ''}', duplicate: duplicate));
+    index._add(SettingsHit(s), '${s.label} $alias ${model.said(s) ?? ''}', duplicate: duplicate);
     // The combined emoji page uses the two original, searchable routes.
     if (s.id == 'emoji-effects' || (folded.contains(s.id) && s.id != 'developer' && s.id != 'voice')) continue;
     // A section with a screen of its own is searched by its page too, which is empty for most (Archived), and for
     // the Plugins page is every plugin by name: a hit opens the screen at it ([SettingsSeek]).
     for (final (label, detail) in pageEntries(s.page(context, model))) {
       if (label == s.label || (s.inside != null && direct.contains(label)) || !seen.add('${s.id}|$label')) continue;
-      settings.add(_Findable(SettingsHit(s, setting: label), '$label $detail ${s.label}'));
+      settings.add((SettingsHit(s, setting: label), '$label $detail ${s.label}'));
     }
   }
-  return SettingsIndex._([...found, ...settings]);
-}
-
-/// [settingsMatch] of one [query] against many texts: the query is split into its words once.
-bool Function(String text) settingsMatcher(String query) {
-  final want = _words(query);
-  if (want.isEmpty) return (_) => false;
-  return (text) {
-    final have = _words(text);
-    return want.every((w) => have.any((h) => h.startsWith(w)));
-  };
+  for (final (hit, text) in settings) {
+    index._add(hit, text);
+  }
+  return index;
 }
