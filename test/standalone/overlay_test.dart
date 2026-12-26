@@ -248,11 +248,10 @@ void main() {
   test('when the person pinned a conversation is kept with the phone\'s choices', () async {
     await comes('hi', 1);
     await calls.invokeMethod('threadFlag', {'thread': bee().id, 'name': 'pinned', 'on': true});
-    final said = calls.chats.marks;
-    expect(said.keys, ['pinned:@bee']);
-    expect(jsonDecode(phone.prefs['chat_marks']!), said);
+    final said = phone.prefs['chat_marks']!;
+    expect(jsonDecode(said), {'pinned:@bee': isPositive});
     await again();
-    expect(calls.chats.marks, said);
+    expect((bee().pinned, phone.prefs['chat_marks']), (true, said));
   });
 
   group('the file of the version before', () {

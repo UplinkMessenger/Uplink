@@ -1090,10 +1090,11 @@ void main() {
       _perf('lens-state4', 'times the whole app was told as this device wrote the account\'s own record $writes times', app, 'AppState notifications');
       // The counter is the relay's, kept as before, here and on the phone.
       expect((await me.curlKept(strict: true))!['n'], writes + 1);
-      expect(state.choice(Me.curlSeenName(key), ''), '${writes + 1}');
-      expect(prefs[Me.curlSeenName(key)], '${writes + 1}');
-      expect(state.choice(Me.curlSeenAtName(key), ''), isNotEmpty);
-      expect(prefs[Me.curlSeenAtName(key)], state.choice(Me.curlSeenAtName(key), ''));
+      final seen = 'curl_n_${NetCrypto.hex(NetCrypto.derive(key, 'curl counter')).substring(0, 16)}';
+      expect(state.choice(seen, ''), '${writes + 1}');
+      expect(prefs[seen], '${writes + 1}');
+      expect(state.choice('${seen}_at', ''), isNotEmpty);
+      expect(prefs['${seen}_at'], state.choice('${seen}_at', ''));
       expect(me.curlLost.value, isFalse);
       expect(app, 0);
     });

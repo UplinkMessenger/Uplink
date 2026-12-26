@@ -65,6 +65,7 @@ A fifth, `uplink-core`, is in the [SDK's repository](https://github.com/UplinkMe
 | The same for circles, that is what a circle is, who is in it and may do what, its room, its keys, its relays and its invite words | Done. `Circles` only shows what the core says |
 | The same for one open chat: the rows its messages make, sending again, and what waits for later | Done. `OpenChat`, `Scheduled` and `Snoozed` only show what the core says |
 | The same for the network: links to relays, which way a packet goes, where an account lives, its own room, who goes on under new keys, and which relay is used | Done. The Dart keeps the sockets, the direct connections and the signing |
+| The same for what an account's devices keep the same: the shared record, drafts and the other things that are carried for whoever asks for it, which plugins are on, and the sign-ins to other networks | Done. The Dart reads and writes the parts that are still its own, such as settings, as it is asked |
 | The same for a space's chat: its messages, edits, votes, reactions and tips, who may do what there, its rules, and what someone who was away is handed | Done. `HangoutRoom` shows what the core says, and carries packets, keys and signatures between it and the relay |
 | The parts reaching each other inside the core, without a word through Dart | Begun: who goes on under new keys, and where accounts live |
 | All that is left, from the account, files and calls to what the screens still work out | Being done, a part at a time: [who has what](rust-core-handoff.md#who-has-what) |

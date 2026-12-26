@@ -396,16 +396,6 @@ void main() {
       expect(unread(news.chats, '@amy'), isTrue);
     });
 
-    test('archived on another device, where it was to be seen: what is handed over after leaves it there', () async {
-      final d = await device();
-      await d.chats.takeMarks({'archived:@ben': 9000});
-      await d.chats.keepHistory('@ben', [past('running late', 3000)], readAt: 2000);
-      expect(archived(d.chats, '@ben'), isTrue);
-      expect(unread(d.chats, '@ben'), isTrue);
-      await d.chats.keepHistory('@ben', [past('here now', 9500)], readAt: 2000);
-      expect(archived(d.chats, '@ben'), isFalse, reason: 'written after it was archived');
-    });
-
     test('a mark from another device moves nothing out of the archive', () async {
       final d = await put('@ben');
       await d.chats.readUpTo('@ben', 5000);

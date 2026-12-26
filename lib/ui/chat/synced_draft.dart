@@ -30,11 +30,20 @@ class SyncedDraft extends StatefulWidget {
   State<SyncedDraft> createState() => _SyncedDraftState();
 }
 
+/// The copy of a draft that what is being written goes on from.
+class _Copy {
+  _Copy(this.kept);
+  DraftCopy? kept;
+}
+
 class _SyncedDraftState extends State<SyncedDraft> {
   late PortableSync sync;
   String _account = '', _last = '';
-  DraftCopy? _loaded;
+  var _copy = _Copy(null);
   Timer? _timer;
+
+  /// What was written is kept one after the other, as each goes on from the copy before.
+  Future<void> _saving = Future.value();
 
   @override
   void initState() {
@@ -47,10 +56,7 @@ class _SyncedDraftState extends State<SyncedDraft> {
     sync.addListener(_updated);
     _last = widget.controller.text;
     _account = sync.account;
-    _loaded = sync
-        .draftsFor(widget.chat)
-        .where((d) => d.text == _last)
-        .firstOrNull;
+    _copy = _Copy(sync.draftsFor(widget.chat).where((d) => d.text == _last).firstOrNull);
     widget.controller.addListener(_changed);
   }
 
@@ -73,7 +79,7 @@ class _SyncedDraftState extends State<SyncedDraft> {
     if (_account != sync.account || !sync.enabled(PortableTopic.drafts)) {
       _timer?.cancel();
       _timer = null;
-      _loaded = null;
+      _copy = _Copy(null);
       _account = sync.account;
       _last = widget.controller.text;
     }
@@ -97,7 +103,14 @@ class _SyncedDraftState extends State<SyncedDraft> {
     _timer?.cancel();
     _timer = null;
     if (_account == sync.account && sync.enabled(PortableTopic.drafts)) {
-      _loaded = sync.saveDraft(chat, _last, previous: _loaded);
+      final (it, owner, text) = (_copy, sync, _last);
+      _saving = _saving.then((_) async {
+        try {
+          it.kept = await owner.saveDraft(chat, text, previous: it.kept);
+        } catch (_) {
+          // It is still in the composer, and goes with the next change.
+        }
+      });
     }
   }
 
@@ -135,7 +148,7 @@ class _SyncedDraftState extends State<SyncedDraft> {
                   !sync.draftsFor(chat).contains(d)) {
                 return;
               }
-              _loaded = d;
+              _copy = _Copy(d);
               _last = d.text;
               widget.restore(d.text);
               setState(() {});
@@ -145,7 +158,7 @@ class _SyncedDraftState extends State<SyncedDraft> {
                   identical(sync, owner) &&
                   chat == widget.chat &&
                   sync.draftsFor(chat).contains(d)) {
-                sync.saveDraft(chat, '', previous: d);
+                sync.saveDraft(chat, '', previous: d).ignore();
               }
             }, danger: true),
           ],

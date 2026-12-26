@@ -34,9 +34,9 @@ An iPhone runs none of these. The browser extension is for a computer's browser 
 
 | What | Where |
 | --- | --- |
-| The rules above, with no network, storage or screen in them | `lib/inbox/sign_in_rules.dart`, held to `test/sign_in_vectors.json` |
-| Reading, writing and joining the record | `lib/inbox/curl_sync.dart` |
-| Which plugins are on | `lib/plugins/plugin_sync.dart` |
+| The rules above, and reading, writing and joining the record | `native/core/src/sign_ins`, held to `native/core/vectors/sign_in_vectors.json` |
+| The networks on this device, for the core | `lib/inbox/curl_sync.dart` |
+| Which plugins are on | `native/core/src/sign_ins/switches.rs`, and this device's in `lib/plugins/plugin_sync.dart` |
 | Telegram's approval by another device | `lib/inbox/telegram_approval.dart` |
 | A code drawn on the person's own computer | `lib/inbox/code_on_computer.dart`, `lib/ui/inbox/phone_code_window.dart` |
 | The sign-in screen | `lib/ui/inbox/inbox_signin_helper.dart` |

@@ -31,9 +31,6 @@ class SyncedSignIn {
     yield* others;
   }
 
-  /// The same sign-in, made at [at].
-  SyncedSignIn made(int at) => SyncedSignIn(cookies, at: at, agent: agent, site: site, others: others);
-
   /// What the account keeps: null for anything that is no sign-in.
   static SyncedSignIn? read(Object? entry) {
     if (entry is! Map || entry['cookies'] is! Map) return null;
@@ -61,20 +58,4 @@ class SyncedSignIn {
         if (site.isNotEmpty) 'site': site,
         if (others.isNotEmpty) 'others': [for (final o in others) o.toJson()],
       };
-
-  /// Whether [other] signs in to the same as this one does, whenever each was made.
-  bool same(SyncedSignIn other) =>
-      mapEquals(cookies, other.cookies) &&
-      agent == other.agent &&
-      site == other.site &&
-      others.length == other.others.length &&
-      [for (var i = 0; i < others.length; i++) others[i].same(other.others[i])].every((s) => s);
-
-  /// Whether this one, of the same session as [other], says everything that one does and something more: the browser it
-  /// was made in, its site, or another workspace. Builds up to 0.16.3 kept the cookies alone.
-  bool completes(SyncedSignIn other) {
-    if (other.agent.isNotEmpty && other.agent != agent || other.site.isNotEmpty && other.site != site) return false;
-    if (!other.others.every((o) => others.any((mine) => mine.cookies['token'] == o.cookies['token']))) return false;
-    return agent != other.agent || site != other.site || others.length > other.others.length;
-  }
 }

@@ -85,7 +85,6 @@ class CircleInvite {
 }
 
 typedef CircleAdminAsk = core.CircleAdminAsk;
-typedef CircleStands = core.CircleStands;
 
 /// [words] as the name of a circle, a space or a heading: at most 100 characters.
 String? capName(String? words) {
@@ -919,10 +918,6 @@ class Circles extends ChangeNotifier {
   Future<bool> invited(String friend, Map<String, Object?> body) => _core.circleInvited(friend, jsonEncode(body));
 
   // The account's other devices.
-
-  /// The circles that were left, and those that they are in.
-  void takeStandings({Map<String, int> left = const {}, List<CircleStands> held = const []}) =>
-      _ask((it) => it.circlesStand([for (final MapEntry(key: seed, value: at) in left.entries) (seed: seed, at: at)], held));
 
   /// How many of these, as the account has them, are new here.
   Future<int> fromAccount(List<Object?> circles) => _core.circlesShared(jsonEncode(circles));

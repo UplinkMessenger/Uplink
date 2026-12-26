@@ -257,7 +257,6 @@ Future<void> phoneMain({void Function(AppState)? startServices}) async {
   await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   final state = AppState();
   KeptLists.instance.app = state;
-  CurlSync.instance.app = state;
   // The person's choices and the wallpaper's colours (for a chat background and bubbles that follow the phone) are
   // asked for together, and waited for with the stylesheets: none waits on another.
   final loaded = await Future.wait<Object?>([
@@ -314,6 +313,8 @@ Future<void> phoneMain({void Function(AppState)? startServices}) async {
   // Which plugins are on, synced across the Uplink account's devices (GMFB-9: lib/plugins/plugin_sync.dart): the
   // person's switches heard from here on; the account's list is met once the relay is reached.
   PluginSync.instance.start(state);
+  // And the sign-ins to other networks (lib/inbox/curl_sync.dart).
+  CurlSync.instance.begin(state);
   // What the phone's side needs to keep a hidden kind's texts from notifying with the app closed (GMFB-18, Matt, Android
   // 0.12.3: "If we dont have a specific kind of message enabled like political messages we shouldn't get notified via
   // sms for those messages"): written now, and again as the choices it comes from change.

@@ -7,7 +7,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/account/shared_parts.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/appearance/custom_theme.dart';
-import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/voice/space_groups.dart';
 
@@ -46,13 +45,5 @@ void main() {
     SpaceGroups.instance.reset();
     SpaceGroups.instance.start(AppState()..keep('space_groups', '{"groups":[{'));
     expect(SpaceGroups.instance.unread, isTrue);
-  });
-
-  test('whether vouches show is told only once they are read', () {
-    final before = Buddies.instance;
-    addTearDown(() => Buddies.instance = before);
-    expect(const VouchesPart().ready, isFalse);
-    expect(const VouchesPart().first('shown', false, true), 1, reason: 'of two devices that never met, the one that shows less');
-    expect(const VouchesPart().first('shown', true, false), -1);
   });
 }

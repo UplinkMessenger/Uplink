@@ -599,12 +599,11 @@ class Account extends ChangeNotifier {
     // from the moment the first is written, so nothing below may fail half way and leave this install between the two.
     if (identical(this, _instance) && Buddies.instance.me?.id != identity.id) await Buddies.forget();
     await port.identityImport(identity.scalar, identity.public);
-    SharedChoices.rest();
+    await SharedChoices.rest();
     await profiles.apply(restore.backup);
     final from = address ?? store.choice(OwnThings.ofKey, '');
     if (from.isNotEmpty && last.isNotEmpty && last != identity.id && Moves.instance.current(last) == identity.id) {
       // The account this device was in, started over with new keys on another (lib/account/recovery.dart): the same person.
-      SharedChoices.moved(store, from, restore.address);
       OwnThings.moved(store, from, restore.address);
     } else if (OwnThings.turnTo(store, restore.address, was: address, identity: identity.id)) {
       KeptLists.instance.holdBack(restore.address);

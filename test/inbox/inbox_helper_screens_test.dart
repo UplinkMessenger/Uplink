@@ -17,7 +17,8 @@ import 'package:ghost_messaging/ui/people/me.dart' show NetworkMark;
 import 'package:ghost_messaging/ui/network/network_warning.dart';
 import 'package:ghost_messaging/ui/settings/settings.dart';
 
-import '../plugins/plugin_sync_test.dart' show FakeDevice, FakeRelay;
+import '../support/plugin_device.dart';
+import '../support/shared_record.dart';
 import '../support/space_call_harness.dart';
 
 /// Signing in to Messenger, Instagram and LinkedIn (lib/ui/inbox/inbox_signin_helper.dart) and their place in Settings, drawn
@@ -212,7 +213,8 @@ void main() {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async => null);
       final was = PluginSync.instance;
       addTearDown(() => PluginSync.instance = was);
-      final sync = PluginSync.instance = PluginSync(host: FakeDevice(FakeRelay(Uint8List(32))));
+      final sync = PluginDevice(FakeRecord())..open();
+      PluginSync.instance = sync;
       final app = AppState()..set('inbox_on_slack', 'off')..set('inbox_on_messenger', 'off');
       final helper = _Helper()..answer = (r) => {'linked': true, 'me': '1', 'name': 'Matt'};
       final slack = AccountHelper(slackService, link: () async => helper, folder: '${dir.path}/c-slack'), messenger = AccountHelper(messengerService, link: () async => _Helper(), folder: '${dir.path}/c-messenger');
@@ -235,14 +237,15 @@ void main() {
       await h.again(tester, 'helper-phone-connections-window');
       await tester.tap(find.byKey(const ValueKey('helper-agree')));
       await h.again(tester, 'helper-phone-connections-waits');
-      expect(sync.saidOn('netslack', null), isFalse);
+      expect(sync.saidOn('netslack'), isFalse);
       await tester.runAsync(() => slack.signInSynced(const SyncedSignIn({'d': 'xoxd-1', 'token': 'xoxc-1'}, at: 1)));
       for (var i = 0; i < 10; i++) {
         await tester.pump(const Duration(milliseconds: 100));
       }
       await done;
-      expect(sync.saidOn('netslack', null), isTrue);
+      expect(sync.saidOn('netslack'), isTrue);
       await tester.pump(const Duration(seconds: 7));
+      await sync.close();
     });
 
     testWidgets('X waits the same way, then asks for its passcode alone; a sign-in that is there already is offered first', (tester) async {

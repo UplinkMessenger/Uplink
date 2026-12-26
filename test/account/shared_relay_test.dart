@@ -8,10 +8,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/account/shared_choices.dart';
 import 'package:ghost_messaging/account/shared_parts.dart';
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
-import 'package:ghost_messaging/plugins/portable_sync.dart' show Fields, PortableTopic;
+import 'package:ghost_messaging/plugins/portable_sync.dart' show PortableTopic;
 import 'package:ghost_messaging/standalone/chats.dart';
 import 'package:ghost_relay/handles.dart';
 import 'package:ghost_relay/hub.dart';
@@ -23,25 +24,13 @@ import 'package:uplink_routes/carrier.dart';
 import '../support/hub_pair.dart';
 import '../support/relay_net.dart';
 
-/// As the app reaches the record, for one of several devices in one process.
-class _Port implements SharedChoicesPort {
-  _Port(this.me, this.slot);
-  final Me me;
-  final int slot;
-  @override
-  Future<bool> ready() async => me.syncV2 && await me.curlReady();
-  @override
-  Future<({String revision, String epoch, Fields value})> read() => me.portableRead(slot);
-  @override
-  Future<void> write(String revision, Fields value) => me.portableWrite(slot, revision, value);
-}
-
 class _Device {
   final app = AppState();
   final store = MemoryMeStore();
-  final chats = UsernameChats(buddies: () => const []);
+  final seat = AppCore();
+  late final chats = UsernameChats(buddies: () => const [], seat: seat);
   late final Me me;
-  late final List<SharedChoices> shared;
+  late final SharedChoices shared;
   String of(String key) => app.choice(key, '');
 }
 
@@ -86,25 +75,15 @@ void main() {
     final d = _Device()..app.keep('acct_address', 'shared');
     had.forEach(d.app.keep);
     d.me = Me.forTest();
-    await d.me.start(d.store, ChangeNotifier(), () => carrier);
-    d.shared = [
-      SharedChoices(d.app, [
-        ChatMarksPart(() => d.chats),
-        WorkspacesPart(d.app, 'hidden', (w, id, on) => w.setHidden(id, on)),
-      ], port: _Port(d.me, PortableTopic.preferences.index), device: device.substring(0, 4)),
-      SharedChoices(d.app, sharedLook(d.app), port: _Port(d.me, PortableTopic.packs.index), device: device.substring(0, 4)),
-    ];
+    d.seat.keepAccount(d.store, of: d.me);
+    await d.me.start(d.store, ChangeNotifier(), () => carrier, core: d.seat);
     await d.chats.open();
-    d.chats.onMarked = d.shared.first.touched;
-    d.me.onSharedChoices = () {
-      for (final s in d.shared) {
-        s.soon();
-      }
-    };
-    for (final s in d.shared) {
-      s.start();
-      addTearDown(s.dispose);
-    }
+    d.shared = SharedChoices(d.app, {
+      PortableTopic.preferences: [WorkspacesPart(d.app, 'hidden', (w, id, on) => w.setHidden(id, on))],
+      PortableTopic.packs: sharedLook(d.app),
+    }, seat: d.seat)..start();
+    addTearDown(d.shared.stop);
+    d.me.onSharedChoices = d.shared.soon;
     d.me.wake();
     await _until(() => d.me.syncV2, reason: 'the relay keeps synced records');
     return d;
@@ -121,11 +100,11 @@ void main() {
     phone.app.set('theme', 'system');
     await laptop.chats.flag('pinned', await laptop.chats.threadWith('@ben'), true);
     laptop.app.set('font', 'readable');
-    await _until(() => laptop.of('theme') == 'system' && phone.of('font') == 'readable' && (phone.chats.marks['pinned:@ben'] ?? 0) > 0);
+    await _until(() => laptop.of('theme') == 'system' && phone.of('font') == 'readable' && phone.store.choice('shared_preferences', '').contains('pinned:@ben'));
     expect(phone.chats[await phone.chats.threadWith('@ben')]!.pinned, isTrue);
 
     final tablet = await open('c' * 16, here);
-    await _until(() => tablet.of('font') == 'readable' && tablet.of('discord_workspaces_hidden') == '7' && tablet.chats.marks.containsKey('pinned:@ben'));
+    await _until(() => tablet.of('font') == 'readable' && tablet.of('discord_workspaces_hidden') == '7' && tablet.store.choice('shared_preferences', '').contains('pinned:@ben'));
 
     // What the relay holds says none of it.
     final held = [for (final f in dir.listSync(recursive: true)) if (f is File) latin1.decode(f.readAsBytesSync())].join();
@@ -133,7 +112,7 @@ void main() {
       expect(held, isNot(contains(word)), reason: word);
     }
     for (final d in [phone, laptop, tablet]) {
-      expect([for (final s in d.shared) s.problem], [null, null]);
+      expect(await d.shared.sync(), isNull);
     }
   });
 
@@ -146,7 +125,7 @@ void main() {
     // Opened again, its key not tried yet, and an older one taken from the account's record.
     final again = await open('b' * 16, () => HubCarrier(url: 'ws://127.0.0.1:$port/hub', signer: KeysSigner(keys)));
     again.store.set('kept_key', good);
-    expect(again.me.takeListsKey(wrong), isTrue);
+    await again.me.takeListsKey(wrong);
     expect((await again.me.kept(strict: true))?['inbox'], {'inbox_telegram_pinned': 'kev'});
     expect(again.store.choice('kept_key', ''), good);
     expect(again.me.goodListsKey, good);

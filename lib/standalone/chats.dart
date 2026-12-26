@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
@@ -43,9 +42,6 @@ class UsernameChats {
   /// Where conversation and row ids start: 0 on an iPhone, which has no others; high on a phone.
   final int base;
 
-  /// Told when the person says something of a conversation: pinned, muted, archived.
-  void Function()? onMarked;
-
   core.CorePart? _part;
   core.Core get _chats => _part == null ? throw StateError('The conversations are not open yet') : seat.running;
 
@@ -71,17 +67,12 @@ class UsernameChats {
     _byId.clear();
     _rev = 0;
     _open = -1;
-    this.marks = _read(marks);
     _notesTold = false;
     Future<bool>? begun;
     seat.running.add(
       _part = core.CorePart(
         kept: {_marksName: marks},
-        keep: (_, value) {
-          this.marks = _read(value);
-          keepMarks?.call(value);
-          onMarked?.call();
-        },
+        keep: (_, value) => keepMarks?.call(value),
         blocks: blocks,
         keepBlock: keepBlock,
         begin: (core) {
@@ -286,30 +277,6 @@ class UsernameChats {
   Future<void> markRead(int thread) => _chats.chatRead(thread);
 
   // --- what the person said of a conversation ------------------------------------------------------------------------
-
-  /// When each was last said, by the mark and the address (`pinned:@maya`): below 0 where it was taken off.
-  Map<String, int> marks = {};
-
-  static Map<String, int> _read(String marks) {
-    try {
-      return {
-        if (marks.isNotEmpty)
-          for (final MapEntry(:key, :value) in (jsonDecode(marks) as Map<String, Object?>).entries)
-            if (value is int) key: value,
-      };
-    } on FormatException {
-      return {};
-    }
-  }
-
-  /// Takes the account's words on the conversations: the newer of each and this device's is what stands. [marks] has them
-  /// at once, as who gives them looks again right after (lib/account/shared_choices.dart).
-  Future<void> takeMarks(Map<String, int> said) {
-    for (final MapEntry(:key, :value) in said.entries) {
-      if (value.abs() > (marks[key]?.abs() ?? 0)) marks[key] = value;
-    }
-    return _chats.chatsTakeMarks([for (final MapEntry(:key, :value) in said.entries) (name: key, at: value)]);
-  }
 
   /// Notes how the conversations stood before the person's word on them was kept.
   Future<void> findMarks() => _chats.chatsFindMarks();

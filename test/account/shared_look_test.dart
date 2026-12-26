@@ -20,23 +20,6 @@ import 'package:uplink_core/uplink_core.dart' show ChatLine;
 import '../support/chat_words.dart';
 import '../support/shared_record.dart';
 
-class _Device {
-  _Device(FakeRecord record, String name, {Map<String, String> had = const {}, List<SharedPart> Function(AppState app)? parts}) {
-    app.keep('acct_address', 'me');
-    had.forEach(app.keep);
-    shared = SharedChoices(app, (parts ?? sharedLook)(app), port: FakeRecordPort(record), device: name)..start();
-  }
-  final app = AppState();
-  late final SharedChoices shared;
-  String of(String key) => app.choice(key, '');
-
-  /// As the app does it: some choices tell nobody but [AppState.kept].
-  void keep(String key, String value) {
-    app.keep(key, value);
-    shared.touched();
-  }
-}
-
 Buddy _friend(String username) => Buddy.fromJson({'u': username, 'i': 'id-$username', 'k': base64Encode(List.filled(65, 4)), 's': 'yes'})!;
 
 void main() {
@@ -68,15 +51,13 @@ void main() {
     }
   });
 
-  void run(void Function(FakeAsync async, FakeRecord record, void Function() pass, _Device phone, _Device laptop) body, {Map<String, String> phoneHad = const {}, Map<String, String> laptopHad = const {}, List<SharedPart> Function(AppState app)? parts}) =>
+  void run(void Function(FakeAsync async, FakeRecord record, void Function() pass, SharingDevice phone, SharingDevice laptop) body, {Map<String, String> phoneHad = const {}, Map<String, String> laptopHad = const {}, List<SharedPart> Function(AppState app) parts = sharedLook}) =>
       fakeAsync((async) {
         final record = FakeRecord();
-        final phone = _Device(record, 'p', had: phoneHad, parts: parts), laptop = _Device(record, 'l', had: laptopHad, parts: parts);
-        void pass() => passRecord(async, [phone.shared, laptop.shared]);
+        final phone = SharingDevice(record, had: phoneHad, parts: parts)..open(), laptop = SharingDevice(record, had: laptopHad, parts: parts)..open();
+        void pass() => passRecord(async, [phone, laptop]);
         pass();
         body(async, record, pass, phone, laptop);
-        phone.shared.dispose();
-        laptop.shared.dispose();
       }, initialTime: DateTime(2026, 12, 25));
 
   test('each device keeps its own look as they meet; one chosen after is on both, whole', () => run(phoneHad: {'theme': 'light', 'emoji': 'twemoji'}, laptopHad: {'theme': 'dark', 'look': 'orbit'}, (async, record, pass, phone, laptop) {
@@ -185,17 +166,16 @@ void main() {
           return done;
         }
 
-        (UsernameChats, _Device) device(String name) {
-          final chats = UsernameChats(buddies: () => [_friend('ben'), _friend('amy')]);
+        (UsernameChats, SharingDevice) device() {
+          final it = SharingDevice(record, parts: (_) => const [])..open();
+          final chats = UsernameChats(buddies: () => [_friend('ben'), _friend('amy')], seat: it.seat);
           now(chats.open());
-          final it = _Device(record, name, parts: (app) => [ChatMarksPart(() => chats)]);
-          chats.onMarked = it.shared.touched;
           return (chats, it);
         }
 
-        final (a, phone) = device('p');
-        final (b, laptop) = device('l');
-        void pass() => passRecord(async, [phone.shared, laptop.shared]);
+        final (a, phone) = device();
+        final (b, laptop) = device();
+        void pass() => passRecord(async, [phone, laptop]);
         ChatLine chat(UsernameChats c, String address) => c[now(c.threadWith(address))]!;
         now(a.textIn('@ben', 'hi', 1000));
         now(a.flag('pinned', chat(a, '@ben').id, true));
@@ -206,13 +186,11 @@ void main() {
         pass();
         expect(chat(a, '@ben').pinned, isFalse);
         // A message after it was archived has it back on both, and no later look puts it away again.
-        final later = DateTime.now().millisecondsSinceEpoch + 100000;
+        final later = DateTime(2026, 12, 25).millisecondsSinceEpoch + 100000;
         for (final c in [a, b]) {
           now(c.textIn('@amy', 'hello', later));
         }
         pass();
         expect((chat(a, '@amy').archived, chat(b, '@amy').archived), (false, false));
-        phone.shared.dispose();
-        laptop.shared.dispose();
       }, initialTime: DateTime(2026, 12, 25)));
 }

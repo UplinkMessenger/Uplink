@@ -433,7 +433,7 @@ Future<VoidCallback> startDesktopServices(
   await startAgentsGateway(state);
   // Sign-ins synced across the account (the browser extension's, and those made on another device): never set up on a
   // computer before, so none reached one.
-  CurlSync.instance.app = state;
+  CurlSync.instance.begin(state);
   // And at once, as the computer starts (the relay's hello may have come before, or never, on a computer paired but
   // without the account), once its networks are up; and whenever the link to its phone comes up.
   final inboxUp = syncDesktopInbox(link, networksUp, pullSignIns ?? CurlSync.instance.pull);
@@ -548,7 +548,7 @@ VoidCallback watchDeskHandover(PhoneLink link, LinkCalls calls, DeskOwnCalls? ow
       // The phone's account, as it is now (a phone from before says nothing, and what was known stays).
       if (r.containsKey('account')) own.takePhoneAccount(r['account']);
       // And the key its lists are sealed with, for one person's linked chats (lib/chat/kept_lists.dart).
-      if (r['account'] case {'l': final String key} when state.choice('acct_address', '').isEmpty && Me.instance.takeListsKey(key)) unawaited(KeptLists.instance.unlocked());
+      if (r['account'] case {'l': final String key} when state.choice('acct_address', '').isEmpty) unawaited(Me.instance.takeListsKey(key));
       // The account's key for copies, where the phone handed it and this computer is still the phone's identity: what
       // is sent on either then shows on the other. Taken back where the phone is in no account now.
       final acct = r['account'], who = r['me'];
