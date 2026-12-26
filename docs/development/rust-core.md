@@ -59,5 +59,5 @@ A fifth, `uplink-core`, is in the [SDK's repository](https://github.com/UplinkMe
 | A repository of the core's own | Done |
 | A core that keeps running, remembers and speaks first | Done, with the order of the rail and its sync as the first to live in it |
 | The database, with friends' messages as the first to live in it | Done |
-| The rules of the network, spaces and circles | Done, all but what moderates a space by itself. Each was held to recordings of what the Dart answered |
+| The rules of the network, spaces and circles | Done, with what moderates a space by itself. Each was held to recordings of what the Dart answered |
 | The app switched to them: the network, a space's room, circles, people, and how friends' messages travel | Being done, each part in a copy of its own |
