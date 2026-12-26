@@ -93,6 +93,7 @@ Where code is, testing, CI and releasing.
 | [Repositories](development/repos.md) | Which repository holds what, and how the parts fit. Start here |
 | [Testing](development/testing.md) | What each kind of test covers and how to run it |
 | [CI](development/ci.md) | What GitHub runs, and how a release is made |
+| [How a screen is made](development/interface.md) | Ten rules for every screen, new or touched |
 | [Quality](development/quality.md) | The code quality report |
 | [App Store](development/app-store.md) | The iPhone and iPad build for the App Store |
 | [Incremental updates](development/incremental-updates.md) | Downloading only what changed |
