@@ -13,7 +13,7 @@ import '../wallet/wallet.dart';
 /// The same direct RPC path as on-chain usernames. Only the contract address
 /// leaves the device. No wallet address or membership result is persisted.
 class TeamRoster extends ChangeNotifier {
-  TeamRoster({Future<String> Function()? read}) : _read = read ?? _direct;
+  TeamRoster({Future<String> Function()? read, Stopwatch? age}) : _read = read ?? _direct, _age = age ?? Stopwatch();
   final Future<String> Function() _read;
   static Future<String> _direct() async =>
       await NameChain.direct().call('eth_call', [
@@ -23,7 +23,7 @@ class TeamRoster extends ChangeNotifier {
           as String;
 
   List<String> _admins = const [];
-  final _age = Stopwatch();
+  final Stopwatch _age;
   Future<void>? _reading;
 
   List<String> get admins => _age.isRunning && _age.elapsed < const Duration(minutes: 1) ? _admins : const [];

@@ -3,7 +3,9 @@
 
 import 'dart:io';
 
+import 'package:clock/clock.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:uplink_core/uplink_core.dart' show CoreFault;
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/market/market_models.dart';
 import 'package:ghost_relay/market_team_protocol.dart';
@@ -26,6 +28,43 @@ void main() {
     for (final answer in ['0x', roster(143), '${roster(10143)}00', roster(10143).substring(0, 209)]) {
       expect(() => TeamProtocol.decode(answer), throwsFormatException);
     }
+  });
+
+  test('running copies survive a core restart after the roster cache expires', () async {
+    final dir = Directory.systemTemp.createTempSync('market-restart-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    var now = DateTime(2026);
+    var reads = 0;
+    final team = TeamRoster(age: Clock(() => now).stopwatch(), read: () async {
+      reads++;
+      return roster(TeamProtocol.chain);
+    });
+    final signer = TeamReviewer(address, team, current: () => address, sign: (s) async => wallet.signText(s));
+    final pack = billsPack(), bytes = packBytes(pack);
+    Future<InstalledPlugins> load() async {
+      final installed = InstalledPlugins(root: dir, registry: PluginRegistry([]), team: team);
+      addTearDown(installed.dispose);
+      await installed.load(AppState(), appVersion: appVersion);
+      return installed;
+    }
+
+    Future<void> restart(InstalledPlugins installed) async {
+      final before = reads;
+      now = now.add(const Duration(seconds: 61));
+      expect(team.admins, isEmpty);
+      await expectLater(installed.running.debugFail(), throwsA(isA<CoreFault>()));
+      await installed.running.settled;
+      expect(installed.store.single.running, isTrue);
+      expect(installed.store.single.problem, isNull);
+      expect(installed.trustedReviewers, isNot(contains(address)));
+      expect(reads, before);
+    }
+
+    final installed = await load();
+    final approval = await signer.approve(pack.id, pack.version, sha256Hex(bytes));
+    expect((await installed.installReviewed(bytes, approval)).ok, isTrue);
+    await restart(installed);
+    await restart(await load());
   });
 
   test('wallet-signed listing installs, reloads, and is withdrawn, with no trust in a changed file or a missing roster', () async {

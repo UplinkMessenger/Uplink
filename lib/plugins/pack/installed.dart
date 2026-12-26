@@ -222,6 +222,10 @@ class InstalledPlugins extends ChangeNotifier {
   final TeamRoster team;
   List<String> get trustedReviewers => [...reviewKeys, ...team.admins];
 
+  // Reopening a running registry replays the roster used for those copies.
+  // New installs and marketplace requests still use the live roster.
+  List<String> _checkedTeam = const [];
+
   /// Pinned keys retired by a verified PackRetirement.
   Set<String> get retiredKeys => _retired;
 
@@ -428,6 +432,7 @@ class InstalledPlugins extends ChangeNotifier {
       _due = scan.revoked;
     }
     if (_gone) return;
+    _checkedTeam = List.unmodifiable(team.admins);
     _ownCore = PlatformInfo.environment.containsKey('FLUTTER_TEST');
     final seat = _seat = _ownCore ? AppCore(now: _now) : AppCore.of(app);
     seat.packs = this;
@@ -436,7 +441,7 @@ class InstalledPlugins extends ChangeNotifier {
     app.addListener(_onApp);
     _shown = running.packsShown().listen(_show);
     _scanAtStart = scan;
-    running.add(_part = core.CorePart(begin: _begin));
+    running.add(_part = core.CorePart(kept: {'plugins_paused': app.choice('plugins_paused', '')}, keep: _put, begin: _begin));
     await _began;
     _loaded = true;
     _later();
@@ -555,7 +560,7 @@ class InstalledPlugins extends ChangeNotifier {
       services: !PlatformInfo.isWeb && !packAppStoreBuild,
       developer: _devOn,
       keys: reviewKeys,
-      team: team.admins,
+      team: _checkedTeam,
       revoked: jsonEncode(scan.revoked),
       unverified: scan.unverified,
       floor: _app!.choice('plugins_floor', ''),
@@ -610,6 +615,7 @@ class InstalledPlugins extends ChangeNotifier {
       final old = _store[item.id];
       final approval = item.approval == null ? null : PackApproval.fromJson(jsonDecode(item.approval!) as Map);
       var plugin = old?.sha256 == item.sha256 ? old?.plugin : null;
+      if (plugin != null && plugin.paused != item.paused) plugin = _storePlugin(plugin.pack, approval, paused: item.paused);
       if (plugin == null && item.readable) {
         final bytes = _copies[(item.id, item.version)];
         final pack = bytes == null ? null : parsePack(bytes, appVersion: _appVersion).pack;
@@ -639,7 +645,7 @@ class InstalledPlugins extends ChangeNotifier {
       final pack = item.sha256 == null ? null : parsed?.pack;
       if (item.runs == null) {
         draft.plugin = null;
-      } else if (pack != null && !identical(draft.plugin?.pack, pack)) {
+      } else if (pack != null && (!identical(draft.plugin?.pack, pack) || draft.plugin?.paused != item.paused)) {
         draft.plugin = _devPlugin(pack, paused: item.paused);
       }
       final active = register(item.id, draft.plugin, item.running && _devOn);
@@ -774,6 +780,8 @@ class InstalledPlugins extends ChangeNotifier {
     return PackOutcome.failed(code, message, issues: parsed.issues);
   }
 
+  Future<void> _restorePauses() => running.changed(_part, 'plugins_paused', _app!.choice('plugins_paused', ''));
+
   Future<PackOutcome> installReviewed(
     Uint8List bytes,
     PackApproval approval, {
@@ -785,6 +793,11 @@ class InstalledPlugins extends ChangeNotifier {
     if (!_loaded || _gone) return _notLoaded;
     if (approval.v == 2 && !isRevoked(approval.plugin, approval.sha256)) await team.refresh(force: true);
     if (replacing != null && replacing.id != approval.plugin) return _refused('changed', const PackParse());
+    await running.settled;
+    if (_gone) return _notLoaded;
+    await _restorePauses();
+    if (_gone) return _notLoaded;
+    final reviewers = team.admins;
     final listed = listing['listedAt'];
     final plan = await running.packWant((
       package: bytes,
@@ -794,7 +807,7 @@ class InstalledPlugins extends ChangeNotifier {
       agreed: approvedEffects,
       replaces: replacing?.sha256,
       floor: _app!.choice('plugins_floor', ''),
-    ), team.admins);
+    ), reviewers);
     PackOutcome failed(String code) => _refused(code, parsePack(bytes, appVersion: _appVersion));
     if (plan.problem case final code?) return failed(code);
     var written = false;
@@ -815,6 +828,7 @@ class InstalledPlugins extends ChangeNotifier {
     }
     final item = _store[approval.plugin];
     if (item == null || !item.running) return failed('id_taken');
+    if (approval.v == 2) _checkedTeam = List.unmodifiable(reviewers);
     if (replacing != null) Analytics.instance.capture(UsageEvent.pluginRemoved, {'plugin': replacing.id});
     return PackOutcome.ok(item.plugin!);
   });
@@ -848,6 +862,8 @@ class InstalledPlugins extends ChangeNotifier {
     if (id == null) return _refused(bytes.length > PackLimits.packageBytes ? 'too_large' : 'invalid', parsed, dev: true);
     // A previous feed must see the copy it describes until this turn replaces it.
     await running.settled;
+    if (_devRefused() case final refused?) return refused;
+    await _restorePauses();
     if (_devRefused() case final refused?) return refused;
     final before = _sources[id];
     _sources[id] = parsed;
