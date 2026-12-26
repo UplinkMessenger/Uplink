@@ -76,7 +76,7 @@ String helperWarning(AccountHelper n) =>
 /// with the service's own page in this window where the app can show one ([HelperService.page], lib/ui/inbox/sign_in_page.dart):
 /// those steps are then the other way.
 ///
-/// On a phone none of that can be done: it asks for the sign-in to be made in Uplink on the person's computer, and is signed
+/// On an Android phone none of that can be done: it asks for the sign-in to be made in Uplink on the person's computer, and is signed
 /// in with it as it comes (CurlSync), here while it waits. The steps are left for who has no Uplink on a computer.
 class HelperSignInScreen extends StatefulWidget {
   const HelperSignInScreen({super.key, required this.network, this.onOpenPrivate, this.synced});
@@ -121,9 +121,9 @@ class _HelperSignInScreenState extends State<HelperSignInScreen> {
         if (mounted) setState(() => e == null ? _finishing = false : _synced = e);
       }).catchError((_) {});
 
-  /// On a phone, a sign-in made on the person's computer is what signs this one in. Not Discord's: the session its code
-  /// makes stays on the computer, and a phone has a way of its own ([_codeHere]).
-  late final bool _fromComputer = !_onComputer && !_s.byCode;
+  /// On an Android phone, a sign-in made on the person's computer is what signs this one in. Not Discord's: the session
+  /// its code makes stays on the computer, and a phone has a way of its own ([_codeHere]).
+  late final bool _fromComputer = NativeClient.current == NativeClient.android && !_s.byCode;
 
   /// And this waits for it: not where it is signed in already and another workspace is to be added, which comes by itself
   /// as well.
