@@ -97,13 +97,19 @@ class TagStore extends ChangeNotifier {
     while (_waiting.isNotEmpty) {
       // A slice between frames always does one, so it ends however slow a classifier is.
       if (done >= (now ? atOnce : 1) && clock.elapsed >= slice) break;
-      final thread = _waiting.keys.first;
-      final next = _waiting.remove(thread)!;
-      final tags = registry.classify(next.facts, store);
-      if (!next.tags.same(tags)) changed = true;
-      _held[thread] = _Held(next.facts, next.mark, tags);
-      onTagged?.call(next.facts, tags);
-      done++;
+      final width = now && done < atOnce ? (atOnce - done).clamp(1, 16) : 1;
+      final batch = _waiting.entries.take(width).toList();
+      final answers = registry.classifyMany([for (final item in batch) item.value.facts], store);
+      for (final (i, item) in batch.indexed) {
+        final thread = item.key, next = item.value;
+        if (!identical(next, _waiting[thread])) continue;
+        _waiting.remove(thread);
+        final tags = answers[i];
+        if (!next.tags.same(tags)) changed = true;
+        _held[thread] = _Held(next.facts, next.mark, tags);
+        onTagged?.call(next.facts, tags);
+        done++;
+      }
     }
     if (_waiting.isNotEmpty) {
       _later ??= Timer(Duration.zero, () {

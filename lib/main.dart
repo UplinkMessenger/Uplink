@@ -243,6 +243,7 @@ Future<void> phoneMain({void Function(AppState)? startServices}) async {
   // is read; the app goes under it at the end of this, and the splash comes off as soon as the app has drawn under
   // it.
   final launch = LaunchGate.show();
+  InstalledPlugins.instance.prepare(appVersion);
   // The stylesheets wait on nothing that is read below: asked for now, and waited for beside the person's choices,
   // where what went wrong with them is said.
   final accentsReady = AccentSheets.load()..ignore();

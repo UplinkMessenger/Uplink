@@ -537,6 +537,35 @@ class PluginRegistry with ChangeNotifier {
     return found == null ? TagSet.none : TagSet(found);
   }
 
+  /// The conversations that the list is about to show. Built-ins keep their order and one slow pack stops alone.
+  List<TagSet> classifyMany(List<MessageFacts> facts, PluginStore store) {
+    if (facts.length < 2) return [for (final text in facts) classify(text, store)];
+    final on = _on(store).toList();
+    if (!on.any((e) => e.plugin is PackPlugin && e.tuned.isNotEmpty)) {
+      return [for (final text in facts) classify(text, store)];
+    }
+    final found = [for (final _ in facts) <Tag>[]];
+    for (final e in on) {
+      final prefs = prefsOf(e.plugin, store);
+      if (e.plugin case final PackPlugin plugin when e.tuned.isNotEmpty) {
+        final all = _ask(plugin, const <List<Tag>>[], () => plugin.classifyMany(facts, prefs));
+        for (final (i, tags) in all.indexed) {
+          found[i].addAll(tags);
+        }
+        continue;
+      }
+      for (final (i, text) in facts.indexed) {
+        for (final classifier in e.classifiers) {
+          found[i].addAll(_ask(e.plugin, const <Tag>[], () => classifier(text)));
+        }
+        for (final classifier in e.tuned) {
+          found[i].addAll(_ask(e.plugin, const <Tag>[], () => classifier(text, prefs)));
+        }
+      }
+    }
+    return [for (final tags in found) tags.isEmpty ? TagSet.none : TagSet(tags)];
+  }
+
   // --- (b) sections -------------------------------------------------------------------------------------------------
 
   /// The sections of the plugins that are on, in the order they are asked.

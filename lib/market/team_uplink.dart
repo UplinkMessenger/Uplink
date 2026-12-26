@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:ghost_relay/market_team_protocol.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../me/name_chain.dart';
 import '../net/hub_carrier.dart' show NetSigner;
@@ -43,7 +44,7 @@ class TeamRoster extends ChangeNotifier {
 
   Future<void> _refresh() async {
     try {
-      _admins = TeamProtocol.decode(await _read().timeout(NameChain.wait));
+      _admins = core.packTeam(await _read().timeout(NameChain.wait)) ?? (throw const FormatException());
       _age
         ..reset()
         ..start();
@@ -98,21 +99,21 @@ class TeamReviewer {
 
   Future<String> _delegate(String key, DateTime now) async {
     final at = now.millisecondsSinceEpoch;
-    final sig = await _signed(TeamProtocol.access(key, at));
+    final sig = await _signed(core.packVisit(key, at));
     _issued = now;
     return _proof = '$at.$sig';
   }
 
   Future<PackApproval> approve(String id, String version, String sha) async {
     await roster.refresh(force: true);
-    final sig = await _signed(TeamProtocol.approve(id, version, sha));
+    final sig = await _signed(core.packApprove(id: id, version: version, sha256: sha));
     return PackApproval(v: 2, plugin: id, version: version, sha256: sha, key: address, sig: sig, at: DateTime.now().millisecondsSinceEpoch);
   }
 
   Future<PackRevocation> revoke(String id, String sha, String why) async {
     await roster.refresh(force: true);
     final at = DateTime.now().millisecondsSinceEpoch;
-    final sig = await _signed(TeamProtocol.revoke(id, sha, at, why));
+    final sig = await _signed(core.packRevoke(id: id, sha256: sha, at: at, why: why));
     return PackRevocation(v: 2, plugin: id, sha256: sha, key: address, sig: sig, at: at, why: why);
   }
 }

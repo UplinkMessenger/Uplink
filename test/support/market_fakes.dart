@@ -257,10 +257,10 @@ class FakeRelay {
 
 /// A MarketState over [relay], its cache in [cache], reading the device's packs from [installed] (else whatever
 /// InstalledPlugins.instance is when it asks, so a test can put its own in place after this is made), checking
-/// approvals with the runtime's own verifyApproval ([verify] may wrap it, to count).
-MarketState marketOver(FakeRelay relay, Directory cache, {InstalledPlugins? installed, DateTime Function()? now, NetSigner? signer, MarketVerify? verify}) {
+/// approvals in the core ([verified] counts the signatures it checked).
+MarketState marketOver(FakeRelay relay, Directory cache, {InstalledPlugins? installed, DateTime Function()? now, NetSigner? signer, void Function(int)? verified}) {
   final api = MarketApi(hubUrl: 'https://relay.test', signer: signer ?? devSigner, transport: relay.call, now: now);
-  return MarketState(api: () => api, cache: cache, installed: installed, now: now, verify: verify, appVersion: appVersion);
+  return MarketState(api: () => api, cache: cache, installed: installed, now: now, verified: verified, appVersion: appVersion);
 }
 
 /// The Marketplace's submissions, plugins, reports and review as a relay would keep them (SPEC C.4 to C.6), in memory:

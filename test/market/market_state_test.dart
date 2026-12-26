@@ -52,13 +52,7 @@ void main() {
     dir.deleteSync(recursive: true);
   });
 
-  /// The runtime's own check of each approval, counted.
-  Future<List<bool>> counted(List<ApprovalCheck> checks) {
-    verified += checks.length;
-    return MarketState.verifyApprovals(checks);
-  }
-
-  MarketState market({InstalledPlugins? on}) => marketOver(relay, Directory('${dir.path}/market'), installed: on ?? installed, verify: counted);
+  MarketState market({InstalledPlugins? on}) => marketOver(relay, Directory('${dir.path}/market'), installed: on ?? installed, verified: (count) => verified += count);
 
   test('a catalog of 9 MiB is too large, and the app keeps answering', () async {
     relay.catalogBytes = Uint8List(9 * 1024 * 1024)..fillRange(0, 9 * 1024 * 1024, 0x20);
