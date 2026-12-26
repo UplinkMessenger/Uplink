@@ -132,6 +132,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   factory FilesStore.forTest({
     required Uri? base,
     required NetSigner signer,
+    bool Function()? signerReady,
     required Directory data,
     Directory? cache,
     VoiceRoute? route,
@@ -146,7 +147,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   }) =>
       FilesStore._(
         base: () => base,
-        signer: () => signer,
+        signer: () => (signerReady?.call() ?? true) ? signer : null,
         me: () => signer.id,
         data: () => data,
         cache: () => cache ?? Directory('${data.path}/cache'),
@@ -204,8 +205,10 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   set circleKeys(CircleKeys? k) => _circleKeys = k;
   CircleKeys? _circleKeys;
 
-  AppCore? _alone;
-  AppCore get _fileSeat => circleKeys?.seat ?? (_alone ??= AppCore());
+  // Handles for spaces, transfers and downloads all belong to this one core.
+  // Tests can lend the store their own circles or let it own a private core.
+  AppCore? _seat, _alone;
+  AppCore get _fileSeat => _seat ??= _circleKeys?.seat ?? (_alone = AppCore());
 
   String? _meOf(VoiceChannel c) => Drive.signerOf(c)?.id ?? _me();
 
@@ -374,6 +377,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   Future<void> clear() async {
     final stopped = diskCache.stop();
     if (_started && identical(this, instance)) Voice.instance.removeListener(_voiceChanged);
+    Circles.instance.removeListener(_circlesStarted);
     final gone = _spaces.values.toList();
     for (final s in gone) {
       s._dispose();
@@ -381,6 +385,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
     _spaces.clear();
     final alone = _alone;
     _alone = null;
+    _seat = null;
     final uploads = _uploads;
     _uploads = null;
     final closing = <Future<void>>[];
@@ -505,8 +510,10 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   }
 
   /// Picks up what was going up when the app last closed.
-  Future<void> start() async {
+  Future<void> start({AppCore? seat}) async {
     if (_started) return;
+    _seat ??= seat;
+    if (seat != null && seat.circles == null) Circles.instance.addListener(_circlesStarted);
     _started = true;
     final leaving = _leaving;
     try {
@@ -523,13 +530,23 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
     // drive is not picked up.
     if (leaving != _leaving) await leaveDrives();
     if (transfers.isNotEmpty) {
-      notifyListeners();
       _pump();
+      notifyListeners();
     }
     // The relay coming (or a computer's own hub connecting): what waited for it goes on.
     if (!_started) return;
     if (identical(this, instance)) Voice.instance.addListener(_voiceChanged);
     await diskCache.start();
+  }
+
+  void _circlesStarted() {
+    if (!_started || _seat?.circles == null) return;
+    Circles.instance.removeListener(_circlesStarted);
+    for (final space in _spaces.values.where((s) => s._deferred && s.channel.circle != null).toList()) {
+      space._connect();
+      if (space._waiting) unawaited(space._catchUp(null));
+    }
+    _uploads?.back();
   }
 
   /// Voice changed (the relay came, a roster moved): open spaces listen and read again, and uploads that waited for
@@ -1385,6 +1402,7 @@ class FilesSpace {
   final _pending = <int, Completer<FilesError?>>{};
   String? _shownRoster;
   late Future<bool> _begun;
+  bool _deferred = false;
 
 
   String? _roster() => _store._rulesOf(channel).encoded;
@@ -1392,12 +1410,14 @@ class FilesSpace {
   void _begin(core.Core running) {
     _stopTasks();
     final signer = _store._signerOf(channel);
-    if (signer == null) {
+    final group = channel.blend ? null : channel.circle;
+    if (signer == null || (group != null && _seat?.circles == null)) {
+      _deferred = true;
       _begun = Future.value(false);
       return;
     }
-    final group = channel.blend ? null : channel.circle;
-    final circle = group == null ? null : Circles.instance.bySeed(group);
+    _deferred = false;
+    final circle = group == null ? null : _seat?.circles?.bySeed(group);
     final roomHash = circle == null ? null : NetCrypto.hex(NetCrypto.sha256(utf8.encode(circle.room)));
     _shownRoster = _roster();
     _begun = running.filesBegin(space: _handle, room: (
@@ -1420,12 +1440,18 @@ class FilesSpace {
       _handle = seat.takeFiles(this);
       seat.running.add(_part = core.CorePart(begin: _begin));
       _feed = seat.running.filesShown(_handle).listen(_take);
+    } else if (_deferred && !_gone) {
+      _begin(_seat!.running);
     }
   }
 
   Future<core.Core> _ready() async {
     if (_gone || _store._signerOf(channel) == null) throw FilesError(0, 'Not connected to the relay yet.');
     _connect();
+    if (_deferred) {
+      _waiting = true;
+      throw FilesError(0, 'Waiting for keys…');
+    }
     final running = _seat!.running;
     if (!await _begun || _gone) throw FilesError(0, 'Stopped.');
     final roster = _roster();
@@ -1688,14 +1714,6 @@ class Transfer {
   DownloadHost? _download;
 
   double get progress => size <= 0 ? (state == TransferState.done ? 1 : 0) : (done / size).clamp(0.0, 1.0);
-
-  /// Put aside to be tried again by itself; each try counted lengthens the next wait ([FilesStore._pump]).
-  void _wait(String why) {
-    state = TransferState.waiting;
-    status = null;
-    error = why;
-    tries++;
-  }
 
   /// Whether trying again could mend a failure: not for a file over the limit or a space without the room for it.
   bool retryable = true;

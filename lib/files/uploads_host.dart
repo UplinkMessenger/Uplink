@@ -57,10 +57,8 @@ class UploadQueue {
     for (final t in store.transfers) {
       if (!t.up || t._cancel || t.state == TransferState.done || t._handle != null) continue;
       final space = store.of(t.space);
-      if (store._signerOf(t.space) == null) {
-        t._wait('Waiting for the relay');
-        continue;
-      }
+      // Register even when the room cannot open yet. The first queue write
+      // must include every pending upload, and each one can be cancelled.
       space._connect();
       final handle = t._handle = seat.fileHandle();
       _items[handle] = t;
@@ -131,6 +129,8 @@ class UploadQueue {
   void look(int handle) {
     final t = _items[handle];
     if (t == null || t._cancel) return;
+    // A signer or the circles may have arrived since the previous attempt.
+    store.of(t.space)._connect();
     int? size, modified;
     if (t.source case final source?) {
       size = source.size;

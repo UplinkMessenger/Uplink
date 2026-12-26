@@ -29,6 +29,7 @@ import 'appearance/accent.dart';
 import 'app_lock/app_lock.dart';
 import 'ai/summaries.dart';
 import 'app/app_seen.dart';
+import 'app_core.dart';
 import 'app_state.dart';
 import 'inbox/curl_sync.dart';
 import 'chat/kept_lists.dart';
@@ -198,7 +199,7 @@ Future<void> startAppInbox(
   Duration launchSpacing = Duration.zero,
 }) {
   connectSoundboardFiles();
-  unawaited(FilesStore.instance.start());
+  unawaited(FilesStore.instance.start(seat: AppCore.of(app)));
   FilesShareIn.attach(navigator);
   SignInAsks.attach(navigator);
   SpaceGroups.instance.start(app);
