@@ -43,6 +43,7 @@ import 'package:uplink_crypto/packet.dart' show Envelope;
 import 'package:ghost_messaging/site.dart';
 import 'package:ghost_messaging/souls/souls_send.dart';
 import 'package:ghost_messaging/stardust/stardust_bridge_api.dart';
+import 'package:ghost_messaging/stardust/stardust_v2.dart';
 import 'package:image/image.dart' as img;
 import 'package:uplink_core/uplink_core.dart';
 
@@ -650,7 +651,7 @@ void main() {
 
     test('the box over HTTP: no Stardust for a fresh identity, no receipt for a sending that never was', () async {
       final keys = NetKeys.generate();
-      final souls = await timed('POST /stardust/souls', () => StardustBridgeApi(hubUrl: sharedHubFor(relay('syd').hub), signer: KeysSigner(keys)).souls());
+      final souls = await timed('POST /stardust/souls', () => StardustV2(api: StardustBridgeApi(hubUrl: sharedHubFor(relay('syd').hub), signer: KeysSigner(keys))).account());
       expect([souls['n'], souls['special']], [0, isEmpty], reason: '$souls');
       final receipt = await timed('POST /souls/receipt', () => SoulsApi(hubUrl: sharedHubFor(relay('fra').hub), signer: KeysSigner(keys)).receipt(SoulsCard.newId()));
       expect(receipt, isNull);

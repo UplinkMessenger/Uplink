@@ -67,12 +67,12 @@ import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/spotify.dart' show SpotifyMusic;
 import 'package:ghost_messaging/voice/voice.dart';
-import 'package:ghost_messaging/wallet/chains.dart';
-import 'package:ghost_messaging/wallet/own_wallet.dart';
 import 'package:ghost_messaging/wallet/wallet.dart';
 import 'package:ghost_messaging/web/app.dart' show WebApp;
 import 'package:glacier/glacier.dart';
 
+import '../../support/pass_chain.dart';
+import '../../support/still_clock.dart';
 import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 import '../../support/open_space_fakes.dart';
@@ -238,25 +238,6 @@ class _NoPort implements BuddiesPort {
   Stream<({String from, Envelope envelope})> get received => const Stream.empty();
   @override
   Stream<({String from, Envelope envelope})> get greetings => const Stream.empty();
-}
-
-/// A wallet that posts are signed for with. It sends nothing.
-class _Purse extends Wallet {
-  final account = OwnWallet.fromSeed(List.filled(64, 7));
-  @override
-  OwnWallet? get own => account;
-  @override
-  bool get usingOwn => false;
-  @override
-  void hold() {}
-  @override
-  void release() {}
-  @override
-  Future<bool> wake() async => false;
-  @override
-  void cancelConnecting() {}
-  @override
-  Future<BigInt?> balance(WalletChain chain, {WalletAsset? asset}) async => null;
 }
 
 Circle _circle(String digit, String name, List<(String, SpaceKind)> spaces) => Circle(
@@ -654,67 +635,63 @@ void main() {
     final unit = BigInt.from(10).pow(18);
     const now = 1800000000;
     final circles = Circles.instance;
-    final priorWallet = Wallet.instance, priorAccess = PaidAccess.instance, priorPosts = PaidPosts.instance;
-    late _Purse purse;
+    final priorWallet = Wallet.instance;
+    late PassChain chain;
+    late PassWallet purse;
     late Circle circle;
     late CirclePay terms;
     late AppState app;
     late ListPhone phone;
 
     /// Post [n]'s receipt, each a post's price over the one before it.
-    SpendReceipt receipt(int n) => SpendReceipt.sign(terms, member.id, 'post-$n', purse.account.address, 1, terms.postPrice * BigInt.from(n), purse.account.signDigest);
+    Map<String, Object> receipt(int n) => receiptOf(terms, member.id, purse.own!, terms.postPrice * BigInt.from(n));
 
     setUp(() async {
       phone = ListPhone(const [])..install();
-      purse = _Purse();
-      Wallet.instance = purse;
-      PaidAccess.instance = PaidAccess(clock: () => now * 1000, call: (_, _, _) async => throw StateError('the chain is not asked'));
-      PaidPosts.instance = PaidPosts();
-      final draft = CirclePay(
-        owner: purse.account.address,
-        tag: CirclePay.newTag(),
-        chain: OwnChain.chain.id,
-        contract: OwnChain.circlePass!,
-        price: unit * BigInt.two,
-        periodDays: 30,
-        postPrice: unit ~/ BigInt.from(4),
-      );
-      terms = draft.signedWith(NetCrypto.hex(NetCrypto.sign(owner, draft.signedText)));
-      final public = NetCrypto.hex(owner.public);
-      circle = Circle(seed: 'c4' * 32, owner: public, manifest: CircleManifest(owner: public, name: 'Studio', version: 1, spaces: [CircleSpace(seed: 'c5' * 32, name: 'Showcase', kind: SpaceKind.text, order: 0)], extra: {'pay': terms.toJson()}));
-      circle = circle.copyWith(manifest: await circle.manifest.signedBy(owner.id, owner.public, (b) async => NetCrypto.sign(owner, b)));
-      circles.all = [circle];
-      PaidAccess.instance.hold(
-        terms,
-        member.id,
-        until: now + 86400,
-        wallet: purse.account.address,
-        account: PassAccount(deposited: unit * BigInt.from(8), collected: BigInt.zero, leavingAt: 0, epoch: 1),
-        terms: PassTerms(payee: terms.owner, price: terms.price, periodDays: terms.periodDays, postPrice: terms.postPrice),
-      );
-      // What is paid is written to this app's choices from here on, as it is in the app ([Circles]' own reading of them).
       app = AppState();
-      Circles.forTest(app: app);
+      final seat = pumpedCore(DateTime.fromMillisecondsSinceEpoch(now * 1000));
+      chain = PassChain(now: () => now);
+      Wallet.instance = purse = PassWallet(seat, chain, 7);
+      await purse.load();
+      terms = CirclePay.make(owner: purse.own!.address, price: unit * BigInt.two, days: 30, postPrice: unit ~/ BigInt.from(4)).signedBy(owner);
+      final public = NetCrypto.hex(owner.public);
+      circle = Circle(seed: 'c4' * 32, owner: public, manifest: CircleManifest(owner: public, name: 'Studio', version: 1, spaces: [CircleSpace(seed: 'c5' * 32, name: 'Showcase', kind: SpaceKind.text, order: 0)], extra: {'pay': jsonDecode(terms.text)}));
+      circle = circle.copyWith(manifest: await circle.manifest.signedBy(owner.id, owner.public, (b) async => NetCrypto.sign(owner, b)));
+      chain
+        ..payer = PassChain.address(purse.own!.address)
+        ..balances[purse.own!.address.toLowerCase()] = unit
+        ..paid(terms, member.id, now + 86400)
+        ..putIn(terms, member.id, purse.own!.address, unit * BigInt.from(8))
+        ..asks(terms);
+      circles
+        ..seat = seat
+        ..all = [circle];
     });
     tearDown(() async {
       circles.signerOverride = null;
       await circles.clear();
-      PaidAccess.instance.dispose();
-      PaidAccess.instance = priorAccess;
-      PaidPosts.instance = priorPosts;
       Wallet.instance = priorWallet;
-      purse.account.forget();
+      await purse.shut();
       purse.dispose();
     });
 
     testWidgets('ten posts that cost, a moment apart: who is told, and what is kept', (tester) async {
+      Circles of(AppState app) => Circles.forTest(signer: KeysSigner(owner), app: app, seat: pumpedCore()..chainPost = chain.post)
+        ..all = [circle]
+        ..running;
+      final kept = of(app);
       var told = 0;
       app.addListener(() => told++);
-      for (final (whose, me) in [('someone\'s', null), ('one\'s own', member.id)]) {
+      for (final (whose, first) in [('someone\'s', 1), ('one\'s own', 11)]) {
+        if (first == 11) {
+          kept
+            ..signerOverride = KeysSigner(member)
+            ..running;
+        }
+        await tester.pump(const Duration(seconds: 1));
         told = 0;
-        for (var i = 1; i <= 10; i++) {
-          final n = me == null ? i : 10 + i;
-          expect(await PaidPosts.instance.pays(terms, member.id, 'post-$n', receipt(n), me: me), isTrue);
+        for (var n = first; n < first + 10; n++) {
+          expect(await kept.paid.pays(circle.seed, member.id, 'post-$n', receipt(n)), isTrue);
           await tester.pump(const Duration(milliseconds: 1100));
         }
         _perf('faces3', 'times the whole app was told to draw itself for 10 posts that cost, $whose', told, 'notices', most: 0);
@@ -727,12 +704,12 @@ void main() {
       // The app opened again knows what is to collect, what was spent, and that none of it pays for another post.
       final again = AppState();
       await again.load();
-      final posts = PaidPosts.instance = PaidPosts();
-      Circles.forTest(app: again);
-      expect(posts.toCollect(terms).single.r.total, terms.postPrice * BigInt.from(20));
-      expect(posts.left(terms, member.id, purse.account.address), unit * BigInt.from(3));
-      expect(await posts.pays(terms, member.id, 'another', SpendReceipt.sign(terms, member.id, 'another', purse.account.address, 1, terms.postPrice, purse.account.signDigest)), isFalse);
-      expect(await posts.pays(terms, member.id, 'post-7', receipt(7)), isTrue, reason: 'heard again, and paid for');
+      final paid = (of(again)).paid, address = purse.own!.address;
+      await paid.refresh(terms, member.id, address);
+      expect(paid.toCollect(terms).single.total, '${terms.postPrice * BigInt.from(20)}');
+      expect(paid.account(terms, member.id, address)!.left, '${unit * BigInt.from(3)}');
+      expect(await paid.pays(circle.seed, member.id, 'another', receipt(1)), isFalse);
+      expect(await paid.pays(circle.seed, member.id, 'post-7', receipt(7)), isTrue, reason: 'heard again, and paid for');
       await tester.pump(const Duration(seconds: 2));
     });
 
@@ -755,17 +732,17 @@ void main() {
       expect(find.text('Nothing to collect yet.'), findsOneWidget);
       var right = 0;
       for (final (n, total) in [(1, '0.25'), (2, '0.5')]) {
-        expect(await PaidPosts.instance.pays(terms, member.id, 'post-$n', receipt(n)), isTrue);
+        expect(await circles.paid.pays(circle.seed, member.id, 'post-$n', receipt(n)), isTrue);
         await tester.pump();
         await tester.pump();
         right += find.text('Up to $total Stardust in all').evaluate().length;
       }
       // Collected, and the last one heard again.
-      PaidPosts.instance.collected(terms, member.id, purse.account.address);
+      await circles.paid.collect(circle.seed, circles.paid.toCollect(terms).single, (_) async => true);
       await tester.pump();
       await tester.pump();
       expect(find.text('Nothing to collect yet.'), findsOneWidget);
-      expect(await PaidPosts.instance.pays(terms, member.id, 'post-2', receipt(2)), isTrue);
+      expect(await circles.paid.pays(circle.seed, member.id, 'post-2', receipt(2)), isTrue);
       await tester.pump();
       await tester.pump();
       expect(find.text('Up to 0.5 Stardust in all'), findsOneWidget);
@@ -807,18 +784,24 @@ void main() {
       expect(await _offered(tester, mouse, message, start: 'hover-'), containsAll(['reply', 'thread']));
       expect(await _offered(tester, mouse, reply, start: 'hover-'), contains('edit'));
 
+      // The room was opened outside the test's own time, and hears what its core says there.
+      Future<void> heard() async {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await tester.pump();
+        await tester.pump();
+      }
+
       // The whole balance, on a post in another space or from another of this person's devices.
-      expect(await PaidPosts.instance.pays(terms, member.id, 'post-32', receipt(32), me: member.id), isTrue);
-      await tester.pump();
-      await tester.pump();
+      expect(await circles.paid.pays(circle.seed, member.id, 'post-32', receipt(32)), isTrue);
+      await heard();
       expect(room.mayWrite, isFalse);
       expect(await _offered(tester, mouse, message, start: 'hover-'), isNot(anyOf(contains('reply'), contains('thread'))));
       expect(await _offered(tester, mouse, reply, start: 'hover-'), isNot(contains('edit')));
 
       // Filled up.
-      PaidAccess.instance.hold(terms, member.id, wallet: purse.account.address, account: PassAccount(deposited: unit * BigInt.from(9), collected: BigInt.zero, leavingAt: 0, epoch: 1));
-      await tester.pump();
-      await tester.pump();
+      chain.putIn(terms, member.id, purse.own!.address, unit * BigInt.from(9));
+      await circles.paid.refresh(terms, member.id, purse.own!.address);
+      await heard();
       expect(await _offered(tester, mouse, message, start: 'hover-'), containsAll(['reply', 'thread']));
       expect(await _offered(tester, mouse, reply, start: 'hover-'), contains('edit'));
       expect(tester.takeException(), isNull);

@@ -97,15 +97,14 @@ class _MemberPass {
   _MemberPass(this.circle, this.circles, this.me, {VoiceChannel? channel}) {
     final p = pay;
     if (p == null || exempt) return;
-    final access = PaidAccess.instance;
+    final paid = circles.paid;
     if (p.sellsAccess) {
       final other = circles.sameAs(me);
       final ids = [me, if (other != me) other];
       var missing = false;
       for (final id in ids) {
-        final allowed = access.reads(p, id);
-        final end = access.heldUntil(p, id);
-        if (allowed == null || end == null) {
+        final end = paid.until(p, id);
+        if (end == null) {
           missing = true;
         } else if (end == -1 || end > (until ?? 0)) {
           until = end;
@@ -118,17 +117,16 @@ class _MemberPass {
       billed = true;
       final own = Wallet.instance.own;
       if (own == null || !paidCirclesHere) return;
-      final a = access.heldAccount(p, me, own.address);
+      final a = paid.account(p, me, own.address);
       if (a == null) return;
       leaving = a.leavingAt != 0;
-      refund = takeBackOf(a, now);
-      final posts = PaidPosts.instance;
-      left = posts.left(p, me, own.address);
+      refund = paid.takeBack(a);
+      left = BigInt.parse(a.left);
       if (channel != null) {
-        final confirmed = access.heldTerms(p);
+        final confirmed = paid.termsOf(p, me, own.address);
         checkingPrice = confirmed == null;
-        priceChanged = confirmed != null && confirmed.postPrice != p.postPrice;
-        canPost = posts.mayPost(p, me, own.address);
+        priceChanged = confirmed != null && confirmed.postPrice != '${p.postPrice}';
+        canPost = paid.mayPost(p, me, own.address);
       }
     }
   }
@@ -138,10 +136,10 @@ class _MemberPass {
   final String me;
   late final pay = circle.manifest.pay;
   late final exempt = circles.paidExempt(circle.manifest, me);
-  final now = PaidAccess.instance.clock() ~/ 1000;
+  late final now = circles.paid.now;
   int? until;
   BigInt? left;
-  TakeBack? refund;
+  core.PassBack? refund;
   bool checkingPrice = false, priceChanged = false;
   bool checking = false, billed = false, leaving = false, canPost = false;
 
@@ -208,7 +206,7 @@ class _WatchAccessState extends State<_WatchAccess> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([widget.circles, Wallet.instance, PaidAccess.instance, PaidPosts.instance.balanceChanges]),
+    listenable: Listenable.merge([widget.circles, Wallet.instance, widget.circles.paid.balances]),
     builder: (context, _) => widget.builder(context),
   );
 }
@@ -510,13 +508,10 @@ class MemberPassPage extends StatelessWidget {
           final own = Wallet.instance.own;
           final verify =
               p != null && !status.exempt && paidCirclesHere && own != null && (p.billsPosts || (status.until != -1 && (!status.active || !p.forever)));
-          final confirmed = verify ? PaidAccess.instance.heldTerms(p) : null;
+          final confirmed = verify ? cs.paid.termsOf(p, me, own.address) : null;
           final changed =
               confirmed != null &&
-              (confirmed.payee.toLowerCase() != p!.owner.toLowerCase() ||
-                  confirmed.price != p.price ||
-                  confirmed.postPrice != p.postPrice ||
-                  confirmed.periodDays != p.periodDays);
+              (!sameAddress(confirmed.payee, p!.owner) || confirmed.price != '${p.price}' || confirmed.postPrice != '${p.postPrice}' || confirmed.days != p.periodDays);
           final canPay = !verify || (confirmed != null && !changed);
           return _AccessList(
             children: [
@@ -549,7 +544,7 @@ class MemberPassPage extends StatelessWidget {
                 if (verify && Wallet.instance.usingOwn) _PassBalance(key: ValueKey((own.address, status.until, status.left))),
                 if (!canPay) SettingsCallout(child: Text(changed ? 'The price has changed. Refresh access before paying.'.t : 'Checking price…'.t)),
                 if (!canPay || status.checking || (status.billed && status.left == null && own != null && paidCirclesHere))
-                  _RefreshPass(pass: status, verify: verify),
+                  _RefreshPass(pass: status),
                 if (canPay && (own != null || !paidCirclesHere) && p.sellsAccess && !status.checking && status.until != -1 && (!status.active || !p.forever))
                   PaidCircleCard(key: ValueKey(('read', p, me)), circle: c, reading: false, renew: status.active),
                 if (canPay && status.reads && status.billed && (status.left != null || !paidCirclesHere))
@@ -621,8 +616,7 @@ class _PassBalanceState extends State<_PassBalance> {
 }
 
 class _RefreshPass extends StatefulWidget {
-  const _RefreshPass({required this.pass, required this.verify});
-  final bool verify;
+  const _RefreshPass({required this.pass});
   final _MemberPass pass;
   @override
   State<_RefreshPass> createState() => _RefreshPassState();
@@ -632,19 +626,14 @@ class _RefreshPassState extends State<_RefreshPass> {
   bool busy = false, failed = false;
 
   Future<void> _refresh() async {
-    final s = widget.pass, a = PaidAccess.instance, own = Wallet.instance.own;
+    final s = widget.pass, paid = s.circles.paid, own = Wallet.instance.own, alias = s.circles.sameAs(s.me);
     setState(() {
       busy = true;
       failed = false;
     });
     try {
-      if (widget.verify) await a.terms(s.pay!, fresh: true);
-      if (s.checking) {
-        await a.until(s.pay!, s.me, fresh: true);
-        final alias = s.circles.sameAs(s.me);
-        if (alias != s.me) await a.until(s.pay!, alias, fresh: true);
-      }
-      if (s.billed && own != null) await a.account(s.pay!, s.me, own.address, fresh: true);
+      await paid.refresh(s.pay!, s.me, own?.address);
+      if (s.checking && alias != s.me) await paid.refresh(s.pay!, alias, null);
     } catch (_) {
       failed = true;
     } finally {

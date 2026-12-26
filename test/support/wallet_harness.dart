@@ -1,14 +1,22 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show SocketException;
 
+import 'package:uplink_crypto/account_crypto.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_link.dart';
 import 'package:ghost_messaging/wallet/chains.dart';
-import 'package:ghost_messaging/wallet/rpc.dart';
+import 'package:ghost_messaging/wallet/own_wallet.dart';
+import 'package:ghost_messaging/wallet/pay_card.dart';
+import 'package:ghost_messaging/wallet/payments.dart';
 import 'package:ghost_messaging/wallet/wallet.dart';
-import 'package:ghost_messaging/wallet/wc/curve25519.dart';
-import 'package:ghost_messaging/wallet/wc/wc_crypto.dart';
-import 'package:ghost_messaging/wallet/wc/wc_relay.dart';
+import 'package:ghost_relay/eip712.dart' show Eip712;
+import 'package:ghost_relay/keccak.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
+
+import 'wallet_crypto.dart';
+
+export 'wallet_crypto.dart' show addressWord, erc20TransferTopic, hexQuantity;
 
 /// Stand-ins for what the Wallet plugin talks to (lib/wallet): WalletConnect's relay, a wallet on the other side of
 /// it, a chain's server, and the device's vault. Each keeps to what the real one does as its specification says
@@ -17,7 +25,7 @@ import 'package:ghost_messaging/wallet/wc/wc_relay.dart';
 /// A project id of the right shape, for a relay that asks for one.
 const testProjectId = '0123456789abcdef0123456789abcdef';
 
-const testConfig = WcRelayConfig(projectId: testProjectId, userAgent: 'wc-2/uplink-dart-test/test/test', app: {'origin': 'test'});
+const testConfig = WcRelayConfig(projectId: testProjectId, userAgent: 'wc-2/uplink-dart-test/test/test', appKind: 'origin', app: 'test');
 
 /// Two addresses with their checksums in their capitals (EIP-55's own examples).
 const mayaAddress = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
@@ -250,7 +258,7 @@ class FakeWallet {
 
   void _heard(String topic, String message, int tag) {
     if (topic == _pairTopic) {
-      final j = jsonDecode(WcCrypto.open(message, symKey: _pairKey)) as Map;
+      final j = jsonDecode(WcCrypto.open(message, _pairKey!)) as Map;
       if (j['method'] != 'wc_sessionPropose') return;
       proposal = j;
       if (!approve) return _say(topic, _pairKey!, {'id': j['id'], 'jsonrpc': '2.0', 'error': {'code': 5000, 'message': 'User rejected.'}}, 1120);
@@ -280,7 +288,7 @@ class FakeWallet {
       return;
     }
     if (topic != sessionTopic) return;
-    final j = jsonDecode(WcCrypto.open(message, symKey: sessionKey)) as Map;
+    final j = jsonDecode(WcCrypto.open(message, sessionKey!)) as Map;
     final id = j['id'] as int;
     switch (j['method']) {
       case null:
@@ -332,9 +340,6 @@ class MemoryVault implements WalletVault {
 
 /// A chain's server, in memory: the transfers it has, each with what became of it, and how far the chain has got.
 class FakeChain {
-  FakeChain(this.chain);
-  final WalletChain chain;
-
   /// The newest block's number.
   int head = 1000;
 
@@ -350,6 +355,12 @@ class FakeChain {
   final Map<String, BigInt> balances = {};
   final Set<String> contracts = {};
   final List<String> asked = [];
+
+  /// What was sent to it: each transaction's bytes, by its hash.
+  final raw = <String, String>{};
+
+  /// It says of every call that the contract would refuse it.
+  bool refusesCalls = false;
 
   /// What a call tracer says of each transfer, by its hash: its tree of calls. A hash with none here, the server has
   /// no tracer for.
@@ -393,8 +404,16 @@ class FakeChain {
     ];
   }
 
-  Future<({int status, String body})> post(Uri url, String body) async {
-    if (down) throw StateError('unreachable');
+  /// Has the transfers that these cards in a chat say were made.
+  void settle(Iterable<String> cards) {
+    for (final WalletPayment(:asset, :to, :value, :tx) in cards.map(WalletCard.of).whereType<WalletPayment>()) {
+      asset.native ? put(tx, to: to, value: value, block: head - 10) : putToken(tx, contract: asset.contract!, to: to, value: value, block: head - 10);
+    }
+  }
+
+  /// Asks it, as through a relay.
+  Future<core.WebSaid> post(Uri url, String body) async {
+    if (down) throw const SocketException('unreachable');
     final j = jsonDecode(body) as Map;
     final method = j['method'] as String, params = j['params'] as List;
     asked.add(method);
@@ -413,20 +432,58 @@ class FakeChain {
       case 'eth_call':
         final call = params[0] as Map;
         final data = call['data'] as String;
-        if (!data.startsWith('0x70a08231')) return (status: 200, body: jsonEncode({'jsonrpc': '2.0', 'id': j['id'], 'error': {'code': 3, 'message': 'execution reverted'}}));
+        if (!data.startsWith('0x70a08231')) return chainSaid({'jsonrpc': '2.0', 'id': j['id'], 'error': {'code': 3, 'message': 'execution reverted'}});
         final owner = '0x${data.substring(data.length - 40)}';
         result = hexQuantity(tokens[(call['to'] as String).toLowerCase()]?[owner.toLowerCase()] ?? BigInt.zero);
       case 'eth_getCode':
         result = contracts.contains((params[0] as String).toLowerCase()) ? '0x6080' : '0x';
+      case 'eth_getTransactionCount':
+        result = '0x${raw.length.toRadixString(16)}';
+      case 'eth_getBlockByNumber':
+        result = {'baseFeePerGas': hexQuantity(BigInt.from(50000000000))};
+      case 'eth_maxPriorityFeePerGas':
+        result = hexQuantity(BigInt.from(2000000000));
+      case 'eth_estimateGas' when !refusesCalls:
+        result = hexQuantity(BigInt.from(50000));
+      case 'eth_estimateGas':
+        return chainSaid({'jsonrpc': '2.0', 'id': j['id'], 'error': {'code': 3, 'message': 'execution reverted: used'}});
+      case 'eth_sendRawTransaction':
+        final it = params[0] as String;
+        result = Eip712.hex0x(keccak256(Eip712.unhex(it)));
+        raw[result as String] = it;
       case 'debug_traceTransaction' when traces.containsKey(params[0]):
         result = traces[params[0]];
       default:
-        return (status: 200, body: jsonEncode({'jsonrpc': '2.0', 'id': j['id'], 'error': {'code': -32601, 'message': 'no such method'}}));
+        return chainSaid({'jsonrpc': '2.0', 'id': j['id'], 'error': {'code': -32601, 'message': 'no such method'}});
     }
-    return (status: 200, body: jsonEncode({'jsonrpc': '2.0', 'id': j['id'], 'result': result}));
+    return chainSaid({'jsonrpc': '2.0', 'id': j['id'], 'result': result});
   }
+}
 
-  ChainRpc get rpc => ChainRpc(chain, post: post);
+/// What a chain's server answers, handed on by a relay.
+core.WebSaid chainSaid(Object? it, {int status = 200}) => (status: status, body: utf8.encode(it is String ? it : jsonEncode(it)), passed: 'chain');
+
+/// A payment's card, as the one who sent the coins writes it.
+WalletPayment paymentCard({WalletAsset? asset, required BigInt value, String to = mayaAddress, required String tx, String note = '', String? request}) =>
+    WalletCard.of(core.writeCard((kind: core.CardKind.payment, address: to, chains: const [], coin: (asset ?? WalletAsset.mon).id, amount: '$value', note: note, hash: tx, request: request ?? '', claim: ''))!)! as WalletPayment;
+
+/// A built-in wallet of its own for each [number], and what one signs of words.
+OwnWallet ownWallet(int number) => OwnWallet.fromWords(AccountCrypto.wordsOf(List.filled(16, number)))!;
+String signedText(OwnWallet own, String text) => '0x${NetCrypto.hex(own.sign(AccountCrypto.personalHash(utf8.encode(text))))}';
+
+/// Lets everything that is under way run to where it waits.
+Future<void> settleWallet() async {
+  for (var i = 0; i < 40; i++) {
+    await Future<void>.delayed(Duration.zero);
+  }
+}
+
+/// How [card] stands on a screen, once the chain has been asked about it.
+Future<PaymentState> standsOf(Wallet wallet, WalletPayment card) async {
+  wallet.payments.show(card, true);
+  await settleWallet();
+  wallet.payments.show(card, false);
+  return wallet.payments.stateOf(card);
 }
 
 /// A hash for a test's transfer: "0x" and the digit [n] 64 times.

@@ -10,9 +10,6 @@ import 'package:ghost_messaging/files/drive.dart';
 import 'package:ghost_messaging/invites/invite_seal.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/net/switchboard.dart';
-import 'package:ghost_messaging/wallet/chains.dart';
-import 'package:ghost_messaging/wallet/eth_tx.dart';
-import 'package:ghost_messaging/wallet/wc/wc_crypto.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_crypto/account_crypto.dart';
 import 'package:uplink_crypto/crypto.dart';
@@ -53,7 +50,6 @@ Future<Map<String, Object?>> _same() async {
   final desk = NetKeys.fromScalar(_key('desk')), phone = NetKeys.fromScalar(_key('phone'));
   final link = DeskCrypto.pairKey(desk, phone.public, _key('secret').sublist(0, 16))!;
   final session = DeskCrypto.sessionKeys(link, _key('n1').sublist(0, 16), _key('n2').sublist(0, 16), desk, phone.public)!;
-  final tx = Eip1559Tx(chainId: 10143, nonce: BigInt.from(7), maxPriorityFeePerGas: BigInt.from(2000000000), maxFeePerGas: BigInt.from(52000000000), gasLimit: BigInt.from(21000), to: address, value: BigInt.parse('1234500000000000000'), data: utf8.encode('hi'));
   final api = ApiSeal(_key('api'));
   final channel = DeskChannel(sendKey: session.desk, receiveKey: session.phone);
   String hex(List<int> b) => NetCrypto.hex(b);
@@ -90,10 +86,6 @@ Future<Map<String, Object?>> _same() async {
     'desk frames': [hex(channel.seal(_clear)), hex(channel.seal(''))],
     'api': [api.channel, api.token, hex(api.key)],
     'ml-kem': [hex(NetCrypto.sha256(core.kemPublic(_kem)))],
-    'keccak': hex(keccak256(_utf8(_clear))),
-    'transaction': hexOf(tx.signedWith(eth)),
-    'wallet key': hex(WcCrypto.deriveSymKey(_key('x1'), _key('x2'))),
-    'wallet envelope': WcCrypto.seal(_key('topic'), _clear, nonce: _key('nonce').sublist(0, 12)),
     'files': [hex(FileSeal.filesKey(_seed)), FileSeal.filesRoom(_seed), FileSeal.filesToken(_seed)],
     'file chunk': hex(sealChunk(_key('file'), _key('prefix').sublist(0, 8), _device, 3, true, _utf8(_clear))),
   };
@@ -211,5 +203,4 @@ Future<void> checkForms(Map<String, Object?> made) async {
   expect(NetCrypto.verify(_me.public, _utf8(_clear), NetCrypto.unhex(then['signature'] as String)), isTrue);
   expect(NetCrypto.verify(_them.public, _utf8(_clear), NetCrypto.unhex(then['signature'] as String)), isFalse);
   expect(AccountCrypto.signer(_utf8(_clear), NetCrypto.unhex(then['chain signature'] as String)), then['address']);
-  expect(WcCrypto.open(then['wallet envelope'] as String, symKey: _key('topic')), _clear);
 }

@@ -1,44 +1,32 @@
-/// The wallet the Wallet plugin connects to, on Monad
-/// alone (2026-12-10: "just support Monad, USDC monad and Stardust").
+/// The wallet of this device, as the core has it (native/core/src/money/wallet.rs), and what that needs of the app: the
+/// vault, the account's own key, the line to WalletConnect's relay, and the words for what went wrong.
 ///
-/// **Two kinds of wallet.** One the person already has (MetaMask, Rainbow, Trust and the rest), connected over
-/// WalletConnect (lib/wallet/wc/): a transfer is asked of it, it shows it and signs it once the person approves it
-/// there, and Uplink holds none of its keys. And the built-in wallet, made from the account's recovery words, on Monad
-/// alone (lib/wallet/own_wallet.dart): its key is made on the device from the words it keeps and never leaves it,
-/// and a transfer goes only once the person approves the app's own sheet. The built-in wallet is used where the
-/// account has one and no wallet is connected; a connected wallet takes over, and the person can switch back
-/// ([useOwn]). Callers (the VPN, a chat's payments) ask this class either way: [addressOn], [signMessage], [balance],
-/// [send].
-///
-/// **What is kept, and where.** One connection a device: the session's topic and key, the wallet's name and the
-/// accounts it shared, kept where the install keeps its keys ([WalletVault]: Android's vault, the Keychain), never in
-/// the preferences and never synced to the account's other devices, each of which connects a wallet of its own. With
-/// it, the key this install signs in to WalletConnect's relay with, and the transfers asked for that have not been
-/// answered ([PendingSend]), so an approval given while the app was away still puts its card in the chat.
-///
-/// **Who is talked to.** WalletConnect's relay, while a wallet is being connected or asked ([WcRelay]); and the chains'
-/// public servers, to read them (lib/wallet/rpc.dart). Neither is reached until the plugin is added and used.
+/// There are two kinds. One the person has already (MetaMask, Rainbow and the rest) is connected over WalletConnect: it is
+/// asked for each transfer, shows it and signs it, and Uplink holds none of its keys. The built-in one is made from the
+/// account's recovery words (own_wallet.dart), and pays once the person agreed to what the core read out of the very bytes
+/// that are signed. A connected wallet is the one in use, unless the person chose the built-in one ([Wallet.useOwn]).
 library;
 
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
+import 'package:uplink_core/uplink_core.dart' show MoneyNo;
 
+import '../account/account.dart';
+import '../app_core.dart';
+import '../app_state.dart';
 import '../friends/friends.dart';
 import '../net/hub_link.dart';
+import '../net/net.dart' show Net;
 import '../platform_info.dart';
 import '../sms.dart';
-import '../account/account.dart';
 import 'chains.dart';
+import 'money_host.dart';
 import 'own_wallet.dart';
 import 'pay_card.dart';
+import 'payments.dart';
 import 'rpc.dart';
-import 'wc/wc_client.dart';
-import 'wc/wc_crypto.dart';
-import 'wc/wc_relay.dart';
-import '../site.dart';
 
 /// Where the connection is kept on this device, as one line of JSON.
 abstract interface class WalletVault {
@@ -48,22 +36,36 @@ abstract interface class WalletVault {
 
 class _DeviceVault implements WalletVault {
   const _DeviceVault();
-  static const name = 'wallet';
   @override
-  Future<String?> read() => Sms.instance.secretRead(name);
+  Future<String?> read() => Sms.instance.secretRead(Wallet.keptAs);
   @override
-  Future<void> write(String value) => Sms.instance.secretKeep(name, value);
+  Future<void> write(String value) => Sms.instance.secretKeep(Wallet.keptAs, value);
+}
+
+/// What WalletConnect knows this app by.
+class WcRelayConfig {
+  const WcRelayConfig({required this.projectId, this.userAgent = '', this.appKind = '', this.app = ''});
+
+  /// The app's project at Reown (dashboard.reown.com): 32 hex digits, and public. Empty where the build was given none.
+  final String projectId;
+
+  /// Protocol, client, system and kind of device, for the relay's own counting.
+  final String userAgent;
+
+  /// The app's own name for the project's allowlist, and what kind of name it is.
+  final String appKind, app;
+
+  bool get ready => RegExp(r'^[0-9a-f]{32}$').hasMatch(projectId);
 }
 
 /// Why something the wallet was asked for didn't happen, in words for the person. [unsure]: it is not known whether
-/// coins went (the wallet was asked and no answer was heard), so nothing must be sent again without looking first.
+/// coins went, so nothing must be sent again without looking first.
 class WalletError implements Exception {
   const WalletError(this.message, {this.unsure = false, this.reconnect = false});
   final String message;
   final bool unsure;
 
-  /// The connection can't do what was asked (a session from before signing was asked for, or a wallet that refused
-  /// the method): connecting the wallet again is the way on.
+  /// The wallet must be connected again to do this.
   final bool reconnect;
   @override
   String toString() => message;
@@ -77,45 +79,6 @@ class WalletSignature {
   final WalletChain chain;
   final String address;
   final String signature;
-}
-
-/// A transfer the wallet was asked for and has not answered: enough to write its card when the answer comes.
-class PendingSend {
-  PendingSend({required this.id, required this.chain, required this.to, required this.value, required this.address, required this.at, this.note = '', WalletAsset? asset, this.request}) : asset = asset ?? WalletAsset.nativeOf(chain);
-
-  /// The friend's request it pays, where it pays one.
-  final String? request;
-
-  /// The request's number.
-  final int id;
-  final WalletChain chain;
-
-  /// What was asked for: the chain's own coin, or USDC on it.
-  final WalletAsset asset;
-  final String to;
-  final BigInt value;
-
-  /// The conversation the card goes into: the friend's address in the app ("@maya"); '' for none (Withdraw's).
-  final String address;
-  final String note;
-
-  /// When it was asked, ms since 1970.
-  final int at;
-
-  Map<String, Object?> toJson() => {'i': id, 'c': chain.id, if (!asset.native) 'k': asset.id, 'r': ?request, 'to': to, 'v': '$value', 'a': address, 'n': note, 'at': at};
-
-  static PendingSend? fromJson(Object? j) {
-    if (j is! Map) return null;
-    final i = j['i'], c = j['c'], to = j['to'], v = j['v'], a = j['a'], n = j['n'], at = j['at'];
-    if (i is! int || c is! int || to is! String || v is! String || a is! String || at is! int) return null;
-    final chain = WalletChain.of(c), address = chain?.tidyAddress(to), value = BigInt.tryParse(v);
-    if (chain == null || address == null || value == null || value <= BigInt.zero) return null;
-    final k = j['k'];
-    final asset = k is String ? WalletAsset.ofId(k) : WalletAsset.nativeOf(chain);
-    if (asset == null || asset.chain != chain) return null;
-    final r = j['r'];
-    return PendingSend(id: i, chain: chain, to: address, value: value, address: a, at: at, note: n is String ? n : '', asset: asset, request: r is String && WalletRequest.goodId(r) ? r : null);
-  }
 }
 
 /// A wallet app that opens a pairing from a link of its own: where a phone has it, the pairing opens in it at a press.
@@ -137,127 +100,136 @@ class WalletApp {
 }
 
 class Wallet extends ChangeNotifier {
-  Wallet({WcRelayConfig? config, WalletVault? vault, HubDial? dial, DateTime Function()? now, Future<bool> Function(String url)? open, ChainRpc Function(WalletChain chain)? rpc, Future<bool> Function(String address, String words)? write, bool? phone, Future<List<String>?> Function()? words})
-      : config = config ?? defaultConfig(),
-        _words = words,
-        _vault = vault ?? const _DeviceVault(),
-        _dial = dial,
-        _now = now ?? DateTime.now,
-        _open = open ?? ((url) => Sms.instance.openLink(url)),
-        _rpc = rpc ?? ChainRpc.of,
-        _write = write ?? ((address, words) => Friends.instance.sendText(address, words)),
-        _phone = phone ?? (!PlatformInfo.isWeb && (PlatformInfo.isAndroid || PlatformInfo.isIOS));
+  /// A test gives it what it stands on, and may give it a core of its own.
+  Wallet({AppCore? seat, WcRelayConfig? config, WalletVault? vault, HubDial? dial, Future<bool> Function(String url)? open, RpcPost? post, Future<bool> Function(String address, String words)? write, bool? phone, Future<List<String>?> Function()? words, AppState? app})
+    : config = config ?? defaultConfig(),
+      _words = words,
+      _vault = vault ?? const _DeviceVault(),
+      _dial = dial ?? dialHub,
+      _open = open ?? ((url) => Sms.instance.openLink(url)),
+      _post = post,
+      write = write ?? ((address, words) => Friends.instance.sendText(address, words)),
+      onPhone = phone ?? (!PlatformInfo.isWeb && (PlatformInfo.isAndroid || PlatformInfo.isIOS)),
+      _appGiven = app {
+    if (seat != null) _sit(seat);
+  }
 
   static Wallet instance = Wallet();
 
-  /// The app's project at Reown (dashboard.reown.com), given to a build as it is made
-  /// (`--dart-define=WALLETCONNECT_PROJECT_ID=…`, tool/build/telegram-defines.mjs). A build without one connects no wallet,
-  /// and says so.
-  static const projectId = String.fromEnvironment('WALLETCONNECT_PROJECT_ID');
+  /// What the vault has it under.
+  static const keptAs = 'wallet';
 
-  /// The app's own ids, for the allowlist a project at Reown may have.
-  static const _appId = 'com.infamousvague.ghostmessaging';
+  /// Given to a build as it is made (`--dart-define=WALLETCONNECT_PROJECT_ID=…`, tool/build/telegram-defines.mjs).
+  static const projectId = String.fromEnvironment('WALLETCONNECT_PROJECT_ID');
 
   static WcRelayConfig defaultConfig() {
     if (PlatformInfo.isWeb) return const WcRelayConfig(projectId: '');
     final os = PlatformInfo.operatingSystem;
-    return WcRelayConfig(
-      projectId: projectId,
-      userAgent: 'wc-2/uplink-dart-1.0.0/$os/$os',
-      // The relay checks an Android package or an iPhone bundle against the project's allowlist, and refuses any
-      // `origin` a project hasn't listed (403, "origin not allowed": tried 2026-11-28), so a computer says none.
-      app: PlatformInfo.isAndroid ? const {'packageName': _appId} : (PlatformInfo.isIOS ? const {'bundleId': _appId} : const {}),
-    );
+    // The relay holds an Android package or an iPhone bundle to the project's allowlist. It refuses any `origin` that
+    // isn't listed, so a computer names nothing.
+    final kind = PlatformInfo.isAndroid ? 'packageName' : (PlatformInfo.isIOS ? 'bundleId' : '');
+    return WcRelayConfig(projectId: projectId, userAgent: 'wc-2/uplink-dart-1.0.0/$os/$os', appKind: kind, app: kind.isEmpty ? '' : 'com.infamousvague.ghostmessaging');
   }
-
-  /// What a wallet is shown of this app as it is asked to connect.
-  static const metadata = <String, Object?>{
-    'name': 'Uplink',
-    'description': 'Private messages and calls. Sends coins to a friend from your own wallet.',
-    'url': siteUrl,
-    'icons': ['$siteUrl/icon.png'],
-  };
 
   final WcRelayConfig config;
   final WalletVault _vault;
-  final HubDial? _dial;
-  final DateTime Function() _now;
+  final HubDial _dial;
   final Future<bool> Function(String url) _open;
-  final ChainRpc Function(WalletChain chain) _rpc;
-  final Future<bool> Function(String address, String words) _write;
-  final bool _phone;
+  final RpcPost? _post;
+  final AppState? _appGiven;
+  AppState? get _app => _appGiven ?? Net.instance.app;
+
+  /// Puts words into the conversation with [address]: true where they went.
+  final Future<bool> Function(String address, String words) write;
+
+  /// Whether a wallet is another app on this device, opened by a link; a computer shows a code.
+  final bool onPhone;
 
   /// Where the built-in wallet's words come from: a test's, or the account's ([Account.walletWords]).
   final Future<List<String>?> Function()? _words;
 
-  WcRelay? _relay;
-  WcClient? _client;
-  Future<void>? _loading;
-  bool _loaded = false;
-  WcConnecting? _connecting;
-  String? _problem;
-  final Map<int, PendingSend> _pending = {};
-  int? _asked;
-  int _holders = 0;
-  Timer? _again;
-  Timer? _rest;
-  int _tries = 0;
+  // The core.
 
-  /// Whether this build can connect a wallet at all: it was given a project id, and is not a page in a browser.
-  bool get setUp => config.ready && !PlatformInfo.isWeb;
+  core.CorePart? _part;
+  String? _kept;
+  Future<void>? _beginning, _loading;
+  final _heard = <StreamSubscription<Object?>>[];
 
-  /// Whether this device is a phone: a wallet is another app here, opened by a link, where a computer shows a code.
-  bool get onPhone => _phone;
+  /// The core that it runs in: the device's, where the app runs.
+  AppCore get seat => _seat ?? _sit(_app == null ? _made = AppCore() : AppCore.of(_app!));
+  AppCore? _seat, _made;
+  AppCore _sit(AppCore seat) {
+    if (_post case final post?) seat.chainPost = post;
+    return _seat = seat..wallet = this;
+  }
 
-  bool get loaded => _loaded;
+  /// What the core says of it. None of it is so before it has begun.
+  core.WalletNow? _is;
 
-  /// The connection there is; null with none.
-  WcSession? get session => _client?.session;
+  late final payments = Payments(this);
+  late final book = WalletBook(this);
+  late final line = WalletLine._(_dial, tell);
 
-  /// The pairing's `wc:` address while a wallet is being connected: shown as a QR code and a link.
-  String? get connectUri => _connecting?.uri;
-  bool get connecting => _connecting != null;
+  /// Whether the core has it: enough for what cards say.
+  bool get isBegun => _part != null;
+  Future<void> begin() => _beginning ??= _begin();
 
-  /// Why the last try at connecting came to nothing, until the next.
-  String? get connectProblem => _problem;
+  Future<void> _begin() async {
+    try {
+      _kept = await _vault.read() ?? '';
+    } catch (_) {
+      // Nothing is written over what can't be read.
+    }
+    seat.running.add(
+      _part = core.CorePart(
+        kept: {for (final name in const ['wallet_paid', 'wallet_book', 'wallet_mine']) name: _app?.choice(name, '') ?? ''},
+        keep: (name, value) => _app?.keep(name, value),
+        begin: (it) {
+          line.lost();
+          tell((it) => it.walletBegin(kept: _kept, project: config.projectId, agent: config.userAgent, appKind: config.appKind, app: config.app));
+          if (own case final own?) tell((it) => it.walletOwn(own.address));
+          for (var i = 0; i < _holders; i++) {
+            tell((it) => it.walletShown(true));
+          }
+          payments.begin();
+        },
+      ),
+    );
+    _heard.addAll([
+      seat.running.wallet().listen((it) {
+        _is = it;
+        notifyListeners();
+      }),
+      seat.running.walletNews().listen((it) {
+        payments.take(it.cards);
+        book.take(it.friends);
+      }),
+    ]);
+    await seat.running.settled;
+  }
 
-  /// The request the wallet is being asked now; null with none.
-  int? get asking => _asked;
+  /// Has the core do [turn], once it has the wallet. A core that fails begins again by itself.
+  Future<void> tell(Future<void> Function(core.Core it) turn) async {
+    if (!isBegun) await begin();
+    await turn(seat.running).catchError((_) {});
+  }
 
-  /// Reads what is kept, once: the relay's key (made the first time), the connection and what waits.
+  /// Keeps the core's text for the vault. Whether it is there.
+  Future<bool> keep(String text) async {
+    _kept = text;
+    try {
+      await _vault.write(text);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Reads what is kept, and makes the built-in wallet, once.
   Future<void> load() => _loading ??= _load();
 
   Future<void> _load() async {
-    Map? j;
-    try {
-      final kept = await _vault.read();
-      final read = kept == null || kept.isEmpty ? null : jsonDecode(kept);
-      if (read is Map) j = read;
-    } catch (_) {}
-    List<int>? seed;
-    try {
-      final s = j?['seed'];
-      if (s is String && s.length == 64) seed = NetCrypto.unhex(s);
-    } catch (_) {}
-    final fresh = seed == null;
-    seed ??= WcCrypto.randomBytes(32);
-    final relay = _relay = WcRelay(config: config, seed: seed, dial: _dial, now: _now);
-    relay.onLine = _line;
-    final client = _client = WcClient(relay: relay, metadata: metadata, now: _now);
-    final kept = WcSession.fromJson(j?['session']);
-    if (kept != null && !kept.expiredAt(_now())) client.session = kept;
-    final waits = j?['pending'];
-    if (waits is List) {
-      for (final w in waits) {
-        final p = PendingSend.fromJson(w);
-        // An approval comes within the five minutes a request is good for; one from longer ago will not come now.
-        if (p != null && client.session != null && _now().millisecondsSinceEpoch - p.at < 15 * 60 * 1000) _pending[p.id] = p;
-      }
-    }
-    _seed = seed;
-    _preferOwn = j?['own'] == true;
-    client.onSession = _sessionChanged;
-    client.onLate = _late;
+    await begin();
     // Followed before the words are read: an account left while they are is heard of.
     if (_words == null) {
       try {
@@ -266,80 +238,22 @@ class Wallet extends ChangeNotifier {
     }
     await _loadOwn();
     _loaded = true;
-    if (fresh || _pending.length != (waits is List ? waits.length : 0)) await _save();
-    notifyListeners();
-    // Something was asked before the app closed: its answer may be waiting on the relay.
-    if (_pending.isNotEmpty) unawaited(wake());
-  }
-
-  List<int> _seed = const [];
-
-  Future<void> _save() async {
-    try {
-      await _vault.write(jsonEncode({'seed': NetCrypto.hex(_seed), 'session': ?session?.toJson(), if (_pending.isNotEmpty) 'pending': [for (final p in _pending.values) p.toJson()], if (_preferOwn) 'own': true}));
-    } catch (_) {
-      // A vault that can't be written keeps nothing: the wallet is connected until the app closes.
-    }
-  }
-
-  void _sessionChanged(WcSession? s) {
-    if (s == null) {
-      _pending.clear();
-      _asked = null;
-    } else {
-      // A wallet connected just now is the one wanted.
-      _preferOwn = false;
-    }
-    unawaited(_save());
     notifyListeners();
   }
 
-  /// A wallet's answer to a transfer nobody waits for any more: where it went through, its card is written into the
-  /// conversation it was for, as it would have been.
-  void _late(int id, Object? result, WcError? error) {
-    final p = _pending.remove(id);
-    if (p == null) return;
-    unawaited(_save());
-    final hash = error == null ? _txOf(p.chain, result) : null;
-    // A transfer to an address pasted in (the wallet page's Withdraw) is for no conversation: no card to write.
-    if (hash != null && p.address.isNotEmpty) unawaited(_write(p.address, WalletPayment(chain: p.chain, value: p.value, to: p.to, tx: hash, note: p.note, asset: p.asset, request: p.request).words).then<void>((_) {}, onError: (_) {}));
-    notifyListeners();
-  }
+  bool get loaded => _loaded;
+  bool _loaded = false;
 
-  // --- the built-in wallet ----------------------------------------------------------------------------------------------
+  // Which wallet it is.
 
-  OwnWallet? _own;
-  bool _preferOwn = false;
   Account? _account;
   String? _ownFor;
 
   /// The built-in wallet, where the account has one here; null in a browser, and with no account.
   OwnWallet? get own => _own;
+  OwnWallet? _own;
 
-  /// Whether the built-in wallet is the one in use: there is one, and no wallet is connected or the person chose it.
-  bool get usingOwn => _own != null && (session == null || _preferOwn);
-
-  /// Whether there is a wallet to use, built in or connected.
-  bool get ready => session != null || _own != null;
-
-  /// What the wallet in use is called: the connected wallet's own name, or "Uplink wallet".
-  String get walletName => usingOwn ? 'Uplink wallet' : (session?.peer.name ?? 'your wallet');
-
-  /// Chooses the built-in wallet over the connected one ([yes]), or the connected one back.
-  Future<void> useOwn(bool yes) async {
-    if (_preferOwn == yes) return;
-    _preferOwn = yes;
-    await _save();
-    notifyListeners();
-  }
-
-  /// What can be sent and asked for on [chain] with the wallet in use: the built-in wallet's MON and Stardust alone.
-  List<WalletAsset> assetsOn(WalletChain chain) => usingOwn ? [for (final a in WalletAsset.builtIn) if (a.chain == chain) a] : WalletAsset.on(chain);
-
-  /// Makes the built-in wallet from the words again: as the wallet loads, and as the account changes.
-  Future<void> refreshOwn() => _loadOwn();
-
-  /// Counted up each time the wallet is made again, or let go of: one still being made then is not kept.
+  /// Counted up each time the built-in wallet is made again, or let go of: one still being made then is not kept.
   int _ownReads = 0;
 
   Future<void> _loadOwn() async {
@@ -351,18 +265,16 @@ class Wallet extends ChangeNotifier {
       words = await (_words ?? () => Account.instance.walletWords())();
     } catch (_) {}
     final made = words == null ? null : OwnWallet.fromWords(words);
-    if (read != _ownReads) {
-      made?.forget();
-      return;
-    }
-    if (made != null && made.address == _own?.address) {
-      made.forget();
-      return;
-    }
+    if (read != _ownReads || made?.address == _own?.address) return made?.forget();
     _own?.forget();
     _own = made;
+    await tell((it) => it.walletOwn(made?.address));
     notifyListeners();
   }
+
+  /// Reads the account's words again, as a change of accounts does.
+  @visibleForTesting
+  Future<void> refreshOwn() => _loadOwn();
 
   static String? _accountAddress() {
     try {
@@ -377,373 +289,213 @@ class Wallet extends ChangeNotifier {
     if (_accountAddress() != _ownFor) unawaited(_loadOwn());
   }
 
-  // --- the line ---------------------------------------------------------------------------------------------------------
+  /// Whether this build can connect a wallet at all: it was given a project id, and is not a page in a browser.
+  bool get setUp => config.ready && !PlatformInfo.isWeb;
 
-  /// A page that shows or uses the wallet is open: the line to the relay is kept up, and dialled again where it drops.
-  void hold() {
-    _holders++;
-    _rest?.cancel();
-    _rest = null;
+  /// The wallet that is connected; null with none.
+  core.WalletPeer? get session => _is?.peer;
+
+  /// Whether the built-in wallet is the one in use: there is one, and no wallet is connected or the person chose it.
+  bool get usingOwn => _own != null && (_is?.usesOwn ?? false);
+
+  /// Whether there is a wallet to use, built in or connected.
+  bool get ready => session != null || _own != null;
+
+  /// What the wallet in use is called: the connected wallet's own name, or "Uplink wallet".
+  String get walletName => usingOwn ? 'Uplink wallet' : (session?.name ?? 'your wallet');
+
+  /// Chooses the built-in wallet over the connected one ([yes]), or the connected one back.
+  Future<void> useOwn(bool yes) => tell((it) => it.walletUseOwn(yes));
+
+  /// The chains that the wallet in use has an account on, and this account's address on each.
+  List<WalletChain> get chains => [?WalletChain.of(_is?.chain ?? 0)];
+  String? addressOn(WalletChain chain) => _is?.chain == chain.id ? _is?.address : null;
+
+  /// What can be sent and asked for on [chain] with the wallet in use.
+  List<WalletAsset> assetsOn(WalletChain chain) => usingOwn ? [for (final a in WalletAsset.builtIn) if (a.chain == chain) a] : WalletAsset.on(chain);
+
+  /// The address to tell a friend; null with no wallet.
+  WalletAddress? get shareable => switch (chains.firstOrNull) { final chain? => WalletAddress(address: addressOn(chain)!, chains: [chain.id]), _ => null };
+
+  // The line to WalletConnect.
+
+  int _holders = 0;
+
+  /// A page that shows or uses the wallet opened, or closed: the line is there for as long as one is open.
+  void hold() => _hold(true);
+  void release() => _hold(false);
+  void _hold(bool on) {
+    if (!on && _holders == 0) return;
+    _holders += on ? 1 : -1;
+    if (isBegun) tell((it) => it.walletShown(on));
   }
 
-  /// That page closed. With none left and nothing asked, the line is let go of a little later.
-  void release() {
-    if (_holders > 0) _holders--;
-    if (_holders > 0) return;
-    _rest?.cancel();
-    _rest = Timer(const Duration(seconds: 45), () {
-      if (_holders == 0 && _connecting == null && _asked == null) {
-        _again?.cancel();
-        _relay?.hangUp();
-      }
-    });
-  }
-
-  void _line(bool up) {
-    if (up) {
-      _tries = 0;
-      _again?.cancel();
-      return;
-    }
-    _dialAgain();
-  }
-
-  /// Whether anything waits on the line: a page that shows the wallet, a pairing, or a request not yet answered.
-  bool get _wanted => _holders > 0 || _asked != null || _connecting != null;
-
-  /// The line dropped, or could not be dialled, while something waits on it: dialled again, a little later each time,
-  /// for as long as something does.
-  void _dialAgain() {
-    _again?.cancel();
-    if (!_wanted) return;
-    const waits = [1, 2, 5, 10, 20, 30];
-    _again = Timer(Duration(seconds: waits[_tries < waits.length ? _tries : waits.length - 1]), () => unawaited(wake()));
-    _tries++;
-  }
-
-  /// Dials the relay and hears what the wallet said meanwhile: asked as a page opens and as the app comes back to the
-  /// front, when a wallet may just have answered. True where the relay was reached (or there is nothing to hear).
-  Future<bool> wake() async {
+  /// Hears what the wallet said meanwhile: asked as a page opens and as the app comes back to the front.
+  Future<void> wake() async {
     await load();
-    final client = _client;
-    if (client == null || !setUp) return false;
-    try {
-      if (client.session != null) {
-        await client.attend();
-      } else if (_connecting != null) {
-        await _relay!.connect();
-        await _relay!.fetch();
-      }
-      return true;
-    } catch (_) {
-      _dialAgain();
-      return false;
-    }
+    await tell((it) => it.walletWake());
   }
 
-  // --- connecting -------------------------------------------------------------------------------------------------------
-
-  /// Starts connecting a wallet: [connectUri] is there to show once this returns, and [session] once the person's
-  /// wallet approves. Where it can't start, [connectProblem] says why.
+  /// Offers this device to a wallet: [connectUri] is there to show then, and [session] once the person's wallet approves.
+  /// Where nothing comes of it, [connectProblem] says why.
   Future<void> startConnecting() async {
     await load();
-    cancelConnecting();
-    _problem = null;
-    if (!setUp) {
-      _problem = PlatformInfo.isWeb ? 'A wallet can\'t be connected from a browser yet. Use the app on a phone or a computer.' : WcRelayError.notSetUp.message;
-      notifyListeners();
-      return;
-    }
-    try {
-      final c = await _client!.connect(chains: [for (final chain in WalletChain.all) chain.caip]);
-      _connecting = c;
-      notifyListeners();
-      unawaited(c.session.then<void>((_) {
-        if (!identical(_connecting, c)) return;
-        _connecting = null;
-        notifyListeners();
-      }, onError: (Object e) {
-        if (!identical(_connecting, c)) return;
-        _connecting = null;
-        _problem = e == WcError.cancelled ? null : _connectWords(e);
-        notifyListeners();
-      }));
-    } catch (e) {
-      _problem = _connectWords(e);
-      notifyListeners();
-    }
+    await tell((it) => it.walletConnect());
   }
 
-  static String _connectWords(Object e) {
-    if (e is WcRelayError) return e.message;
-    if (e is WcError) {
-      if (e.rejected) return 'The wallet said no. Nothing was connected.';
-      if (e == WcError.timedOut) return 'No wallet answered within five minutes. Try again.';
-      return e.message;
-    }
-    return 'That didn\'t work. Try again.';
-  }
+  void cancelConnecting() => unawaited(tell((it) => it.walletStopConnecting()));
 
-  /// Gives up connecting, where a wallet is being connected.
-  void cancelConnecting() {
-    final c = _connecting;
-    if (c == null) return;
-    _connecting = null;
-    c.cancel();
-    notifyListeners();
-  }
+  /// The link that a wallet connects by, while one is awaited: shown as a QR code and a link.
+  String? get connectUri => _is?.link;
+  bool get connecting => connectUri != null;
+
+  /// Why the last try at connecting came to nothing, until the next.
+  String? get connectProblem => switch (_is?.problem) {
+    null => null,
+    MoneyNo.turnedAway when PlatformInfo.isWeb => 'A wallet can\'t be connected from a browser yet. Use the app on a phone or a computer.',
+    MoneyNo.declined => 'The wallet said no. Nothing was connected.',
+    MoneyNo.noAnswer => 'No wallet answered within five minutes. Try again.',
+    MoneyNo.noAccount => 'That wallet shared no account on Monad.',
+    MoneyNo.refused when _is!.problemSaid.isNotEmpty => _is!.problemSaid,
+    final no => _relayWords(no) ?? 'That didn\'t work. Try again.',
+  };
+
+  /// Why WalletConnect's relay didn't take something, where that is why.
+  String? _relayWords(MoneyNo no) => switch (no) {
+    MoneyNo.silent => 'Couldn\'t reach WalletConnect\'s relay. Check your connection and try again.',
+    MoneyNo.turnedAway when !config.ready => 'Wallet connections aren\'t set up in this build of Uplink.',
+    MoneyNo.turnedAway => 'WalletConnect\'s relay turned this build of Uplink away. Its project id may be wrong, or not allowed for this app.',
+    _ => null,
+  };
 
   /// Opens [uri], a pairing's address, in the wallet app [app]; true where something took the link.
   Future<bool> openIn(WalletApp app, String uri) => _open(app.pairLink(uri));
 
   /// Ends the connection, here and (where it can be told) in the wallet.
-  Future<void> disconnect() async {
-    await load();
-    await _client?.disconnect();
-  }
+  Future<void> disconnect() => tell((it) => it.walletDisconnect());
 
-  // --- what is connected ------------------------------------------------------------------------------------------------
+  /// The number of what the connected wallet is asked now; null with nothing.
+  int? get asking => _is?.asking;
 
-  /// This account's address on [chain], as the connected wallet shared it, or the built-in wallet's on Monad; null
-  /// where there is none there.
-  String? addressOn(WalletChain chain) {
-    if (usingOwn) return chain == OwnChain.chain ? _own!.address : null;
-    final a = session?.addressOn(chain.id);
-    return a == null ? null : chain.tidyAddress(a);
-  }
+  /// Stops waiting for the wallet's answer. The request can't be taken back: approved there afterwards, it still sends,
+  /// and its card is still written.
+  void stopWaiting() => unawaited(tell((it) => it.walletStopWaiting()));
 
-  /// The transfer a wallet's answer names on [chain]: its hash.
-  static String? _txOf(WalletChain chain, Object? result) => result is String ? chain.tidyTx(result) : null;
-
-  /// The chains the connected wallet shared an account on, in the order they are offered.
-  List<WalletChain> get chains => usingOwn ? const [OwnChain.chain] : [for (final c in WalletChain.all) if (addressOn(c) != null) c];
-
-  /// The address to tell a friend, and the chains it is this account's on: the first chain's address, with every
-  /// chain the wallet shared that same address on. Null with no wallet connected.
-  WalletAddress? get shareable {
-    if (chains.isEmpty) return null;
-    final address = addressOn(chains.first)!;
-    return WalletAddress(address: address, chains: [
-      for (final c in chains)
-        if (EthAddress.same(addressOn(c)!, address)) c.id,
-    ]);
-  }
-
-  /// What this account's address holds of [chain]'s own coin, or of [asset] where it is given (USDC); null where there is
-  /// no address there, or the chain couldn't be asked.
-  Future<BigInt?> balance(WalletChain chain, {WalletAsset? asset}) async {
-    final a = addressOn(chain);
-    if (a == null) return null;
-    try {
-      final token = asset?.contract;
-      return token == null ? await _rpc(chain).balance(a) : await _rpc(chain).tokenBalance(token, a);
-    } catch (_) {
-      return null;
-    }
-  }
-
-  // --- sending ----------------------------------------------------------------------------------------------------------
-
-  /// Asks the connected wallet to send [value] of [chain]'s coin to [to], and waits for the person to approve it
-  /// there: the transfer's hash. [address] is the conversation its card is for ('' for none: an address pasted into the
-  /// wallet page's Withdraw), and [note] the card's note, kept so that an approval heard only later still writes the
-  /// card ([_late]).
-  ///
-  /// Throws a [WalletError]: with `unsure` where the wallet was asked and nothing was heard back, so coins may yet go.
-  ///
-  /// With the built-in wallet, the transfer is worked out (its fee too) and [approve] is asked with it: nothing is sent
-  /// unless it says yes, and nothing at all where it isn't given.
-  Future<String> send({WalletChain? chain, WalletAsset? asset, required String to, required BigInt value, required String address, String note = '', String? request, Future<bool> Function(OwnSendQuote quote)? approve}) async {
-    final what = asset ?? WalletAsset.nativeOf(chain!);
-    await load();
-    if (usingOwn) return _sendOwn(_own!, what, to: to, value: value, approve: approve);
-    return _send(what, to: to, value: value, address: address, note: note, request: request);
-  }
-
-  /// Whether the built-in wallet is sending now, from working the transfer out to Monad's answer.
-  bool _sendingOwn = false;
-
-  Future<String> _sendOwn(OwnWallet own, WalletAsset asset, {required String to, required BigInt value, Future<bool> Function(OwnSendQuote quote)? approve}) async {
-    final chain = asset.chain;
-    if (!WalletAsset.builtIn.contains(asset)) throw WalletError('Your Uplink wallet sends only MON and Stardust, on ${OwnChain.chain.name}.');
-    final target = chain.tidyAddress(to);
-    if (target == null || !chain.spendable(target)) throw const WalletError('That isn\'t an address coins can be sent to.');
-    if (sameAddress(own.address, target)) throw const WalletError('That is your own address.');
-    if (asset.contract != null && sameAddress(asset.contract!, target)) throw WalletError('That is the ${asset.label} contract itself, not a person\'s address.');
-    if (value <= BigInt.zero) throw const WalletError('Say how much to send.');
-    if (approve == null) throw const WalletError('Nothing was sent: it wasn\'t approved.');
-    if (_sendingOwn) throw const WalletError('Your Uplink wallet is already sending something. Wait for it, then try again.');
-    _sendingOwn = true;
-    notifyListeners();
-    try {
-      final OwnSendQuote quote;
-      try {
-        quote = await own.quote(_rpc(chain), asset, to: target, value: value);
-      } on RpcError catch (e) {
-        throw WalletError('${e.message} Nothing was sent.');
-      }
-      if (!await approve(quote)) throw const WalletError('You said no. Nothing was sent.');
-      return await own.send(_rpc(chain), quote);
-    } finally {
-      _sendingOwn = false;
-      notifyListeners();
-    }
-  }
-
-  /// Calls [contract] with [data] from the built-in wallet, once [approve] says yes to the sheet that shows [value] of
-  /// [asset] going to [to] (lib/stardust/stardust_bridge_api.dart: a voucher claimed, Stardust sent into the app): the
-  /// transaction's hash. Throws a [WalletError] where nothing was sent, `unsure` where that isn't known.
-  Future<String> callOwn({required WalletAsset asset, required String contract, required String data, required String to, required BigInt value, required String call, required Future<bool> Function(OwnSendQuote quote) approve}) async {
-    await load();
-    final own = _own;
-    if (own == null) throw const WalletError('There is no Uplink wallet on this device.');
-    if (_sendingOwn) throw const WalletError('Your Uplink wallet is already sending something. Wait for it, then try again.');
-    _sendingOwn = true;
-    notifyListeners();
-    try {
-      final OwnSendQuote quote;
-      try {
-        quote = await own.quoteCall(_rpc(asset.chain), asset, contract: contract, data: data, to: to, value: value, call: call);
-      } on RpcError catch (e) {
-        throw WalletError('${e.message} Nothing was sent.');
-      }
-      if (!await approve(quote)) throw const WalletError('You said no. Nothing was sent.');
-      return await own.send(_rpc(asset.chain), quote);
-    } finally {
-      _sendingOwn = false;
-      notifyListeners();
-    }
-  }
-
-  Future<String> _send(WalletAsset asset, {required String to, required BigInt value, required String address, String note = '', String? request}) async {
-    final chain = asset.chain;
-    await load();
-    final client = _client, s = session;
-    if (client == null || s == null) throw const WalletError('Connect a wallet first.');
-    final from = addressOn(chain);
-    if (from == null) throw WalletError('${s.peer.name} shared no account on ${chain.name}. Connect it again with ${chain.name} switched on.');
-    final target = chain.tidyAddress(to);
-    if (target == null || !chain.spendable(target)) throw const WalletError('That isn\'t an address coins can be sent to.');
-    if (sameAddress(from, target)) throw const WalletError('That is your own address.');
-    if (asset.contract != null && sameAddress(asset.contract!, target)) throw WalletError('That is the ${asset.label} contract itself, not a person\'s address.');
-    if (value <= BigInt.zero) throw const WalletError('Say how much to send.');
-    // A chain's own coin goes straight to the address; a token is a call to its contract, which moves it, and the
-    // wallet works out that call's gas.
-    final token = asset.contract;
-    final Map<String, Object?> tx = token == null
-        ? <String, Object?>{'from': from, 'to': target, 'value': hexQuantity(value), 'data': '0x'}
-        : <String, Object?>{'from': from, 'to': token, 'value': '0x0', 'data': erc20Transfer(target, value)};
-    if (token == null && chain.limitIsCharged) {
-      // Where the whole gas limit is paid for, a plain transfer asks for exactly what it uses. Only to an address with
-      // no code in it: a contract's may need more, and then the wallet works the number out.
-      try {
-        if (!await _rpc(chain).hasCode(target).timeout(const Duration(seconds: 5))) tx['gas'] = hexQuantity(BigInt.from(WalletChain.plainGas));
-      } catch (_) {}
-    }
-    // What was asked long ago and never answered will not be answered now.
-    _pending.removeWhere((_, p) => _now().millisecondsSinceEpoch - p.at > 15 * 60 * 1000);
-    final id = client.newRequestId();
-    _pending[id] = PendingSend(id: id, chain: chain, to: target, value: value, address: address, at: _now().millisecondsSinceEpoch, note: WalletPayment.tidyNote(note), asset: asset, request: request);
-    await _save();
-    _asked = id;
-    notifyListeners();
-    try {
-      final result = await client.request(chain: chain.caip, method: 'eth_sendTransaction', params: [tx], id: id);
-      final hash = result is String ? EthAddress.hash(result) : null;
-      _pending.remove(id);
-      if (hash == null) throw const WalletError('Your wallet answered, but not with a transfer. Look in your wallet before sending again.', unsure: true);
-      return hash;
-    } on WcRelayError catch (e) {
-      // The request never left: nothing was asked of the wallet.
-      _pending.remove(id);
-      throw WalletError('${e.message} Nothing was sent.');
-    } on WcError catch (e) {
-      if (e == WcError.timedOut || e == WcError.cancelled) {
-        // Asked, and no word: the request stays kept, so an approval given later still writes its card.
-        throw const WalletError('Your wallet hasn\'t answered. If you approve it there, the card is still put in the chat. Look in your wallet before sending again.', unsure: true);
-      }
-      _pending.remove(id);
-      if (e.rejected) throw const WalletError('You said no in your wallet. Nothing was sent.');
-      if (e == WcError.ended || e == WcError.noSession) throw const WalletError('The wallet isn\'t connected any more. Nothing was sent.');
-      throw WalletError('${s.peer.name} couldn\'t send it: ${e.message}');
-    } finally {
-      if (_asked == id) _asked = null;
-      unawaited(_save());
-      notifyListeners();
-    }
-  }
-
-  // --- signing words -----------------------------------------------------------------------------------------------------
-
-  /// Asks the connected wallet to sign [text] as words, which it shows the person as they are: `personal_sign`
-  /// (EIP-191) with its address on Monad. Nothing is sent or spent. The
-  /// VPN's first connection is signed this way (lib/vpn/vpn.dart).
-  ///
-  /// Throws a [WalletError]: `reconnect` where the session was approved before signing was asked for, or the wallet
-  /// says it doesn't sign words, so the person connects it again.
-  ///
-  /// The built-in wallet signs here, at once, with its key on Monad.
-  Future<WalletSignature> signMessage(String text) async {
-    await load();
-    if (usingOwn) {
-      final own = _own!;
-      return WalletSignature(chain: OwnChain.chain, address: own.address, signature: own.signText(text));
-    }
-    final client = _client, s = session;
-    if (client == null || s == null) throw const WalletError('Connect a wallet first.');
-    const method = WcClient.signMethod;
-    final chain = chains.firstOrNull;
-    final address = chain == null ? null : addressOn(chain);
-    if (chain == null || address == null) throw WalletError('${s.peer.name} shared no account on Monad. Connect it again with Monad switched on.');
-    final reconnect = WalletError('${s.peer.name} was connected before Uplink asked wallets to sign. Disconnect it and connect it again.', reconnect: true);
-    if (!s.allows(method)) throw reconnect;
-    final bytes = utf8.encode(text);
-    final id = client.newRequestId();
-    _asked = id;
-    notifyListeners();
-    try {
-      final result = await client.request(chain: chain.caip, method: method, params: ['0x${NetCrypto.hex(bytes)}', address], id: id);
-      final signature = result is String && RegExp(r'^0x[0-9a-fA-F]{130}$').hasMatch(result) ? result.toLowerCase() : null;
-      if (signature == null) throw const WalletError('Your wallet answered, but not with a signature. Try again.');
-      return WalletSignature(chain: chain, address: address, signature: signature);
-    } on WcRelayError catch (e) {
-      throw WalletError(e.message);
-    } on WcError catch (e) {
-      if (e.unsupported) throw reconnect;
-      if (e.rejected) throw const WalletError('You said no in your wallet.');
-      if (e == WcError.timedOut || e == WcError.cancelled) throw const WalletError('Your wallet didn\'t answer. Try again.');
-      if (e == WcError.ended || e == WcError.noSession) throw const WalletError('The wallet isn\'t connected any more.');
-      throw WalletError('${s.peer.name} couldn\'t sign it: ${e.message}');
-    } finally {
-      if (_asked == id) _asked = null;
-      notifyListeners();
-    }
-  }
-
-  /// Stops waiting for the wallet's answer to what is being asked. The request can't be taken back from the wallet:
-  /// approved there afterwards, it still sends, and its card is still written.
-  void stopWaiting() {
-    final id = _asked;
-    if (id != null) _client?.stopWaiting(id);
-  }
-
-  /// The link that brings the connected wallet to the front for what is being asked, on a phone, where the wallet
-  /// gave one; null on a computer (the wallet is on the person's phone) and for a wallet that gave none.
-  String? get walletLink {
-    final s = session, id = _asked;
-    if (!_phone || s == null || usingOwn || s.peer.universal.isEmpty) return null;
-    final base = s.peer.universal.endsWith('/') ? s.peer.universal.substring(0, s.peer.universal.length - 1) : s.peer.universal;
-    return id == null ? base : '$base/wc?requestId=$id&sessionTopic=${s.topic}';
-  }
+  /// The link that brings the connected wallet to the front for what is being asked, on a phone, where the wallet gave one.
+  String? get walletLink => onPhone && !usingOwn ? _is?.opens : null;
 
   /// Opens the connected wallet ([walletLink]); false where there is no link or nothing took it.
   Future<bool> openWallet() async {
     final link = walletLink;
-    if (link == null) return false;
     try {
-      return await _open(link);
+      return link != null && await _open(link);
     } catch (_) {
       return false;
+    }
+  }
+
+  // Coins.
+
+  /// What this account's address holds of [chain]'s own coin, or of [asset] where it is given; null where there is no
+  /// address there, or the chain couldn't be asked.
+  Future<BigInt?> balance(WalletChain chain, {WalletAsset? asset}) async {
+    if (addressOn(chain) == null) return null;
+    try {
+      return BigInt.parse(await seat.money<String>((it, number) => it.walletAskHeld(number, (asset ?? WalletAsset.nativeOf(chain)).id)));
+    } on MoneyFault {
+      return null;
+    }
+  }
+
+  /// Sends [value] of [asset] to [to], and waits for the person to agree: in the connected wallet, or to [approve] with
+  /// what the built-in one will sign. Its card is put into the conversation with [address] ('' for none), also where the
+  /// yes is heard only later. Gives the transfer's hash, and whether the card is there. Throws a [WalletError].
+  Future<({String hash, bool written})> send({required WalletAsset asset, required String to, required BigInt value, required String address, String note = '', String? request, Approve? approve}) async {
+    await load();
+    final own = usingOwn;
+    if (own && approve == null) throw const WalletError('Nothing was sent: it wasn\'t approved.');
+    try {
+      final hash = await seat.money<String>((it, number) => it.walletPay(number, (coin: asset.id, to: to, amount: '$value', chat: address, note: note, request: request)), approve: approve);
+      return (hash: hash, written: address.isNotEmpty);
+    } on MoneyFault catch (it) {
+      if (it.no == MoneyNo.unwritten) return (hash: it.said, written: false);
+      throw own ? _ownError(it, asset, value) : _peerError(it, asset);
+    }
+  }
+
+  /// Does [what], which the built-in wallet pays for, with its words for what went wrong. What the relay said no to is
+  /// for whoever asked it.
+  static Future<T> paying<T>(Future<T> Function() what) async {
+    try {
+      return await what();
+    } on MoneyFault catch (it) {
+      if (it.no == MoneyNo.stardust) rethrow;
+      throw _ownError(it, WalletAsset.stardust, null);
+    }
+  }
+
+  static String? _orderWords(MoneyNo no, WalletAsset asset) => switch (no) {
+    MoneyNo.notAnAddress => 'That isn\'t an address coins can be sent to.',
+    MoneyNo.ownAddress => 'That is your own address.',
+    MoneyNo.theContract => 'That is the ${asset.label} contract itself, not a person\'s address.',
+    MoneyNo.noAmount || MoneyNo.notAnAmount => 'Say how much to send.',
+    _ => null,
+  };
+
+  static WalletError _ownError(MoneyFault it, WalletAsset asset, BigInt? value) {
+    final chain = asset.chain, said = it.said;
+    return WalletError(
+      switch (it.no) {
+        MoneyNo.declined => 'You said no. Nothing was sent.',
+        MoneyNo.busy => 'Your Uplink wallet is already sending something. Wait for it, then try again.',
+        MoneyNo.noWallet => 'There is no Uplink wallet on this device.',
+        MoneyNo.notItsCoin => 'Your Uplink wallet sends only MON and Stardust, on ${OwnChain.chain.name}.',
+        MoneyNo.silent => 'Couldn\'t reach ${chain.name}. Nothing was sent.',
+        MoneyNo.refused => '${chain.name} refused it ($said). Nothing was sent.',
+        MoneyNo.tooMuch when asset.native && value != null => 'Your Uplink wallet holds ${coinsAbout(BigInt.parse(said))} ${chain.symbol}: not enough for ${coinsWords(value)} ${chain.symbol} and the network\'s fee. Nothing was sent.',
+        MoneyNo.tooMuch => 'Your Uplink wallet doesn\'t hold ${value == null ? 'that much' : asset.amount(value)}. Nothing was sent.',
+        MoneyNo.noFee => 'Your Uplink wallet needs a little ${chain.symbol} for the network\'s fee (up to ${coinsAbout(BigInt.parse(said), most: 6)}). Nothing was sent.',
+        MoneyNo.unsure when said.isNotEmpty => '${chain.name} didn\'t answer. Look up $said on ${chain.explorerName} before sending again.',
+        final no => _orderWords(no, asset) ?? _unsure,
+      },
+      unsure: it.no == MoneyNo.unsure,
+    );
+  }
+
+  static const _unsure = 'That didn\'t work. Look in your wallet before sending again.';
+
+  /// What the connected wallet is asked, or asked of WalletConnect, and didn't do.
+  WalletError _peerError(MoneyFault it, WalletAsset? asset) {
+    final peer = session?.name ?? 'Your wallet', signs = asset == null, nothing = signs ? '' : ' Nothing was sent.';
+    return switch (it.no) {
+      MoneyNo.noWallet => const WalletError('Connect a wallet first.'),
+      MoneyNo.noAccount || MoneyNo.notItsCoin => WalletError('$peer shared no account on ${(asset?.chain ?? WalletChain.monad).name}. Connect it again with ${(asset?.chain ?? WalletChain.monad).name} switched on.'),
+      MoneyNo.reconnect when signs => WalletError('$peer was connected before Uplink asked wallets to sign. Disconnect it and connect it again.', reconnect: true),
+      MoneyNo.declined => WalletError('You said no in your wallet.$nothing'),
+      MoneyNo.ended => WalletError('The wallet isn\'t connected any more.$nothing'),
+      MoneyNo.noAnswer when signs => const WalletError('Your wallet didn\'t answer. Try again.'),
+      MoneyNo.noAnswer => const WalletError('Your wallet hasn\'t answered. If you approve it there, the card is still put in the chat. Look in your wallet before sending again.', unsure: true),
+      MoneyNo.refused when signs && it.said.isEmpty => const WalletError('Your wallet answered, but not with a signature. Try again.'),
+      MoneyNo.refused || MoneyNo.reconnect => WalletError('$peer couldn\'t ${signs ? 'sign' : 'send'} it: ${it.said.isEmpty ? 'The wallet refused.' : it.said}'),
+      MoneyNo.unsure when signs => const WalletError('That didn\'t work. Try again.'),
+      MoneyNo.unsure => const WalletError('Your wallet answered, but not with a transfer. Look in your wallet before sending again.', unsure: true),
+      final no => switch (_relayWords(no)) {
+        final words? => WalletError('$words$nothing'),
+        _ => WalletError((asset == null ? null : _orderWords(no, asset)) ?? _unsure, unsure: !signs),
+      },
+    };
+  }
+
+  /// Has the wallet in use sign [text] as words (EIP-191): a connected one shows it to the person first, the built-in one
+  /// signs at once. Nothing is sent or spent. Throws a [WalletError].
+  Future<WalletSignature> signMessage(String text) async {
+    await load();
+    final chain = chains.firstOrNull;
+    try {
+      final signature = await seat.money<String>((it, number) => it.walletSignText(number, text));
+      return WalletSignature(chain: chain!, address: addressOn(chain)!, signature: signature);
+    } on MoneyFault catch (it) {
+      throw _peerError(it, null);
     }
   }
 
@@ -754,9 +506,59 @@ class Wallet extends ChangeNotifier {
     _ownReads++;
     _own?.forget();
     _own = null;
-    _again?.cancel();
-    _rest?.cancel();
-    await _client?.close();
-    await _relay?.close();
+    line.lost();
+    for (final it in _heard) {
+      await it.cancel();
+    }
+    if (_part case final part?) seat.running.remove(part);
+    await _made?.running.end();
+  }
+}
+
+/// The line to WalletConnect's relay, of which the core has one at a time.
+class WalletLine {
+  WalletLine._(this._dial, this._tell);
+  final HubDial _dial;
+  final Future<void> Function(Future<void> Function(core.Core it) turn) _tell;
+
+  HubLink? _link;
+
+  /// The number that the core knows it by; 0 where there is none.
+  int _line = 0;
+
+  Future<void> dial(int line, String url) async {
+    _line = line;
+    final HubLink link;
+    try {
+      link = await _dial(url);
+    } catch (e) {
+      // One that was reached and wouldn't have this app: a project it doesn't know, or an allowlist this app isn't on.
+      return _tell((it) => it.walletClosed(line: line, turnedAway: dialProblem(e).contains('not upgraded')));
+    }
+    if (line != _line) return link.close();
+    _link = link;
+    link.said.listen((words) => words is String ? unawaited(_tell((it) => it.walletHeard(line, words))) : null, onError: (_) {}, onDone: () {
+      if (line == _line) unawaited(_tell((it) => it.walletClosed(line: line, code: link is HubLinkEnd ? (link as HubLinkEnd).closeCode : null, turnedAway: false)));
+    });
+    await _tell((it) => it.walletOpened(line));
+  }
+
+  void say(int line, String words) {
+    if (line != _line) return;
+    try {
+      _link?.say(words);
+    } catch (_) {
+      // It closed: that is told by itself.
+    }
+  }
+
+  void hangUp(int line) {
+    if (line == _line) lost();
+  }
+
+  void lost() {
+    _line = 0;
+    unawaited(_link?.close());
+    _link = null;
   }
 }

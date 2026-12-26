@@ -4,7 +4,6 @@ import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_crypto/crypto.dart';
 
 import '../circles/circles.dart';
-import '../circles/paid_circle.dart';
 import '../wallet/wallet.dart' show Wallet;
 import 'hangout.dart';
 import 'voice.dart' show VoiceChannel;
@@ -26,7 +25,7 @@ core.RoomFacts factsFrom(Circles all, VoiceChannel space) {
     changedBy: list?.by ?? '',
     automod: jsonEncode(list?.automod ?? const {}),
     paid: all.billsIn(space, _stranger) != null,
-    canPay: pay == null || (own != null && PaidPosts.instance.mayPost(pay, me!, own.address)),
+    canPay: pay == null || (own != null && all.paid.mayPost(pay, me!, own.address)),
     circles: blend == null ? const [] : [for (final it in blend.membersOf(space.seed)) (id: it.id, moderators: it.mods)],
     host: host.isEmpty ? '' : NetCrypto.idOf(NetCrypto.unhex(host)),
     tag: switch (blend?.tagFor(space)) {

@@ -5,7 +5,7 @@ import 'dart:async';
 
 import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:ghost_messaging/net/net.dart' show Net;
-import 'package:ghost_messaging/wallet/chains.dart' show OwnChain;
+import 'package:ghost_messaging/me/name_chain.dart' show NameChain;
 
 import 'support/test_config_io.dart' if (dart.library.js_interop) 'support/test_config_web.dart';
 
@@ -18,6 +18,6 @@ Future<void> testExecutable(FutureOr<void> Function() testMain) async {
   Net.debugDirectByDefault = false;
   // Usernames on Monad (lib/me/name_chain.dart) are off under a test, so no lookup reads the real chain: a test of
   // them names its own contract (test/me/name_chain_test.dart).
-  OwnChain.names = null;
+  NameChain.isOn = false;
   await testMain();
 }

@@ -77,7 +77,7 @@ import '../../voice/friend_calls.dart';
 import '../../voice/hangout.dart' show HangoutMessage;
 import '../../voice/voice.dart';
 import '../../wallet/chains.dart' show OwnChain;
-import '../../wallet/pay_card.dart' show WalletPayment, WalletRequest, walletCardLike;
+import '../../wallet/pay_card.dart' show WalletCard, WalletPayment, WalletRequest, walletCardLike;
 import '../people/blocking.dart';
 import '../common/boned.dart';
 import 'chat_rail.dart';
@@ -1693,10 +1693,13 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     for (var i = 0; i < msgs.length; i++) {
       final m = msgs[i];
       if (m.notice != null || m.attachments.isNotEmpty || !walletCardLike(m.body)) continue;
-      final paid = WalletPayment.of(m.body);
-      if (paid != null) payments.add((card: paid, mine: m.outgoing));
-      final asked = WalletRequest.of(m.body);
-      if (asked != null) requests.add((card: asked, mine: m.outgoing, paid: hasWalletPaymentCard(asked, m, msgs.take(i))));
+      switch (WalletCard.of(m.body)) {
+        case final WalletPayment paid:
+          payments.add((card: paid, mine: m.outgoing));
+        case final WalletRequest asked:
+          requests.add((card: asked, mine: m.outgoing, paid: hasWalletPaymentCard(asked, m, msgs.take(i))));
+        case _:
+      }
     }
     unawaited(showWalletPanel(context, friend, payments: payments, requests: requests));
   }

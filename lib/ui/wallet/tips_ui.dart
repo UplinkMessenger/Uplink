@@ -8,6 +8,7 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart' show FilteringTextInputFormatter, HapticFeedback, TextInputType;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../../art/app_icon.dart';
 import '../../kit/semantic_colors.dart';
@@ -15,7 +16,6 @@ import '../../kit/settings_kit.dart';
 import '../../l10n/words.dart';
 import '../../me/me.dart';
 import '../../stardust/pay_to_dm.dart';
-import '../../stardust/stardust_bridge_api.dart' show StardustHoldInfo, StardustTipPaid;
 import '../../stardust/stardust_here.dart';
 import '../../store_build.dart';
 import '../../stardust/stardust_v2.dart';
@@ -81,7 +81,7 @@ class TipBadge extends StatelessWidget {
 /// the message's author's Uplink id; [hashFor] the hash the relay keeps the tip under, from its id
 /// (lib/stardust/tips.dart); [said] tells the chat once it is paid (true where it went). Closes once it is tipped.
 class TipScreen extends StatefulWidget {
-  const TipScreen({super.key, this.message = '', required this.to, required this.name, required this.hashFor, required this.said, this.stardust, this.book});
+  const TipScreen({super.key, this.message = '', required this.to, required this.name, required this.hashFor, required this.said, this.stardust});
 
   /// The message, by its key ([TipBadge.message]).
   final String message;
@@ -91,7 +91,6 @@ class TipScreen extends StatefulWidget {
 
   /// The app's own unless a test says.
   final StardustV2? stardust;
-  final TipBook? book;
 
   @override
   State<TipScreen> createState() => _TipScreenState();
@@ -102,7 +101,6 @@ class _TipScreenState extends State<TipScreen> {
   int? _picked = tipChoices[1];
   bool _sending = false;
   String? _problem;
-  StardustHoldInfo? _hold;
   bool _asked = false;
 
   /// This tip's name at the relay: kept while the amount is the same, so a Tip pressed again after a lost answer asks
@@ -117,13 +115,8 @@ class _TipScreenState extends State<TipScreen> {
     super.initState();
     _other.addListener(_changed);
     Me.instance.addListener(_changed);
-    _hold = _v2.hold;
-    unawaited(_v2.holdInfo().then((h) {
-      if (!mounted) return;
-      setState(() {
-        _hold = h;
-        _asked = true;
-      });
+    unawaited(_v2.holdInfo().then((_) {
+      if (mounted) setState(() => _asked = true);
     }));
   }
 
@@ -146,12 +139,12 @@ class _TipScreenState extends State<TipScreen> {
   int? get _n => _picked ?? int.tryParse(_other.text.trim());
 
   String? get _why {
-    final h = _hold;
+    final h = _v2.hold;
     if (h == null) return _asked ? 'Tips aren\'t taken on this relay yet.'.t : 'Asking the relay…'.t;
     final n = _n;
     if (_have < 1) return 'You have no stardust to tip yet.'.t;
-    if (n == null || n < h.tipMin) return 'Say how much stardust to tip.'.t;
-    if (n > h.tipMax) return 'Up to {n} stardust a tip.'.tf({'n': '${h.tipMax}'});
+    if (n == null || n < h.leastTip) return 'Say how much stardust to tip.'.t;
+    if (n > h.mostTip) return 'Up to {n} stardust a tip.'.tf({'n': '${h.mostTip}'});
     if (n > _have) return 'You have {n} stardust.'.tf({'n': soulsCount(_have)});
     return null;
   }
@@ -168,15 +161,11 @@ class _TipScreenState extends State<TipScreen> {
       _sending = true;
       _problem = null;
     });
-    // The sheet may close before the result arrives. Keep the original chat,
-    // sender and receipt store together for the whole operation.
+    // The sheet may close before the result arrives. What was asked for stays the same
+    // for the whole operation.
     final tip = widget;
-    final book = tip.book ?? TipBook.instance;
-    final spend = _v2;
-    final sender = spend.api.me;
-    final hash = tip.hashFor(id);
     try {
-      final result = await spend.tip(tip.to, n, id, hash);
+      final result = await _v2.tip(tip.to, n, id, tip.hashFor(id));
       if (!result.done) {
         if (mounted) {
           toast(context, 'Still waiting for confirmation. Check your wallet before paying again.'.t);
@@ -184,7 +173,6 @@ class _TipScreenState extends State<TipScreen> {
         }
         return;
       }
-      book.madeHere(StardustTipPaid(id: id, from: sender, to: tip.to, n: n, m: hash));
       var written = false;
       try {
         written = await tip.said(n, id);
@@ -208,7 +196,7 @@ class _TipScreenState extends State<TipScreen> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final gap = SizedBox(height: t.space(5));
-    final n = _n, why = _why, h = _hold;
+    final n = _n, why = _why, h = _v2.hold;
     Widget amount(int a) {
       final on = _picked == a;
       final size = t.lenOf('2.4rem');
@@ -286,7 +274,7 @@ class _TipScreenState extends State<TipScreen> {
                 icon: const Leaving(id: Places.sending, child: StardustIcon()),
                 label: _sending ? 'Tipping…'.t : (why == null && n != null ? 'Tip {n} to {name}'.tf({'n': soulsCount(n), 'name': widget.name}) : 'Tip'.t),
                 hint: Text(
-                  _problem ?? why ?? '{name} gets {got}; Uplink keeps {fee}%.'.tf({'name': widget.name, 'got': soulsCount(h!.afterFee(n!)), 'fee': _percent(h.feeBps)}),
+                  _problem ?? why ?? '{name} gets {got}; Uplink keeps {fee}%.'.tf({'name': widget.name, 'got': soulsCount(core.stardustAfterFee(h!, n!)), 'fee': _percent(h.fee)}),
                   key: const ValueKey('tip-hint'),
                 ),
                 disabled: why != null || _sending,
@@ -319,7 +307,7 @@ Future<void> showTippers(
     // author, sender and message checks as the badge before showing its value.
     final p = book.paid(claim.id);
     if (p == null || book.tally([claim], author: author, hashOf: hashOf, same: same).isEmpty) continue;
-    by[p.from] = (by[p.from] ?? 0) + p.n;
+    by[p.from] = (by[p.from] ?? 0) + p.count;
   }
   final rows = by.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
   return showChoices(context, title: 'Tips'.t, choices: [

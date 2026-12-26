@@ -28,8 +28,6 @@ import 'package:ghost_messaging/ui/wallet/wallet_home.dart';
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:ghost_messaging/voice/hangout.dart' show HangoutRoom;
 import 'package:ghost_messaging/voice/voice.dart';
-import 'package:ghost_messaging/wallet/chains.dart';
-import 'package:ghost_messaging/wallet/rpc.dart';
 import 'package:ghost_messaging/wallet/wallet.dart';
 import 'package:glacier/glacier.dart';
 import 'package:qr/qr.dart';
@@ -900,15 +898,15 @@ void main() {
         vault: MemoryVault(),
         dial: FakeWcRelay().dial,
         open: (_) async => true,
-        rpc: (c) => ChainRpc(OwnChain.chain, post: (url, body) async {
+        post: (url, body) async {
           final j = jsonDecode(body) as Map;
           final result = switch (j['method']) {
             'eth_getBalance' => hexQuantity(BigInt.parse('12345678000000000000000')),
             'eth_call' => hexQuantity(BigInt.parse('42000000000000000000')),
             _ => '0x0',
           };
-          return (status: 200, body: jsonEncode({'jsonrpc': '2.0', 'id': 1, 'result': result}));
-        }),
+          return chainSaid({'jsonrpc': '2.0', 'id': 1, 'result': result});
+        },
         write: (_, _) async => true,
         words: () async => 'test test test test test test test test test test test junk'.split(' '),
       );

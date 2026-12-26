@@ -25,11 +25,12 @@ const note = 'Plays jazz and is free on Sundays.';
 
 class _Person extends VouchPort {
   _Person(super.world, super.name);
-  bool allowed = true;
+
+  /// Whether it takes messages from people who are no friends yet.
+  set allowed(bool yes) => relay.firstMessagePrice = yes ? 0 : 5;
   String? renamed;
   _Person? replacement;
   String? missingName;
-  Completer<void>? delay;
   late Buddies book;
   String get id => keys.id;
   Introductions get intros => book.introductions;
@@ -39,13 +40,6 @@ class _Person extends VouchPort {
   String get username => renamed ?? name;
   @override
   Future<({String id, String key})> me() => replacement?.me() ?? super.me();
-  @override
-  Future<bool> allowsIntroduction(String id) async {
-    expect(id, this.id);
-    await delay?.future;
-    return allowed;
-  }
-
   @override
   Future<({String id, String key})?> whois(String username) async {
     if (missingName == username) return null;
@@ -360,11 +354,12 @@ void main() {
     final t = _Trio();
     await t.start();
     await t.offer();
-    t.a.delay = Completer<void>();
+    final waits = Completer<void>();
+    t.a.relay.after = waits.future;
     final attempt = t.a.intros.accept(t.request);
     await pumpEventQueue();
     await t.a.book.block(t.c.id);
-    t.a.delay!.complete();
+    waits.complete();
     await expectLater(attempt, throwsA(isA<MeError>()));
     expect(t.a.packets('yes'), isEmpty);
     t.noChat();

@@ -22,11 +22,11 @@ import 'package:ghost_messaging/ui/wallet/wallet_home.dart';
 import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:ghost_messaging/vpn/vpn.dart';
-import 'package:ghost_messaging/wallet/chains.dart';
-import 'package:ghost_messaging/wallet/eth_tx.dart';
-import 'package:ghost_messaging/wallet/rpc.dart';
 import 'package:ghost_messaging/wallet/wallet.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
+import 'package:uplink_crypto/account_crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 
 import '../files/files_shots.dart' show png;
 import '../studio/fixtures.dart';
@@ -266,7 +266,7 @@ void main() {
   film('wallet', 'Roll and trace: money that has gone', (f) async {
     final relay = FakeWcRelay();
     var held = '12345678000000000000000';
-    ChainRpc chain() => ChainRpc(OwnChain.chain, post: (url, body) async {
+    Future<core.WebSaid> chain(Uri url, String body) async {
       final j = jsonDecode(body) as Map;
       final result = switch (j['method']) {
         'eth_getBalance' => hexQuantity(BigInt.parse(held)),
@@ -278,13 +278,13 @@ void main() {
         'eth_getTransactionByHash' => null,
         'eth_sendRawTransaction' => () {
           held = '12337178000000000000000';
-          return txHashOf(hexBytes(((j['params'] as List).first) as String));
+          return '0x${NetCrypto.hex(AccountCrypto.keccak(NetCrypto.unhex(((j['params'] as List).first as String).substring(2))))}';
         }(),
         _ => '0x0',
       };
-      return (status: 200, body: jsonEncode({'jsonrpc': '2.0', 'id': 1, 'result': result}));
-    });
-    final w = Wallet(config: testConfig, vault: MemoryVault(), dial: relay.dial, open: (_) async => true, rpc: (c) => chain(), write: (_, _) async => true,
+      return chainSaid({'jsonrpc': '2.0', 'id': 1, 'result': result});
+    }
+    final w = Wallet(config: testConfig, vault: MemoryVault(), dial: relay.dial, open: (_) async => true, post: chain, write: (_, _) async => true,
         words: () async => 'test test test test test test test test test test test junk'.split(' '));
     await f.tester.runAsync(w.load);
     await f.open(size: const Size(1100, 860), screen: WalletHome(wallet: w, place: WalletPlace.withdraw, open: (_) async => true));

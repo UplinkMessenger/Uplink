@@ -11,12 +11,9 @@ import 'package:ghost_messaging/ui/wallet/own_approve.dart';
 import 'package:ghost_messaging/ui/wallet/stardust_move.dart';
 import 'package:ghost_messaging/ui/wallet/wallet_screen.dart';
 import 'package:ghost_messaging/wallet/chains.dart';
-import 'package:ghost_messaging/wallet/eth_tx.dart';
 import 'package:ghost_messaging/wallet/own_wallet.dart';
-import 'package:ghost_messaging/wallet/rpc.dart';
 import 'package:ghost_messaging/wallet/wallet.dart';
-import 'package:ghost_messaging/wallet/wc/wc_client.dart';
-import 'package:ghost_messaging/wallet/wc/wc_relay.dart';
+import 'package:uplink_core/uplink_core.dart' show WalletPeer, WebSaid;
 
 import '../support/list_harness.dart';
 import '../support/space_call_harness.dart';
@@ -29,15 +26,15 @@ const _words = 'test test test test test test test test test test test junk';
 const _address = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';
 
 /// Monad holding 1.5 MON for the address.
-ChainRpc _monad() => ChainRpc(OwnChain.chain, post: (url, body) async {
-      final j = jsonDecode(body) as Map;
-      final result = switch (j['method']) {
-        'eth_getBalance' => hexQuantity(BigInt.parse('1500000000000000000')),
-        'eth_call' => hexQuantity(BigInt.parse('42000000000000000000')),
-        _ => '0x0',
-      };
-      return (status: 200, body: jsonEncode({'jsonrpc': '2.0', 'id': 1, 'result': result}));
-    });
+Future<WebSaid> _monad(Uri _, String body) async => chainSaid({
+  'jsonrpc': '2.0',
+  'id': 1,
+  'result': switch ((jsonDecode(body) as Map)['method']) {
+    'eth_getBalance' => hexQuantity(BigInt.parse('1500000000000000000')),
+    'eth_call' => hexQuantity(BigInt.parse('42000000000000000000')),
+    _ => '0x0',
+  },
+});
 
 /// A saved session still attached after the peer stopped sharing a Monad address.
 class _MissingAccount extends Wallet {
@@ -47,13 +44,7 @@ class _MissingAccount extends Wallet {
   @override
   Future<void> load() async {}
   @override
-  final WcSession session = WcSession(
-    topic: 'offline',
-    symKey: const [],
-    peer: const WcPeer(name: 'Travel'),
-    accounts: const ['eip155:1:$_address'],
-    expiry: 0,
-  );
+  final WalletPeer session = (topic: '', name: 'Travel', url: '', about: '', icon: '', opens: false);
 }
 
 void main() {
@@ -69,9 +60,9 @@ void main() {
   });
 
   Future<Wallet> built(WidgetTester tester) async {
-    final w = Wallet(config: testConfig, vault: MemoryVault(), dial: relay.dial, open: (_) async => true, rpc: (c) => _monad(), write: (_, _) async => true, words: () async => _words.split(' '));
+    final w = Wallet(config: testConfig, vault: MemoryVault(), dial: relay.dial, open: (_) async => true, post: _monad, write: (_, _) async => true, words: () async => _words.split(' '));
     wallets.add(w);
-    await tester.runAsync(w.load);
+    await w.load();
     return w;
   }
 
@@ -84,10 +75,6 @@ void main() {
     expect(ownFundWords(test: false), contains('network called Monad'));
     expect(ownFundWords(test: false), isNot(contains('faucet')));
     expect(ownFundWords(test: true), contains('faucet.monad.xyz'));
-  });
-
-  test('the deployment notice names the network when the token is unavailable', () {
-    expect(ownStardustUnavailableWords(needsLink: false, network: 'Monad'), contains('Not on Monad yet.'));
   });
 
   testWidgets('a session missing a Monad address never offers the other network for copying', (t) async {
@@ -120,7 +107,7 @@ void main() {
     await settle(t);
     await t.tap(row);
     await settle(t);
-    expect(opened, [StardustChain.monadTestnet.holdingsPage(_address)]);
+    expect(opened, [StardustChain.holdingsPage(_address)]);
     expect(relay.dialled, isEmpty);
     await done(t);
   });
@@ -155,7 +142,6 @@ void main() {
       await settle(t);
       final move = find.byType(StardustMoveScreen);
       expect(t.widget<StardustMoveScreen>(move).deposit, action == 'deposit');
-      expect(t.widget<StardustMoveScreen>(move).wallet, same(w));
       Navigator.of(t.element(move)).pop();
       await settle(t);
       expect(find.text('1.5 MON'), findsOneWidget);
@@ -172,10 +158,10 @@ void main() {
       vault: MemoryVault(),
       dial: relay.dial,
       words: () async => _words.split(' '),
-      rpc: (c) => offline ? ChainRpc(c, post: (_, _) async => (status: 503, body: '')) : _monad(),
+      post: (server, body) async => offline ? chainSaid('', status: 503) : await _monad(server, body),
     );
     wallets.add(w);
-    await t.runAsync(w.load);
+    await w.load();
     await pumpScreen(t, await loadSheet(t), WalletScreen(wallet: w), AppState());
     await settle(t);
     expect(find.text("Couldn't read"), findsWidgets);
@@ -247,13 +233,9 @@ void main() {
   testWidgets('a connected wallet takes over, and the page offers the built-in one back', (tester) async {
     final w = await built(tester);
     final theirs = FakeWallet(relay);
-    await tester.runAsync(() async {
-      await w.startConnecting();
-      theirs.pair(w.connectUri!);
-      for (var i = 0; i < 50 && w.session == null; i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 20));
-      }
-    });
+    await w.startConnecting();
+    theirs.pair(w.connectUri!);
+    await settle(tester);
     expect(w.usingOwn, isFalse);
     final sheet = await loadSheet(tester);
     await pumpScreen(tester, sheet, WalletScreen(wallet: w), AppState());
@@ -269,16 +251,8 @@ void main() {
   });
 
   testWidgets('the approval: to whom, how much and the fee, and nothing goes unless it is pressed', (tester) async {
-    final own = OwnWallet.fromSeed(List<int>.filled(64, 7));
-    final q = OwnSendQuote(
-      asset: WalletAsset.mon,
-      to: '0x3535353535353535353535353535353535353535',
-      value: BigInt.parse('250000000000000000'),
-      tx: Eip1559Tx(chainId: 143, nonce: BigInt.zero, maxPriorityFeePerGas: BigInt.from(2000000000), maxFeePerGas: BigInt.from(102000000000), gasLimit: BigInt.from(21000), to: '0x3535353535353535353535353535353535353535', value: BigInt.parse('250000000000000000')),
-      fee: BigInt.from(21000) * BigInt.from(52000000000),
-      held: BigInt.parse('1000000000000000000'),
-    );
-    expect(own.address, startsWith('0x'));
+    final fee = BigInt.from(21000) * BigInt.from(52000000000), mostFee = BigInt.from(21000) * BigInt.from(102000000000);
+    final q = OwnSendQuote((coin: WalletAsset.mon.id, to: '0x3535353535353535353535353535353535353535', amount: '250000000000000000', fee: '$fee', mostFee: '$mostFee', held: '1000000000000000000', what: ''));
     final sheet = await loadSheet(tester);
     bool? said;
     await pumpScreen(

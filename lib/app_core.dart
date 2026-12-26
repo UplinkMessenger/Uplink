@@ -29,8 +29,9 @@ import 'sms.dart';
 import 'standalone/chats.dart';
 import 'voice/channels.dart' show Voice;
 import 'voice/rooms_host.dart';
+import 'wallet/money_host.dart';
 
-class AppCore with LinkHost, BoardHost, HomesHost, OwnRoomHost, RelaysHost, FallbackHost, PeopleHost, FriendsHost, CirclesHost, RoomsHost, AssistantHost {
+class AppCore with LinkHost, BoardHost, HomesHost, OwnRoomHost, RelaysHost, FallbackHost, PeopleHost, FriendsHost, CirclesHost, RoomsHost, MoneyHost, AssistantHost {
   /// A test may give it a clock and timers of its own.
   AppCore({Net? network, DateTime Function()? now, Timer Function(Duration, void Function())? timer}) : _given = network, _now = now, _timer = timer;
 
@@ -76,7 +77,10 @@ class AppCore with LinkHost, BoardHost, HomesHost, OwnRoomHost, RelaysHost, Fall
 
   /// The core itself, which each part of the app adds what it keeps to.
   @override
-  late final running = Core(this, now: _now ?? () => clock(), timer: _timer ?? _timersOf(Zone.current));
+  late final running = Core(this, now: now, timer: _timer ?? _timersOf(Zone.current));
+
+  /// Its clock.
+  DateTime now() => (_now ?? clock)();
   final DateTime Function()? _now;
   final Timer Function(Duration, void Function())? _timer;
 

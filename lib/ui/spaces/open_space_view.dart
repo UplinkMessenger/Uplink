@@ -7,7 +7,6 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../circles/circles.dart';
-import '../../circles/paid_circle.dart' show PaidAccess, PaidPosts;
 import '../../art/app_icon.dart';
 import '../../kit/gradient_fill.dart';
 import '../../kit/semantic_colors.dart';
@@ -124,7 +123,7 @@ class _OpenSpaceViewState extends State<OpenSpaceView> with SingleTickerProvider
 
   /// What the view is drawn from: the floor, who is in the call, the bubbles, and the circle, whose roles and rules say
   /// whether this device may write from here; and where a post costs, what it is paid with.
-  Listenable _drawnFrom() => Listenable.merge([widget.floor, widget.session, _bubbles, Circles.instance, Wallet.instance, PaidAccess.instance, PaidPosts.instance.balanceChanges]);
+  Listenable _drawnFrom() => Listenable.merge([widget.floor, widget.session, _bubbles, Circles.instance, Wallet.instance, Circles.instance.paid.balances]);
 
   /// Where a post costs, whether there is enough for one is looked at again each minute, as by the chat's own composer
   /// (lib/ui/circles/circle_pass_ui.dart): a chain that didn't answer is asked again, whether or not anyone walks.

@@ -12,20 +12,20 @@ library;
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/services.dart' show FilteringTextInputFormatter, HapticFeedback, TextCapitalization, TextInputType;
+import 'package:flutter/services.dart' show FilteringTextInputFormatter, TextCapitalization, TextInputType;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../common/boned.dart';
 import '../../analytics/analytics.dart';
-import '../../app_state.dart';
 import '../../art/app_icon.dart';
 import '../../kit/semantic_colors.dart';
 import '../../kit/settings_kit.dart';
 import '../../l10n/words.dart';
 import '../../wallet/chains.dart';
 import '../../wallet/pay_card.dart';
-import '../../wallet/payments.dart';
+import '../../wallet/payments.dart' show WalletBook;
 import '../../wallet/wallet.dart';
 import '../common/common.dart';
 import '../motion/motion.dart';
@@ -61,25 +61,17 @@ class SendCoinsScreen extends StatefulWidget implements UsagePage {
   State<SendCoinsScreen> createState() => _SendCoinsScreenState();
 }
 
-class _SendCoinsScreenState extends State<SendCoinsScreen> with WidgetsBindingObserver, WalletAttending<SendCoinsScreen>, WalletBalances<SendCoinsScreen> {
+class _SendCoinsScreenState extends State<SendCoinsScreen> with WidgetsBindingObserver, WalletAttending<SendCoinsScreen>, WalletBalances<SendCoinsScreen>, CoinSending<SendCoinsScreen> {
   final _amount = TextEditingController();
   final _note = TextEditingController();
   WalletAsset? _chosen;
-  bool _sending = false;
   bool _asking = false;
 
-  /// Why the last try didn't go, under Send until something is changed. [_unsure]: the wallet was asked and nothing
-  /// was heard, so it is not known whether coins went.
-  String? _problem;
-  bool _unsure = false;
-
-  /// The request this page last opened the wallet for, so it is opened once a request and not at every redraw.
-  int? _openedFor;
   late WalletBook _observedBook;
 
   @override
   Wallet get wallet => widget.wallet ?? Wallet.instance;
-  WalletBook get _book => widget.book ?? WalletBook.instance;
+  WalletBook get _book => widget.book ?? wallet.book;
 
   @override
   void initState() {
@@ -89,8 +81,8 @@ class _SendCoinsScreenState extends State<SendCoinsScreen> with WidgetsBindingOb
       _chosen = paying.asset;
       _amount.text = coinsWords(paying.value, places: paying.asset.places);
     }
-    _amount.addListener(_typed);
-    _note.addListener(_typed);
+    _amount.addListener(edited);
+    _note.addListener(edited);
     _observedBook = _book..addListener(walletChanged);
     attendWallet();
   }
@@ -105,13 +97,6 @@ class _SendCoinsScreenState extends State<SendCoinsScreen> with WidgetsBindingOb
   }
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final app = AppState.maybeOf(context);
-    if (app != null && widget.book == null) _book.attach(app);
-  }
-
-  @override
   void dispose() {
     _observedBook.removeListener(walletChanged);
     leaveWallet();
@@ -120,32 +105,9 @@ class _SendCoinsScreenState extends State<SendCoinsScreen> with WidgetsBindingOb
     super.dispose();
   }
 
-  void _typed() {
-    if (!mounted) return;
-    setState(() {
-      // Something was changed: what was said of the last try is about another sending.
-      if (!_sending) {
-        _problem = null;
-        _unsure = false;
-      }
-    });
-  }
-
-  @override
-  void walletChanged() {
-    if (!mounted) return;
-    // On a phone the wallet is another app: brought to the front once the request has reached the relay.
-    final id = wallet.asking;
-    if (_sending && id != null && id != _openedFor) {
-      _openedFor = id;
-      unawaited(wallet.openWallet());
-    }
-    setState(() {});
-  }
-
   WalletAddress? get _theirs {
     final paying = widget.paying;
-    return paying != null ? WalletAddress.on(paying.asset.chain, paying.to) : _book.of(widget.friend)?.card;
+    return paying != null ? WalletAddress(address: paying.to, chains: [paying.asset.chain.id]) : _book.of(widget.friend)?.card;
   }
 
   /// The chains coins can go on: where the friend's address is good and this wallet has an account.
@@ -166,34 +128,35 @@ class _SendCoinsScreenState extends State<SendCoinsScreen> with WidgetsBindingOb
     return all.contains(_chosen) ? _chosen : all.firstOrNull;
   }
 
-  BigInt? get _value {
-    final a = _asset;
-    return a == null ? null : parseCoins(_amount.text, places: a.places);
-  }
-
-
+  /// What is typed, as the amount that goes, or why it can't.
+  core.Typed? get _typed => switch (_asset) {
+    final asset? => core.paymentAmount(coin: asset.id, typed: _amount.text, held: balanceFor(asset).held?.toString()),
+    _ => null,
+  };
+  BigInt? get _value => switch (_typed?.it) { final it? => BigInt.parse(it), _ => null };
 
   /// Why Send can't be pressed yet, in words under it; null where it can.
   String? get _why {
-    final asset = _asset, v = _value;
+    final asset = _asset;
     if (asset == null) return 'Choose what to send.';
-    if (_amount.text.trim().isEmpty) return 'Say how much to send.';
-    if (v == null) return asset.places < 18 ? 'That isn\'t an amount. Write it like 25 or 2.50, with at most ${asset.places} decimals.' : 'That isn\'t an amount. Write it like 0.05.';
-    if (v <= BigInt.zero) return 'Say how much to send.';
-    final holds = balanceFor(asset).held;
-    if (holds != null && v > holds) return 'Your wallet holds about ${coinsAbout(holds, places: asset.places, most: asset.places < 4 ? asset.places : 4)} ${asset.label}.';
-    return null;
+    return switch (_typed!.no) {
+      null => null,
+      core.MoneyNo.noAmount => 'Say how much to send.',
+      core.MoneyNo.tooMuch => 'Your wallet holds about ${coinsAbout(balanceFor(asset).held!, places: asset.places, most: asset.places < 4 ? asset.places : 4)} ${asset.label}.',
+      _ when asset.places < 18 => 'That isn\'t an amount. Write it like 25 or 2.50, with at most ${asset.places} decimals.',
+      _ => 'That isn\'t an amount. Write it like 0.05.',
+    };
   }
 
   void _ask() {
     final asset = _asset, v = _value, theirs = _theirs;
-    if (_why != null || asset == null || v == null || theirs == null || _sending) return;
+    if (_why != null || asset == null || v == null || theirs == null || sending) return;
     // The built-in wallet asks on its own sheet, with the fee, once the transfer is worked out (own_approve.dart).
     if (wallet.usingOwn) {
       unawaited(_send(asset, v, theirs.addressOn(asset.chain)!));
       return;
     }
-    final other = asset.native ? null : WalletAsset.all.where((a) => a.symbol == asset.symbol && a.chain != asset.chain).firstOrNull;
+    final other = asset.native ? null : _alike(asset).firstOrNull;
     final source = wallet, session = wallet.session, from = wallet.addressOn(asset.chain);
     final payment = (widget.friend, widget.address, widget.paying?.id, _note.text);
     final to = theirs.addressOn(asset.chain)!;
@@ -201,7 +164,7 @@ class _SendCoinsScreenState extends State<SendCoinsScreen> with WidgetsBindingOb
     // from then on, and USDC sent on one network does not arrive on the other.
     showChoices(context, title: 'Send ${asset.amount(v)} to ${widget.name}? It goes to ${theirs.addressOn(asset.chain)} on ${asset.chain.name}${other == null ? '' : ', as ${asset.label}, not ${other.label}'}, and can\'t be taken back.', choices: [
       Choice('Send ${asset.amount(v)}', Lucide.send, () {
-        if (!mounted || _sending) return;
+        if (!mounted || sending) return;
         if (!identical(wallet, source) || !wallet.ready || wallet.usingOwn || wallet.session != session || wallet.addressOn(asset.chain) != from ||
             payment != (widget.friend, widget.address, widget.paying?.id, _note.text) || _theirs?.addressOn(asset.chain) != to ||
             _asset != asset || _value != v || _why != null) {
@@ -213,48 +176,21 @@ class _SendCoinsScreenState extends State<SendCoinsScreen> with WidgetsBindingOb
     ]);
   }
 
-  Future<void> _send(WalletAsset asset, BigInt value, String to) async {
-    final chain = asset.chain;
-    if (_sending) return;
-    setState(() {
-      _sending = true;
-      _problem = null;
-      _unsure = false;
-    });
-    final recipient = widget;
-    final note = WalletPayment.tidyNote(_note.text);
-    try {
-      final hash = await wallet.send(asset: asset, to: to, value: value, address: recipient.address, note: note, request: recipient.paying?.id, approve: (q) => approveOwnSend(context, q, name: recipient.name));
-      final card = WalletPayment(chain: chain, value: value, to: to, tx: hash, note: note, asset: asset, request: recipient.paying?.id);
-      var written = false;
-      try {
-        written = await recipient.write(card.words);
-      } catch (_) {}
-      HapticFeedback.lightImpact();
-      if (!mounted) return;
-      if (widget.friend != recipient.friend || widget.address != recipient.address || widget.paying?.id != recipient.paying?.id) {
-        setState(() => _sending = false);
-        return;
-      }
-      // The coins went and the message that says so didn't: said as it is, so nobody sends them a second time.
-      if (written) sendOver(context, from: Places.sending, to: Places.money(card.tx), color: context.tokens.online, child: CoinIcon(asset, size: 28));
-      toast(context, written ? 'Sent ${card.label} to ${widget.name}' : '${card.label} went to ${widget.name}, but the card couldn\'t be put in the chat. Tell them yourself.');
-      Navigator.of(context).pop();
-    } on WalletError catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _sending = false;
-        _problem = e.message;
-        _unsure = e.unsure;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _sending = false;
-        _problem = 'That didn\'t work. Look in your wallet before sending again.';
-        _unsure = true;
-      });
-    }
+  Future<void> _send(WalletAsset asset, BigInt value, String to) {
+    final asked = widget;
+    return sendCoins(
+      () => wallet.send(asset: asset, to: to, value: value, address: asked.address, note: _note.text, request: asked.paying?.id, approve: (q) => approveOwnSend(context, q, name: asked.name)),
+      (sent) {
+        if (widget.friend != asked.friend || widget.address != asked.address || widget.paying?.id != asked.paying?.id) {
+          return setState(() => sending = false);
+        }
+        // The coins went and the message that says so didn't: said as it is, so nobody sends them a second time.
+        if (sent.written) sendOver(context, from: Places.sending, to: Places.money(sent.hash), color: context.tokens.online, child: CoinIcon(asset, size: 28));
+        final what = asset.amount(value);
+        toast(context, sent.written ? 'Sent $what to ${widget.name}' : '$what went to ${widget.name}, but the card couldn\'t be put in the chat. Tell them yourself.');
+        Navigator.of(context).pop();
+      },
+    );
   }
 
   Future<void> _askForAddress() async {
@@ -314,7 +250,7 @@ class _SendCoinsScreenState extends State<SendCoinsScreen> with WidgetsBindingOb
           key: const ValueKey('send-coins-to'),
           icon: AppIcon(Lucide.circleUser, size: 18),
           label: widget.name,
-          hint: Text(theirs.shown, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'), mono: true)),
+          hint: Text(theirs.address, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'), mono: true)),
         ),
       ]),
       gap,
@@ -340,7 +276,7 @@ class _SendCoinsScreenState extends State<SendCoinsScreen> with WidgetsBindingOb
                   icon: CoinIcon(a, size: 22),
                   label: a.native ? a.symbol : a.label,
                   hint: Text(a.native ? '${c.name}\'s own coin' : _tokenHint(a)),
-                  control: Pick(checked: a == asset, label: 'Send ${a.label}', disabled: _sending, onPress: () => setState(() => _chosen = a)),
+                  control: Pick(checked: a == asset, label: 'Send ${a.label}', disabled: sending, onPress: () => setState(() => _chosen = a)),
                 ),
             ],
           ),
@@ -364,7 +300,7 @@ class _SendCoinsScreenState extends State<SendCoinsScreen> with WidgetsBindingOb
                 inputMode: const TextInputType.numberWithOptions(decimal: true),
                 inputFormatters: [FilteringTextInputFormatter.allow(RegExp('[0-9.,]'))],
                 maxLength: 40,
-                disabled: _sending || widget.paying != null,
+                disabled: sending || widget.paying != null,
               ),
             ),
           ],
@@ -379,7 +315,7 @@ class _SendCoinsScreenState extends State<SendCoinsScreen> with WidgetsBindingOb
               ariaLabel: 'A note',
               autoCapitalize: TextCapitalization.sentences,
               maxLength: walletNoteMost,
-              disabled: _sending,
+              disabled: sending,
             ),
           ),
         ]),
@@ -388,20 +324,20 @@ class _SendCoinsScreenState extends State<SendCoinsScreen> with WidgetsBindingOb
           SettingRow(
             key: const ValueKey('send-coins-send'),
             icon: Leaving(id: Places.sending, child: AppIcon(Lucide.send, size: 18)),
-            label: _sending ? (own ? 'Sending…' : 'Waiting for $walletName…') : (why == null && v != null ? 'Send ${asset.amount(v)} to ${widget.name}' : 'Send'),
+            label: sending ? (own ? 'Sending…' : 'Waiting for $walletName…') : (why == null && v != null ? 'Send ${asset.amount(v)} to ${widget.name}' : 'Send'),
             hint: Text(
-              _sending
+              sending
                   ? (own ? 'Working out the fee, then asking you to approve it.' : (wallet.onPhone ? 'Approve it in $walletName, then come back here.' : 'Approve it in $walletName on your phone.'))
-                  : (_problem ?? why ?? (own ? 'You see whom it goes to, how much and the fee, and approve it here. A card in the chat tells ${widget.name}.' : 'Your wallet shows the transfer and asks you to approve it. A card in the chat tells ${widget.name}.')),
+                  : (problem ?? why ?? (own ? 'You see whom it goes to, how much and the fee, and approve it here. A card in the chat tells ${widget.name}.' : 'Your wallet shows the transfer and asks you to approve it. A card in the chat tells ${widget.name}.')),
               key: const ValueKey('send-coins-hint'),
-              style: _unsure && !_sending ? pageText(t, t.fontSize('sm'), color: t.color('app-ink'), weight: 'semibold', height: 1.4) : null,
+              style: unsure && !sending ? pageText(t, t.fontSize('sm'), color: t.color('app-ink'), weight: 'semibold', height: 1.4) : null,
             ),
-            disabled: why != null || _sending,
-            onPress: why == null && !_sending ? _ask : null,
+            disabled: why != null || sending,
+            onPress: why == null && !sending ? _ask : null,
           ),
-          if (_sending && wallet.walletLink != null)
+          if (sending && wallet.walletLink != null)
             SettingRow(key: const ValueKey('send-coins-open'), icon: AppIcon(Lucide.externalLink, size: 18), label: 'Open $walletName', onPress: () => unawaited(wallet.openWallet())),
-          if (_sending && !own)
+          if (sending && !own)
             SettingRow(
               key: const ValueKey('send-coins-stop'),
               icon: AppIcon(Lucide.x, size: 18),
@@ -433,9 +369,12 @@ class _SendCoinsScreenState extends State<SendCoinsScreen> with WidgetsBindingOb
   }
 }
 
+/// The same token on other networks.
+Iterable<WalletAsset> _alike(WalletAsset a) => WalletAsset.known.where((it) => it.symbol == a.symbol && it.chain != a.chain);
+
 /// The hint under a token to send: what it is and on which network, and, where the same token is offered on another
 /// network too, that it is not that one.
 String _tokenHint(WalletAsset a) {
-  final others = [for (final o in WalletAsset.all) if (o.symbol == a.symbol && o.chain != a.chain) o.label];
+  final others = [for (final it in _alike(a)) it.label];
   return '${a.name} on ${a.chain.name}.${others.isEmpty ? '' : ' Not the same as ${others.join(', ')}.'}';
 }

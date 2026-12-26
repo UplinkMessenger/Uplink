@@ -128,7 +128,7 @@ class _Chain extends Fake implements StardustV2 {
   Future<StardustSpent> send(String to, int n, String id, {String? wallet}) async {
     calls.add((to: to, n: n, id: id, wallet: wallet));
     if (failure case final error?) throw error;
-    return pending == null ? const StardustSpent(state: 'done') : await pending!.future;
+    return pending == null ? const StardustSpent(done: true) : await pending!.future;
   }
 }
 
@@ -454,7 +454,7 @@ void main() {
         if (mode == 'refused') {
           pending.completeError(const StardustSpendError('declined', 'Declined for Maya'));
         } else if (link.on) {
-          pending.complete(const StardustSpent(state: 'done'));
+          pending.complete(const StardustSpent(done: true));
         }
         saved.complete(true);
         await settle(t);
@@ -653,7 +653,7 @@ void main() {
       await ask(t);
       await confirm(t);
       expect(written, isEmpty);
-      chain.pending!.complete(const StardustSpent(state: 'sent'));
+      chain.pending!.complete(const StardustSpent(done: false));
       await settle(t);
       expect(written, hasLength(1));
       expect(find.textContaining('Maya got'), findsNothing);

@@ -14,6 +14,7 @@ import 'picture_make.dart';
 import 'pictures.dart';
 
 import 'package:uplink_core/uplink_core.dart' as core;
+import 'package:uplink_core/uplink_core.dart' show NameStands, nameWords, stardustKept, stardustOnChain;
 import 'package:uplink_crypto/account_crypto.dart' show AccountCrypto;
 import '../app_state.dart';
 import '../invites/invite_seal.dart' show WaitingInvite;
@@ -24,7 +25,6 @@ import '../chat/kept_lists.dart';
 import 'package:uplink_routes/carrier.dart';
 import '../net/moves.dart';
 import 'package:uplink_crypto/crypto.dart';
-import '../wallet/rpc.dart' show ChainRpc;
 import 'name_chain.dart';
 import '../net/hub_carrier.dart';
 import '../net/net.dart';
@@ -32,7 +32,7 @@ import '../net/official_relays.dart';
 import '../plugins/plugin_sync.dart';
 import '../sms.dart' show Sms;
 import '../analytics/analytics.dart';
-import '../stardust/stardust_bridge_api.dart';
+import '../stardust/stardust_v2.dart';
 import 'chain_stardust.dart';
 import 'locked_souls.dart';
 
@@ -1691,22 +1691,17 @@ class Me extends ChangeNotifier {
   /// moved to new keys (it is no one now).
   Future<({String id, String key})?> _chainWins(String name, ({String id, String key})? found, Object? move) async {
     if (NameChain.contract == null) return found;
-    final kept = _namesSaid[name];
-    NameOnChain said;
-    if (kept != null && DateTime.now().difference(kept.at) < _chainLife && (kept.said.verdict != NameChainVerdict.same || kept.said.chainId == found?.id)) {
-      said = kept.said;
-    } else {
-      said = await NameChain.compare(nameKeyOf(name), relayId: found?.id ?? '', relayKey: found?.key ?? '', move: move, via: chainVia);
-      _namesSaid[name] = (said: said, at: DateTime.now());
+    var it = _namesSaid[name];
+    if (it == null || DateTime.now().difference(it.at) >= _chainLife || (it.said.stands == NameStands.same && it.said.holder?.id != found?.id)) {
+      final said = await NameChain.compare(nameKeyOf(name), id: found?.id ?? '', key: core.accountKey(found?.key ?? '') ?? Uint8List(0), moved: move == null ? null : jsonEncode(move));
+      _namesSaid[name] = it = (said: said, at: DateTime.now());
       notifyListeners();
     }
-    final id = said.chainId, key = said.chainKey;
-    if (said.verdict == NameChainVerdict.differs && id != null && key != null && !Moves.instance.retired(id)) return (id: id, key: key);
-    return found;
+    return switch (it.said) {
+      (stands: NameStands.differs, holder: final holder?) when !Moves.instance.retired(holder.id) => (id: holder.id, key: base64Encode(holder.key)),
+      _ => found,
+    };
   }
-
-  /// How Monad is read for a lookup: straight from its server (null: [NameChain.direct]). A test sets its own.
-  ChainRpc? chainVia;
 
   /// What signs this install's claims and releases on Monad: its identity key, the hub's signer. A test sets its own.
   NetSigner? nameSigner;
@@ -1781,7 +1776,7 @@ class Me extends ChangeNotifier {
     if (!send) return _setChain('failed');
     final ({String? name, int nonce}) there;
     try {
-      there = await NameChain.holding(hub.id, via: chainVia).timeout(NameChain.wait);
+      there = await NameChain.holding(hub.id);
     } catch (_) {
       return;
     }
@@ -1789,10 +1784,9 @@ class Me extends ChangeNotifier {
     if (k != _ownKey) return;
     if (there.name == k) return _setChain('on');
     if (there.name != null) return _setChain('failed');
-    final deadline = DateTime.now().millisecondsSinceEpoch ~/ 1000 + 3600;
-    final bytes = NameChain.signedBytes(chainId: NameChain.chain.id, contract: c, op: NameChain.claimOp, nameKey: NetCrypto.unhex(k), key: hub.publicKey, nonce: there.nonce, deadline: deadline);
-    final sig = await hub.sign(bytes);
-    final said = await _ask({'dir': 'name-chain', 'op': 'claim', 'deadline': deadline, 'sig': base64Encode(sig)}, 'name-chain');
+    final signed = await _signName(hub, k, there.nonce, lettingGo: false);
+    if (signed == null) return;
+    final said = await _ask({'dir': 'name-chain', 'op': 'claim', ...signed}, 'name-chain');
     _setChain(said['ok'] == true ? 'sending' : said['err'] == 'too-new' ? 'waiting' : 'failed');
   }
 
@@ -1813,9 +1807,12 @@ class Me extends ChangeNotifier {
     if (chain is! Map || chain['on'] != true || k != own || own != _ownKey || chain['nonce'] is! int) return null;
     // For this app's own contract and chain only, as a claim is.
     if (chain['contract'] != c.toLowerCase() || chain['chainId'] != NameChain.chain.id) return null;
-    final deadline = DateTime.now().millisecondsSinceEpoch ~/ 1000 + 3600;
-    final bytes = NameChain.signedBytes(chainId: NameChain.chain.id, contract: c, op: NameChain.releaseOp, nameKey: NetCrypto.unhex(own), key: hub.publicKey, nonce: chain['nonce'] as int, deadline: deadline);
-    return {'deadline': deadline, 'sig': base64Encode(await hub.sign(bytes))};
+    return _signName(hub, own, chain['nonce'] as int, lettingGo: true);
+  }
+
+  static Future<Map<String, Object?>?> _signName(NetSigner by, String name, int nonce, {required bool lettingGo}) async {
+    final it = nameWords(lettingGo: lettingGo, name: name, key: by.publicKey, nonce: nonce, now: DateTime.now().millisecondsSinceEpoch);
+    return it == null ? null : {'deadline': it.until, 'sig': base64Encode(await by.sign(it.words))};
   }
 
   /// Which username this install's key holds on the relay, as the relay keeps it: the name's hash ([nameKeyOf]), or
@@ -2316,28 +2313,21 @@ class Me extends ChangeNotifier {
   /// Stardust on chain, where the chain is the only ledger (Stardust v2, lib/me/chain_stardust.dart): the wallet
   /// linked, what it holds, what is on its way and what is kept until a wallet links. Null where the relay says
   /// nothing of it: v2 is off there, and Stardust is the relay's to count as before.
-  ChainStardust? get chain => _chainSaid ? _chainHeard : ChainStardust.from(_chainKept());
-  ChainStardust? _chainHeard;
-  bool _chainSaid = false;
-
-  Object? _chainKept() {
-    final s = _app?.choice('me_chain', '') ?? '';
-    if (s.isEmpty) return null;
-    try {
-      return jsonDecode(s);
-    } catch (_) {
-      return null;
-    }
+  ChainStardust? get chain {
+    final kept = _chainHeard ?? _app?.choice('me_chain', '') ?? '';
+    return kept == _chainOf ? _chain : _chain = stardustOnChain(_chainOf = kept);
   }
+
+  /// What was heard of it since the app began, as it is kept, and what was last read.
+  String? _chainHeard, _chainOf;
+  ChainStardust? _chain;
 
   /// The relay's word on Stardust on chain: none said is v2 off.
   void _takeChain(Object? j) {
-    final next = ChainStardust.from(j);
-    final was = chain;
-    _chainSaid = true;
-    if (next == was) return;
-    _chainHeard = next;
-    _app?.set('me_chain', next == null ? '' : jsonEncode(next.toJson()));
+    final was = chain, next = j == null ? null : stardustOnChain(jsonEncode(j));
+    final kept = _chainHeard = next == null ? '' : stardustKept(next);
+    if (kept == (was == null ? '' : stardustKept(was))) return;
+    _app?.set('me_chain', kept);
     notifyListeners();
   }
 
@@ -2406,7 +2396,7 @@ class Me extends ChangeNotifier {
     _soulsAskedAt = at;
     Future<void> ask() async {
       try {
-        final m = await (soulsAsk ?? () => StardustBridgeApi.live().souls())();
+        final m = await (soulsAsk ?? StardustV2.instance.account)();
         _takeLocked(m['locked']);
         _takeChain(m['chain']);
         _takeSouls(m);

@@ -12,19 +12,23 @@ import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/games/game_activity.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:uplink_crypto/crypto.dart';
-import 'package:ghost_messaging/net/hub_carrier.dart' show NetSigner;
 import 'package:uplink_crypto/packet.dart';
+import 'package:uplink_crypto/signer.dart' show KeysSigner;
 import 'package:ghost_messaging/friends/presence.dart';
 import 'package:ghost_messaging/standalone/friend_directory.dart';
 import 'package:ghost_messaging/ui/people/add_friend_drawer.dart';
 import 'package:ghost_messaging/ui/people/username_friends.dart';
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/l10n/words.dart';
 import 'package:ghost_messaging/stardust/pay_to_dm.dart';
-import 'package:ghost_messaging/stardust/stardust_bridge_api.dart';
+import 'package:ghost_messaging/stardust/stardust_v2.dart';
 import 'package:ghost_messaging/ui/wallet/tips_ui.dart' show PayToDmPane;
+import 'package:ghost_messaging/wallet/wallet.dart';
 import '../support/list_harness.dart' show loadSheet, pumpScreen;
+import '../support/stardust_relay.dart';
 import '../support/still_clock.dart';
+import '../support/wallet_harness.dart' show MemoryVault;
 
 /// Friends by username (lib/friends/buddies.dart). Matt, 2026-11-14: "create a profile and username under "me" to
 /// register a username and add friends on the platform".
@@ -119,6 +123,13 @@ class _Port implements BuddiesPort {
   Stream<({String from, Envelope envelope})> get received => _in.stream;
   @override
   Stream<({String from, Envelope envelope})> get greetings => _hellos.stream;
+}
+
+/// One whose key signs what the relay is asked.
+class _Signing extends _Port implements BuddiesSigner {
+  _Signing(super.world, super.name);
+  @override
+  Future<Uint8List> sign(List<int> message) => KeysSigner(keys).sign(message);
 }
 
 Future<void> _settle() => Future<void>.delayed(const Duration(milliseconds: 5));
@@ -770,25 +781,27 @@ void main() {
       await loader.load();
     });
     tearDown(() {
-      Buddies.onPaidAnswer = null;
       Words.instance.setForTest('en', const {});
     });
 
+    /// What [port]'s relay says of payments, in the core that [seat] is.
+    StardustV2 stardust(_Port port, StardustRelay relay, AppCore seat) =>
+        StardustV2(api: relay.api(KeysSigner(port.keys)), wallet: Wallet(seat: seat, vault: MemoryVault(), words: () async => null, write: (_, _) async => false));
+
     test('the request carries the payment, and accepting, declining or blocking says which way it goes', () async {
-      final heard = <(String, bool)>[];
-      final world = _World();
-      Buddies.onPaidAnswer = (id, pay, keep) => heard.add((world.byId[id]!.name, keep));
-      final sam = Buddies(_Port(world, 'sam'));
+      final world = _World(), port = _Signing(world, 'sam'), relay = StardustRelay(), seat = AppCore();
+      final sam = Buddies(port, seat: seat);
       await sam.start();
-      for (final (name, answer) in [('maya', 'accept'), ('lee', 'decline'), ('kim', 'block'), ('ana', 'free')]) {
+      final v = stardust(port, relay, seat);
+      Future<void> asks(String name, String pay, String answer) async {
         final them = Buddies(_Port(world, name));
         await them.start();
-        await them.add('sam', pay: name == 'ana' ? '' : pay1);
+        await them.add('sam', pay: pay);
         await _settle();
         final r = sam.requests.firstWhere((b) => b.username == name);
-        expect(r.pay, name == 'ana' ? '' : pay1);
+        expect(r.pay, pay);
         switch (answer) {
-          case 'accept' || 'free':
+          case 'accept':
             await sam.accept(r);
           case 'decline':
             await sam.decline(r);
@@ -797,51 +810,53 @@ void main() {
         }
         await _settle();
       }
-      expect(heard, [('maya', false), ('lee', false), ('kim', true)], reason: 'an unpaid request says nothing');
+
+      // As in the App Store's build, which doesn't follow Stardust.
+      await asks('eve', pay1, 'accept');
+      expect(relay.asked, isEmpty);
+
+      v.watch();
+      for (final (name, answer) in [('maya', 'accept'), ('lee', 'decline'), ('kim', 'block'), ('ana', 'accept')]) {
+        await asks(name, name == 'ana' ? '' : pay1, answer);
+      }
+      expect(relay.asked.map((it) => it.path).toSet(), {'/stardust/dm'});
+      expect(relay.asked.map((it) => it.body), [for (final op in ['answer', 'answer', 'keep']) {'op': op, 'id': pay1}], reason: 'an unpaid request says nothing');
       // Kept with the friend, read back the same.
       final kept = Buddy.fromJson(jsonDecode(jsonEncode(Buddy(id: 'x', username: 'x', key: 'k', state: 'invited', pay: pay1).toJson())) as Map);
       expect(kept?.pay, pay1);
     });
 
     test('a payment counts only from the one who asked, to this account, while held', () async {
-      final world = _World();
-      final sam = Buddies(_Port(world, 'sam'));
+      final world = _World(), port = _Signing(world, 'sam');
+      final sam = Buddies(port);
       final maya = Buddies(_Port(world, 'maya'));
       await sam.start();
       await maya.start();
       await maya.add('sam', pay: pay1);
       await _settle();
-      final r = sam.requests.single;
-      final me = (await world.byName['sam']!.me()).id;
-      StardustDm dm({String? from, String? to, String state = 'held'}) => StardustDm(id: pay1, from: from ?? r.id, to: to ?? me, n: 25, state: state, until: 0);
-      for (final (d, shown) in [(dm(), true), (dm(state: 'back'), false)]) {
-        final p = PayToDm(api: () => _payRelay(me, d));
+      final r = sam.requests.single, me = port.keys.id;
+      for (final (from, to, state) in [(r.id, me, 'held'), (r.id, me, 'back'), ('f' * 32, me, 'held'), (r.id, 'f' * 32, 'held')]) {
+        final p = PayToDm(stardust: stardust(port, StardustRelay()..firstMessage = (id: pay1, from: from, to: to, n: 25, state: state), AppCore()));
         expect(p.paidFor(r), isNull, reason: 'not asked yet');
-        await Future<void>.delayed(Duration.zero);
         await _settle();
-        expect(p.paidFor(r) != null, shown);
-      }
-      for (final d in [dm(from: 'f' * 64), dm(to: 'f' * 64)]) {
-        final p = PayToDm(api: () => _payRelay(me, d));
-        p.paidFor(r);
-        await _settle();
-        expect(p.paidFor(r), isNull, reason: 'another\'s payment named in a request');
+        expect(p.paidFor(r)?.count, (from, to, state) == (r.id, me, 'held') ? 25 : null);
       }
     });
 
     for (final way in TextDirection.values) {
       testWidgets('drawn at the top of Messages, Accept at the end of its line (${way.name})', (tester) async {
-        final world = _World();
-        final sam = Buddies(_Port(world, 'sam')), maya = Buddies(_Port(world, 'maya', display: 'Maya Chen'));
-        late StardustDm d;
+        final world = _World(), port = _Signing(world, 'sam');
+        final sam = Buddies(port), maya = Buddies(_Port(world, 'maya', display: 'Maya Chen'));
+        late PayToDm p;
         await tester.runAsync(() async {
           await sam.start();
           await maya.start();
           await maya.add('sam', pay: pay1);
           await _settle();
-          d = StardustDm(id: pay1, from: sam.requests.single.id, to: 'me', n: 25, state: 'held', until: 0);
+          final r = sam.requests.single;
+          p = PayToDm(stardust: stardust(port, StardustRelay()..firstMessage = (id: pay1, from: r.id, to: port.keys.id, n: 25, state: 'held'), AppCore()))..paidFor(r);
+          await _settle();
         });
-        final p = PayToDm()..seed(sam.requests.single.id, d);
         final sheet = await loadSheet(tester);
         if (way == TextDirection.rtl) Words.instance.setForTest('ar', _wordsOf('ar'));
         await pumpScreen(tester, sheet, Align(alignment: Alignment.topCenter, child: PaidRequests(buddies: sam, pay: p)), AppState(), direction: way);
@@ -854,8 +869,8 @@ void main() {
       });
 
       testWidgets('Settings › Privacy › Pay to DM me: the prices, and choosing one (${way.name})', (tester) async {
-        final set = <int>[];
-        final p = PayToDm(api: () => _payRelay('me', null, price: 0, setTo: set));
+        final relay = StardustRelay();
+        final p = PayToDm(stardust: stardust(_Port(_World(), 'sam'), relay, AppCore()));
         final sheet = await loadSheet(tester);
         if (way == TextDirection.rtl) Words.instance.setForTest('ar', _wordsOf('ar'));
         await pumpScreen(tester, sheet, ListView(children: [PayToDmPane(pay: p)]), AppState(), direction: way);
@@ -866,7 +881,7 @@ void main() {
           await tester.tap(find.text('25'));
           await tester.runAsync(_settle);
           await tester.pump();
-          expect(set, [25]);
+          expect(relay.firstMessagePrice, 25);
           expect(p.price, 25);
         }
         await tester.pump(const Duration(seconds: 1));
@@ -883,35 +898,4 @@ Map<String, String> _wordsOf(String lang) {
     for (final e in there.entries)
       if (e.value.trim().isNotEmpty) ?en[e.key]: e.value,
   };
-}
-
-class _PaySigner implements NetSigner {
-  _PaySigner(this.id);
-  @override
-  final String id;
-  @override
-  Uint8List get publicKey => Uint8List(33)..[0] = 2;
-  @override
-  Future<Uint8List> sign(List<int> message) async => Uint8List(64);
-}
-
-/// The relay's `/stardust/dm` and `/stardust/dm-price`, as far as Pay to DM me goes: [d] for any payment looked at.
-StardustBridgeApi _payRelay(String me, StardustDm? d, {int price = 0, List<int>? setTo}) {
-  var n = price;
-  ({int status, Map<String, String> headers, Uint8List body}) json(Object j) => (status: 200, headers: const <String, String>{}, body: Uint8List.fromList(utf8.encode(jsonEncode(j))));
-  return StardustBridgeApi(
-    hubUrl: 'wss://satellite.im/hub',
-    signer: _PaySigner(me),
-    transport: (method, url, headers, body, {required most}) async {
-      final last = url.pathSegments.last;
-      if (method == 'POST' && last == 'dm-price') {
-        n = (jsonDecode(utf8.decode(body)) as Map)['n'] as int;
-        setTo?.add(n);
-        return json({'ok': true, 'n': n});
-      }
-      if (url.pathSegments.contains('dm-price')) return json({'ok': true, 'n': n});
-      if (last == 'dm' && d != null) return json({'ok': true, 'id': d.id, 'from': d.from, 'to': d.to, 'n': d.n, 'state': d.state, 'until': d.until});
-      return json({'ok': false, 'error': 'not_found'});
-    },
-  );
 }

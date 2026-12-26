@@ -31,7 +31,7 @@ exact match; admin and treasury the Stardust owner wallet, fee 5%), which `OwnCh
 | Part | Where |
 | --- | --- |
 | The contract | [UplinkMessenger/contracts](https://github.com/UplinkMessenger/contracts): `src/CirclePass.sol`, its tests `test/CirclePass.t.sol`, its deploy `script/DeployCirclePass.s.sol` |
-| Terms, call data, receipts, who paid | `lib/circles/paid_circle.dart` (`CirclePay`, `PassCalls`, `SpendReceipt`, `PaidAccess`, `PaidPosts`) |
+| Terms, call data, receipts, who paid | `native/core/src/money/passes.rs`, shown by `lib/circles/paid_circle.dart` (`CirclePay`, `PaidAccess`) |
 | Who is handed the circle's key | `may_have_key` (`native/core/src/circles/people.rs`), told by `Circles` until when each has paid |
 | A new key when time runs out | `has_lapsed` there, from `renew_keys` (`native/core/src/circles/doing.rs`) |
 | Posts that cost | `Circles.billsIn`, `Circles.wirePaidPosts`; `HangoutRoom.stamp`, `.mayPay`, `.pays`; `HangoutMessage.paid` (`pr`) |

@@ -10,7 +10,6 @@ import 'package:ghost_messaging/market/market_api.dart';
 import 'package:ghost_messaging/market/market_state.dart';
 import 'package:ghost_relay/market_team_protocol.dart';
 import 'package:ghost_messaging/market/team_uplink.dart';
-import 'package:ghost_messaging/wallet/own_wallet.dart';
 import 'package:ghost_messaging/wallet/wallet.dart' show WalletError;
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
@@ -24,6 +23,7 @@ import 'package:ghost_messaging/ui/market/review_item.dart';
 import 'package:ghost_messaging/ui/market/review_queue.dart';
 import 'package:glacier/glacier.dart' show GlacierSwitch;
 
+import '../support/wallet_harness.dart' show ownWallet, signedText;
 import '../support/list_harness.dart';
 import '../support/market_fakes.dart';
 
@@ -170,12 +170,12 @@ void main() {
   testWidgets('a team reviewer searches and changes tabs and loses the open review after switching accounts', (
     tester,
   ) async {
-    final wallet = OwnWallet.fromSeed(List.filled(64, 7));
+    final wallet = ownWallet(7);
     final address = wallet.address.toLowerCase();
     var current = address;
     final data = [10143, 64, 1].map((n) => n.toRadixString(16).padLeft(64, '0')).join();
     final roster = TeamRoster(read: () async => '0x$data${address.substring(2).padLeft(64, '0')}');
-    final team = TeamReviewer(address, roster, current: () => current, sign: (text) async => wallet.signText(text));
+    final team = TeamReviewer(address, roster, current: () => current, sign: (text) async => signedText(wallet, text));
     final sid = relay.store.put(bills());
     final row = _key('market-review-$sid');
     await show(tester, ReviewQueueScreen(api: api.forReview(team)));
@@ -243,11 +243,11 @@ void main() {
   });
 
   test('team wallet preserves hub sign-in for reading and resolving abuse only', () async {
-    final wallet = OwnWallet.fromSeed(List.filled(64, 7));
+    final wallet = ownWallet(7);
     final address = wallet.address.toLowerCase();
     final data = [10143, 64, 1].map((n) => n.toRadixString(16).padLeft(64, '0')).join();
     final roster = TeamRoster(read: () async => '0x$data${address.substring(2).padLeft(64, '0')}');
-    final team = TeamReviewer(address, roster, current: () => address, sign: (text) async => wallet.signText(text));
+    final team = TeamReviewer(address, roster, current: () => address, sign: (text) async => signedText(wallet, text));
     final client = MarketApi(hubUrl: 'https://relay.test', signer: admin, reviewer: team,
       transport: (method, url, headers, body, {required int most}) async =>
           (status: 403, headers: <String, String>{}, body: utf8.encode('{"ok":false,"error":"not_admin"}')));
@@ -286,7 +286,7 @@ void main() {
   });
 
   TeamReviewer reviewer(String? Function() refusal) {
-    final wallet = OwnWallet.fromSeed(List.filled(64, 7));
+    final wallet = ownWallet(7);
     final address = wallet.address.toLowerCase();
     final data = [10143, 64, 1].map((n) => n.toRadixString(16).padLeft(64, '0')).join();
     final roster = TeamRoster(read: () async => '0x$data${address.substring(2).padLeft(64, '0')}');
@@ -297,7 +297,7 @@ void main() {
       sign: (text) async {
         final message = refusal();
         if (message != null) throw WalletError(message);
-        return wallet.signText(text);
+        return signedText(wallet, text);
       },
     );
   }
@@ -382,14 +382,14 @@ void main() {
 
   testWidgets('Sign and publish sends a wallet approval for the inspected package and a device delegation', (tester) async {
     await ready(keys: const []);
-    final wallet = OwnWallet.fromSeed(List.filled(64, 7));
+    final wallet = ownWallet(7);
     final address = wallet.address.toLowerCase();
     final data = [10143, 64, 1].map((n) => n.toRadixString(16).padLeft(64, '0')).join();
     final roster = TeamRoster(read: () async => '0x$data${address.substring(2).padLeft(64, '0')}');
     final signatures = <String>[];
     final team = TeamReviewer(address, roster, current: () => address, sign: (text) async {
       signatures.add(text);
-      return wallet.signText(text);
+      return signedText(wallet, text);
     });
     final sid = relay.store.put(bills());
     await show(tester, ReviewItemScreen(sid, api: api.forReview(team)));

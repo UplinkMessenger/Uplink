@@ -24,6 +24,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
+import 'package:ghost_messaging/me/name_chain.dart' show NameChain;
 import 'package:uplink_crypto/crypto.dart' show NetKeys;
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner, RoomEvent;
 import 'package:ghost_messaging/net/net.dart' show Net;
@@ -32,7 +33,6 @@ import 'package:ghost_messaging/ui/shell/shell.dart';
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
-import 'package:ghost_messaging/wallet/chains.dart' show OwnChain;
 
 import '../../../test/support/circle_records.dart';
 import '../../../test/support/list_harness.dart';
@@ -139,7 +139,7 @@ VoiceChannel _space(String name) => _circle.channels.firstWhere((c) => c.name ==
 void main() {
   testWidgets('what the window does, counted', (tester) async {
     Net.debugDirectByDefault = false;
-    OwnChain.names = null;
+    NameChain.isOn = false;
     final phone = ListPhone([
       for (var i = 0; i < _chats; i++) ListPhone.conversation(i + 1, '+1555010${i.toString().padLeft(4, '0')}', 'Message number $i, about nothing much', name: 'Person $i', minutes: i * 7 + 1, unread: i % 9 == 0),
     ])

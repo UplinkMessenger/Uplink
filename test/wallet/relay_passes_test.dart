@@ -3,10 +3,14 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/analytics/analytics.dart';
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/net/relay_web.dart';
 import 'package:ghost_messaging/plugins/embeds.dart';
 import 'package:ghost_messaging/wallet/chains.dart';
 import 'package:ghost_messaging/wallet/rpc.dart';
+import 'package:ghost_messaging/wallet/wallet.dart';
+
+import '../support/wallet_harness.dart' show MemoryVault, testConfig;
 
 /// Usage events and a wallet's questions go through the relay in use, never straight to PostHog or a chain's servers,
 /// so those see the relay's address and not the device's (lib/analytics/analytics.dart, lib/wallet/rpc.dart,
@@ -17,7 +21,6 @@ void main() {
   tearDown(() {
     Analytics.relayHub = () => 'wss://gogho.st/hub';
     ChainRpc.relayHub = () => 'wss://gogho.st/hub';
-    ChainRpc.forget();
   });
 
   test('the relay\'s own address beside its hub, for plain requests', () {
@@ -50,13 +53,20 @@ void main() {
   });
 
   group('a wallet\'s questions', () {
-    test('go to the relay\'s /chain, naming the chain\'s server', () {
-      expect(ChainRpc.viaRelay(Uri.parse('https://rpc.monad.xyz')).toString(), 'https://gogho.st/chain?u=https%3A%2F%2Frpc.monad.xyz');
-      ChainRpc.relayHub = () => 'lan://hosted';
-      expect(ChainRpc.viaRelay(Uri.parse('https://rpc.monad.xyz')), isNull);
+    late Wallet wallet;
+    final straight = ChainRpc.straight;
+    setUp(() async {
+      // What is asked straight, in the name of nobody, is no part of this.
+      ChainRpc.straight = (_, _) => fail('asked straight');
+      wallet = Wallet(seat: AppCore(), config: testConfig, vault: MemoryVault(), words: () async => [for (var i = 0; i < 11; i++) 'test', 'junk']);
+      await wallet.load();
+    });
+    tearDown(() async {
+      ChainRpc.straight = straight;
+      await wallet.shut();
     });
 
-    test('the app\'s own sender asks the relay, and believes only an answer it says it passed on', () async {
+    test('go to the relay\'s /chain, naming the chain\'s server, and only an answer it says it passed on is believed', () async {
       final asked = <({String path, String? u, String body})>[];
       var pass = true;
       final relay = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -72,25 +82,21 @@ void main() {
 
       // The test binding answers every HttpClient 400 by itself: this one speaks to the stand-in relay for real.
       await HttpOverrides.runWithHttpOverrides(() async {
-        final monad = WalletChain.monad;
-        expect(await ChainRpc(monad).call('eth_blockNumber', const []), '0x2a');
-        expect(asked.single.path, '/chain');
-        expect(asked.single.u, monad.rpc.first);
-        expect(jsonDecode(asked.single.body)['method'], 'eth_blockNumber');
+        expect(await wallet.balance(OwnChain.chain), BigInt.from(42));
+        expect((asked.single.path, asked.single.u), ('/chain', 'https://testnet-rpc.monad.xyz'));
+        expect(jsonDecode(asked.single.body), containsPair('method', 'eth_getBalance'));
 
-        // A relay from before: every server "fails", and nothing is asked anywhere else.
+        // A relay from before: nothing is asked anywhere else.
         pass = false;
         asked.clear();
-        await expectLater(ChainRpc(monad).call('eth_blockNumber', const []), throwsA(isA<RpcError>()));
-        expect(asked.map((a) => a.u), monad.rpc);
-        expect(asked.every((a) => a.path == '/chain'), isTrue);
+        expect(await wallet.balance(OwnChain.chain), isNull);
+        expect(asked.map((a) => a.path).toSet(), {'/chain'});
       }, _RealHttp());
     });
 
     test('no relay to ask through: nothing is asked at all', () async {
       ChainRpc.relayHub = () => 'lan://hosted';
-      final monad = WalletChain.monad;
-      await expectLater(ChainRpc(monad).call('eth_blockNumber', const []), throwsA(isA<RpcError>()));
+      expect(await wallet.balance(OwnChain.chain), isNull);
     });
   });
 }

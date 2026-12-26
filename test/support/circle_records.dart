@@ -100,10 +100,16 @@ extension RecordByHand on CircleManifest {
   Map<String, Object?> withKicked(String id, int at) => _with('kk', _sorted({...?extra['kk'] as Map<String, Object?>?, id: at}));
   Map<String, Object?> withRemoved(String id, {bool back = false}) => _with('rm', [...removed.difference({if (back) id}), if (!back) id]..sort());
   Map<String, Object?> withComped(String id) => _with('pc', [...comped, id]..sort());
-  Map<String, Object?> withPay(CirclePay? pay) => _with('pay', pay?.toJson());
+  Map<String, Object?> withPay(CirclePay? pay) => _with('pay', pay == null ? null : jsonDecode(pay.text));
   Map<String, Object?> withWelcome({required String text, required String? space}) => _with('wl', {if (text.isNotEmpty) 't': text, 's': ?space});
   Map<String, Object?> withGreetSpace(String? space) => _with('gr', space ?? 'none');
   Map<String, Object?> withSystemSpace(String? space) => _with('sy', space);
+}
+
+extension PayByHand on CirclePay {
+  /// These terms as a circle's [owner] signs them.
+  CirclePay signedBy(NetKeys owner) =>
+      CirclePay.read(jsonEncode({...jsonDecode(text) as Map, 'g': NetCrypto.hex(NetCrypto.sign(owner, utf8.encode('Uplink circle pay $text')))}))!;
 }
 
 /// A blend's record with a new key, and a circle's place in it that waits to be taken up.

@@ -7,7 +7,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/chat/snooze.dart';
 import 'package:ghost_messaging/me/me.dart';
-import 'package:ghost_messaging/stardust/stardust_bridge_api.dart';
 import 'package:ghost_messaging/stardust/stardust_v2.dart';
 import 'package:ghost_messaging/stardust/tips.dart';
 import 'package:ghost_messaging/ui/chat/chat_rows.dart' show ChatListView;
@@ -28,6 +27,7 @@ import 'package:uplink_crypto/crypto.dart';
 import '../../support/list_harness.dart';
 import '../../support/space_call_harness.dart';
 import '../../support/space_store.dart';
+import '../../support/stardust_relay.dart';
 
 void main() {
   final v = Voice.instance;
@@ -355,9 +355,9 @@ void main() {
       final message = room.messages.first;
       final previousBook = TipBook.instance;
       final previous = StardustV2.instance;
-      final book = TipBook.instance = TipBook();
-      StardustV2.instance = StardustV2(api: () => throw StateError('offline'));
-      Me.instance.seedChain({'chain': 10143, 'token': '0xaeeA20c8B730bE209a62D8D82375662ac8A1D7ab', 'balance': 900});
+      final book = TipBook.instance = TipBook(), relay = StardustRelay();
+      StardustV2.instance = TipsPaid(relay);
+      Me.instance.seedChain({'chain': 10143, 'token': StardustRelay.token, 'balance': 900});
       addTearDown(() {
         TipBook.instance = previousBook;
         StardustV2.instance = previous;
@@ -374,8 +374,7 @@ void main() {
       expect(screen.name, message.name);
       final id = 'ab' * 16;
       expect(screen.hashFor(id), tipHashInSpace(room.channel.chatRoom, message.id));
-      // Supply a confirmed local receipt without contacting a relay or spending anything.
-      book.madeHere(StardustTipPaid(id: id, from: room.me, to: message.from, n: 25, m: screen.hashFor(id)));
+      relay.paid(id, from: room.me, to: message.from, n: 25, of: screen.hashFor(id));
       expect(await screen.said(25, id), isTrue);
       Navigator.of(tester.element(find.byType(TipScreen))).pop();
       await settle(tester);

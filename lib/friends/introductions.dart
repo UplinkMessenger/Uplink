@@ -4,9 +4,6 @@ part of 'buddies.dart';
 abstract interface class IntroductionPort implements BuddiesSigner {
   String recall(String key);
   void remember(String key, String value);
-
-  /// Whether the account takes messages from people it does not know.
-  Future<bool> allowsIntroduction(String id);
 }
 
 typedef Introduction = core.IntroRow;

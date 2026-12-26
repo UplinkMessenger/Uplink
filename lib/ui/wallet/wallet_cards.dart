@@ -25,7 +25,7 @@ import '../../kit/settings_type.dart';
 import '../../plugins/registry.dart';
 import '../../plugins/wallet.dart';
 import '../../sms.dart' show Message, Sms;
-import '../../wallet/chains.dart' show EthAddress, shortAddress;
+import '../../wallet/chains.dart' show shortAddress;
 import '../../wallet/pay_card.dart';
 import '../../wallet/payments.dart';
 import '../../wallet/wallet.dart';
@@ -74,10 +74,6 @@ void openSendCoins(BuildContext context, WalletFriend friend, {Wallet? wallet}) 
 /// told, shows whoever has it what that address holds and has done. With no wallet connected, the wallet's page.
 void shareWalletAddress(BuildContext context, WalletFriend friend, {Wallet? wallet}) {
   final w = wallet ?? Wallet.instance;
-  // The book is given where it keeps what it learns before it learns anything, or the first thing shared would be
-  // forgotten as it is given one later.
-  final app = AppState.maybeOf(context);
-  if (app != null) WalletBook.instance.attach(app);
   unawaited(w.load().then((_) {
     if (!context.mounted) return;
     final card = w.shareable;
@@ -86,7 +82,7 @@ void shareWalletAddress(BuildContext context, WalletFriend friend, {Wallet? wall
       toast(context, 'Connect a wallet first, then share its address.');
       return;
     }
-    showChoices(context, title: 'Share ${card.shown} with ${friend.name}? Anyone who has an address can see what it holds and every transfer it has made.', choices: [
+    showChoices(context, title: 'Share ${card.address} with ${friend.name}? Anyone who has an address can see what it holds and every transfer it has made.', choices: [
       Choice('Share my address', Lucide.keyRound, () {
         if (!context.mounted) return;
         if (w.shareable?.words != card.words) {
@@ -98,7 +94,7 @@ void shareWalletAddress(BuildContext context, WalletFriend friend, {Wallet? wall
           try {
             sent = await friend.write(card.words);
           } catch (_) {}
-          if (sent) card.addresses.forEach(WalletBook.instance.shared);
+          if (sent) unawaited(w.book.shared(card.address));
           if (context.mounted) toast(context, sent ? 'Shared your wallet address with ${friend.name}' : 'Couldn\'t share it. Check your connection and try again.');
         }());
       }),
@@ -109,18 +105,8 @@ void shareWalletAddress(BuildContext context, WalletFriend friend, {Wallet? wall
 /// A matching card lets the reader check the transfer without offering to pay twice.
 /// Confirmation is reported by the payment card after its independent lookup.
 bool hasWalletPaymentCard(WalletRequest request, Message original, Iterable<Message> newer) {
-  for (final reply in newer) {
-    if (reply.outgoing == original.outgoing || reply.notice != null || reply.attachments.isNotEmpty) continue;
-    final payment = WalletPayment.of(reply.body);
-    if (payment != null &&
-        payment.request == request.id &&
-        payment.asset.id == request.asset.id &&
-        payment.value == request.value &&
-        EthAddress.same(payment.to, request.to)) {
-      return true;
-    }
-  }
-  return false;
+  return newer.any((reply) =>
+      reply.outgoing != original.outgoing && reply.notice == null && reply.attachments.isEmpty && walletCardLike(reply.body) && request.isPaidBy(reply.body));
 }
 
 /// [m] as one of the wallet's cards, drawn; null for every other message. [msgs] is the conversation newest first and
@@ -130,26 +116,23 @@ Widget? walletCardFor(BuildContext context, Message m, WalletFriend friend, List
   // No wallet in the App Store build (lib/store_build.dart): a card a friend sent elsewhere is its words.
   if (StoreBuild.on || m.notice != null || m.attachments.isNotEmpty || !walletCardLike(m.body)) return null;
   final on = walletOn(context);
-  final paid = WalletPayment.of(m.body);
-  if (paid != null) {
-    final mark = '"tx":"${paid.tx}"';
-    return WalletPaymentCard(
+  final card = WalletCard.of(m.body);
+  return switch (card) {
+    null => null,
+    WalletPayment() => WalletPaymentCard(
       key: ValueKey('wallet-paid-${m.key}'),
-      card: paid,
+      card: card,
       mine: m.outgoing,
       name: friend.name,
       checks: on && Sms.ownNetwork,
-      repeat: msgs.skip(i + 1).any((o) => o.body.contains(mark)),
+      repeat: msgs.skip(i + 1).any((o) => o.body.contains('"tx":"${card.tx}"')),
       maxWidth: maxWidth,
       onLongPress: onLongPress,
       line: line,
-    );
-  }
-  final shared = WalletAddress.of(m.body);
-  if (shared != null) {
-    return WalletAddressCard(
+    ),
+    WalletAddress() => WalletAddressCard(
       key: ValueKey('wallet-address-${m.key}'),
-      card: shared,
+      card: card,
       mine: m.outgoing,
       friend: friend,
       at: m.date.millisecondsSinceEpoch,
@@ -157,17 +140,20 @@ Widget? walletCardFor(BuildContext context, Message m, WalletFriend friend, List
       maxWidth: maxWidth,
       onLongPress: onLongPress,
       line: line,
-    );
-  }
-  final asked = WalletRequest.of(m.body);
-  if (asked != null) {
-    final paid = hasWalletPaymentCard(asked, m, msgs.take(i));
-    return WalletRequestCard(key: ValueKey('wallet-request-${m.key}'), card: asked, mine: m.outgoing, friend: friend, paid: paid, on: on, maxWidth: maxWidth, onLongPress: onLongPress, line: line);
-  }
-  if (WalletAsk.of(m.body) != null) {
-    return WalletAskCard(key: ValueKey('wallet-ask-${m.key}'), mine: m.outgoing, friend: friend, on: on, maxWidth: maxWidth, onLongPress: onLongPress, line: line);
-  }
-  return null;
+    ),
+    WalletRequest() => WalletRequestCard(
+      key: ValueKey('wallet-request-${m.key}'),
+      card: card,
+      mine: m.outgoing,
+      friend: friend,
+      paid: hasWalletPaymentCard(card, m, msgs.take(i)),
+      on: on,
+      maxWidth: maxWidth,
+      onLongPress: onLongPress,
+      line: line,
+    ),
+    WalletAsk() => WalletAskCard(key: ValueKey('wallet-ask-${m.key}'), mine: m.outgoing, friend: friend, on: on, maxWidth: maxWidth, onLongPress: onLongPress, line: line),
+  };
 }
 
 /// A card's frame: an icon, a headline, a line under it, drawn as the souls card is (lib/ui/people/souls_send.dart).
@@ -273,38 +259,35 @@ class WalletPaymentCard extends StatefulWidget {
 
 class _WalletPaymentCardState extends State<WalletPaymentCard> {
   Payments get _payments => widget.payments ?? Payments.instance;
-  Timer? _again;
+
+  /// The card that the chain is asked about for as long as it is on the screen.
+  WalletPayment? _shown;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _check());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _show(widget.checks && !widget.repeat);
+    });
   }
 
   @override
   void didUpdateWidget(WalletPaymentCard old) {
     super.didUpdateWidget(old);
-    if (old.card.claim != widget.card.claim || old.checks != widget.checks || old.repeat != widget.repeat) _check();
+    final on = widget.checks && !widget.repeat;
+    if (on != (_shown != null) || _shown?.claim != widget.card.claim) _show(on);
   }
 
   @override
   void dispose() {
-    _again?.cancel();
+    _show(false);
     super.dispose();
   }
 
-  /// Asks the chain about this card where there is more to learn, and again a little later while there still is: a
-  /// card on screen follows its transfer from sent to confirmed by itself.
-  Future<void> _check() async {
-    _again?.cancel();
-    if (!mounted || !widget.checks || widget.repeat) return;
-    final app = AppState.maybeOf(context);
-    if (app != null && widget.payments == null) _payments.attach(app);
-    if (_payments.settled(widget.card)) return;
-    await _payments.check(widget.card);
-    if (!mounted || _payments.settled(widget.card)) return;
-    final wait = _payments.againAfter(widget.card);
-    _again = Timer(wait < const Duration(seconds: 4) ? const Duration(seconds: 4) : wait, _check);
+  void _show(bool on) {
+    if (_shown case final shown?) _payments.show(shown, false);
+    _shown = on ? widget.card : null;
+    if (on) _payments.show(widget.card, true);
   }
 
   void _menu() {
@@ -395,7 +378,7 @@ class WalletAddressCard extends StatefulWidget {
 }
 
 class _WalletAddressCardState extends State<WalletAddressCard> {
-  WalletBook get _book => widget.book ?? WalletBook.instance;
+  WalletBook get _book => widget.book ?? (widget.wallet ?? Wallet.instance).book;
 
   @override
   void initState() {
@@ -411,14 +394,12 @@ class _WalletAddressCardState extends State<WalletAddressCard> {
 
   void _learn() {
     if (!mounted) return;
-    final app = AppState.maybeOf(context);
-    if (app != null && widget.book == null) _book.attach(app);
-    widget.mine ? widget.card.addresses.forEach(_book.shared) : _book.learn(widget.friend.id, widget.card, widget.at);
+    unawaited(widget.mine ? _book.shared(widget.card.address) : _book.learn(widget.friend.id, widget.card, widget.at));
   }
 
   void _menu() {
     final c = widget.card;
-    showChoices(context, title: c.shown, choices: [
+    showChoices(context, title: c.address, choices: [
       if (!widget.mine && widget.on) Choice('Send coins to ${widget.friend.name}', LucideMore.circleDollarSign, () => openSendCoins(context, widget.friend, wallet: widget.wallet), hint: c.receiveWords),
       Choice('Copy the address', Lucide.copy, () => walletCopy(context, c.address, 'Address copied')),
     ]);
@@ -429,7 +410,7 @@ class _WalletAddressCardState extends State<WalletAddressCard> {
     final c = widget.card;
     final title = widget.mine ? 'You shared your wallet address' : '${widget.friend.name}\'s wallet address';
     final draw = widget.line;
-    if (draw != null) return draw('$title: ${c.shown}. Receives ${c.receiveWords}.');
+    if (draw != null) return draw('$title: ${c.address}. Receives ${c.receiveWords}.');
     return _CardBox(
       icon: Lucide.keyRound,
       title: title,

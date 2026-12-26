@@ -427,7 +427,7 @@ class CircleManifest {
   String? get systemSpace => _record.systemSpace;
 
   /// What its owner asks for being in it, whether anything is asked at all, and whether that can't be made out here.
-  late final CirclePay? pay = payBroken ? null : CirclePay.fromJson(_map(_record.pay));
+  late final CirclePay? pay = payBroken ? null : CirclePay.read(_record.pay ?? '');
   bool get asksPay => _record.pay != null;
   bool get payBroken => _record.payBroken;
 

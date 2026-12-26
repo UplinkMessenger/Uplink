@@ -40,21 +40,6 @@ mixin CirclesHost on PeopleHost {
   }
 
   @override
-  Future<void> readAccess(String seed, List<String> ids) async {
-    final pay = circles?.bySeed(seed)?.manifest.pay;
-    if (pay == null) return;
-    final known = <core.PaidUntil>[];
-    for (final id in ids) {
-      try {
-        known.add((id: id, until: await PaidAccess.instance.until(pay, id)));
-      } catch (_) {
-        // The chain can't be asked now: they ask again.
-      }
-    }
-    await circles?._core.circleAccess(seed, known);
-  }
-
-  @override
   void circleJoined({required String seed, required String id, required String name}) {
     if (circles?.bySeed(seed) case final circle?) circles!._joined.add(CircleJoin(circle, id, name));
   }

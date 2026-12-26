@@ -34,11 +34,12 @@ import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
-import 'package:ghost_messaging/wallet/chains.dart';
-import 'package:ghost_messaging/wallet/own_wallet.dart';
 import 'package:ghost_messaging/wallet/wallet.dart';
 import 'package:glacier/glacier.dart' show GlacierPressable;
 
+import '../../support/pass_chain.dart';
+import '../../support/still_clock.dart';
+import '../../support/wallet_harness.dart' show ownWallet;
 import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 import '../../support/open_space_fakes.dart';
@@ -933,24 +934,19 @@ void main() {
       final owner = NetKeys.generate(), member = NetKeys.generate();
       final key = NetCrypto.hex(owner.public);
       final unit = BigInt.from(10).pow(18);
-      final payee = OwnWallet.fromSeed(List.filled(64, 7)), payer = OwnWallet.fromSeed(List.filled(64, 11));
-      addTearDown(payee.forget);
+      final payer = ownWallet(11);
       addTearDown(payer.forget);
-      final draft = CirclePay(owner: payee.address, tag: CirclePay.newTag(), chain: OwnChain.chain.id, contract: OwnChain.circlePass!, price: unit * BigInt.two, periodDays: 30, postPrice: unit ~/ BigInt.from(4));
-      final terms = draft.signedWith(NetCrypto.hex(NetCrypto.sign(owner, draft.signedText)));
-      final wallet = Wallet.instance, access = PaidAccess.instance, posts = PaidPosts.instance;
-      Wallet.instance = _Wallet(payee);
-      PaidAccess.instance = PaidAccess(call: (_, _, _) async => Uint8List(128));
-      PaidPosts.instance = PaidPosts();
-      addTearDown(() {
-        Wallet.instance = wallet;
-        PaidAccess.instance = access;
-        PaidPosts.instance = posts;
-      });
+      final seat = pumpedCore(), chain = PassChain(now: () => 0), wallet = Wallet.instance;
+      final own = Wallet.instance = PassWallet(seat, chain, 7);
+      addTearDown(() => Wallet.instance = wallet);
+      await own.load();
+      final terms = CirclePay.make(owner: own.own!.address, price: unit * BigInt.two, days: 30, postPrice: unit ~/ BigInt.from(4)).signedBy(owner);
+      chain.putIn(terms, member.id, payer.address, unit);
+      Circles.instance.seat = seat;
       final circle = Circle(
         seed: '7' * 64,
         owner: key,
-        manifest: CircleManifest(owner: key, version: 1, name: 'Studio', spaces: [_space('7', 0, 'General')], extra: {'pay': terms.toJson()}),
+        manifest: CircleManifest(owner: key, version: 1, name: 'Studio', spaces: [_space('7', 0, 'General')], extra: {'pay': jsonDecode(terms.text)}),
         mine: true,
       );
       final hub = FakeHub();
@@ -965,19 +961,16 @@ void main() {
       expect(general.messages, hasLength(1));
       await pumpScreen(tester, await loadSheet(tester), CircleSettingsPage(seed: circle.seed, section: CircleSettingsSection.paid), AppState(), size: const Size(1180, 2200), platform: 'desktop');
       expect(find.text('Nothing to collect yet.'), findsOneWidget);
-      // As a post of someone who has written here before comes in, its receipt taken first (Circles.wirePaidPosts).
-      final receipt = SpendReceipt.sign(terms, member.id, 'story-1', payer.address, 1, unit, payer.signDigest);
-      PaidPosts.instance.loadReceipts({
-        terms.tag: {
-          '${member.id}:${payer.address.toLowerCase()}': {'i': member.id, 'r': receipt.toJson()},
-        },
-      });
+      // As a post of someone who has written here before comes in, its receipt taken first.
+      expect(await Circles.instance.paid.pays(circle.seed, member.id, 'story-1', receiptOf(terms, member.id, payer, unit)), isTrue);
       await _does(tester, () => kai.send('A story'), heard: () => general.messages.length == 2);
       await _drawn(tester);
       expect(general.messages, hasLength(2));
       expect(find.text('Up to 1 Stardust in all'), findsOneWidget);
       expect(_key('circle-paid-collect-${member.id}-${payer.address}'), findsOneWidget);
       expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 2));
     });
   });
 
@@ -1128,14 +1121,6 @@ class _Counted extends MapBase<String, Object?> {
   void clear() => _kept.clear();
   @override
   Object? remove(Object? key) => _kept.remove(key);
-}
-
-/// This device's own wallet, asked for nothing but who it is.
-class _Wallet extends Wallet {
-  _Wallet(this._account);
-  final OwnWallet _account;
-  @override
-  OwnWallet? get own => _account;
 }
 
 /// Who verified a phone number, as [numbers] says, for this test.

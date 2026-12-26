@@ -143,7 +143,7 @@ class PaidRequests extends StatelessWidget {
               key: ValueKey('paid-${r.username}'),
               name: r.shown,
               title: r.shown,
-              sub: 'Paid {n} stardust to reach you'.tf({'n': '${p.paidFor(r)!.n}'}),
+              sub: 'Paid {n} stardust to reach you'.tf({'n': '${p.paidFor(r)!.count}'}),
               onPress: () => showProfile(context, ProfileSubject.ghost(username: r.username, name: r.shown), more: [
                 Choice('Accept', Lucide.userCheck, () => acceptRequest(context, r, buddies: b)),
                 Choice('Decline', Lucide.x, () => b.decline(r)),

@@ -24,9 +24,8 @@ import 'package:ghost_messaging/plugins/shown_store.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/standalone/chats.dart';
 import 'package:ghost_messaging/standalone/friend_directory.dart';
-import 'package:ghost_messaging/stardust/stardust_bridge_api.dart' show StardustBridgeApi, StardustTipPaid;
 import 'package:ghost_messaging/stardust/stardust_v2.dart' show StardustV2;
-import 'package:ghost_messaging/stardust/tips.dart' show TipBook, tipHashInChat;
+import 'package:ghost_messaging/stardust/tips.dart' show TipBook, TipSaid, tipHashInChat;
 import 'package:ghost_messaging/ui/chat/chat_rows.dart' show ChatListView, SendBubble;
 import 'package:ghost_messaging/ui/common/common.dart' show IconTap, messageWhen;
 import 'package:ghost_messaging/ui/chat/message_hover_bar.dart';
@@ -37,6 +36,7 @@ import 'package:ghost_messaging/ui/calls/watched.dart' show DrawnFor;
 import '../support/chat_words.dart';
 import '../support/list_harness.dart';
 import '../support/profile_actions.dart';
+import '../support/stardust_relay.dart';
 
 /// The sixth front-end performance audit, batch "dm": of a direct message's page, what is drawn again for one message,
 /// one step of its receipt, one return to the window (lib/ui/chat/thread.dart). Each measure is a count, printed as
@@ -185,12 +185,6 @@ class _Phone implements SmsCalls, PhoneSide {
 }
 
 class _NoPort extends Fake implements FriendsPort {}
-
-/// A relay's word on tips that is never had: what was paid is said by the test ([TipBook.madeHere]).
-class _NoRelay extends Fake implements StardustBridgeApi {
-  @override
-  String get me => _myId;
-}
 
 /// Friends with no route behind them: what is sent to one goes by [sends], and nobody is told of typing.
 class _Friends extends Friends {
@@ -910,8 +904,9 @@ void main() {
       tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(disableAnimations: true);
       addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
       final was = (tips: TipBook.instance, dust: StardustV2.instance);
-      final tips = TipBook.instance = TipBook(api: _NoRelay.new);
-      StardustV2.instance = StardustV2(api: _NoRelay.new);
+      final relay = StardustRelay();
+      TipBook.instance = TipBook();
+      StardustV2.instance = TipsPaid(relay, me: _myId);
       addTearDown(() {
         TipBook.instance = was.tips;
         StardustV2.instance = was.dust;
@@ -921,13 +916,18 @@ void main() {
       final chats = own.chats, one = 'a1' * 16, other = 'b2' * 16;
       var clock = _at(39);
       int later(int minutes) => (clock = clock.add(Duration(minutes: minutes))).millisecondsSinceEpoch;
-      void paid(String id, String from, String to, int n) => tips.madeHere(StardustTipPaid(id: id, from: from, to: to, n: n, m: tipHashInChat(_myId, _friendId, id)));
+      void paid(String id, String from, String to, int n) => relay.paid(id, from: from, to: to, n: n, of: tipHashInChat(_myId, _friendId, id));
       await chats.textOut('@maya', 'On my way', at: later(8), state: ChatState.sent);
       await chats.textIn('@maya', 'See you there', later(8));
+      // One's own is known to be paid before its line is written.
       paid(one, _myId, _friendId, 25);
+      TipBook.instance.tally([TipSaid(id: one, by: _myId, n: 25)], author: _friendId, hashOf: (tip) => tipHashInChat(_myId, _friendId, tip));
       await page.happens('we tip hers', () => chats.textOut('@maya', 'Tipped ✦25 to “See you there” · tip $one', at: later(1), state: ChatState.sent), shows: ['"25"'], hides: ['Tipped'], most: 0);
       await page.happens('she tips ours', () => chats.textIn('@maya', 'Tipped ✦5 to “On my way” · tip $other', later(1)), hides: ['Tipped', '"5"'], most: 0);
-      await page.happens('and the relay says it was paid', () => paid(other, _friendId, _myId, 5), shows: ['"5"', '"25"']);
+      await page.happens('and the relay says it was paid', () {
+        paid(other, _friendId, _myId, 5);
+        return tester.pump(const Duration(minutes: 1));
+      }, shows: ['"5"', '"25"']);
       page.ends();
     });
   });

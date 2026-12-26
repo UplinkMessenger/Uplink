@@ -13,6 +13,7 @@ import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/me/cosmetics.dart';
 import 'package:ghost_messaging/me/me.dart';
+import 'package:ghost_messaging/me/name_chain.dart';
 import 'package:ghost_messaging/me/picture_make.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/ui/shell/nav_bar.dart';
@@ -20,7 +21,6 @@ import 'package:ghost_messaging/ui/people/profile.dart';
 import 'package:ghost_messaging/ui/people/profile_bubble.dart';
 import 'package:ghost_messaging/ui/account/sign_up_from.dart';
 import 'package:ghost_messaging/ui/people/souls.dart';
-import 'package:ghost_messaging/wallet/chains.dart';
 import 'package:ghost_messaging/wallet/rpc.dart';
 import 'package:glacier/glacier.dart' show GlacierContext, GlacierSwitch, TokenSheet;
 import 'package:image/image.dart' as img;
@@ -28,6 +28,7 @@ import 'package:image/image.dart' as img;
 import '../../support/list_harness.dart';
 import '../../support/profile_actions.dart';
 import '../../support/settings_actions.dart';
+import '../../support/wallet_harness.dart' show chainSaid;
 
 void main() {
   late ProfileFriends friends;
@@ -323,23 +324,19 @@ void main() {
     expect(friends.shares, 0);
   });
   testWidgets('the profile warning identifies only the handle whose directory and on-chain identities disagree', (tester) async {
-    final previous = OwnChain.names;
-    final priorRpc = me.chainVia;
+    final straight = ChainRpc.straight;
     addTearDown(() {
-      OwnChain.names = previous;
-      me.chainVia = priorRpc;
+      NameChain.isOn = false;
+      ChainRpc.straight = straight;
     });
-    OwnChain.names = '0x${'12' * 20}';
+    NameChain.isOn = true;
     final relay = NetKeys.generate(), chain = NetKeys.generate();
     me.asking = (request) async => {'dir': 'whois', 'name': 'alex', 'id': relay.id, 'key': base64Encode(relay.public)};
     String word(int value) => value.toRadixString(16).padLeft(64, '0');
     // Local holderOf response in the contract's (bytes, bytes16, uint64) format.
     final result =
         '0x${word(96)}${chain.id.padRight(64, '0')}${word(1767225600)}${word(33)}${NetCrypto.hex(chain.public).padRight(128, '0')}';
-    me.chainVia = ChainRpc(
-      OwnChain.chain,
-      post: (_, _) async => (status: 200, body: jsonEncode({'jsonrpc': '2.0', 'id': 1, 'result': result})),
-    );
+    ChainRpc.straight = (_, _) async => chainSaid({'jsonrpc': '2.0', 'id': 1, 'result': result});
     final found = await tester.runAsync(() => me.whois('alex'));
     expect(found?.id, chain.id);
     await drawSettings(tester, const Text('Profile checks'));

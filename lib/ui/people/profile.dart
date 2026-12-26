@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey, TextCapitalization;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' show NameStands;
 
 import '../../analytics/analytics.dart';
 import '../../art/app_icon.dart';
@@ -11,7 +12,6 @@ import '../../friends/buddies.dart';
 import '../../kit/settings_kit.dart';
 import '../../inbox/inbox.dart' show InboxPresence;
 import '../../me/me.dart';
-import '../../me/name_chain.dart' show NameChainVerdict;
 import '../../me/picture_make.dart';
 import '../../me/pictures.dart';
 import '../circles/circle_picture.dart' show pickProfilePicture;
@@ -765,6 +765,6 @@ String chainWords(String state) => switch (state) {
 /// Says so where Monad named another key for [name] than the relay did: the chain wins, and its key is the one the
 /// friend request went to (lib/me/me.dart, _chainWins).
 void chainWarning(BuildContext context, String name) {
-  if (Me.instance.chainSaid(name)?.verdict != NameChainVerdict.differs) return;
+  if (Me.instance.chainSaid(name)?.stands != NameStands.differs) return;
   toast(context, 'Uplink\'s relay and Monad disagree about who @{name} is. Uplink uses the key on Monad.'.tf({'name': tidyHandle(name)}), tone: GlacierToastTone.warning);
 }

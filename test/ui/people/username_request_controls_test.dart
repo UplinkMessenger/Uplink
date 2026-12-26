@@ -11,7 +11,7 @@ import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/stardust/pay_to_dm.dart';
-import 'package:ghost_messaging/stardust/stardust_bridge_api.dart' show StardustDm;
+import 'package:uplink_core/uplink_core.dart' show FirstMessage;
 import 'package:ghost_messaging/ui/people/add_me.dart';
 import 'package:ghost_messaging/ui/people/username_friends.dart';
 import 'package:ghost_messaging/ui/people/username_prompt.dart';
@@ -56,8 +56,7 @@ class _Directory extends ProfileFriends {
 // Only the view's local status. No ledger or transfer API is involved.
 class _Requests extends PayToDm {
   @override
-  StardustDm? paidFor(Buddy b) =>
-      b.pay.isEmpty ? null : StardustDm(id: b.pay, from: b.id, to: 'tester', n: 6, state: 'held', until: 1);
+  FirstMessage? paidFor(Buddy b) => b.pay.isEmpty ? null : (id: b.pay, from: b.id, to: 'tester', count: 6, state: 'held', until: 1);
 }
 
 void main() {
@@ -75,7 +74,6 @@ void main() {
     Buddies.instance = friends;
     addTearDown(() {
       Buddies.instance = null;
-      requests.dispose();
       friends.dispose();
     });
   });

@@ -969,7 +969,7 @@ class HangoutRoom extends ChangeNotifier {
 
   /// In a paid circle where posts cost: the receipt for the post with an id, or nothing in it where that one is free; null
   /// where this device's balance doesn't hold one more. Null itself where there is nothing to pay.
-  Map<String, Object?>? Function(String id)? stamp;
+  FutureOr<Map<String, Object?>?> Function(String id)? stamp;
 
   Future<bool> send(String text, {List<Mention> mentions = const [], SpaceReply? reply, String? thread}) => sendWith(text: text, mentions: mentions, reply: reply, thread: thread);
 
@@ -1010,7 +1010,7 @@ class HangoutRoom extends ChangeNotifier {
     if (stamp case final stamp? when facts().paid) {
       // A receipt counts as spent once it is made, so none is for what would not be said.
       if (!await _does((core) => core.roomMaySay(_number, jsonEncode(draft)))) return false;
-      final paid = stamp(id);
+      final paid = await stamp(id);
       if (paid == null) return false;
       if (paid.isNotEmpty) draft['pr'] = paid;
     }

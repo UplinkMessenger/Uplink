@@ -13,9 +13,8 @@ import 'package:ghost_messaging/ui/wallet/wallet_home.dart';
 import 'package:ghost_messaging/ui/wallet/wallet_panel.dart';
 import 'package:ghost_messaging/ui/wallet/wallet_send.dart';
 import 'package:ghost_messaging/wallet/pay_card.dart';
-import 'package:ghost_messaging/wallet/payments.dart';
 import 'package:ghost_messaging/wallet/chains.dart';
-import 'package:ghost_messaging/wallet/own_wallet.dart' show OwnSendQuote;
+import 'package:ghost_messaging/wallet/money_host.dart' show Approve;
 import 'package:ghost_messaging/wallet/wallet.dart';
 
 import '../../support/list_harness.dart';
@@ -40,7 +39,7 @@ class _Wallet extends Wallet {
 
   String current = _first;
   Object? failure;
-  Completer<String>? pending;
+  Completer<({String hash, bool written})>? pending;
   int opens = 0;
   @override
   int? get asking => pending == null ? null : 12;
@@ -52,6 +51,9 @@ class _Wallet extends Wallet {
     return true;
   }
   final requests = <(String, BigInt)>[];
+
+  /// The chat that the last one's card goes to.
+  String? chat;
   @override
   Future<void> load() async {}
   @override
@@ -72,7 +74,7 @@ class _Wallet extends Wallet {
   }
 
   @override
-  Future<String> send({
+  Future<({String hash, bool written})> send({
     WalletChain? chain,
     WalletAsset? asset,
     required String to,
@@ -80,9 +82,10 @@ class _Wallet extends Wallet {
     required String address,
     String note = '',
     String? request,
-    Future<bool> Function(OwnSendQuote quote)? approve,
+    Approve? approve,
   }) async {
     requests.add((to, value));
+    chat = address;
     if (pending != null) {
       notifyListeners();
       scheduleMicrotask(notifyListeners);
@@ -297,12 +300,13 @@ void main() {
   for (final switched in [true, false]) {
     testWidgets('a payment result stays in its original chat (switched $switched)', (t) async {
       wallet.local = true;
-      final pending = wallet.pending = Completer<String>();
-      final book = WalletBook(app: AppState());
-      book.learn('maya', WalletAddress.on(OwnChain.chain, _recipient), 1);
+      final pending = wallet.pending = Completer();
+      final maker = Wallet(vault: MemoryVault());
+      addTearDown(maker.shut);
+      final book = maker.book;
+      await book.learn('maya', WalletAddress(address: _recipient, chains: [OwnChain.chain.id]), 1);
       final recipient = ValueNotifier('maya');
       addTearDown(recipient.dispose);
-      final writes = <(String, String)>[];
       await pumpScreen(
         t,
         await loadSheet(t),
@@ -314,10 +318,7 @@ void main() {
             address: '@$name',
             wallet: wallet,
             book: book,
-            write: (words) async {
-              writes.add((name, words));
-              return true;
-            },
+            write: (_) async => fail('the wallet writes the card'),
           ),
         ),
         AppState(),
@@ -335,17 +336,15 @@ void main() {
       if (switched) {
         recipient.value = 'ben';
         await settle(t);
-        pending.complete(txHash(4));
+        pending.complete((hash: txHash(4), written: false));
         await settle(t);
-        expect(writes.single.$1, 'maya');
-        expect(WalletPayment.of(writes.single.$2)!.to, _recipient);
+        expect(wallet.chat, '@maya');
         expect(find.byType(SendCoinsScreen), findsOneWidget);
         expect(find.textContaining('ben'), findsWidgets);
       } else {
         pending.completeError(StateError('Provider unavailable'));
         await settle(t);
         expect(find.textContaining('Look in your wallet before sending again'), findsOneWidget);
-        expect(writes, isEmpty);
       }
       await close(t);
     });
@@ -391,7 +390,7 @@ void main() {
     await settle(t);
     await use(t, 'out-all');
     await use(t, 'out-send');
-    wallet.pending = Completer<String>();
+    wallet.pending = Completer();
     await t.tap(find.text('Send 7 ${WalletAsset.usdcMonad.label}'));
     await settle(t);
     expect(wallet.opens, 1);

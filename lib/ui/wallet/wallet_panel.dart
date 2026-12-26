@@ -15,7 +15,6 @@ import 'package:glacier/glacier.dart';
 
 import '../common/boned.dart';
 import '../../analytics/analytics.dart';
-import '../../app_state.dart';
 import '../../art/app_icon.dart';
 import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
@@ -111,18 +110,20 @@ class _WalletPanelScreenState extends State<WalletPanelScreen> with WidgetsBindi
     _ledger.addListener(walletChanged);
     attendWallet();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final app = AppState.maybeOf(context);
-      if (app != null && widget.ledger == null) _ledger.attach(app);
-      // The chat's cards are looked up as the drawer opens, so its counts are what the chains say.
-      for (final p in widget.payments) {
-        unawaited(_ledger.check(p.card));
-      }
+      if (mounted) _show(true);
     });
+  }
+
+  /// While the drawer is open the chain is asked about the chat's payments, so that what it counts is so.
+  void _show(bool on) {
+    for (final it in widget.payments) {
+      _ledger.show(it.card, on);
+    }
   }
 
   @override
   void dispose() {
+    _show(false);
     _ledger.removeListener(walletChanged);
     leaveWallet();
     super.dispose();

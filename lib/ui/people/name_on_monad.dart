@@ -129,7 +129,7 @@ class _NameOnMonadPillState extends State<NameOnMonadPill> with _ProofOf {
   @override
   Widget build(BuildContext context) {
     final p = proof;
-    if (p == null || (widget.id.isNotEmpty && p.id != widget.id)) return const SizedBox.shrink();
+    if (p == null || (widget.id.isNotEmpty && p.holder.id != widget.id)) return const SizedBox.shrink();
     final page = p.page;
     final t = context.tokens;
     final bevel = isBevelChrome(t);
