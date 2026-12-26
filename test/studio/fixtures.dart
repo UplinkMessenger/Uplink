@@ -511,8 +511,8 @@ class StudioData {
     }
     final items = [RailOrder.circleKey(circle.seed), RailOrder.workspaceKey('slack:T1'), RailOrder.workspaceKey('discord:100')];
     final order = RailOrder.of(state);
-    final folder = order.combine(items, items.last, items[1]);
-    if (folder != null) order.toggle(folder);
+    final folder = await order.change.railCombine(present: items, key: items.last, onto: items[1]);
+    if (folder != null) await order.change.railToggle(folder);
   }
 
   void seedCircle() {

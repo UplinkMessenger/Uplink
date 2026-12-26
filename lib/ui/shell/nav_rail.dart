@@ -157,30 +157,32 @@ class NavRail extends StatelessWidget {
         ),
     };
 
+    void place(String id, {String? folder, String? before, String? after}) =>
+        order.change.railPlace(present: present, id: id, folder: folder, before: before, after: after);
     void drop(RailDrag d, _Zone z, {required String target, String? inFolder, bool folder = false}) {
       if (folder) {
         final f = order.folder(target);
         switch (z) {
           case _Zone.before:
-            order.place(present, d.id, before: target);
+            place(d.id, before: target);
           case _Zone.after when f != null && f.open && !d.folder:
             // Just under an open folder's head: the first in it.
-            order.place(present, d.id, folder: target, before: f.items.firstOrNull);
+            place(d.id, folder: target, before: f.items.firstOrNull);
           case _Zone.after:
-            order.place(present, d.id, after: target);
+            place(d.id, after: target);
           case _Zone.onto:
-            order.place(present, d.id, folder: target);
+            place(d.id, folder: target);
         }
       } else if (inFolder != null) {
-        order.place(present, d.id, folder: inFolder, before: z == _Zone.before ? target : null, after: z == _Zone.before ? null : target);
+        place(d.id, folder: inFolder, before: z == _Zone.before ? target : null, after: z == _Zone.before ? null : target);
       } else {
         switch (z) {
           case _Zone.before:
-            order.place(present, d.id, before: target);
+            place(d.id, before: target);
           case _Zone.after:
-            order.place(present, d.id, after: target);
+            place(d.id, after: target);
           case _Zone.onto:
-            order.combine(present, d.id, target);
+            order.change.railCombine(present: present, key: d.id, onto: target);
         }
       }
     }
@@ -203,9 +205,9 @@ class NavRail extends StatelessWidget {
         inFolder: inFolder,
         feedback: _ThingFace(thing: th, size: ring),
         onDrop: (d, z) => drop(d, z, target: key, inFolder: inFolder),
-        onMove: (by) => order.move(present, key, by),
+        onMove: (by) => order.change.railMove(present: present, id: key, by: by),
         onMenu: th.menu,
-        onTakeOut: inFolder == null ? null : () => order.takeOut(present, key),
+        onTakeOut: inFolder == null ? null : () => order.change.railTakeOut(present, key),
         child: Padding(padding: EdgeInsets.only(bottom: t.space(1)), child: face),
       );
       // What is in a folder goes with it.
@@ -213,11 +215,11 @@ class NavRail extends StatelessWidget {
     }
 
     final out = <Widget>[];
-    for (final slot in order.arrange(present)) {
-      switch (slot) {
-        case RailItemSlot(:final key):
-          out.add(thing(key));
-        case RailFolderSlot(:final folder, :final items):
+    for (final (:folder, :items) in order.arrange(present)) {
+      switch (folder) {
+        case null:
+          out.add(thing(items.single));
+        case final folder:
           final things = [for (final k in items) byKey[k]!];
           void menu() => _showRailFolderMenu(context, order, folder, things);
           final head = _RailEntry(
@@ -226,11 +228,11 @@ class NavRail extends StatelessWidget {
             isFolder: true,
             feedback: _FolderFace(folder: folder, things: things, open: false),
             onDrop: (d, z) => drop(d, z, target: folder.id, folder: true),
-            onMove: (by) => order.move(present, folder.id, by),
+            onMove: (by) => order.change.railMove(present: present, id: folder.id, by: by),
             onMenu: menu,
             child: Padding(
               padding: EdgeInsets.only(bottom: t.space(1)),
-              child: _FolderRing(key: ValueKey('rail-folder-${folder.id}'), folder: folder, things: things, onPress: () => order.toggle(folder.id), onMenu: menu),
+              child: _FolderRing(key: ValueKey('rail-folder-${folder.id}'), folder: folder, things: things, onPress: () => order.change.railToggle(folder.id), onMenu: menu),
             ),
           );
           // Open: its head and its things on a column in the folder's own tint, as Discord's open folders are. The
@@ -280,7 +282,7 @@ class NavRail extends StatelessWidget {
       id: '',
       end: true,
       feedback: const SizedBox.shrink(),
-      onDrop: (d, _) => order.place(present, d.id),
+      onDrop: (d, _) => order.change.railPlace(present: present, id: d.id),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: _places(context)),
     ));
     return out;
@@ -405,7 +407,7 @@ class NavRail extends StatelessWidget {
                   builder: (context, _) =>
                       // Dropped somewhere, a circle goes there and the others make room for it.
                       GlideScope(
-                        order: [for (final slot in order.arrange(_present)) switch (slot) { RailItemSlot(:final key) => key, RailFolderSlot(:final folder) => folder.id }],
+                        order: [for (final slot in order.arrange(_present)) slot.folder?.id ?? slot.items.single],
                         child: ListView(key: const PageStorageKey('rail-circles'), padding: listPadding, children: [...head, ..._arranged(context, order)]),
                       ),
                 ),

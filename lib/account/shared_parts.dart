@@ -32,7 +32,7 @@ import '../tldr/tldr_layout.dart';
 import '../topics/chat_map_data.dart';
 import '../topics/followed_topics.dart';
 import '../ui/calls/hangout_screen.dart' show ChatFace;
-import '../ui/shell/rail_sync.dart';
+import '../ui/shell/rail_order.dart';
 import '../ui/tldr/tldr_dashboard.dart' show tldrChoice;
 import '../voice/channels.dart';
 import '../voice/voice.dart';
@@ -43,7 +43,7 @@ import 'shared_choices.dart';
 
 /// How the app is arranged and set, for [SharedChoices.startApp].
 List<SharedPart> sharedParts(AppState app) => [
-  RailPart(() => RailSync.instance),
+  RailPart(RailOrder.of(app)),
   SpaceGroupsPart(SpaceGroups.instance),
   AudiencePart(app),
   const VouchesPart(),
@@ -571,33 +571,42 @@ class SpacesPart extends SharedStanding {
   }
 }
 
-/// The rail's order and folders. They also go straight from device to device (lib/ui/shell/rail_sync.dart), which a
+/// The rail's order and folders. They also go straight from device to device (native/core/src/rail.rs), which a
 /// page in a browser has too; here is what a device finds that was away, or signed in after. One line, the whole order
 /// with when the person last changed it, by which the newer is told.
 class RailPart extends SharedPart {
   const RailPart(this._rail);
-  final RailSync? Function() _rail;
+  final RailOrder _rail;
 
   @override
   String get id => 'rail';
   @override
-  bool get ready => _rail() != null;
+  bool get ready => _rail.said != null;
   @override
   bool get removes => false;
 
   @override
   Map<String, Object?> read() {
-    final said = _rail()!.said;
-    return {if (said['order'] != '[]') 'order': said};
+    final (:at, :order) = _rail.said!;
+    return {if (order != '[]') 'order': {'at': at, 'order': order}};
   }
 
   @override
   void apply(Map<String, Object?> lines) {
-    if (lines['order'] case final Map said) _rail()!.heard({'at': said['at'], 'order': said['order']});
+    if (_said(lines['order']) case final said?) _rail.heard(said);
   }
 
   @override
-  int? newer(String name, Object? a, Object? b) => RailSync.newer(a, b);
+  int? newer(String name, Object? a, Object? b) => switch ((_said(a), _said(b))) {
+    (final a?, final b?) => RailOrder.newer(a, b),
+    // One that can't be read gives way.
+    (final a, final b) => (a == null ? 0 : 1) - (b == null ? 0 : 1),
+  };
+
+  static ({int at, String order})? _said(Object? line) => switch (line) {
+    {'at': final int at, 'order': final String order} => (at: at, order: order),
+    _ => null,
+  };
 }
 
 /// The groups of spaces: a line for each group's name, one for each space in one, and one for the groups' order. Which

@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/ui/circles/members_drawer.dart';
 import 'package:ghost_messaging/ui/common/common.dart' show IconTap;
-import 'package:ghost_messaging/ui/shell/rail_order.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
@@ -77,7 +77,7 @@ void main() {
 
   film('rail-drop', 'Settle: the rail makes room', (f) async {
     await f.open();
-    final order = RailOrder.of(data.state), folder = order.folders.first;
+    final folder = core.railFolders(data.state.choice('rail_order', '')).first;
     f.place(const Offset(150, 420));
     await f.shoot('rail-drop', const Rect.fromLTWH(0, 60, 200, 340), () async {
       await f.roll(200);

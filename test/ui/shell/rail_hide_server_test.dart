@@ -129,8 +129,8 @@ void main() {
     final n = await shell(tester);
     final order = RailOrder.of(state);
     final keys = [for (final id in ['100', '200', '300']) RailOrder.workspaceKey('discord:$id')];
-    final f = order.combine(keys, keys[1], keys[0])!;
-    order.toggle(f);
+    final f = (await order.change.railCombine(present: keys, key: keys[1], onto: keys[0]))!;
+    await order.change.railToggle(f);
     await settle(tester);
     expect(find.byKey(ValueKey('rail-folder-$f')), findsOneWidget);
     // One of its two left: drawn as that one alone.

@@ -10,6 +10,7 @@ import '../account/shared_parts.dart';
 import '../account/strangers.dart';
 import '../ai/summary_sync.dart';
 import '../net/moves.dart';
+import '../app_core.dart';
 import '../app_state.dart';
 import '../platform_info.dart';
 import '../plugins/portable_sync.dart' show PortableTopic;
@@ -36,7 +37,6 @@ import '../net/net.dart';
 import '../chat/scheduled.dart';
 import '../inbox/code_on_computer.dart';
 import '../inbox/telegram_approval.dart';
-import '../ui/shell/rail_sync.dart';
 import '../voice/channels.dart';
 
 /// The app's own network, started where it runs here rather than on a paired phone: on the Android phone, on an
@@ -52,8 +52,8 @@ Future<void> startOwnFriends(AppState app) {
   SummarySync.instance.start(app);
   // Notes, the one note on every device of the account (lib/notes/notes_doc.dart).
   NotesDoc.startApp(app);
-  // The rail's order and folders, the same on every device too (lib/ui/shell/rail_sync.dart).
-  RailSync.startApp(app);
+  // What the core keeps the same on every device: the rail's order and folders (native/core/src/rail.rs).
+  AppCore.of(app).start();
   // Telegram on a phone, let in by a device of the account that is signed in (lib/inbox/telegram_approval.dart).
   TelegramApproval.startApp(app);
   // A linking code the phone can't scan off its own screen, on the account's computer (lib/inbox/code_on_computer.dart).
@@ -161,8 +161,8 @@ Future<void> startPeople(AppState app) {
   SummarySync.instance.start(app);
   // Notes, the one note on every device of the account (lib/notes/notes_doc.dart).
   NotesDoc.startApp(app);
-  // The rail's order and folders, the same on every device too (lib/ui/shell/rail_sync.dart).
-  RailSync.startApp(app);
+  // What the core keeps the same on every device: the rail's order and folders (native/core/src/rail.rs).
+  AppCore.of(app).start();
   // Telegram on a phone, let in by a device of the account that is signed in (lib/inbox/telegram_approval.dart).
   TelegramApproval.startApp(app);
   // A linking code the phone can't scan off its own screen, on the account's computer (lib/inbox/code_on_computer.dart).
