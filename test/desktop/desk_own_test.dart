@@ -175,11 +175,4 @@ void main() {
     await own.invokeMethod('markRead', {'thread': 7});
     expect(phone.asked, contains('markRead'));
   });
-
-  test('each side\'s friends are taken in by the other, the further along kept', () {
-    String list(List<(String, String)> b) => jsonEncode([for (final (u, s) in b) {'u': u, 'i': u, 'k': 'k', 'n': '', 'b': '', 's': s, 'a': 0}]);
-    final merged = jsonDecode(DeskOwnCalls.mergeBuddies(list([('kevin', 'asked'), ('jo', 'yes')]), list([('kevin', 'yes'), ('sam', 'invited')]))) as List;
-    final states = {for (final b in merged) (b as Map)['u']: b['s']};
-    expect(states, {'kevin': 'yes', 'jo': 'yes', 'sam': 'invited'});
-  });
 }

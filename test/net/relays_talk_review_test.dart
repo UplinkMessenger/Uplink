@@ -17,6 +17,7 @@ import 'package:ghost_messaging/voice/friend_calls.dart';
 import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_relay/federation.dart' show FedMode;
 
+import '../support/friend_home.dart';
 import '../support/hub_pair.dart';
 import '../support/relay_app.dart';
 import '../support/relay_net.dart';
@@ -411,10 +412,11 @@ void main() {
     await alex.start();
     await maya.start();
     // Both on one relay: nobody is told anything at the first start (no burst of envelopes, no "New message" pushes).
-    expect([alex.buddies.waitingToHear, maya.buddies.waitingToHear], [0, 0]);
+    await Future.wait([alex.time.pass(const Duration(seconds: 10)), maya.time.pass(const Duration(seconds: 10))]);
+    expect([...alex.toldHome, ...maya.toldHome], isEmpty);
     // She moves to relay b, and tells him: he hears her record for the first time, and answers with his.
     await maya.moveTo(b);
-    expect(await maya.buddies.tellNext(), isTrue);
+    await maya.time.pass(const Duration(seconds: 10));
     await until(() => alex.friend.homeHost == 'b.test', 'he never heard hers');
     await until(() => maya.friend.home != null, 'she was never told his');
     expect(HomeRecord.check(maya.friend.home, forId: alex.id), isNotNull);
@@ -454,7 +456,7 @@ void main() {
     final ida = RelayApp(net, 'ida', island);
     apps.add(ida);
     await ida.start();
-    await ida.buddies.takeAll(jsonEncode([Buddy(username: 'maya@b.test', id: maya.id, key: base64Encode(maya.keys.public), state: 'yes', home: maya.homes.mine!.toJson()).toJson()]));
+    await ida.buddies.join(jsonEncode([Buddy(username: 'maya@b.test', id: maya.id, key: base64Encode(maya.keys.public), state: 'yes', home: maya.homes.mine!.toJson()).toJson()]));
     expect([ida.buddies.elsewhere(ida.friend), ida.buddies.apart(ida.friend)], [true, false]);
     expect(alex.buddies.roomFriends, isEmpty, reason: 'a circle, a space or a call can\'t take a friend on another relay');
   });

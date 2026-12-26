@@ -15,6 +15,7 @@ import 'package:ghost_messaging/net/switchboard.dart';
 
 import 'hub_pair.dart';
 import 'relay_net.dart';
+import 'still_clock.dart';
 
 /// One install as the tests of relays that talk hold it (test/net/relays_talk_test.dart): the app's own code from the hub's
 /// route up, on a relay of test/support/relay_net.dart. Only the phone's own side is stood in for: the list it keeps,
@@ -37,7 +38,7 @@ class RelayApp implements PeerBook, BuddiesPort, BuddiesAcross {
     if (kept != null) choices.addAll(kept);
     signer = KeysSigner(this.keys);
     homes = Homes(signer: signer, read: (k) => choices[k] ?? '', write: (k, v) => choices[k] = v, dial: net.appDial, answerWithin: const Duration(seconds: 2), busyAgain: busyAgain, now: now);
-    buddies = Buddies(this, spread: const Duration(hours: 1));
+    buddies = Buddies(this, seat: time.core());
     _use(relay);
   }
 
@@ -57,6 +58,12 @@ class RelayApp implements PeerBook, BuddiesPort, BuddiesAcross {
   @override
   late final Homes homes;
   late final Buddies buddies;
+
+  /// The time its friends go by, which stands still until a test lets it pass.
+  final time = StillClock();
+
+  /// Whom it told where it lives, each time it did.
+  final toldHome = <String>[];
   late HubCarrier hub;
   Switchboard? board;
   late MemoryHub relay;
@@ -199,7 +206,10 @@ class RelayApp implements PeerBook, BuddiesPort, BuddiesAcross {
   Future<String> kept() async => list;
 
   @override
-  Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async => (await board!.send(byId(id) ?? Peer(id: id), envelope, sealed: sealed, only: const {'hub'})).sent;
+  Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async {
+    if (envelope.kind == 'home') toldHome.add(id);
+    return (await board!.send(byId(id) ?? Peer(id: id), envelope, sealed: sealed, only: const {'hub'})).sent;
+  }
 
   @override
   Stream<({String from, Envelope envelope})> get received => _in.stream;

@@ -8,6 +8,7 @@ import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:flutter/services.dart' show Brightness, SystemUiOverlayStyle, HardwareKeyboard, KeyDownEvent, KeyEvent, KeyRepeatEvent, KeyUpEvent, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' show NameChange;
 
 import '../motion/motion.dart';
 import '../../account/account.dart' show Account;
@@ -42,7 +43,6 @@ import '../../l10n/words.dart';
 import '../../market/market_state.dart';
 import '../../me/me.dart';
 import '../../net/circle_fallback.dart';
-import '../../net/name_watch.dart';
 import '../../platform_info.dart';
 import '../../plugins/catalog.dart';
 import '../../plugins/pack/pack.dart' show InstalledPlugins, PackNotice, registryIdOf;
@@ -925,9 +925,9 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     // What the packs and the Marketplace have to say as it happens: a pack withdrawn (with the way to its page), paused,
     // loaded from the API, and a developer's decisions.
     _notices = [InstalledPlugins.instance.notices.listen(_notice), MarketState.instance.notices.listen(_notice)];
-    // The name watch's word on this person's own username, the moment it comes (lib/net/name_watch.dart): the relay gave
-    // it to another key, by its own answer or as a friend's app saw.
-    _names = NameWatch.notices.listen(_nameNotice);
+    // This person's own username, the moment it is found that the relay gave it to another key, by its own answer or as a
+    // friend's app saw.
+    _names = Buddies.nameNotices.listen(_nameNotice);
     // The Mac's dock icon badge: kept up with the same things the navigation's counts listen to.
     if (PlatformInfo.isMacOS) {
       _badgeListenable = Listenable.merge([Voice.instance, Circles.instance, Buddies.instance, Inbox.instance.changes, messagesUnread, archivedUnread]);

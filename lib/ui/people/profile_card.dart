@@ -25,7 +25,6 @@ import '../../me/me.dart';
 import '../../me/own_links.dart';
 import '../../chat/mentions.dart';
 import '../../me/pictures.dart';
-import '../../net/name_watch.dart';
 import '../../net/net.dart';
 import '../../friends/presence.dart';
 import '../../sms.dart';
@@ -590,9 +589,8 @@ class _ProfileCardState extends State<_ProfileCard> {
         );
     // The relay a friend is on, where it isn't this app's (docs/network/open-network.md, section 4).
     final theirRelay = g?.buddy == null ? '' : Buddies.instance.relayOf(g!.buddy!);
-    // The name watch (lib/net/name_watch.dart): the relay now gives this friend's username to another key. They are
-    // still the key that was added; this only says so.
-    final renamed = g == null || g.me || g.id.isEmpty ? null : NameWatch.instance?.changeFor(g.id);
+    // The relay now gives this friend's username to another key. They are still the key that was added; this only says so.
+    final renamed = g == null || g.me || g.id.isEmpty ? null : Buddies.instance.nameChangeOf(g.id);
     // Their account key as a did:key (GMFB-33; lib/me/identity.dart), with Copy and Share: a friend's from the key held
     // for them, this account's own as the routes know it.
     final did = g == null ? null : (g.me ? _myDid : _didOf(g.buddy));

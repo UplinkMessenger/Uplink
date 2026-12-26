@@ -15,7 +15,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/ai/summary_prompt.dart';
 import 'package:ghost_messaging/ai/summary_sync.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/friends/buddies.dart' show Buddies;
 import 'package:ghost_messaging/me/me.dart' show Me;
 import 'package:uplink_routes/carrier.dart';
 import 'package:uplink_crypto/crypto.dart';
@@ -1013,11 +1012,11 @@ void main() {
       await desk.board.send(desk.me, Envelope(kind: OwnRoom.helloKind, body: const {'d': 'desk'}, ack: false), only: const {OwnRoom.liveId});
       await _until(() => own.siblings, 'the app never heard of the account\'s computer');
 
-      // What the app asks as it starts goes to the devices in the room now (Buddies.toOwnDevices, keep false); what it
+      // What the app asks as it starts goes to the devices in the room now (the room 'live'); what it
       // tells, an asking a device's saying it is here has it make among it, is kept.
-      final asked = Envelope(kind: Buddies.profileKind, body: const {'q': {'picture': 0}});
-      final gave = Envelope(kind: Buddies.ownKind, body: const {'v': [], 'q': 1});
-      expect([await Buddies.toOwnDevices(asked, keep: false), await Buddies.toOwnDevices(gave)], [isTrue, isTrue]);
+      final asked = Envelope(kind: 'profile-mine', body: const {'q': {'picture': 0}});
+      final gave = Envelope(kind: 'vouch-mine', body: const {'v': [], 'q': 1});
+      expect([(await Net.instance.sendMine(asked, room: 'live')).sent, (await Net.instance.sendMine(gave, room: 'kept')).sent], [isTrue, isTrue]);
       FriendCalls().answered(VoiceRing(VoiceChannel.make('call'), 'Ben', DateTime.now(), call: 'call-1'));
       RemoteCall().ask(RemoteCallState(device: 'desk', deviceName: 'Mac', channel: VoiceChannel.make('call'), heard: DateTime.now()), 'mute', true);
       bool answered(Envelope e) => e.kind == 'voice' && e.body['t'] == 'answered' && e.body['i'] == 'call-1';

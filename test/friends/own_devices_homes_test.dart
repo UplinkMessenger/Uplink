@@ -17,7 +17,7 @@ import '../support/relay_app.dart';
 import '../support/relay_net.dart';
 
 /// A device of the account as the app has it: its friends by username tell the account's other devices what they
-/// need to (Buddies.toOwnDevices), by the relay and by the account's own room.
+/// need to, by the relay and by the account's own room.
 class _Device extends OwnDevice implements BuddiesMine {
   _Device(super.net, super.name, super.relay, {super.keys, super.kept, required super.mine, required super.device});
 

@@ -12,7 +12,7 @@ Code it touches: `lib/account/account.dart` (words, identity, the account's list
 device signed in by QR), `lib/friends/handover.dart` and `lib/desktop/link/` (the paired computer),
 `lib/friends/buddies.dart` (friends by id and key), `lib/circles/circles.dart` and `lib/circles/circle_keys.dart`
 (`carryOver`, `sameAs`, epochs and inboxes), `packages/crypto/lib/forward_secrecy.dart` (prekeys), `lib/files/drive.dart` and
-`lib/me/me.dart` (`mineKey`), `lib/account/strangers.dart` and `lib/friends/friend_devices.dart` (A1, A2),
+`lib/me/me.dart` (`mineKey`), `lib/account/strangers.dart` and `native/core/src/people/new_devices.rs` (A1, A2),
 `services/relay/lib/hub.dart` (the hello), `services/relay/lib/accounts.dart` (accounts), `services/relay/lib/handles.dart` (usernames),
 `lib/net/home_record.dart` and the relay's federation (where an account lives).
 

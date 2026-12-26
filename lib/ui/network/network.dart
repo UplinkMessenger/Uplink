@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' show NamesWatched;
 
 import '../../art/app_icon.dart';
 import '../../friends/buddies.dart';
@@ -15,7 +16,6 @@ import 'package:uplink_routes/lan/lan_ground.dart' show lanGroundMissing;
 import 'package:uplink_routes/lora/lora_carrier.dart' show LoraCarrier;
 import 'package:uplink_routes/lora/mesh_link.dart' show boardPlaces;
 import '../../net/ledger.dart';
-import '../../net/name_watch.dart';
 import '../../net/net.dart';
 import '../../net/hub_carrier.dart' show HubRelay;
 import '../../net/p2p/node.dart';
@@ -438,7 +438,7 @@ String nameWatchHint(int lastAsked, {required int now}) => lastAsked <= 0
 /// day, and "Check now" (once a minute at most). Then the name watch, which needs no direct route. In a build with no
 /// direct route ([ledger] null) it says the relay is checked only by the name watch, shows that alone, and dials
 /// nothing.
-PaneSection relayCheckSection(BuildContext context, {required Ledger? ledger, required LedgerCheck? check, required NameWatch? watch, required String relay, bool directOn = true, bool directOffered = false, String Function(String id)? nameOf, int? now}) {
+PaneSection relayCheckSection(BuildContext context, {required Ledger? ledger, required LedgerCheck? check, required NamesWatched? watch, required String relay, bool directOn = true, bool directOffered = false, String Function(String id)? nameOf, int? now}) {
   Widget icon(LucideIcon i) => AppIcon(i, size: 18);
   final at = now ?? DateTime.now().millisecondsSinceEpoch;
   String who(String id) {
@@ -506,16 +506,16 @@ PaneSection relayCheckSection(BuildContext context, {required Ledger? ledger, re
     rows.add(SettingRow(
       key: const ValueKey('names-watched'),
       icon: icon(Lucide.atSign),
-      label: nameWatchWords(watch.watching),
-      hint: Text(nameWatchHint(watch.lastAsked, now: at)),
+      label: nameWatchWords(watch.watched),
+      hint: Text(nameWatchHint(watch.asked, now: at)),
     ));
     // In the rows' own ink, with what usually causes each said (the review, M1 and M2).
     final own = watch.own;
     if (own != null) rows.add(SettingRow(key: const ValueKey('names-own'), icon: icon(Lucide.info), label: ownNameWords(own), hint: Text('${dayWords(own.at)}. ${ownNameHint(own)}')));
-    for (final (i, t) in watch.toldMe.reversed.indexed) {
+    for (final (i, t) in watch.told.reversed.indexed) {
       rows.add(SettingRow(key: ValueKey('names-told-$i'), icon: icon(Lucide.info), label: toldWords(who(t.by ?? ''), t.username), hint: Text('${dayWords(t.at)}. $toldHint')));
     }
-    for (final (i, c) in watch.changes.indexed) {
+    for (final (i, c) in watch.friends.indexed) {
       rows.add(SettingRow(key: ValueKey('names-changed-$i'), icon: icon(Lucide.info), label: friendNameChangedLabel(c.change.username), hint: Text('${dayWords(c.change.at)}. ${friendNameChangedHint(who(c.friend))}')));
     }
   }
@@ -692,8 +692,8 @@ String _checkLine(Net net) {
   final r = net.ledger?.relays[net.hubUrl];
   final now = DateTime.now().millisecondsSinceEpoch;
   if (net.check != null && r != null && r.lastChecked > 0) return relayCheckedWords(r.lastChecked, r.devices, now: now);
-  final watch = NameWatch.instance;
-  return watch == null ? relayCheckedWords(0, 0, now: now) : nameWatchWords(watch.watching);
+  final watch = Buddies.instance.names.value;
+  return watch == null ? relayCheckedWords(0, 0, now: now) : nameWatchWords(watch.watched);
 }
 
 /// The top of a route's own page: what the route is, and its row with its switch, as on Routes' list.
@@ -868,7 +868,7 @@ List<Widget> routesCheckPage(BuildContext context, SettingsModel m) {
   final net = Net.instance;
   if (net.board == null) return const [];
   return [
-    relayCheckSection(context, ledger: net.ledger, check: net.check, watch: NameWatch.instance, relay: net.hubUrl, directOn: net.p2p?.on ?? false, directOffered: net.directOffered && net.directProblem == null),
+    relayCheckSection(context, ledger: net.ledger, check: net.check, watch: Buddies.instance.names.value, relay: net.hubUrl, directOn: net.p2p?.on ?? false, directOffered: net.directOffered && net.directProblem == null),
   ];
 }
 

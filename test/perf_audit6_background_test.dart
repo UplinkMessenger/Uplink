@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/account/account.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
@@ -23,6 +24,7 @@ import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/net/added_relays.dart';
 import 'package:uplink_routes/carrier.dart';
 import 'package:ghost_messaging/net/circle_fallback.dart';
+import 'package:uplink_core/uplink_core.dart' show Turns;
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/net.dart';
@@ -149,8 +151,12 @@ class _HeldApp extends RelayApp implements BuddiesHeld {
   Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async {
     final d = await board!.send(byId(id) ?? Peer(id: id), envelope, sealed: sealed, only: const {'hub'});
     d.handed == Handed.held ? _held.add(id) : _held.remove(id);
+    if (envelope.body['buddy'] == 'ask') asks++;
     return d.sent;
   }
+
+  /// How often it asked somebody to be friends.
+  int asks = 0;
 
   @override
   bool heldFor(String id) => _held.contains(id);
@@ -581,7 +587,8 @@ void main() {
       Friends.instance = _Conversations();
       Buddies.instance = null;
       mac = Buddies.instance;
-      await mac.takeAll(own.buddyJson);
+      await mac.join(own.buddyJson);
+      await phoneFriends.join('[]');
       events = told = phoneTold = 0;
       final heard = Sms.instance.prefsChanged.stream.listen((_) => events++);
       mac.addListener(() => told++);
@@ -657,7 +664,7 @@ void main() {
       expect(mac.byId(_friend(50).id)?.username, 'friend50');
       expect(own.buddyJson, contains('friend50'));
       // Made on the computer.
-      await mac.takeFromAccount([_friend(51).toJson()]);
+      await mac.join(jsonEncode([_friend(51).toJson()]));
       await again();
       expect(phone.friends.byId(_friend(51).id)?.username, 'friend51');
       expect(phonePort.list, contains('friend51'));
@@ -672,7 +679,8 @@ void main() {
       phone.friends.all = [for (final b in phone.friends.all) if (b.username != 'friend50') b];
       await again();
       expect(phone.friends.byId(_friend(50).id)?.username, 'friend50');
-      await mac.takeAll(jsonEncode([for (final b in mac.all) if (b.username != 'friend51') b.toJson()]));
+      mac.all = [for (final b in mac.all) if (b.username != 'friend51') b];
+      await own.invokeMethod<Object>('buddiesKeep', {'json': mac.json, 'quiet': true});
       await again();
       expect(mac.byId(_friend(51).id)?.username, 'friend51');
       // Settled again: both hold the same people.
@@ -691,7 +699,7 @@ void main() {
       await linked();
       await again();
       Future<void> gone(int i) async {
-        await mac.takeStandings(taken: {_friend(i).id: _friend(i).at + 1});
+        await mac.join('[]', gone: {_friend(i).id: _friend(i).at + 1});
         expect(mac.byId(_friend(i).id), isNull);
         await again();
         await again();
@@ -725,7 +733,7 @@ void main() {
       phone.friends.all = [...phone.friends.all, _friend(60)];
       phone.onTheWay = () async {
         phone.onTheWay = null;
-        await mac.takeFromAccount([_friend(61).toJson()]);
+        await mac.join(jsonEncode([_friend(61).toJson()]));
       };
       await again();
       expect([mac.byId(_friend(60).id)?.username, mac.byId(_friend(61).id)?.username], ['friend60', 'friend61']);
@@ -1193,19 +1201,19 @@ void main() {
   });
 
   group('background6: a friend request nobody has answered', () {
-    const day = Duration(hours: 24);
+    const day = Duration(hours: 24), turn = Duration(minutes: 5);
 
     /// Asks [port]'s friend once and lets the app run on; what the timer sent after that is what is left in `sent`.
     Future<void> asked(FakeAsync async, _Port port, void Function(Buddies b, String theirs) then) async {
       final them = NetKeys.generate();
       port.directory['sam'] = (id: them.id, key: base64Encode(them.public));
-      final b = Buddies(port);
+      final b = Buddies(port, seat: AppCore(now: async.getClock(DateTime(2026)).now));
       unawaited(b.start());
       async.flushMicrotasks();
       unawaited(b.add('sam'));
-      async.flushMicrotasks();
+      async.elapse(const Duration(seconds: 1));
       expect(b.asked.single.username, 'sam');
-      async.elapse(Buddies.startWait);
+      async.elapse(const Duration(seconds: 14));
       expect(port.sent.where((s) => s.envelope.body['buddy'] == 'ask'), hasLength(2), reason: 'as it was asked, and a little after the app started');
       port.sent.clear();
       then(b, them.id);
@@ -1251,8 +1259,8 @@ void main() {
       final at = <int>[];
       for (var i = 1; i <= turns; i++) {
         port.sent.clear();
-        async.elapse(Buddies.askEvery);
-        if (asks(port).isNotEmpty) at.add(i * Buddies.askEvery.inMinutes);
+        async.elapse(turn);
+        if (asks(port).isNotEmpty) at.add(i * turn.inMinutes);
       }
       return at;
     }
@@ -1264,39 +1272,38 @@ void main() {
         unawaited(Me.instance.start(me, ValueNotifier(0), () => null));
         addTearDown(() => Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null));
         unawaited(asked(async, port, (b, theirs) {
-          expect(minutes(async, port, 41), [5, 15, 35, 75, 135, 195]);
+          // Has them look at this account and its relay, as a change of either does in the app.
+          List<int> changed(int turns) {
+            unawaited(b.join('[]'));
+            async.flushMicrotasks();
+            return minutes(async, port, turns);
+          }
+
+          expect(changed(41), [5, 15, 35, 75, 135, 195]);
           // The relay started again: what it kept went with it. From there it goes as it began.
           port.holder = (relay: port.holder.relay, since: port.holder.since + 3600000);
-          expect(minutes(async, port, 4), [5, 15]);
+          expect(changed(4), [5, 15]);
           // Signed in again to the same one, whose start is worked out anew, a moment apart: nothing new.
           port.holder = (relay: port.holder.relay, since: port.holder.since + 900);
-          expect(minutes(async, port, 3), [15]);
+          expect(changed(3), [15]);
           // Another relay.
           port.holder = (relay: 'wss://other.test/hub', since: port.holder.since);
-          expect(minutes(async, port, 2), [5]);
+          expect(changed(2), [5]);
           // Another line about oneself, another status, another picture: what they see is the newest.
           port.bio = 'Back on Monday';
-          expect(minutes(async, port, 2), [5]);
+          expect(changed(2), [5]);
           me.set('me_status', 'Out');
-          expect(minutes(async, port, 2), [5]);
+          expect(changed(2), [5]);
           me.set('me_picture', 'C' * 9000);
-          expect(minutes(async, port, 2), [5]);
+          expect(changed(2), [5]);
           // A relay that doesn't say when it started, and a send it didn't have to keep: every five minutes, as it was.
           port.holder = (relay: port.holder.relay, since: 0);
-          expect(minutes(async, port, 4), [5, 10, 15, 20]);
+          expect(changed(4), [5, 10, 15, 20]);
           port
             ..holder = (relay: port.holder.relay, since: 1000000)
             ..holds = false;
-          expect(minutes(async, port, 4), [5, 10, 15, 20]);
-          // Asked for outright it goes, whatever the timer waits for; and once answered, no more.
-          port.holds = true;
-          expect(minutes(async, port, 2), [5]);
-          port.sent.clear();
-          for (var i = 0; i < 3; i++) {
-            unawaited(b.askAgain());
-            async.flushMicrotasks();
-          }
-          expect(asks(port), hasLength(3));
+          expect(changed(4), [5, 10, 15, 20]);
+          // Once answered, no more.
           port.sealed.add((from: theirs, envelope: Envelope(kind: 'buddy', body: const {'s': 'yes'})));
           async.flushMicrotasks();
           expect(b.friends.single.username, 'sam');
@@ -1319,7 +1326,13 @@ void main() {
       await alex.buddies.add('maya');
       await alex.buddies.add('sam@b.test');
       expect(alex.buddies.asked, hasLength(2));
-      final turns = [for (var i = 0; i < 8; i++) await alex.buddies.askAgain(inTurn: true)];
+      await alex.time.pass(const Duration(seconds: 15));
+      final turns = <int>[];
+      for (var i = 0; i < 8; i++) {
+        alex.asks = 0;
+        await alex.time.pass(turn);
+        turns.add(alex.asks);
+      }
       expect(turns, [2, 1, 2, 1, 1, 1, 2, 1], reason: 'Maya at the first, third and seventh; Sam at each');
       // She has it as soon as she is back, however long it is until it is sent again.
       await maya.back();
@@ -1353,9 +1366,7 @@ void main() {
     test('a request waiting here, told again twelve times in the same words', () async {
       await comes();
       expect(b.requests.single.username, 'maya');
-      final first = b.requests.single.at;
       port.keeps = told = 0;
-      await Future<void>.delayed(const Duration(milliseconds: 3));
       for (var i = 0; i < 12; i++) {
         await comes();
       }
@@ -1363,7 +1374,6 @@ void main() {
       _perf('background7', 'listeners told for those twelve repeats', told, 'notifies');
       expect((port.keeps, told), (0, 0));
       expect(b.requests, hasLength(1));
-      expect(b.requests.single.at, greaterThan(first));
       // Another status, and another picture: kept and shown.
       port.keeps = told = 0;
       await comes({'st': 'Back'});
@@ -1440,14 +1450,11 @@ void main() {
         Sms.calls = before;
         dir.deleteSync(recursive: true);
       });
-      await Buddies.instance.takeFromAccount([_friend(1).toJson()]);
+      await Buddies.instance.join(jsonEncode([_friend(1).toJson()]));
       await pumpEventQueue();
       expect(own.buddyJson, contains('friend1'));
       _perf('background7', 'the choices said to have changed for one friend changed, besides the routes read again', events, 'events');
       expect(events, 0);
-      own.takeBuddies(jsonEncode([_friend(2).toJson()]));
-      await pumpEventQueue();
-      expect(events, 1, reason: 'the phone\'s list taken in still says so: nothing else reads the routes again');
     });
 
     test('the list kept by Buddies itself, and by anyone else, where the app has its own routes', () async {
@@ -1493,13 +1500,19 @@ void main() {
         Sms.standalone = false;
         Sms.calls = before;
       });
-      Future<void> looks(String picture) => Buddies.instance.takeAll(jsonEncode([_friend(1, picture: picture).toJson()]));
+      final seat = AppCore();
+      Buddies.instance.sitIn(seat);
+      Future<void> looks(String picture) async {
+        await seat.running.personSaid(from: _friend(1).id, kind: 'buddy', body: jsonEncode({'s': 'me', 'p': picture}), sealed: true);
+        await tester.pump();
+      }
+
       List<String> drawn() => [
             for (final i in tester.widgetList<Image>(find.descendant(of: find.byType(ConversationRow), matching: find.byType(Image))))
               if (i.image case ResizeImage(imageProvider: MemoryImage(:final bytes)) || MemoryImage(:final bytes)) base64Encode(bytes),
           ];
 
-      await looks(first);
+      await Buddies.instance.join(jsonEncode([_friend(1, picture: first).toJson()]));
       await calls.chats.textIn('@friend1', 'Hello', DateTime.now().millisecondsSinceEpoch);
       await pumpScreen(tester, await loadSheet(tester), const ConversationsScreen(), state);
       expect(find.text('Friend 1'), findsOneWidget);

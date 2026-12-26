@@ -13,6 +13,7 @@ import 'package:ghost_messaging/net/switchboard.dart';
 import 'package:ghost_relay/federation.dart';
 import 'package:ghost_relay/hub.dart';
 
+import '../support/friend_home.dart';
 import '../support/hub_pair.dart';
 import '../support/relay_app.dart';
 import '../support/relay_net.dart';
@@ -228,6 +229,7 @@ void main() {
     final (alex, maya) = await friends();
     final c = net.relay('c.test');
     final was = maya.homes.mine!.n;
+    maya.toldHome.clear();
     await maya.moveTo(c);
     final now = maya.homes.mine!.n;
     expect([now, maya.homes.mine!.h], [greaterThan(was), ['wss://c.test/hub']]);
@@ -243,11 +245,12 @@ void main() {
     expect(net.feds[a.url]!.homes.of(maya.id)!.n, now, reason: 'his relay learnt it from the relay she left');
     expect(net.feds[b.url]!.linkedWith(net.feds[c.url]!.id), isFalse, reason: 'the relay she left never passed it on itself');
     // Friends are told a few at a time: nobody yet, then Alex when his turn comes.
-    expect(maya.buddies.waitingToHear, 1);
-    expect(await maya.buddies.tellNext(), isTrue);
+    expect(maya.toldHome, isEmpty);
+    await maya.time.pass(const Duration(seconds: 2));
     await until(() => alex.friend.homeCount == now, 'he was never told');
-    expect([alex.friend.homeHost, alex.buddies.relayOf(alex.friend), maya.buddies.waitingToHear], ['c.test', 'c.test', 0]);
-    expect(await maya.buddies.tellNext(), isFalse);
+    expect([alex.friend.homeHost, alex.buddies.relayOf(alex.friend)], ['c.test', 'c.test']);
+    await maya.time.pass(const Duration(seconds: 10));
+    expect(maya.toldHome, [alex.id]);
     // And back to her from there, and to him.
     await alex.writeAnswered(maya, 'found you');
     await maya.writeAnswered(alex, 'here');
@@ -332,25 +335,28 @@ void main() {
       await maya.buddies.accept(r);
     }
     await until(() => others.every((x) => x.buddies.friends.isNotEmpty && x.friend.homeCount == maya.homes.mine!.n), 'they never became friends');
-    expect(maya.buddies.waitingToHear, 0, reason: 'each was told as they became friends');
+    maya.toldHome.clear();
+    await maya.time.pass(const Duration(seconds: 10));
+    expect(maya.toldHome, isEmpty, reason: 'each was told as they became friends');
     await maya.moveTo(net.relay('c.test'));
     await pumpEventQueue();
     final now = maya.homes.mine!.n;
-    expect(maya.buddies.waitingToHear, 3);
     expect(others.where((x) => x.friend.homeCount == now), isEmpty, reason: 'nobody is told the moment it changes');
     for (var told = 1; told <= 3; told++) {
-      expect(await maya.buddies.tellNext(), isTrue);
+      await maya.time.pass(const Duration(seconds: 2));
       await until(() => others.where((x) => x.friend.homeCount == now).length == told, 'friend $told was not told');
       await pumpEventQueue();
       expect(others.where((x) => x.friend.homeCount == now), hasLength(told), reason: 'one more, and no more than one');
     }
-    expect([await maya.buddies.tellNext(), maya.buddies.waitingToHear], [false, 0]);
+    await maya.time.pass(const Duration(seconds: 10));
+    expect(maya.toldHome, unorderedEquals([for (final x in others) x.id]));
     expect((jsonDecode(maya.choices['buddies_home_told2:${maya.id}']!) as Map)['sent'], {for (final x in others) x.id: now}, reason: 'what was sent each is kept, so it is not sent again');
     // The app is opened again: its friends, read back, have all heard this record, and nobody is told twice.
-    final again = Buddies(maya, spread: const Duration(hours: 1));
+    final again = Buddies(maya, seat: maya.time.core());
     addTearDown(again.dispose);
     await again.start();
-    expect([again.friends.length, again.waitingToHear, await again.tellNext()], [3, 0, false]);
+    await maya.time.pass(const Duration(seconds: 10));
+    expect([again.friends.length, maya.toldHome.length], [3, 3]);
   });
 
   test('an install whose record names another relay than the one it signs in to (a move cut short) makes the next one there', () async {
@@ -485,7 +491,9 @@ void main() {
     await until(() => alex.buddies.requests.isNotEmpty, 'the request never reached Alex');
     await alex.buddies.accept(alex.buddies.requests.single);
     await until(() => mo.buddies.friends.isNotEmpty, 'his yes never reached Morgan');
-    expect(mo.buddies.waitingToHear, 0, reason: 'a friend on the relay Morgan is on needs no record of his');
+    final told = mo.toldHome.length;
+    await mo.time.pass(const Duration(seconds: 10));
+    expect(mo.toldHome, hasLength(told), reason: 'a friend on the relay Morgan is on needs no record of his');
     await mo.hub.stop();
     // Maya uses the phone on relay b: what she has told her friends is of a record that names b.
     final maya = await app('maya', b);
@@ -495,8 +503,8 @@ void main() {
     apps.add(again);
     await again.start();
     await until(() => again.homes.mine != null && again.buddies.friends.isNotEmpty, 'Morgan never came back');
-    await pumpEventQueue();
-    expect(again.buddies.waitingToHear, 0, reason: 'what Maya told her friends is not his: he has not moved, and Alex is on his relay');
+    await again.time.pass(const Duration(seconds: 10));
+    expect(again.toldHome, isEmpty, reason: 'what Maya told her friends is not his: he has not moved, and Alex is on his relay');
     expect((jsonDecode(again.choices['buddies_home_told2:${maya.id}']!) as Map)['where'], ['wss://b.test/hub'], reason: 'and hers is kept as it was');
   });
 
@@ -504,7 +512,7 @@ void main() {
     final alex = await app('alex', a);
     final maya = KeysSigner(NetKeys.generate());
     final rec = (await HomeRecord.make(maya, addresses: ['wss://b.test/hub'], count: 3)).toJson();
-    await alex.buddies.takeAll(jsonEncode([Buddy(username: 'maya@b.test', id: maya.id, key: base64Encode(maya.publicKey), state: 'yes', home: rec).toJson()]));
+    await alex.buddies.join(jsonEncode([Buddy(username: 'maya@b.test', id: maya.id, key: base64Encode(maya.publicKey), state: 'yes', home: rec).toJson()]));
     expect(alex.buddies.friends.single.home, rec);
     await until(() => net.feds[a.url]!.homes.of(maya.id)?.n == 3, 'the relay was not told where she lives');
   });

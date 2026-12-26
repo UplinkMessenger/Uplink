@@ -148,7 +148,7 @@ class _IntroductionsPageState extends State<IntroductionsPage> {
         _title('You and @${i.username} are now friends.')
       else if (i.needsAnswer && !mutual) ...[
         _line(
-          'If you both accept, you’ll share @${i.mine} and your public messaging key and become Uplink friends. Your usual friend profile settings will apply.',
+          'If you both accept, you’ll share @${flow.myName} and your public messaging key and become Uplink friends. Your usual friend profile settings will apply.',
         ),
         if (sharedLinks.isNotEmpty) ...[_line('Your profile shares these details with friends'.t), _line(sharedLinks.join('\n'))],
       ] else if (i.approved)

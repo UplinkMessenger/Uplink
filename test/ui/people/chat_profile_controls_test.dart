@@ -4,10 +4,10 @@ import 'package:flutter/gestures.dart' show kSecondaryButton, PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:uplink_core/uplink_core.dart' show NameKind;
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/me/own_links.dart';
-import 'package:ghost_messaging/net/name_watch.dart';
 import 'package:ghost_messaging/ui/common/common.dart' show showChoices;
 import 'package:ghost_messaging/ui/people/name_watch_words.dart';
 import 'package:ghost_messaging/ui/people/own_links_ui.dart';
@@ -51,7 +51,7 @@ void main() {
   }
 
   test('A local name conflict identifies the handle and gives a route to the settings', () {
-    final update = NameChange(username: 'riley', other: 'c' * 32, at: 5, kind: NameKind.old);
+    final update = (username: 'riley', other: 'c' * 32, at: 5, kind: NameKind.old, by: null);
     expect(nameNoticeWords(update), "@riley is still held by this device's old key. Settings › Routes says more.");
     expect(nameNoticeWords(update, who: 'Robin'), isNot(contains('Robin')));
   });

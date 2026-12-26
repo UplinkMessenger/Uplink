@@ -389,18 +389,18 @@ class VouchesPart extends SharedPart {
   @override
   String get id => 'vouches';
   @override
-  bool get ready => Buddies.instance.vouches.loaded;
+  bool get ready => Buddies.instance.vouchesHidden != null;
   @override
   bool get removes => false;
   @override
   Iterable<String> get covers => const [_line];
 
   @override
-  Map<String, Object?> read() => {_line: !Buddies.instance.vouches.hidden};
+  Map<String, Object?> read() => {_line: !(Buddies.instance.vouchesHidden ?? false)};
 
   @override
   void apply(Map<String, Object?> lines) {
-    if (lines[_line] case final bool shown when shown == Buddies.instance.vouches.hidden) unawaited(Buddies.instance.hideVouches(!shown));
+    if (lines[_line] case final bool shown when shown == Buddies.instance.vouchesHidden) unawaited(Buddies.instance.hideVouches(!shown));
   }
 
   @override
@@ -453,7 +453,7 @@ class ChatMarksPart extends SharedStanding {
 List<SharedPart> sharedPeople() => [FriendsPart(Buddies.instance, taken: (n) => n > 0 ? Friends.instance.catchUpAgain() : null), CirclesPart(Circles.instance), SpacesPart(Voice.instance)];
 
 /// Friends, those blocked, and those taken off the list. The account's kept copy has friends too, with their names and
-/// pictures (Buddies.takeFromAccount); that one is sealed only where the password was typed, half an hour later at the
+/// pictures (Buddies.join); that one is sealed only where the password was typed, half an hour later at the
 /// soonest, and nothing is ever taken out of it. This is what a removal and a block go by. Of a friend it says their id,
 /// key and username, and where they live if it is on another relay; the rest they tell a device themselves.
 class FriendsPart extends SharedStanding {
@@ -500,7 +500,7 @@ class FriendsPart extends SharedStanding {
       }
       held.add(Buddy(username: u, id: e.key, key: k, state: v['s'] == 'blocked' ? 'blocked' : 'yes', at: said.at, home: v['h'] is Map ? (v['h'] as Map).cast<String, Object?>() : null));
     }
-    unawaited(_book.takeStandings(taken: gone, held: held).then((n) => taken?.call(n)));
+    unawaited(_book.join(jsonEncode([for (final b in held) b.toJson()]), gone: gone).then((n) => taken?.call(n)));
   }
 }
 

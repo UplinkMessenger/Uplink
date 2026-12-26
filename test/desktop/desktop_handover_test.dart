@@ -69,9 +69,15 @@ class _ConversationEvents extends Fake implements Friends {
 class _Roster extends Fake implements Buddies {
   @override
   Map<String, int> get gone => const {};
-  final snapshots = <String>[];
+
+  /// The computer's own calls, where the list is kept.
+  late final DeskOwnCalls own;
   @override
-  Future<void> takeAll(String json) async => snapshots.add(json);
+  Future<int> join(String list, {Map<String, int> gone = const {}}) async {
+    final both = {for (final b in [...jsonDecode(own.buddyJson) as List, ...jsonDecode(list) as List]) (b as Map)['i']: b};
+    await own.invokeMethod<Object>('buddiesKeep', {'json': jsonEncode([...both.values]), 'quiet': true});
+    return both.length;
+  }
 }
 
 void main() {
@@ -222,7 +228,7 @@ void main() {
       Friends.instance = null;
       Buddies.instance = null;
     });
-    final own = DeskOwnCalls(phone, dir, keychain: false);
+    final own = roster.own = DeskOwnCalls(phone, dir, keychain: false);
     app
       ..keep('me_display', 'Local display name')
       ..keep('me_from_phone', jsonEncode({'me_bio': 'Old bio'}));
@@ -243,7 +249,7 @@ void main() {
     DeskHandover.retry!();
     await Future<void>.delayed(Duration.zero);
     expect(events.events, ['account', 'new friends']);
-    expect(jsonDecode(roster.snapshots.last), hasLength(2));
+    expect(jsonDecode(own.buddyJson), hasLength(2));
     phone.answer['account'] = <String, Object?>{};
     DeskHandover.retry!();
     await Future<void>.delayed(Duration.zero);

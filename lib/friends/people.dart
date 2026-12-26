@@ -22,18 +22,12 @@ import '../circles/relay_offers.dart';
 import '../l10n/words.dart';
 import '../standalone/chats.dart';
 import 'buddies.dart';
-import 'friend_devices.dart';
 import 'friends.dart';
 import 'groups.dart';
-import '../me/lookup_budget.dart';
 import '../me/me.dart';
-import 'package:uplink_routes/carrier.dart';
-import '../net/home_record.dart' show splitUsername;
-import '../net/hub_carrier.dart';
 import '../net/auto_relay.dart';
 import '../relay_host/remote_relay.dart';
 import '../net/circle_fallback.dart';
-import '../net/name_watch.dart';
 import '../net/net.dart';
 import '../chat/scheduled.dart';
 import '../inbox/code_on_computer.dart';
@@ -53,8 +47,9 @@ Future<void> startOwnFriends(AppState app) {
   SummarySync.instance.start(app);
   // Notes, the one note on every device of the account (lib/notes/notes_doc.dart).
   NotesDoc.startApp(app);
-  // What the core keeps the same on every device: the rail's order and folders (native/core/src/rail.rs).
-  AppCore.of(app).start();
+  // What the core keeps the same on every device: the rail's order and folders (native/core/src/rail.rs). Friends are in it
+  // too, from before the routes bring anything of theirs.
+  Buddies.instance.sitIn(AppCore.of(app)..start());
   // Telegram on a phone, let in by a device of the account that is signed in (lib/inbox/telegram_approval.dart).
   TelegramApproval.startApp(app);
   // A linking code the phone can't scan off its own screen, on the account's computer (lib/inbox/code_on_computer.dart).
@@ -62,9 +57,8 @@ Future<void> startOwnFriends(AppState app) {
   // The Claude chat (lib/claude/claude_network.dart), the same on every device, run on a computer.
   ClaudeNetwork.startApp(app);
   // Friends' words go by the routes ([Friends]): a friend by username's, here; a number's, still by the phone's texts.
-  FriendDevices.instance ??= FriendDevices(AppMeStore(app));
   _startMoves(app);
-  final rooms = Net.instance.start(app).then((_) => Friends.instance.start(app)).then((_) => quietly(() => _checkRelay(app))).then((_) => _watchStrangers(app));
+  final rooms = Net.instance.start(app).then((_) => Friends.instance.start(app)).then((_) => quietly(_checkRelay)).then((_) => _watchStrangers(app));
   // The fastest of Uplink's relays, used by itself unless someone chose one (lib/net/auto_relay.dart); not mid-call.
   AutoRelay.instance.start(app, busy: () => Voice.instance.session != null);
   // Onto a circle's relays where none of Uplink's answers for 30 s, and back as one does (lib/net/circle_fallback.dart).
@@ -171,8 +165,9 @@ Future<void> startPeople(AppState app) {
   SummarySync.instance.start(app);
   // Notes, the one note on every device of the account (lib/notes/notes_doc.dart).
   NotesDoc.startApp(app);
-  // What the core keeps the same on every device: the rail's order and folders (native/core/src/rail.rs).
-  AppCore.of(app).start();
+  // What the core keeps the same on every device: the rail's order and folders (native/core/src/rail.rs). Friends are in it
+  // too, from before the routes bring anything of theirs.
+  Buddies.instance.sitIn(AppCore.of(app)..start());
   // Telegram on a phone, let in by a device of the account that is signed in (lib/inbox/telegram_approval.dart).
   TelegramApproval.startApp(app);
   // A linking code the phone can't scan off its own screen, on the account's computer (lib/inbox/code_on_computer.dart).
@@ -180,11 +175,8 @@ Future<void> startPeople(AppState app) {
   // The Claude chat (lib/claude/claude_network.dart), the same on every device, run on a computer.
   ClaudeNetwork.startApp(app);
   // What checks the relay is started quietly: nothing it does can stop groups, voice and the circles starting after it.
-  // A friend's new device said in their conversation (lib/friends/friend_devices.dart), ready before the routes bring
-  // any prekey.
-  FriendDevices.instance ??= FriendDevices(AppMeStore(app));
   _startMoves(app);
-  final rooms = Net.instance.start(app).then((_) => Friends.instance.start(app)).then((_) => quietly(() => _checkRelay(app))).then((_) => Groups.instance.start()).then((_) => Voice.instance.start(app)).then((_) => Circles.instance.start(app)).then((_) => _watchStrangers(app)).then((_) => RelayOffers.instance.watch(here: () => Net.instance.relayHost, remotes: RemoteRelays.instance));
+  final rooms = Net.instance.start(app).then((_) => Friends.instance.start(app)).then((_) => quietly(_checkRelay)).then((_) => Groups.instance.start()).then((_) => Voice.instance.start(app)).then((_) => Circles.instance.start(app)).then((_) => _watchStrangers(app)).then((_) => RelayOffers.instance.watch(here: () => Net.instance.relayHost, remotes: RemoteRelays.instance));
   // The fastest of Uplink's relays, used by itself unless someone chose one (lib/net/auto_relay.dart); not mid-call.
   AutoRelay.instance.start(app, busy: () => Voice.instance.session != null);
   // Onto a circle's relays where none of Uplink's answers for 30 s, and back as one does (lib/net/circle_fallback.dart).
@@ -218,88 +210,16 @@ Future<void> quietly(FutureOr<void> Function() step) async {
 
 /// What checks the relay where the app runs its own network (docs/network/open-network.md, section 3). Friends' unanswered
 /// words are given to the ledger's comparing, to send again straight where a friend's device says they never came
-/// (lib/net/ledger.dart; only where the build has the direct route). And the name watch (lib/net/name_watch.dart), which
-/// needs no direct route: friends' usernames asked of the relay again once a day and this person's own at each
-/// sign-in, the answers held against the keys that were added, and a friend told by every route where the relay gives
-/// their username to another key.
-void _checkRelay(AppState app) {
+/// (lib/net/ledger.dart; only where the build has the direct route). And Settings › Routes draws what the watch on
+/// names found (native/core/src/people/name_watch.rs) as it is found: Net.direct is what its pages listen to.
+void _checkRelay() {
   Net.instance.addHolder(Friends.instance.heldFor);
-  if (NameWatch.instance != null) return;
-  // The relay's lookups are the account's, shared by all its devices: this one's place among those forward secrecy has
-  // heard from this week, for the name watch's days and for the share of the lookups made of the app's own accord,
-  // which the friend requests' checks take from too (LookupBudget).
-  ({int index, int of}) share() {
-    final me = Net.instance.id, fs = Net.instance.board?.fs;
-    final devices = {HubCarrier.device, if (me != null && fs != null) ...fs.devicesOf(me)}.where((d) => d.isNotEmpty).toList()..sort();
-    final at = devices.indexOf(HubCarrier.device);
-    return at < 0 ? (index: 0, of: 1) : (index: at, of: devices.length);
-  }
-
-  LookupBudget.instance.share = share;
-  final watch = NameWatch.instance = NameWatch(
-    me: () => Net.instance.id,
-    username: () => Me.instance.username,
-    // Friends whose username is this relay's: one on another relay (name@relay, or whose record names another) is in
-    // that relay's directory, which this relay's lookups don't answer for.
-    friends: () => [for (final b in Buddies.instance.friends) if (splitUsername(b.username).relay == null && !Buddies.instance.elsewhere(b)) WatchedName(b.username, b.id, b.key)],
-    whois: Me.instance.whois,
-    // Which name this key holds on the relay: what the watch holds its own username to.
-    held: Me.instance.heldName,
-    // Each relay is its own directory.
-    relay: () => Net.instance.hubUrl,
-    share: share,
-    lookups: LookupBudget.instance,
-    tell: (id, envelope) async {
-      final board = Net.instance.board, peer = Net.instance.byId(id);
-      if (board != null && peer != null && peer.key != null) await board.sendEveryWay(peer, envelope);
-    },
-    read: (name) => app.choice(name, ''),
-    // Its own bookkeeping, which no screen draws from the choices: nothing is drawn again for it.
-    write: app.keep,
-  );
-  // This person's username claimed, changed or given up (Settings › Me): kept with the key and relay it was claimed
-  // under, and what was said of the one before goes.
-  var username = Me.instance.username;
-  Me.instance.addListener(() {
-    final now = Me.instance.username;
-    if (now == username) return;
-    username = now;
-    if (now != null) {
-      watch.claimed(now);
-    } else {
-      watch.usernameChanged();
-    }
-  });
-  Net.instance.listen((r) {
-    if (r.envelope.kind == NameWatch.kind) watch.heard(r.peer.id, r.envelope, sealed: r.sealed);
-  });
-  // Each sign-in to the relay, whichever relay is in use: its own username is asked again.
-  HubCarrier? hub;
-  var wasUp = false;
-  void relay() {
-    final up = hub?.state.value == CarrierState.up;
-    if (up && !wasUp) unawaited(watch.signedIn());
-    wasUp = up;
-  }
-
-  // The routes were set up anew: the relay's route listened to is the one there is now.
-  void follow() {
-    final now = Net.instance.hub;
-    if (identical(now, hub)) return;
-    hub?.state.removeListener(relay);
-    hub = now;
-    wasUp = false;
-    now?.state.addListener(relay);
-    relay();
-  }
-
-  Net.instance.addListener(follow);
-  Buddies.instance.addListener(watch.friendsChanged);
-  // Settings › Routes draws what it found again (Net.direct is what its pages listen to).
-  watch.addListener(() => Net.instance.direct.value++);
-  watch.start();
-  follow();
+  Buddies.instance.names
+    ..removeListener(_namesSeen)
+    ..addListener(_namesSeen);
 }
+
+void _namesSeen() => Net.instance.direct.value++;
 
 /// Snoozes (lib/chat/snooze.dart), each said when it ends: a notification on the phone that opens the app; on a computer,
 /// which has none of its own, in the app while it is open (GMFB-36).

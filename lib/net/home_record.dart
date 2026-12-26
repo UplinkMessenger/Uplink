@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_crypto/crypto.dart';
 import 'hub_carrier.dart' show NetSigner;
 
@@ -143,104 +144,29 @@ class HomeRecord {
   String get relayHost => h.map(hostOfHome).firstWhere((x) => x.isNotEmpty, orElse: () => '');
 }
 
-/// A hub's address as two relays compare them: `wss` or `ws`, the host in lower case, the port only where it is not
-/// the scheme's own, the path without a slash at its end, and nothing else. Null where [address] is not a hub's
-/// address. The relay writes the same (services/relay/lib/home_record.dart).
-String? canonicalHub(String address) {
-  if (address.length > HomeRecord.maxAddress) return null;
-  final Uri u;
-  try {
-    u = Uri.parse(address);
-  } catch (_) {
-    return null;
-  }
-  final scheme = u.scheme;
-  if ((scheme != 'wss' && scheme != 'ws') || u.host.isEmpty || u.userInfo.isNotEmpty || u.hasQuery || u.hasFragment) return null;
-  final port = u.hasPort && u.port != (scheme == 'wss' ? 443 : 80) ? ':${u.port}' : '';
-  final host = u.host.contains(':') ? '[${u.host}]' : u.host;
-  return '$scheme://$host$port${u.path.replaceAll(RegExp(r'/+$'), '')}';
-}
+/// A hub's address in the one way it is kept and compared; null where [address] is not a hub's address. The relay writes
+/// the same (services/relay/lib/home_record.dart).
+String? canonicalHub(String address) => core.relayHub(address);
 
 /// The address of a relay hosted from an app, named [relay], that stays linked to the public relay at [via].
 String hostedAddress(String relay, String via) => 'ghost-relay://$relay?via=${Uri.encodeQueryComponent(via)}';
 
 /// The host a home record's address is read as: a hub's own (with its port where it is not the usual one), or for a
 /// hosted relay's the host of the relay it stays linked to. Empty where it has neither.
-String hostOfHome(String address) {
-  final Uri u;
-  try {
-    u = Uri.parse(address);
-  } catch (_) {
-    return '';
-  }
-  if (u.scheme == 'ghost-relay') {
-    final via = u.queryParameters['via'];
-    return via == null ? '' : hostOfHome(via);
-  }
-  if (canonicalHub(address) == null) return '';
-  final usual = u.scheme == 'wss' ? 443 : 80;
-  return u.hasPort && u.port != usual ? '${u.host}:${u.port}' : u.host;
-}
+String hostOfHome(String address) => core.relayHostOfHome(address) ?? '';
 
 /// A username as it is added: `maya`, or `maya@relay.example` for someone on another relay, with or without an `@` in
 /// front. The name in lower case, and the relay's host where one was written.
-({String name, String? relay}) splitUsername(String typed) {
-  var s = typed.trim().toLowerCase();
-  while (s.startsWith('@')) {
-    s = s.substring(1);
-  }
-  final at = s.indexOf('@');
-  if (at < 0) return (name: s, relay: null);
-  return (name: s.substring(0, at), relay: s.substring(at + 1));
-}
-
-final _relayHost = RegExp(r'^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+(:[0-9]{1,5})?$');
+({String name, String? relay}) splitUsername(String typed) => core.usernameSplit(typed);
 
 /// Whether [host] could be a relay's host as it is written after a username's `@`: a name with a dot in it, and a
 /// port where it has one.
-bool goodRelayHost(String host) => host.length <= 120 && _relayHost.hasMatch(host);
+bool goodRelayHost(String host) => core.relayHostFits(host);
 
 /// The hub's address a relay's [host] names: `wss://relay.example/hub`.
-String? hubOfHost(String host) => goodRelayHost(host) ? canonicalHub('wss://$host/hub') : null;
+String? hubOfHost(String host) => core.relayHubOfHost(host);
 
-/// Whether [host] (as written after a username's `@`) is one this app will dial to ask a name of: held to the relay's
-/// own rules for what it dials (services/relay/lib/fed_dial.dart; found in the review, 2026-11-23): the usual port (443) and no
-/// other, a name on the internet (not one of the names kept for a machine's own network, like `.local` or
-/// `.internal`), and never an address on this machine or its network written as numbers. Typed or pasted text is
-/// someone else's choice: `x@192.168.1.1:22` is not dialled.
-bool dialableRelayHost(String host) {
-  if (!goodRelayHost(host)) return false;
-  final colon = host.lastIndexOf(':');
-  final name = colon < 0 ? host : host.substring(0, colon);
-  if (colon >= 0 && host.substring(colon + 1) != '443') return false;
-  const kept = ['localhost', 'local', 'internal', 'intranet', 'lan', 'home', 'corp', 'localdomain', 'arpa', 'private'];
-  final last = name.split('.').last;
-  if (kept.contains(last) || name == 'localhost') return false;
-  // Written as numbers: only an address on the public internet.
-  if (RegExp(r'^[0-9.]+$').hasMatch(name)) {
-    try {
-      return publicIPv4(Uri.parseIPv4Address(name));
-    } catch (_) {
-      return false;
-    }
-  }
-  return true;
-}
-
-/// Whether the four bytes [b] are an IPv4 address on the public internet: none of the ranges for this machine, a
-/// private network, link-local, carrier NAT, documentation, multicast or reserved (services/relay/lib/fed_dial.dart's own).
-bool publicIPv4(List<int> b) {
-  if (b.length != 4) return false;
-  final a = b[0], c = b[1];
-  if (a == 0 || a == 10 || a == 127 || a >= 224) return false;
-  if (a == 100 && c >= 64 && c <= 127) return false;
-  if (a == 169 && c == 254) return false;
-  if (a == 172 && c >= 16 && c <= 31) return false;
-  if (a == 192 && c == 168) return false;
-  if (a == 192 && c == 0 && (b[2] == 0 || b[2] == 2)) return false;
-  if (a == 192 && c == 88 && b[2] == 99) return false;
-  if (a == 198 && (c == 18 || c == 19)) return false;
-  if (a == 198 && c == 51 && b[2] == 100) return false;
-  if (a == 203 && c == 0 && b[2] == 113) return false;
-  return true;
-}
+/// Whether [host] (as written after a username's `@`) is one this app will dial to ask a name of. The relay holds what
+/// it dials to the same rules (services/relay/lib/fed_dial.dart). Typed or pasted text is someone else's choice:
+/// `x@192.168.1.1:22` is not dialled.
+bool dialableRelayHost(String host) => core.relayHostMayBeAsked(host);

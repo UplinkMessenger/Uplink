@@ -52,7 +52,7 @@ void main() {
     test('the same friend under the new id and key: username, name and what they said kept, the old id in was, kept on the phone', () async {
       await start([friend(maya)]);
       expect(moves.take(await MoveStatement.make(maya, mayaNew)), MoveTake.first);
-      await buddies.foldMoves();
+      await pumpEventQueue();
       final b = buddies.byId(mayaNew.id)!;
       expect(b.key, b64(mayaNew));
       expect((b.username, b.name, b.bio, b.state), ('maya', 'Maya Chen', 'hi', 'yes'));
@@ -63,15 +63,17 @@ void main() {
       expect(kept.single.id, mayaNew.id);
       expect(kept.single.was, [maya.id]);
       // Heard again: nothing changes.
+      port.list = 'as it was';
       expect(moves.take(await MoveStatement.make(maya, mayaNew)), MoveTake.repeat);
-      expect(await buddies.foldMoves(), 0);
+      await pumpEventQueue();
+      expect(port.list, 'as it was');
     });
 
     test('a move comes in an envelope of kind moved, in the clear; one for a stranger is dropped', () async {
       await start([friend(maya)]);
-      port.hello(mayaNew.id, Envelope(kind: Buddies.movedKind, body: {'m': (await MoveStatement.make(maya, mayaNew)).toJson()}));
+      port.hello(mayaNew.id, Envelope(kind: 'moved', body: {'m': (await MoveStatement.make(maya, mayaNew)).toJson()}));
       final stranger = KeysSigner(NetKeys.generate());
-      port.hello(stranger.id, Envelope(kind: Buddies.movedKind, body: {'m': (await MoveStatement.make(stranger, thief)).toJson()}));
+      port.hello(stranger.id, Envelope(kind: 'moved', body: {'m': (await MoveStatement.make(stranger, thief)).toJson()}));
       await _settle();
       expect(buddies.byId(mayaNew.id)?.was, [maya.id]);
       expect(moves.retired(stranger.id), isFalse);
@@ -84,7 +86,7 @@ void main() {
     test('a blocked person who starts over stays blocked under the new id', () async {
       await start([friend(maya, state: 'blocked')]);
       moves.take(await MoveStatement.make(maya, mayaNew));
-      await buddies.foldMoves();
+      await pumpEventQueue();
       expect(buddies.isBlocked(mayaNew.id), isTrue);
     });
   });
@@ -93,9 +95,9 @@ void main() {
     test('a second new id claimed for the old one: sent nothing, then the one picked after comparing is the friend and the other is blocked', () async {
       await start([friend(maya)]);
       moves.take(await MoveStatement.make(maya, mayaNew));
-      await buddies.foldMoves();
+      await pumpEventQueue();
       moves.take(await MoveStatement.make(maya, thief));
-      await buddies.foldMoves();
+      await pumpEventQueue();
       final b = buddies.byId(mayaNew.id)!;
       expect(b.state, Buddies.contestedState);
       expect(buddies.friends, isEmpty, reason: 'nothing is sealed to either while it is contested');
@@ -115,7 +117,7 @@ void main() {
       moves.take(await MoveStatement.make(maya, mayaNew));
       moves.take(await MoveStatement.make(maya, thief));
       await start([friend(maya)]);
-      await buddies.foldMoves();
+      await pumpEventQueue();
       final b = buddies.contested.single;
       expect(b.id, maya.id, reason: 'heard together: still under the old id, sent nothing');
       await buddies.chooseMove(b, mayaNew.id);
@@ -136,7 +138,7 @@ void main() {
       final done = <String>{};
       expect(await buddies.tellMoved(mv, done), (told: 2, of: 2));
       expect(port.sent.map((s) => s.to), unorderedEquals([maya.id, sam.id]));
-      expect(port.sent.every((s) => s.envelope.kind == Buddies.movedKind && !s.sealed), isTrue);
+      expect(port.sent.every((s) => s.envelope.kind == 'moved' && !s.sealed), isTrue);
       expect(MoveStatement.check(port.sent.first.envelope.body['m'])?.n, mv.n);
       expect(await buddies.tellMoved(mv, done), (told: 2, of: 2));
       expect(port.sent.length, 2, reason: 'nobody told twice');
@@ -157,7 +159,7 @@ void main() {
         Buddies.instance = buddies;
         moves.take(await MoveStatement.make(maya, mayaNew));
         if (contest) moves.take(await MoveStatement.make(maya, thief));
-        await buddies.foldMoves();
+        await pumpEventQueue();
       });
     }
 

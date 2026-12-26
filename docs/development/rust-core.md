@@ -60,6 +60,7 @@ A fifth, `uplink-core`, is in the [SDK's repository](https://github.com/UplinkMe
 | A core that keeps running, remembers and speaks first | Done, with the order of the rail and its sync as the first to live in it |
 | The database, with friends' messages as the first to live in it | Done |
 | The rules of the network, spaces and circles | Done, with what moderates a space by itself. Each was held to recordings of what the Dart answered |
-| The app switched to them: the network, a space's room, circles, people, and how friends' messages travel | Being done, each part in a copy of its own |
-| The rules of what comes after them: files, calls, the record an account's devices share, other apps' chats and signing in to them, the list of chats, one open chat, search, the app's lock, the vault and agents | Done, each held to recordings of the Dart. The app doesn't ask for them yet |
-| The rules of money, summaries and topics, the assistant, and plugin packs | Being written |
+| The app switched to them: people, that is friends by username, their requests, blocks, vouches, introductions, new devices and the watch on usernames | Done. `Buddies` only shows what the core says |
+| The same for the network, a space's room, circles, and how friends' messages travel | Being done, each part in a copy of its own |
+| The rules of what comes after them: files, calls, the record an account's devices share, other apps' chats and signing in to them, the list of chats, one open chat, search, the app's lock, the vault, agents, and money | Done, each held to recordings of the Dart. The app doesn't ask for them yet |
+| The rules of summaries and topics, the assistant, plugin packs, the helpers that speak to other apps, and the account itself | Being written |

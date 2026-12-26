@@ -7,7 +7,20 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/me/me.dart';
 
-class _Port extends Fake implements BuddiesPort {}
+class _Port extends Fake implements BuddiesPort {
+  @override
+  Future<({String id, String key})> me() async => (id: '', key: '');
+  @override
+  String? get username => null;
+  @override
+  String get displayName => '';
+  @override
+  String get bio => '';
+  @override
+  Future<String> kept() async => '[]';
+  @override
+  Future<void> keep(String json) async {}
+}
 
 /// No call to the network, just the friend list and UI-facing responses.
 class ProfileFriends extends Buddies {

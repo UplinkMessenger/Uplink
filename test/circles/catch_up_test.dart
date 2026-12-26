@@ -3,7 +3,7 @@
 // connected, a computer that was closed never heard of what was said meanwhile, and a device's history is asked for
 // once in its life (test/friends/history_handover_test.dart). Now a device asks each time it comes back for what was said
 // since it was last in step (Friends.sinceAsk), and takes in the friends and circles its account's other devices have
-// made since it signed in (Account.takeIn; Buddies.takeFromAccount, Circles.fromAccount).
+// made since it signed in (Account.takeIn; Buddies.join, Circles.fromAccount).
 import 'dart:convert';
 
 import 'package:flutter/services.dart';

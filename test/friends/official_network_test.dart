@@ -5,6 +5,7 @@ import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:uplink_routes/carrier.dart';
 import 'package:ghost_messaging/standalone/chats.dart';
 
+import '../support/friend_home.dart';
 import '../support/hub_pair.dart';
 import '../support/relay_app.dart';
 import '../support/relay_net.dart';
@@ -51,7 +52,7 @@ void main() {
     final (kevin, matt) = await friends();
     final k = matt.buddies.friends.single, m = kevin.buddies.friends.single;
     expect([k.username, m.username], ['kevin', 'matt'], reason: 'no relay after either name: one network');
-    expect([matt.buddies.elsewhere(k), matt.buddies.sameNetwork(k)], [true, true], reason: 'still on another relay underneath, for what only goes within one');
+    expect(matt.buddies.elsewhere(k), isTrue, reason: 'still on another relay underneath, for what only goes within one');
     // What the box keeps for every one of Uplink's relays reaches him as if he were here: pictures and files, Stardust, calls, who is here, and he
     // is in the lists a circle's invite is sent from.
     expect([matt.buddies.beyond(k), matt.buddies.apart(k), kevin.buddies.beyond(m), kevin.buddies.apart(m)], [false, false, false, false]);

@@ -87,7 +87,7 @@ class ForwardSecrecy {
 
   /// Told of each prekey taken from a device of another account ([heard]) that is newer than what was held: the
   /// account, the prekey, and whether that account had, freshly, a device of a build from before forward secrecy that
-  /// can't say its name ([sawOld] with no device), which this one may be. lib/friends/friend_devices.dart listens.
+  /// can't say its name ([sawOld] with no device), which this one may be. lib/friends/buddies.dart listens.
   void Function(String peer, FsBundle b, {required bool unnamedOld})? onDevice;
 
   /// Told when a device of another account is seen sending the old way with no name ([sawOld] with no device).
@@ -663,7 +663,7 @@ class FsBundle {
 
   /// The device of the same account this one took the place of (`r`): said for [ForwardSecrecy.replacedFor] by a device
   /// restored from another's backup (Net.start), so a friend's app needn't take it for a device added
-  /// (lib/friends/friend_devices.dart). Only a claim: the friend's app believes it only while the device named stays
+  /// (native/core/src/people/new_devices.rs). Only a claim: the friend's app believes it only while the device named stays
   /// quiet. A build from before neither says nor reads it.
   final String? replaces;
 

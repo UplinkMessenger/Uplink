@@ -15,8 +15,9 @@ import 'net/own_room.dart';
 import 'sms.dart';
 import 'standalone/chats.dart';
 
-class AppCore implements Host {
-  AppCore({Net? network}) : _given = network;
+class AppCore with PeopleHost {
+  /// A test may give it a clock and timers of its own.
+  AppCore({Net? network, DateTime Function()? now, Timer Function(Duration, void Function())? timer}) : _given = network, _now = now, _timer = timer;
 
   static final _of = Expando<AppCore>();
 
@@ -31,7 +32,12 @@ class AppCore implements Host {
   Net get _network => _given ?? Net.instance;
 
   /// The core itself, which each part of the app adds what it keeps to.
-  late final running = Core(this);
+  late final running = Core(this, now: _now ?? DateTime.now, timer: _timer ?? _timersOf(Zone.current));
+  final DateTime Function()? _now;
+  final Timer Function(Duration, void Function())? _timer;
+
+  /// It wakes where it was made, whoever asked last.
+  static Timer Function(Duration, void Function()) _timersOf(Zone zone) => (after, then) => zone.run(() => Timer(after, then));
   String _me = '';
 
   bool _hasRail = false;
@@ -91,6 +97,9 @@ class AppCore implements Host {
   /// Not on a computer that follows its phone, which has no network of the account's. What is not kept goes by the
   /// account's own room alone: the relay would hold it for a phone that is closed, and wake it.
   @override
-  Future<bool> sendMine({required String kind, required String body, required bool keep}) async =>
-      Sms.ownNetwork && (await _network.sendMine(Envelope(kind: kind, body: jsonDecode(body) as Map<String, Object?>, ack: keep), room: keep ? 'kept' : 'live', relay: keep)).sent;
+  Future<bool> sendMine({required String kind, required String body, required bool keep}) async {
+    final said = jsonDecode(body) as Map<String, Object?>;
+    if (tellMine(Envelope(kind: kind, body: said), keep: keep) case final told?) return told;
+    return Sms.ownNetwork && (await _network.sendMine(Envelope(kind: kind, body: said, ack: keep), room: keep ? 'kept' : 'live', relay: keep)).sent;
+  }
 }

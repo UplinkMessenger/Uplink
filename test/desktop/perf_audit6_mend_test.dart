@@ -6,6 +6,7 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/chat/conversation_feed.dart';
 import 'package:ghost_messaging/desktop/link/link.dart' show LinkStore, PairedPhone, PhoneLink;
@@ -16,6 +17,7 @@ import 'package:ghost_messaging/desktop/ui/wizard.dart' show LinkStatus;
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:uplink_routes/carrier.dart';
+import 'package:uplink_core/uplink_core.dart' show Turns;
 import 'package:uplink_crypto/crypto.dart' show NetCrypto, NetKeys;
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner, RoomEvent;
 import 'package:ghost_messaging/net/net.dart' show Net;
@@ -316,6 +318,9 @@ Future<HangoutRoom> _space(WidgetTester tester, List<HangoutMessage> messages) a
 
 // --- requests to be friends -------------------------------------------------------------------------------------------
 
+/// When a request without an answer is sent again after the app started, and how often it may be from then on.
+const _soon = Duration(seconds: 15), _turn = Duration(minutes: 5);
+
 /// Friends by username over a relay that keeps what it is given for someone who isn't there.
 class _Keeper implements BuddiesPort, BuddiesHeld {
   final keys = NetKeys.generate(), theirs = NetKeys.generate();
@@ -368,8 +373,12 @@ class _HeldApp extends RelayApp implements BuddiesHeld {
   Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async {
     final d = await board!.send(byId(id) ?? Peer(id: id), envelope, sealed: sealed, only: const {'hub'});
     d.handed == Handed.held ? _held.add(id) : _held.remove(id);
+    if (envelope.body['buddy'] == 'ask') asks++;
     return d.sent;
   }
+
+  /// How often it asked somebody to be friends.
+  int asks = 0;
 
   @override
   bool heldFor(String id) => _held.contains(id);
@@ -602,12 +611,18 @@ void main() {
         own.close();
         dir.deleteSync(recursive: true);
       });
+      final seat = AppCore();
+      Buddies.instance.sitIn(seat);
       Future<void> says(String picture) async {
-        await tester.runAsync(() => Buddies.instance.takeAll(jsonEncode([maya(picture).toJson()])));
+        await tester.runAsync(() async {
+          await seat.running.personSaid(from: keys.id, kind: 'buddy', body: jsonEncode({'s': 'me', 'p': picture}), sealed: true);
+          await pumpEventQueue();
+        });
         await _drawn(tester);
       }
 
-      await says(_pictureA);
+      await tester.runAsync(() => Buddies.instance.join(jsonEncode([maya(_pictureA).toJson()])));
+      await _drawn(tester);
       await tester.runAsync(() => own.invokeMethod<Object>('netTextIn', {'address': '@maya', 'body': 'See you at eight', 'at': DateTime.now().millisecondsSinceEpoch - 60000, 'fresh': false}));
       await pumpScreen(tester, await loadSheet(tester), const ConversationsScreen(), state);
       expect(find.text('See you at eight'), findsOneWidget);
@@ -919,7 +934,14 @@ void main() {
       await _leaves(maya);
       await phone.buddies.add('maya');
       phone.hub.watch([maya.id]);
-      expect([for (var i = 0; i < 8; i++) await phone.buddies.askAgain(inTurn: true)], [1, 0, 1, 0, 0, 0, 1, 0], reason: 'less and less, while she is away');
+      await phone.time.pass(_soon);
+      Future<int> turn() async {
+        phone.asks = 0;
+        await phone.time.pass(_turn);
+        return phone.asks;
+      }
+
+      expect([for (var i = 0; i < 8; i++) await turn()], [1, 0, 1, 0, 0, 0, 1, 0], reason: 'less and less, while she is away');
       final lives = phone.homes.mine!.n;
       await _leaves(phone);
       await maya.back();
@@ -932,7 +954,7 @@ void main() {
       await until(() => phone.hub.here.value.contains(maya.id), 'the phone never heard that Maya is there');
       expect(phone.homes.mine!.n, lives, reason: 'it has nothing new to say');
       var turns = 1;
-      while (turns < 20 && await phone.buddies.askAgain(inTurn: true) == 0) {
+      while (turns < 20 && await turn() == 0) {
         turns++;
       }
       await until(() => phone.buddies.friends.isNotEmpty, 'her yes never came');
@@ -943,12 +965,11 @@ void main() {
     /// Someone asked over [port], and the asking again of an app just started: what the timer sends from here is what is
     /// counted.
     Buddies asked(FakeAsync async, _Keeper port) {
-      final b = Buddies(port);
+      final b = Buddies(port, seat: AppCore(now: async.getClock(DateTime(2026)).now));
       unawaited(b.start());
       async.flushMicrotasks();
       unawaited(b.add('sam'));
-      async.flushMicrotasks();
-      async.elapse(Buddies.startWait);
+      async.elapse(_soon);
       port.sent.clear();
       return b;
     }
@@ -961,8 +982,8 @@ void main() {
           final at = <int>[];
           for (var i = 1; i <= turns; i++) {
             port.sent.clear();
-            async.elapse(Buddies.askEvery);
-            if (port.asks > 0) at.add(i * Buddies.askEvery.inMinutes);
+            async.elapse(_turn);
+            if (port.asks > 0) at.add(i * _turn.inMinutes);
           }
           return at;
         }
@@ -997,7 +1018,7 @@ void main() {
         for (var turn = 1; turn <= 288; turn++) {
           port.there = turn % 12 == 0;
           port.sent.clear();
-          async.elapse(Buddies.askEvery);
+          async.elapse(_turn);
           if (port.there) {
             handed += port.asks;
           } else {

@@ -2,10 +2,12 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter_test/flutter_test.dart' show pumpEventQueue;
 import 'package:ghost_messaging/friends/buddies.dart';
-import 'package:ghost_messaging/friends/vouches.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:uplink_crypto/packet.dart';
+
+import 'still_clock.dart';
 
 // For the vouches' tests (test/friends/vouches_test.dart, test/friends/vouches_screens_test.dart).
 
@@ -13,9 +15,15 @@ import 'package:uplink_crypto/packet.dart';
 /// write down everything sent.
 class VouchWorld {
   final Map<String, VouchPort> byId = {};
+
+  /// The clock they all go by.
+  final clock = StillClock();
+
+  /// Long enough for everyone to have told their friends who vouches for them.
+  Future<void> carry() => clock.pass(const Duration(minutes: 4));
 }
 
-class VouchPort implements BuddiesPort, BuddiesSigner {
+class VouchPort implements BuddiesPort, IntroductionPort {
   VouchPort(this.world, this.name, {NetKeys? keys}) : keys = keys ?? NetKeys.generate() {
     world.byId[this.keys.id] = this;
   }
@@ -30,14 +38,28 @@ class VouchPort implements BuddiesPort, BuddiesSigner {
 
   String get key => base64Encode(keys.public);
 
+  /// What it keeps beside its friends, from one start to the next.
+  final choices = <String, String>{};
+  @override
+  String recall(String key) => choices[key] ?? '';
+  @override
+  void remember(String key, String value) => choices[key] = value;
+  @override
+  Future<bool> allowsIntroduction(String id) async => false;
+
+  /// Its friends, not started yet.
+  Buddies open() => Buddies(this, seat: world.clock.core());
+
   /// The installs nothing sent reaches.
   final cut = <String>{};
   bool _holds(String id) => (jsonDecode(list) as List).any((b) => (b as Map)['i'] == id && b['s'] != 'blocked');
 
   @override
   Future<Uint8List> sign(List<int> message) async => NetCrypto.sign(keys, message);
+  /// Its key can't be read, as on a phone that is locked.
+  bool locked = false;
   @override
-  Future<({String id, String key})> me() async => (id: keys.id, key: key);
+  Future<({String id, String key})> me() async => locked ? throw Exception('locked') : (id: keys.id, key: key);
   @override
   String? get username => name;
   @override
@@ -74,8 +96,7 @@ class VouchPort implements BuddiesPort, BuddiesSigner {
 Buddy friendOf(VouchPort p) => Buddy(username: p.name, id: p.keys.id, key: p.key, state: 'yes', at: 1);
 
 /// Makes each pair in [pairs] friends, then starts every one.
-/// Each carries what it holds to friends [carryAfter] after it changes (none: as soon as the event queue turns).
-Future<Map<VouchPort, Buddies>> makeFriends(List<(VouchPort, VouchPort)> pairs, {Map<VouchPort, Vouches>? stores, Duration carryAfter = Duration.zero}) async {
+Future<Map<VouchPort, Buddies>> makeFriends(List<(VouchPort, VouchPort)> pairs) async {
   final lists = <VouchPort, List<Buddy>>{};
   for (final (a, b) in pairs) {
     lists.putIfAbsent(a, () => []).add(friendOf(b));
@@ -84,9 +105,22 @@ Future<Map<VouchPort, Buddies>> makeFriends(List<(VouchPort, VouchPort)> pairs, 
   final out = <VouchPort, Buddies>{};
   for (final e in lists.entries) {
     e.key.list = jsonEncode([for (final b in e.value) b.toJson()]);
-    out[e.key] = Buddies(e.key, vouches: stores?[e.key], carryAfter: carryAfter);
+    out[e.key] = e.key.open();
     await out[e.key]!.start();
   }
   return out;
 }
 
+/// The usernames of those who vouch for [of] (for this account, where it is null), as its card shows them once it is open.
+Future<List<String>> vouchersOf(Buddies b, [Buddy? of]) async {
+  b.vouchersOf(of);
+  await pumpEventQueue();
+  return [for (final v in b.vouchersOf(of)) v.username];
+}
+
+/// Until when [b] vouches for [of], the same way.
+Future<DateTime?> vouchRunsOut(Buddies b, Buddy of) async {
+  b.vouchRunsOut(of);
+  await pumpEventQueue();
+  return b.vouchRunsOut(of);
+}

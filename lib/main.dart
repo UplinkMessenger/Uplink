@@ -295,7 +295,7 @@ Future<void> phoneMain({void Function(AppState)? startServices}) async {
     StardustV2.instance.onLinkedHere = (chain, address) => unawaited(Buddies.instance.sayWallet(chain, address));
     StardustV2.instance.watch();
     // Pay to DM me (GMFB-161): a paid request answered gives its Stardust back, or keeps it where it was blocked.
-    Buddies.onPaidAnswer = (b, keep) => unawaited(keep ? PayToDm.instance.kept(b) : PayToDm.instance.answered(b));
+    Buddies.onPaidAnswer = (id, pay, keep) => unawaited(keep ? PayToDm.instance.kept(id, pay) : PayToDm.instance.answered(id, pay));
   }
   // The app's lock (GMFB-46, lib/app_lock), read before the first page is drawn: with a PIN set the app opens locked.
   // An iPhone keeps the lock's record as a computer does (the Keychain, and a file that says it is set).

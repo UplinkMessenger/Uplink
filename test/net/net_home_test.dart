@@ -225,6 +225,7 @@ void main() {
       Buddies.instance = null;
     });
     await Buddies.instance.start();
+    await pumpEventQueue();
     expect([for (final b in Buddies.instance.friends) Buddies.instance.elsewhere(b)], [true, false]);
     // Asked of the relay for both, as an app from before would: it says when it last saw each.
     Net.instance.watchToo([maya.id, anna.id]);

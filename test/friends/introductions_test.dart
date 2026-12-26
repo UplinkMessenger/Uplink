@@ -23,9 +23,8 @@ import '../support/vouch_world.dart';
 const question = 'Does anyone know a drummer?';
 const note = 'Plays jazz and is free on Sundays.';
 
-class _Person extends VouchPort implements IntroductionPort {
+class _Person extends VouchPort {
   _Person(super.world, super.name);
-  final store = <String, String>{};
   bool allowed = true;
   String? renamed;
   _Person? replacement;
@@ -40,10 +39,6 @@ class _Person extends VouchPort implements IntroductionPort {
   String get username => renamed ?? name;
   @override
   Future<({String id, String key})> me() => replacement?.me() ?? super.me();
-  @override
-  String recall(String key) => store[key] ?? '';
-  @override
-  void remember(String key, String value) => store[key] = value;
   @override
   Future<bool> allowsIntroduction(String id) async {
     expect(id, this.id);
@@ -149,10 +144,7 @@ void main() {
     await pumpEventQueue();
     t.noChat();
     t.a.cut.clear();
-    final later = DateTime.now().add(const Duration(minutes: 6)).millisecondsSinceEpoch;
-    t.a.intros.now = () => later;
-    t.a.intros.retry();
-    await pumpEventQueue();
+    await t.world.clock.pass(const Duration(minutes: 6));
     expect(t.a.intros.chatPeer(id)?.id, t.c.id);
     expect(t.c.intros.chatPeer(id)?.id, t.a.id);
     expect(t.b.packets('open'), hasLength(2));
@@ -318,8 +310,7 @@ void main() {
     expect(t.c.intros.items, isEmpty);
     await expectLater(t.c.intros.accept(id), throwsA(isA<MeError>()));
     t.a.replacement = null;
-    final expiry = t.a.intros.items.single.until;
-    t.a.intros.now = () => expiry;
+    await t.world.clock.jump(Introductions.lifetime);
     expect(t.a.intros.items, isEmpty);
     await expectLater(t.a.intros.accept(id), throwsA(isA<MeError>()));
     t.noChat();
@@ -348,8 +339,9 @@ void main() {
     await pumpEventQueue();
     Future<void> restart() async {
       t.c.book.dispose();
-      t.c.book = Buddies(t.c);
+      t.c.book = t.c.open();
       await t.c.book.start();
+      await pumpEventQueue();
     }
 
     await restart();

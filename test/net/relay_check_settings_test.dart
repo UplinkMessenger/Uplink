@@ -4,12 +4,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/kit/settings_css.dart';
 import 'package:ghost_messaging/appearance/looks.dart';
 import 'package:ghost_messaging/main.dart' show InkOverrides;
+import 'package:uplink_core/uplink_core.dart' show FriendsName, NameChange, NameKind;
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/ledger.dart';
-import 'package:ghost_messaging/net/name_watch.dart';
 import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/ui/people/name_watch_words.dart';
 import 'package:ghost_messaging/ui/network/network.dart';
@@ -45,13 +46,9 @@ Future<void> _pump(WidgetTester tester, AppState state, Listenable listenable, L
   await tester.pump(const Duration(milliseconds: 50));
 }
 
-/// A name watch that has seen what a test gives it: a friend's username given to another key, its own, and a friend's
-/// word about its own, as kept.
-NameWatch _watch({required String me, required List<WatchedName> friends, Map<String, String>? kept}) {
-  final store = kept ?? <String, String>{};
-  final clock = FakeClock();
-  return NameWatch(me: () => me, username: () => 'matt', friends: () => friends, whois: (_) async => null, tell: (_, _) async {}, read: (n) => store[n] ?? '', write: (n, v) => store[n] = v, now: clock.now, timer: clock.timer)..start();
-}
+/// What the watch on names found, as this device's friends say it.
+void _found({NameChange? own, List<NameChange> told = const [], List<FriendsName> friends = const [], int asked = 0, int watched = 0}) =>
+    Buddies.instance.names.value = (own: own, told: told, friends: friends, asked: asked, watched: watched);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -80,7 +77,7 @@ void main() {
     expect([nameWatchWords(0), nameWatchWords(1), nameWatchWords(4)], ['No friends added by username yet', 'Asks the relay about 1 friend\'s username each day', 'Asks the relay about 4 friends\' usernames each day']);
     // Calm, and the usual reason named (the review, M1 and M2).
     expect(friendNameChangedWords('maya', 'Maya Chen'), '@maya now belongs to another account on the relay. If Maya changed or gave up their username, that\'s why. You\'re still talking to the Maya Chen you added.');
-    NameChange own(NameKind k) => NameChange(username: 'matt', other: 'c' * 32, at: now, kind: k);
+    NameChange own(NameKind k) => (username: 'matt', other: 'c' * 32, at: now, kind: k, by: null);
     expect([for (final k in [NameKind.none, NameKind.changed, NameKind.old, NameKind.contradicts]) ownNameWords(own(k))], [
       '@matt now belongs to another account on this relay',
       '@matt now belongs to another account on this relay',
@@ -125,7 +122,7 @@ void main() {
     tearDown(() async {
       await Net.instance.shutdown();
       Net.p2pNode = null;
-      NameWatch.instance = null;
+      Buddies.instance = null;
     });
 
     Future<void> open(WidgetTester tester, AppState state) async {
@@ -143,21 +140,14 @@ void main() {
 
     testWidgets('no core: the relay is checked by the name watch alone, which says what it found; nothing to dial, no ledger kept', (tester) async {
       final mallory = NetKeys.generate();
-      final kept = {
-        NameWatch.keptName: jsonEncode({
-          'me': me.id,
-          'r': {
-            '': {
-              'c': {sam.id: DateTime.now().millisecondsSinceEpoch - 2 * 3600000},
-              'b': {sam.id: DateTime.now().millisecondsSinceEpoch - 3 * 86400000},
-              'x': {sam.id: ['sam', mallory.id, DateTime(2026, 11, 22).millisecondsSinceEpoch, 'friend']},
-              'o': ['matt', mallory.id, DateTime(2026, 11, 21).millisecondsSinceEpoch, 'none'],
-            },
-          },
-          'm': [['matt', mallory.id, DateTime.now().millisecondsSinceEpoch, 'told', sam.id]],
-        }),
-      };
-      NameWatch.instance = _watch(me: me.id, friends: [WatchedName('sam', sam.id, base64Encode(sam.public))], kept: kept);
+      NameChange change(String username, DateTime at, NameKind kind, [String? by]) => (username: username, other: mallory.id, at: at.millisecondsSinceEpoch, kind: kind, by: by);
+      _found(
+        own: change('matt', DateTime(2026, 11, 21), .none),
+        told: [change('matt', DateTime.now(), .told, sam.id)],
+        friends: [(friend: sam.id, change: change('sam', DateTime(2026, 11, 22), .friend))],
+        asked: DateTime.now().millisecondsSinceEpoch - 2 * 3600000,
+        watched: 1,
+      );
       await open(tester, AppState());
       expect([Net.instance.p2p, Net.instance.ledger, Net.instance.check, Net.instance.board?.log], [null, null, null, null], reason: 'nothing could compare it: nothing is listed');
       expect(find.text('CHECKING THE RELAY'), findsOneWidget);
@@ -179,7 +169,7 @@ void main() {
     // ledger either, so none is kept, and the section says why and how to compare too.
     testWidgets('with a core and Direct off: the relay is checked by the name watch alone, and the section says Direct is off; no ledger kept', (tester) async {
       Net.p2pNode = FakeP2pMesh().node;
-      NameWatch.instance = _watch(me: me.id, friends: const []);
+      _found();
       await open(tester, AppState());
       expect([Net.instance.p2p, Net.instance.ledger, Net.instance.check, Net.instance.board?.log], [null, null, null, null]);
       expect(find.text('Direct is off, so the relay is checked only by the name watch: friends\' usernames are asked of it again each day, and your own each time you connect. Switch Direct on above to compare what went between your devices and your friends\' over direct links too.'), findsOneWidget);
@@ -193,7 +183,7 @@ void main() {
 
     testWidgets('with a core: the ledger is kept and compared, the section says it has not checked yet, and Check now is there', (tester) async {
       Net.p2pNode = FakeP2pMesh().node;
-      NameWatch.instance = _watch(me: me.id, friends: const []);
+      _found();
       await open(tester, AppState()..set(Net.directName, 'on'));
       expect(Net.instance.ledger, isNotNull);
       expect(Net.instance.board!.log, same(Net.instance.ledger));

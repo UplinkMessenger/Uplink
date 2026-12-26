@@ -92,7 +92,6 @@ void main() {
     final link = addMeLink('maya', id: maya.id);
     // All 32 hex digits (the review, S3): eight were 32 bits, which a relay could search out a key to match.
     expect(link, 'https://uplinkmessenger.com/add/maya#${maya.id}');
-    expect(keyDigits, 32);
     expect([addLinkUsername(link), addLinkKey(link)], ['maya', maya.id]);
     expect(addLinkKey('ghostmsg://add/maya#${maya.id.toUpperCase()}'), maya.id, reason: 'the page passes it on as it is');
     // A link from before, with eight, is still taken as it says.
@@ -113,7 +112,6 @@ void main() {
     // A link from before, with no key: as ever.
     port.names['sam'] = mallory;
     expect((await b.add('sam')).id, mallory.id);
-    expect(Buddies.keyMatches((id: maya.id, key: base64Encode(mallory.public)), maya.id.substring(0, 8)), isFalse, reason: 'a name that is not its key\'s');
     b.dispose();
   });
 

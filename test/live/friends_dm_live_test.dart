@@ -18,6 +18,7 @@ import 'package:uplink_crypto/crypto.dart';
 import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/chat/typing.dart';
 
+import '../support/friend_home.dart';
 import 'friends_live_kit.dart';
 import 'live_kit.dart';
 
@@ -91,11 +92,8 @@ void main() {
     await until(() => b.buddies.requests.any((r) => r.id == a.id), () => 'the request never reached Tokyo');
     await b.buddies.decline(b.buddies.requests.single);
     expect(b.buddies.all, isEmpty);
-    // What Seattle's app does by itself a little after it starts and every five minutes for two weeks (Buddies.askAgain,
-    // askEvery): each request with no answer is sent again.
-    final hellos = b.hellos.length;
-    await a.buddies.askAgain();
-    await until(() => b.hellos.length > hellos || a.buddies.all.isEmpty, () => 'neither the no reached Seattle nor did a re-ask reach Tokyo');
+    // Seattle's app sends each request with no answer again by itself, every five minutes for two weeks: not one that was answered.
+    await until(() => a.buddies.all.isEmpty, () => 'the no never reached Seattle');
     await Future<void>.delayed(const Duration(seconds: 2));
     expect(b.buddies.requests, isEmpty, reason: 'declined once, the request came back by itself: Seattle never heard the no and asked again');
   }, skip: unlessLive, timeout: _three);
@@ -308,7 +306,7 @@ void main() {
     await until(() => b.buddyNamed(a.username)?.name == 'Ada Live', () => 'the new name never reached Sydney: ${b.buddyNamed(a.username)?.name}');
     // A vouches that B is who they say (GMFB-33): B's app counts it.
     await a.buddies.vouch(a.buddies.friends.single);
-    expect(a.buddies.vouchedFor(a.buddies.friends.single), isTrue);
+    expect(a.buddies.vouchRunsOut(a.buddies.friends.single), isNotNull);
     await until(() => b.buddies.vouchersOf(null).any((v) => v.id == a.id), () => 'the vouch never counted in Sydney: ${b.buddies.vouchersOf(null).map((v) => v.username)}');
     // And taken back.
     await a.buddies.vouch(a.buddies.friends.single, on: false);

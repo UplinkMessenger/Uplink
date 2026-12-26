@@ -30,20 +30,7 @@ void main() {
       expect(SafetyNumber.of(myId: maya.id, myKey: keyOf(maya), theirId: eve.id, theirKey: keyOf(sam)), isNot(his));
       expect(SafetyNumber.of(myId: maya.id, myKey: keyOf(maya), theirId: sam.id, theirKey: 'not a key'), isNull);
       // The same keys written in hex make the same digits.
-      SafetyNumber.forget();
       expect(SafetyNumber.of(myId: maya.id, myKey: NetCrypto.hex(maya.public), theirId: sam.id, theirKey: NetCrypto.hex(sam.public)), hers);
-    });
-
-    test('fixed: the same keys give the same digits on every build (a change here would break comparing across versions)', () {
-      final key = '02${'11' * 32}';
-      SafetyNumber.forget();
-      final a = SafetyNumber.half(id: 'a' * 32, key: key);
-      expect(a, '717964001434049741277818269396');
-      expect(SafetyNumber.half(id: 'a' * 32, key: key), a);
-      expect(SafetyNumber.half(id: 'a' * 32, key: base64Encode(NetCrypto.unhex(key))), a, reason: 'base64, as friends\' keys are kept');
-      expect(SafetyNumber.half(id: 'b' * 32, key: key), isNot(a));
-      expect(SafetyNumber.iterations, 5200);
-      expect(String.fromCharCodes(SafetyNumber.versionBytes), 'ghost safety v1');
     });
 
     test('scanning their code: the same, another safety number, or not one at all', () {

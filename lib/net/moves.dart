@@ -89,6 +89,9 @@ class Moves extends ChangeNotifier {
   /// Whether [id] has moved here: it is no one now, whatever it signs.
   bool retired(String id) => _first.containsKey(id);
 
+  /// Every account that moved.
+  Iterable<String> get olds => _first.keys;
+
   /// When another new id was last claimed for [old], or null where none was.
   DateTime? contestedAt(String old) {
     final at = _contestedAt[old];

@@ -538,19 +538,13 @@ VoidCallback watchDeskHandover(PhoneLink link, LinkCalls calls, DeskOwnCalls? ow
         mark = settled = null;
         final sent = own.buddyJson;
         r = await ask({'buddies': sent, 'gone': Buddies.instance.gone, 'id': ?Net.instance.id});
-        // A friend made here while the lists crossed is not on the phone yet.
-        final took = own.buddyJson == sent;
         final theirs = '${r['buddies'] ?? ''}';
         // Taken off the list on the phone, or here: a phone from before has them still, and gave them back each time.
         final gone = {...Buddies.instance.gone};
         Buddies.readGone(r['gone']).forEach((id, at) => gone.update(id, (here) => max(here, at), ifAbsent: () => at));
-        if (theirs.isNotEmpty && own.takeBuddies(theirs, gone: gone)) {
-          final merged = own.buddyJson;
-          await Buddies.instance.takeAll(merged);
-          if (took) settled = merged;
-        } else if (took) {
-          settled = sent;
-        }
+        if (theirs.isNotEmpty) await Buddies.instance.join(theirs, gone: gone);
+        // Where it is another now, by what the phone said or by a friend made here meanwhile, it goes to the phone once more.
+        if (own.buddyJson == sent) settled = sent;
         if (r['stamp'] is String) mark = r['stamp'] as String;
       }
       // The phone's account, as it is now (a phone from before says nothing, and what was known stays).

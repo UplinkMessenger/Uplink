@@ -14,14 +14,15 @@ import 'package:ghost_messaging/circles/pending_link.dart';
 import 'package:ghost_messaging/desktop/mini_window.dart';
 import 'package:ghost_messaging/desktop/ui/desk_title_bar.dart';
 import 'package:ghost_messaging/drop/host.dart' show Transfers;
+import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/workspaces.dart' show InboxWorkspace;
 import 'package:ghost_messaging/invites/invite_relay.dart';
 import 'package:ghost_messaging/app/keys.dart';
+import 'package:uplink_core/uplink_core.dart' show NameKind;
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
-import 'package:ghost_messaging/net/name_watch.dart';
 import 'package:uplink_crypto/packet.dart' show Envelope;
 import 'package:ghost_messaging/plugins/pack/pack.dart' show InstalledPlugins, PackNotice;
 import 'package:ghost_messaging/sms.dart';
@@ -42,6 +43,7 @@ import 'package:glacier/glacier.dart' show TokenSheet;
 import '../../inbox/inbox_account_helper_test.dart' as bridge show FakeHelper, settle;
 import '../../support/call_crowd.dart';
 import '../../support/list_harness.dart';
+import '../../support/vouch_world.dart';
 
 final _team = Circle(
   seed: '4' * 64,
@@ -620,27 +622,30 @@ void main() {
   });
 
   testWidgets('a sealed warning from a friend is shown to the active account', (tester) async {
-    final previous = NameWatch.instance;
-    final watch = NameWatch.instance = NameWatch(
-      me: () => 'a' * 32,
-      username: () => 'sam',
-      friends: () => const [WatchedName('maya', 'maya-id', 'key')],
-      whois: (_) async => null,
-      tell: (_, _) async {},
-      read: (_) => '',
-      write: (_, _) {},
-    );
+    final world = VouchWorld(), sam = VouchPort(world, 'sam'), maya = VouchPort(world, 'maya');
+    final books = (await tester.runAsync(() => makeFriends([(sam, maya)])))!;
+    Buddies.instance = books[sam];
     addTearDown(() {
-      NameWatch.instance = previous;
-      watch.dispose();
+      Buddies.instance = null;
+      for (final b in books.values) {
+        b.dispose();
+      }
     });
     await open(tester);
-    final notice = Envelope(kind: NameWatch.kind, body: {'u': 'sam', 'i': 'b' * 32});
-    watch.heard('unknown', notice);
-    expect(watch.notice.value, isNull);
-    watch.heard('maya-id', notice);
-    await settle(tester);
-    expect(find.text(nameNoticeWords(watch.notice.value!, who: 'A friend')), findsOneWidget);
+    final notice = Envelope(kind: 'name', body: {'u': 'sam', 'i': 'b' * 32});
+    Future<void> say(VouchPort from) async {
+      await tester.runAsync(() async {
+        from.deliver(sam, notice);
+        await pumpEventQueue();
+      });
+      await settle(tester);
+    }
+
+    final said = find.text(nameNoticeWords((username: 'sam', other: 'b' * 32, at: 0, kind: NameKind.told, by: maya.keys.id), who: 'maya'));
+    await say(VouchPort(world, 'stranger'));
+    expect(said, findsNothing);
+    await say(maya);
+    expect(said, findsOneWidget);
   });
 
   testWidgets('a withdrawn plugin has a review action, a pause is informational', (tester) async {

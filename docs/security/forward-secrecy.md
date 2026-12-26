@@ -635,7 +635,7 @@ don't say their hub name are gone (services/relay/README.md, "Devices not on the
 ## A friend's new device
 
 Matt, 2026-12-06, of the gap "Keys heal after a device is broken into": "Yes, A2 next". Code:
-`lib/friends/friend_devices.dart`, `ForwardSecrecy.onDevice` and `onUnnamedOld`, the line in `lib/ui/chat/thread.dart`
+`native/core/src/people/new_devices.rs`, `ForwardSecrecy.onDevice` and `onUnnamedOld`, the line in `lib/ui/chat/thread.dart`
 (`_withDeviceLines`, `_deviceLine`); tests: `test/friends/friend_devices_test.dart`.
 
 The list check above sees a copied device only where it sends copies to its own account. Its friends see it however

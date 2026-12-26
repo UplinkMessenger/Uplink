@@ -5,7 +5,6 @@ import 'package:flutter/foundation.dart';
 import '../account/account.dart';
 import '../account/strangers.dart';
 import '../desktop/desk_stamp.dart';
-import '../desktop/own_calls.dart' show DeskOwnCalls;
 import '../me/me.dart';
 import 'package:uplink_crypto/crypto.dart';
 import '../net/net.dart';
@@ -30,16 +29,9 @@ Future<Object?> answerHandover(Map<String, Object?> what) async {
   final theirs = what['buddies'];
   final b = Buddies.instance;
   // Read as it is given, never from before a wait: what friends say goes on coming while the key below is read.
-  String list() => jsonEncode([for (final x in b.all) x.toJson()]);
+  String list() => b.json;
   if (theirs is String && theirs.isNotEmpty) {
-    // Kept only where theirs brought something: the same list was written again, the routes read again and everyone
-    // here told, each time a computer asked.
-    if (what['id'] case final String id when id == Net.instance.id) {
-      final gone = Buddies.readGone(what['gone'])..removeWhere((id, at) => (b.gone[id] ?? -1) >= at);
-      if (gone.isNotEmpty) await b.takeStandings(taken: gone);
-    }
-    final had = list(), merged = DeskOwnCalls.mergeBuddies(had, theirs, gone: b.gone);
-    if (merged != had) await b.takeAll(merged);
+    await b.join(theirs, gone: what['id'] == Net.instance.id ? Buddies.readGone(what['gone']) : const {});
   }
   // The Uplink account this phone is signed in to, by its address and username only (never its words or password):
   // the computer asks to be signed in to the same one, and warns before another, which would make the two different
@@ -58,7 +50,7 @@ Future<Object?> answerHandover(Map<String, Object?> what) async {
   final who = {'u': me.username ?? '', 'n': me.displayName, 'b': me.bio, if (Net.instance.id != null) 'id': Net.instance.id};
   if (what['only'] == 'buddies') {
     // The mark leaves out when each was heard, which a request told again moves by itself, and the order they stand in:
-    // neither is anything a computer takes in (DeskOwnCalls.mergeBuddies).
+    // neither is anything a computer takes in.
     final mark = deskStamp([for (final x in [...b.all]..sort((m, n) => m.id.compareTo(n.id))) x.toJsonUndated()]);
     // With the very list it is the mark of: one friend more in the mark than in the list, and the computer, told `same`
     // from then on, would never hear of them.

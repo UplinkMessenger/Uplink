@@ -499,7 +499,7 @@ void main() {
       final found = await timed('Homes.whois from Frankfurt', () => b.homes.whois(name, backendHost));
       expect(found, isNotNull, reason: 'Frankfurt found nobody by @$name');
       expect([found!.id, found.key, found.here], [a.id, a.key, false]);
-      expect(Buddies.keyMatches((id: found.id, key: found.key), a.id), isTrue);
+      expect(NetCrypto.idOf(base64Decode(found.key)), a.id);
       expect(found.home?.h, [relay('syd').hub], reason: 'the box tells where @$name lives with the name, as a linked relay is told it');
       expect(await b.homes.whois(_testName(), backendHost), isNull, reason: 'a name nobody has');
       // A name on a relay that is no relay is never dialled.
@@ -661,9 +661,7 @@ void main() {
       final b = await _up(relay('lhr'), homes: true);
       final found = await timed('resolved from London', () => b.homes.whois(addLinkUsername(link)!, b.homes.directoryHost ?? backendHost));
       expect(found, isNotNull);
-      expect(Buddies.keyMatches((id: found!.id, key: found.key), addLinkKey(link)!), isTrue, reason: 'the relay gave @$name to the key the link names');
-      // A link whose key is someone else's: the same answer doesn't match it.
-      expect(Buddies.keyMatches((id: found.id, key: found.key), NetKeys.generate().id), isFalse);
+      expect([found!.id, NetCrypto.idOf(base64Decode(found.key))], [addLinkKey(link), addLinkKey(link)], reason: 'the relay gave @$name to the key the link names');
       expect(await _status(Uri.parse('$siteUrl/add/$name')), 200, reason: 'the add-me page for someone without the app');
     }, skip: unlessLive, timeout: long);
 

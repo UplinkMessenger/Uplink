@@ -13,6 +13,7 @@ import 'package:flutter/rendering.dart' show RenderProxyBox;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' show NewDevices;
 
 import '../../analytics/analytics.dart';
 import '../../app/app_seen.dart';
@@ -33,7 +34,6 @@ import '../../files/file_platform.dart';
 import '../../files/files_store.dart';
 import '../../friends/buddies.dart';
 import '../../friends/file_card.dart';
-import '../../friends/friend_devices.dart';
 import '../../friends/friend_files.dart';
 import '../../friends/friends.dart';
 import '../../friends/groups.dart';
@@ -509,7 +509,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     // Friends (lib/friends/friends.dart): a request that came or was answered, or a relay server found to answer.
     Friends.instance.addListener(_friendsChanged);
     Groups.instance.addListener(_groupsChanged);
-    FriendDevices.instance?.addListener(_devicesChanged);
+    _followDevices();
     Moves.instance.addListener(_devicesChanged);
     _shortcodes = EmojiShortcodeSuggester(_text, app: () => mounted ? AppState.maybeOf(context) : null);
     _text.addListener(() {
@@ -549,7 +549,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     TipBook.instance.removeListener(_tipsChanged);
     Friends.instance.removeListener(_friendsChanged);
     Groups.instance.removeListener(_groupsChanged);
-    FriendDevices.instance?.removeListener(_devicesChanged);
+    _newDevicesHeard?.cancel();
     Moves.instance.removeListener(_devicesChanged);
     _changes?.cancel();
     _voiceStopped?.cancel();
@@ -798,9 +798,28 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     });
   }
 
-  /// A friend's account using a device not seen before (lib/friends/friend_devices.dart; A2): the friend's id, where
-  /// this is a conversation with one friend.
+  /// The friend's id, where this is a conversation with one friend.
   String? get _friendId => !_group && _people.length == 1 && Friends.instance.isFriend(_people.first.address) ? Friends.instance.idOf(_people.first.address) : null;
+
+  /// When new devices of that friend's account were heard from.
+  List<NewDevices> _newDevices = const [];
+  StreamSubscription<Object?>? _newDevicesHeard;
+  String? _newDevicesOf;
+
+  void _followDevices() {
+    final id = _friendId;
+    if (id == _newDevicesOf) return;
+    _newDevicesOf = id;
+    _newDevicesHeard?.cancel();
+    _newDevices = const [];
+    _newDevicesHeard = id == null
+        ? null
+        : Buddies.instance.newDevicesOf(id).listen((them) {
+            if (them.isEmpty && _newDevices.isEmpty) return;
+            _newDevices = them;
+            _devicesChanged();
+          });
+  }
 
   void _devicesChanged() {
     if (mounted) _load();
@@ -837,8 +856,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   /// [messages] (newest first) with a line for each time the friend's account was seen using a new device, where it
   /// falls among them: among those read, or before them all where [whole] says nothing older is left to read.
   List<Message> _withDeviceLines(List<Message> messages, {required bool whole}) {
-    final id = _friendId;
-    final notes = id == null ? const <NewDeviceNote>[] : FriendDevices.instance?.notesFor(id) ?? const <NewDeviceNote>[];
+    final notes = _newDevices;
     if (notes.isEmpty) return messages;
     final oldest = messages.isEmpty ? null : messages.last.date.millisecondsSinceEpoch;
     final lines = [
@@ -865,6 +883,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   /// change to it. [markRead] also marks what came as read, once where the unread began has been noted.
   Future<void> _loadOnce({required bool markRead}) async {
     _loadE2e(always: false);
+    _followDevices();
     final asked = _limit;
     final list = await Sms.instance.messages(widget.thread, limit: asked);
     if (!mounted) return;

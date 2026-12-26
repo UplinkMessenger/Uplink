@@ -10,7 +10,6 @@ import 'package:ghost_messaging/account/shared_choices.dart';
 import 'package:ghost_messaging/account/shared_parts.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
-import 'package:ghost_messaging/desktop/own_calls.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/voice/voice.dart';
@@ -108,12 +107,10 @@ void main() {
           expect(laptop.port.sent, isEmpty, reason: 'the phone told them; once is enough');
           // The account's kept copy, sealed before it.
           for (final d in [phone, laptop]) {
-            unawaited(d.book.takeFromAccount(old));
+            unawaited(d.book.join(jsonEncode(old)));
             async.flushMicrotasks();
             expect(d.standing, {'cat': 'yes'});
           }
-          // And a computer's list put with the phone's (lib/friends/handover.dart).
-          expect(jsonDecode(DeskOwnCalls.mergeBuddies(phone.port.list, jsonEncode(old), gone: phone.book.gone)), hasLength(1));
         }));
 
     test('one blocked on the phone is blocked on the laptop, and not by an old copy a friend again', () => run((async, record, phone, laptop) {
@@ -122,13 +119,14 @@ void main() {
           passRecord(async, [phone.shared, laptop.shared]);
           expect(laptop.standing, {'ben': 'blocked', 'cat': 'yes'});
           expect(laptop.port.sent, isEmpty);
-          final merged = jsonDecode(DeskOwnCalls.mergeBuddies(phone.port.list, old)) as List;
-          expect({for (final b in merged) (b as Map)['u']: b['s']}, {'ben': 'blocked', 'cat': 'yes'});
+          unawaited(phone.book.join(old));
+          async.flushMicrotasks();
+          expect(phone.standing, {'ben': 'blocked', 'cat': 'yes'});
           // Unblocked on the laptop: nobody on either, and no friend out of the account's kept copy.
           unawaited(laptop.book.unblock(laptop.of('ben')));
           passRecord(async, [phone.shared, laptop.shared]);
           for (final d in [phone, laptop]) {
-            unawaited(d.book.takeFromAccount(jsonDecode(old) as List));
+            unawaited(d.book.join(old));
             async.flushMicrotasks();
             expect(d.standing, {'cat': 'yes'});
           }

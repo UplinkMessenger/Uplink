@@ -568,7 +568,7 @@ class Switchboard {
 
   /// Sends [envelope] to [peer] by every route that would take it now and costs nothing, each on its own (the same
   /// envelope, so the other end takes it once): what must reach them though one route may be the one at fault, the
-  /// name watch's word that the relay gave their username to another account (lib/net/name_watch.dart). A route of live
+  /// name watch's word that the relay gave their username to another account (native/core/src/people/name_watch.rs). A route of live
   /// links (the direct route) only by a link open now: nothing is dialled or started for it (the review, D8). What
   /// became of it by each.
   Future<List<Delivery>> sendEveryWay(Peer peer, Envelope envelope) async {
@@ -940,7 +940,7 @@ class Switchboard {
       return;
     }
     // From an identity that started over with new keys: dropped unanswered, whatever it looks like, but for a move
-    // statement passed on (lib/friends/buddies.dart, Buddies.movedKind), which checks itself.
+    // statement passed on, which checks itself.
     if (Moves.instance.retired(peer.id) && envelope.kind != 'moved') return;
     final seen = this.seen;
     // Sealed the old way, a packet opens for ever, so its envelope is held to its date (M2): one dated outside it is

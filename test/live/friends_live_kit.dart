@@ -401,7 +401,7 @@ class LiveFriend implements PeerBook, BuddiesPort, BuddiesAcross, BuddiesSigner,
 
   // --- what Buddies stands on (lib/friends/buddies.dart _AppBuddiesPort) ------------------------------------------
 
-  /// To the account's other devices, as the app's port does (Buddies.toOwnDevices, Net.sendMine); nothing where this
+  /// To the account's other devices, as the app's port does (Net.sendMine); nothing where this
   /// install has no other devices' key.
   @override
   Future<bool> sendMine(Envelope envelope, {bool keep = true}) async {

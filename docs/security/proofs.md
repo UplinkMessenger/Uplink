@@ -3,7 +3,7 @@
 Every Uplink account is a P-256 key pair; its **name** on the network is the first 16 bytes of the SHA-256
 of the compressed public key, in hex (`docs/network/open-network.md`, section 1). This page says how that key is shown to the
 world, how a statement signed with it is written and checked, and how friends vouch for each other. The code is
-`lib/me/identity.dart`, `lib/friends/vouches.dart` and `lib/ui/people/identity_ui.dart`; `tool/vectors/check-proof.mjs` checks a
+`lib/me/identity.dart`, `native/core/src/signed/vouches.rs` and `lib/ui/people/identity_ui.dart`; `tool/vectors/check-proof.mjs` checks a
 statement with nothing but Node.
 
 ## The account key as a did:key

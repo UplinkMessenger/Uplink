@@ -2,11 +2,10 @@
 /// of the account. It was Notes to self, a conversation with yourself (lib/chat/notes_to_self.dart); what was written there
 /// is folded into the note the first time it is opened ([NotesDoc.fold]), and the conversation is kept as it was.
 ///
-/// The note goes between the account's devices as Buddies' own things do (lib/friends/buddies.dart
-/// `Buddies.toOwnDevices`): by the relay to the devices on it, and by the account's own room to those on others and
-/// those away. What goes is the uplink_notes package's (`NoteHistory`): each save as the lines it changed, kept in the
-/// room ('kept'), a merge made here the same way, and the note whole only for a device that asks, live: the room's
-/// keeping is shared with the copies of messages, which a whole note at each save would push out.
+/// The note goes between the account's devices as what they tell each other of friends does: by the relay to the devices
+/// on it, and by the account's own room to those on others and those away. What goes is the uplink_notes package's
+/// (`NoteHistory`): each save as the lines it changed, kept in the room ('kept'), a merge made here the same way, and
+/// the note whole only for a device that asks, live: the room's keeping is shared with the copies of messages, which a whole note at each save would push out.
 ///
 /// A save is made once typing stops for [NotesDoc.saveAfter], and when the note is left ([NotesDoc.flush]). As the app
 /// starts, and when another device of the account says it is here, this device asks for the note whole (live): one

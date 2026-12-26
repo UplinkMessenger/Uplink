@@ -17,7 +17,6 @@ import '../github/github.dart';
 import '../mcp_images/session.dart';
 import '../inbox/account_helper.dart' show AccountHelper;
 import '../inbox/inbox.dart' show Inbox, InboxNetwork;
-import '../me/lookup_budget.dart';
 import '../me/me.dart';
 import 'package:uplink_routes/carrier.dart';
 import '../net/move_statement.dart';
@@ -26,7 +25,6 @@ import 'package:uplink_crypto/crypto.dart';
 import 'package:uplink_crypto/forward_secrecy.dart' show ForwardSecrecy;
 import '../net/hub_carrier.dart';
 import '../net/ledger.dart' show Ledger;
-import '../net/name_watch.dart' show NameWatch;
 import '../net/net.dart';
 import '../net/p2p/p2p.dart';
 import '../sms.dart';
@@ -599,7 +597,7 @@ class Account extends ChangeNotifier {
     } catch (_) {}
     // The new identity, then everything that hangs off it, then this device's account; the old identity is gone
     // from the moment the first is written, so nothing below may fail half way and leave this install between the two.
-    if (identical(this, _instance) && Buddies.instance.me?.id != identity.id) Buddies.forgetIntroductions();
+    if (identical(this, _instance) && Buddies.instance.me?.id != identity.id) await Buddies.forget();
     await port.identityImport(identity.scalar, identity.public);
     SharedChoices.rest();
     await profiles.apply(restore.backup);
@@ -1060,7 +1058,7 @@ class Account extends ChangeNotifier {
 
   Future<void> _forgetHere() async {
     _left++;
-    if (identical(this, _instance)) Buddies.forgetIntroductions();
+    final forgotten = identical(this, _instance) ? Buddies.forget() : null;
     // The account's keys this run holds in memory go first, and at once: the one its devices seal copies to each
     // other with (and with it the account's own room and the local network's links to its other devices), and the one
     // the synced entries are sealed with. They stayed until the app was closed, so a device removed from the account
@@ -1150,7 +1148,7 @@ class Account extends ChangeNotifier {
     try {
       if ((await port.secretRead(Net.joinPassName) ?? '').isNotEmpty) await port.secretKeep(Net.joinPassName, '');
     } catch (_) {}
-    // And the ledger the relay is checked by, and what the name watch kept (lib/net/ledger.dart, name_watch.dart): what
+    // And the ledger the relay is checked by, and what the watch on names kept (lib/net/ledger.dart): what
     // went to whom and came from whom, and what the relay said of friends' usernames, are nothing of the next account's.
     try {
       await Net.instance.ledger?.wipe();
@@ -1164,10 +1162,9 @@ class Account extends ChangeNotifier {
     try {
       await Net.instance.forgetRoutesUsed();
     } catch (_) {}
-    NameWatch.instance?.wipe();
-    LookupBudget.instance.clear();
+    await forgotten;
     // (A build before the ledger had files of its own kept it with the choices.)
-    for (final name in [...Ledger.keptIn(store.choice(Ledger.indexName, '')), ...NameWatch.keptNames]) {
+    for (final name in [...Ledger.keptIn(store.choice(Ledger.indexName, '')), Buddies.namesKey]) {
       if (store.choice(name, '').isNotEmpty) store.set(name, '');
     }
     notifyListeners();
@@ -1696,12 +1693,12 @@ class AppAccountProfiles implements AccountProfiles, AccountTakesIn, AccountLeav
     await Sms.instance.buddiesKeep(jsonEncode(b.friends));
   }
 
-  /// Friends first: a circle's people are named by them. Neither takes anything away ([Buddies.takeFromAccount],
+  /// Friends first: a circle's people are named by them. Neither takes anything away ([Buddies.join],
   /// [Circles.fromAccount]).
   @override
   Future<void> takeIn(AccountBackup kept) async {
     if (_store == null) return;
-    final friends = await Buddies.instance.takeFromAccount(kept.friends);
+    final friends = await Buddies.instance.join(jsonEncode(kept.friends));
     Circles.instance.fromAccount(kept.circles);
     // What a friend new here said was passed over until now: asked for again, from the start.
     if (friends > 0) Friends.instance.catchUpAgain();

@@ -6,10 +6,10 @@ import 'package:flutter/foundation.dart' show FlutterMemoryAllocations, ObjectCr
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:uplink_core/uplink_core.dart' show NewDevices;
 import 'package:uplink_crypto/account_crypto.dart' show AccountCrypto;
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
-import 'package:ghost_messaging/friends/friend_devices.dart';
 import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/workspaces.dart' show workspaceChatsCounted;
@@ -36,6 +36,7 @@ import '../../inbox/inbox_account_helper_test.dart' show FakeHelper;
 import '../../inbox/inbox_account_helper_test.dart' as helper show settle;
 import '../../support/list_harness.dart';
 import '../../support/relay_net.dart';
+import '../../support/vouch_world.dart';
 
 /// What the app's frame costs (the sixth performance audit, batch "shell"): the rail and the pill at every word from a
 /// linked network, the choices a store keeps for itself, the frame's merged listenables, a page's slide, and a circle's
@@ -187,6 +188,16 @@ Future<Map<String, int>> _built(WidgetTester tester, Future<void> Function() dur
     debugOnRebuildDirtyWidget = null;
   }
   return out;
+}
+
+/// One whose friends are kept with the app's choices.
+class _KeepsInApp extends VouchPort {
+  _KeepsInApp(super.world, super.name, this.app);
+  final AppState app;
+  @override
+  String recall(String key) => app.choice(key, '');
+  @override
+  void remember(String key, String value) => app.keep(key, value);
 }
 
 void main() {
@@ -1004,32 +1015,42 @@ void main() {
 
     test('friends\' devices first heard tell nobody, and a new one still says its line', () async {
       const friends = 20;
-      var now = DateTime(2026, 12, 21, 9);
-      final devices = FriendDevices(AppMeStore(state), now: () => now);
-      var app = 0, lines = 0;
+      final world = VouchWorld(), me = _KeepsInApp(world, 'sam', state);
+      var app = 0, told = 0;
       state.addListener(() => app++);
-      devices.addListener(() => lines++);
+      final people = me.open()..addListener(() => told++);
+      await people.start();
+      await pumpEventQueue();
+      final before = (app: app, told: told);
       String peer(int i) => i.toRadixString(16).padLeft(32, 'a');
       String device(int i) => i.toRadixString(16).padLeft(32, 'd');
       for (var i = 0; i < friends; i++) {
-        expect(devices.heard(peer(i), device(i)), isNull);
+        await people.heardDevice(peer(i), device(i));
       }
-      await Future<void>.delayed(Duration.zero);
-      _perf('lens-state4', 'times the whole app was told as $friends friends\' devices were first heard', app, 'AppState notifications');
-      expect(lines, 0);
+      await pumpEventQueue();
+      _perf('lens-state4', 'times the whole app was told as $friends friends\' devices were first heard', app - before.app, 'AppState notifications');
+      final lines = <List<NewDevices>>[];
+      final watch = people.newDevicesOf(peer(3)).listen(lines.add);
+      addTearDown(watch.cancel);
+      await pumpEventQueue();
+      expect(lines, [isEmpty]);
       // Kept as before, here and on the phone, and read back by the next start.
-      final kept = state.choice(FriendDevices.keptName, '');
+      final kept = state.choice('friend_devices', '');
       expect(jsonDecode(kept) as Map, hasLength(friends));
-      expect(phone.prefs[FriendDevices.keptName], kept);
-      expect(FriendDevices(AppMeStore(state), now: () => now).devicesOf(peer(3)), {device(3)});
+      expect(phone.prefs['friend_devices'], kept);
       // Another of their devices days later: its line is said, to whoever shows the conversation.
-      now = now.add(const Duration(days: 2));
-      expect(devices.heard(peer(3), device(90)), isNotNull);
-      expect(lines, 1);
-      expect(FriendDevices(AppMeStore(state), now: () => now).notesFor(peer(3)), hasLength(1));
-      devices.clear();
-      expect(state.choice(FriendDevices.keptName, 'none'), '');
-      expect(app, 0);
+      await world.clock.jump(const Duration(days: 2));
+      final due = (app: app, told: told);
+      await people.heardDevice(peer(3), device(90));
+      await pumpEventQueue();
+      expect(lines.last.single.count, 1);
+      expect((app: app, told: told), due);
+      final said = lines.last;
+      people.dispose();
+      final again = me.open();
+      addTearDown(again.dispose);
+      expect(await again.newDevicesOf(peer(3)).first, said);
+      expect((app - before.app, told - before.told), (0, 0));
     });
 
     test('the account\'s own record written, its counter kept, tells nobody', () async {

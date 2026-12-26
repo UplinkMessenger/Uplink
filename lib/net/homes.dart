@@ -113,6 +113,7 @@ class Homes extends ChangeNotifier {
   final Map<String, int> others = {};
 
   HubCarrier? _hub;
+  HubCarrier? get hub => _hub;
   StreamSubscription<Map<String, dynamic>>? _sub;
   final Map<String, Map<String, Object?>> _friends = {};
   final Map<String, int> _busy = {};
@@ -251,18 +252,6 @@ class Homes extends ChangeNotifier {
   bool get onOfficial {
     final hub = _hub;
     return hub != null && officialRelayAt(hub.url) != null;
-  }
-
-  /// Whether a home record's [addresses] are on this app's network: this relay ([namesHere]), or, from an official
-  /// relay, any official relay. Only for how a friend is named, never for what goes by which relay: a friend on the
-  /// network may still be on another relay of it underneath (Buddies.elsewhere).
-  bool sameNetwork(Iterable<String> addresses) => namesHere(addresses) || (onOfficial && addresses.any((x) => officialRelayAt(x) != null));
-
-  /// Whether the relay at [host] (as written after a username's `@`) is on this app's network ([sameNetwork]).
-  bool sameNetworkHost(String host) {
-    if (isHere(host)) return true;
-    final url = hubOfHost(host);
-    return onOfficial && url != null && officialRelayAt(url) != null;
   }
 
   /// Where a plain username is asked from here: null for this relay's own directory; the box's name where this app is

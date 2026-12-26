@@ -4,7 +4,6 @@ import '../platform_info.dart';
 
 import 'package:flutter/foundation.dart';
 
-import '../friends/buddies.dart';
 import 'package:uplink_crypto/crypto.dart';
 import '../sms.dart';
 import '../standalone/chat_notice.dart';
@@ -166,43 +165,6 @@ class DeskOwnCalls extends UsernameOverlay implements CapableCalls, OwnNetworkCa
     final chats = handover['chats'];
     if (chats is Map && !File('${dir.path}/chats.json').existsSync()) File('${dir.path}/chats.json').writeAsStringSync(jsonEncode(chats));
     File('${dir.path}/adopted.json').writeAsStringSync(jsonEncode({'id': keys.id, 'at': DateTime.now().millisecondsSinceEpoch}));
-  }
-
-  /// Friends by username the phone has and this computer does not, or has as less far along, taken in (asked of the
-  /// phone each time the two connect): the two keep each other's lists, neither losing one the other made. Someone taken
-  /// off the list since ([gone], as Buddies.gone has it) is in neither's part of it: the computer's copy of a friend
-  /// removed on the phone made them a friend again there. And of a friend and one blocked, the later stands
-  /// (Buddy.at), a block where it can't be told: a computer that had not heard of it took the phone's block away.
-  static String mergeBuddies(String mine, String theirs, {Map<String, int> gone = const {}}) {
-    List<Buddy> read(String j) {
-      try {
-        return [for (final b in jsonDecode(j) as List) ?Buddy.fromJson(b)];
-      } catch (_) {
-        return const [];
-      }
-    }
-
-    bool went(Buddy b) => (gone[b.id] ?? -1) >= b.at;
-    bool instead(Buddy b, Buddy had) {
-      if ((b.state == 'blocked') != (had.state == 'blocked')) return b.at != had.at ? b.at > had.at : b.state == 'blocked';
-      return b.state == 'yes' && (had.state == 'asked' || had.state == 'invited');
-    }
-
-    final out = <String, Buddy>{for (final b in read(mine)) if (!went(b)) b.id: b};
-    for (final b in read(theirs)) {
-      final had = out[b.id];
-      if (!went(b) && (had == null || instead(b, had))) out[b.id] = b;
-    }
-    return jsonEncode([for (final b in out.values) b.toJson()]);
-  }
-
-  /// The phone's list taken in ([mergeBuddies]). False, with nothing written and nobody told, where it brings nothing
-  /// that is not held here already.
-  bool takeBuddies(String theirs, {Map<String, int> gone = const {}}) {
-    final merged = mergeBuddies(_buddyJson, theirs, gone: gone);
-    if (merged == _buddyJson) return false;
-    _keepBuddyJson(merged);
-    return true;
   }
 
   /// This computer's list, for the phone to take in.

@@ -19,7 +19,7 @@ has been merged into main, and the web client is served at https://satellite.im/
 | A link helper (iroh's relay server) for direct links | `tool/build/build-link.sh`, `tool/release/deploy-link.mjs`, `native/link-check/` | live at `https://satellite.im:7843` (UDP 7842 for address discovery), handed out by the relay (`GHOST_LINK_HELPERS`) since 2026-12-01, when Direct came on by default on computers; it was `https://gogho.st:7843` until 2026-12-05 |
 | The direct network's core (Rust, iroh 1.5) | `native/p2p/`, `lib/net/p2p/node_ffi*.dart` | built, reviewed, fixed; carried by the Android, Mac, Windows and Linux builds and never opened until Direct is switched on; run end to end between the Android emulator and a Mac through our link helper |
 | The direct route (`p2p`) | `lib/net/p2p/` | built, reviewed twice, fixed; offered in Settings › Routes on Android, the Mac, Windows and Linux, off until the person switches it on (`net_direct`; the default later). The contract it holds the core to is `lib/net/p2p/node.dart`. Next, a review of the core and the route together |
-| Checking the relay: the ledger, the name watch | `lib/net/ledger.dart`, `lib/net/name_watch.dart` | the name watch in 0.12.16; the ledger built, reviewed and fixed, running while Direct is on (it compares over direct links) |
+| Checking the relay: the ledger, the name watch | `lib/net/ledger.dart`, `native/core/src/people/name_watch.rs` | the name watch in 0.12.16; the ledger built, reviewed and fixed, running while Direct is on (it compares over direct links) |
 | Relays that talk to each other | `services/relay/lib/federation.dart` | built, reviewed four times, fixed (relay and app); merged; satellite.im's relay runs it switched off (`GHOST_FED` unset, deployed 2026-11-23); the app's side in 0.12.17. It is switched on once the v2 sign-in (0.12.17, the browser extension's 0.2.2) is in enough apps: `GHOST_HUB_NAMES` first, then `GHOST_FED=open` |
 | A relay hosted from the app | `lib/relay_host/`, its options in `services/relay/lib/hub.dart` and `federation.dart` | built on `relay-host`, reviewed twice and fixed; off by default, not merged yet. Usable for an app only once its public relay lets it stay, which satellite.im doesn't yet (section 5) |
 | The web client | `lib/web/`, `web/` | runs end to end in Chromium and WebKit (text, friends, circles' chat; no calls yet); merged after four reviews, its changes to phones and computers in 0.12.17 (part 6 says what it keeps and where it is served); not on `app.satellite.im` yet: its block and build are ready, its DNS record is to add |
@@ -217,7 +217,7 @@ matched, how many were made up for, and each thing the relay got wrong with its 
 the relay says are here (once a minute at most). With no direct link in use, a round runs by itself while the app
 is on screen: up to 5 friends not compared in a day, every hour on a computer and every 6 hours on a phone.
 
-**The name watch** (`lib/net/name_watch.dart`). A friend added by username was found by asking the relay "who is
+**The name watch** (`native/core/src/people/name_watch.rs`). A friend added by username was found by asking the relay "who is
 @name". Each friend's app asks the same again once a day, and of its own name each time it signs in. An answer
 that is a different key is shown on that friend ("The relay now says @maya is a different key; you are still
 talking to the Maya you added"), and the friend is told by every route, so their app can say "a friend's app saw

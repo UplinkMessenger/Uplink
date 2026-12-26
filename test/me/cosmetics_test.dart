@@ -88,10 +88,7 @@ void main() {
       expect(Cosmetics.fromJson({'ne': 42})!.name, '');
     });
 
-    test('a friend\'s profile carries it, and a friend\'s kept record keeps it', () {
-      final said = Buddies.saidOf({'st': '', 'cx': _dressed});
-      expect(said.cosmetics, Cosmetics.fromJson(_dressed));
-      expect(Buddies.saidOf({'st': ''}).cosmetics, isNull, reason: 'a build from before: what was known stays');
+    test('a friend\'s kept record keeps it', () {
       final b = Buddy(username: 'maya', id: _maya, key: 'k', cosmetics: Cosmetics.fromJson(_dressed)!);
       expect(Buddy.fromJson(b.toJson())!.cosmetics, b.cosmetics);
       expect(Buddy(username: 'maya', id: _maya, key: 'k').toJson().containsKey('cx'), isFalse, reason: 'nothing worn, nothing kept');

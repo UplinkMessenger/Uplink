@@ -5,8 +5,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
 import '../app_state.dart';
-import '../friends/buddies.dart' show Buddy;
-import '../friends/friend_devices.dart';
+import '../friends/buddies.dart' show Buddies, Buddy;
 import '../me/me.dart' show Me;
 import '../platform_info.dart';
 import '../relay_host/address.dart';
@@ -846,7 +845,7 @@ class Net extends ChangeNotifier implements PeerBook {
     var device = app.choice('hub_device', '');
     if (device.length == 32 && await _restoredHere(app)) {
       // Which device it took the place of, said to friends for a while with each prekey (FsBundle.replaces), so their
-      // apps needn't take it for a device added (lib/friends/friend_devices.dart).
+      // apps needn't take it for a device added (native/core/src/people/new_devices.rs).
       app.set(replacedName, '$device:${DateTime.now().millisecondsSinceEpoch}');
       device = '';
       // What the other device said of its own place on the direct network is not this one's.
@@ -907,10 +906,10 @@ class Net extends ChangeNotifier implements PeerBook {
       // devices are the strangers watch's (lib/account/strangers.dart).
       fs
         ..onDevice = (peer, b, {required unnamedOld}) {
-          if (peer != id) FriendDevices.instance?.heard(peer, b.device, replaces: b.replaces, unnamedOld: unnamedOld);
+          if (peer != id) unawaited(Buddies.instance.heardDevice(peer, b.device, replaces: b.replaces, unnamedOld: unnamedOld));
         }
         ..onUnnamedOld = (peer) {
-          if (peer != id) FriendDevices.instance?.sawUnnamedOld(peer);
+          if (peer != id) unawaited(Buddies.instance.heardDevice(peer, null));
         };
       if (!await fs.tryLoad()) _fsAgain(fs);
       // The direct route, where this build has the core and the person has switched Direct on ([directOn]), and had

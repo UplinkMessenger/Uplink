@@ -1397,7 +1397,7 @@ class Me extends ChangeNotifier {
   // The
   // profile was put in place on a device once, as it signed in (Account.apply), and each kept its own after: friends
   // were told a change, the account's other devices never. Now each change made here is stamped by its part and told
-  // to them (Buddies.profileKind), and a newer part one of them tells is taken in ([takeOwn]).
+  // to them, and a newer part one of them tells is taken in ([takeOwn]).
 
   /// A callsign changed on one device and a bio edited on another both survive.
   static const ownParts = ['words', 'picture', 'banner', 'callsign'];
@@ -1512,8 +1512,8 @@ class Me extends ChangeNotifier {
 
   /// The profile's words and callsign are kept on the relay
   /// too, in the account's sealed slot beside the synced sign-ins and plugins. The account's devices tell each other a
-  /// change (Buddies.profileKind), but only one that is on at that moment hears it; this is what a device that was
-  /// away, or signed in later, finds. Newer there is taken here ([takeOwn]); newer here is written there. Nothing where
+  /// change, but only one that is on at that moment hears it; this is what a device that was away, or signed in later,
+  /// finds. Newer there is taken here ([takeOwn]); newer here is written there. Nothing where
   /// no account is signed in to here or the relay can't be reached; a slot that can't be opened is never written over.
   Future<void> syncOwnWords() async {
     final generation = _generation;
@@ -1557,10 +1557,7 @@ class Me extends ChangeNotifier {
   }
 
   /// Three to twenty letters, numbers, dots or underscores (the server's `Handles.goodName`).
-  static bool goodUsername(String name) {
-    final n = tidyHandle(name);
-    return RegExp(r'^[a-z0-9][a-z0-9._]{2,19}$').hasMatch(n) && !n.contains('..');
-  }
+  static bool goodUsername(String name) => core.usernameFits(name);
 
   /// Claims [name] for this install. Throws [MeError] where it is taken or the server cannot be reached.
   Future<void> claimUsername(String name) async {
@@ -1826,8 +1823,8 @@ class Me extends ChangeNotifier {
   }
 
   /// Which username this install's key holds on the relay, as the relay keeps it: the name's hash ([nameKeyOf]), or
-  /// null for none. What the name watch holds its own username to (lib/net/name_watch.dart): a username given up or
-  /// changed on another device, a new key, or another relay are this answering otherwise, not the relay lying.
+  /// null for none. What the watch on names holds its own username to (native/core/src/people/name_watch.rs): a
+  /// username given up or changed on another device, a new key, or another relay are this answering otherwise, not the relay lying.
   Future<String?> heldName() async => (await _held())?.k;
 
   /// The same, with the name's letters where the relay has them (one from before it said them has none). Asked once
