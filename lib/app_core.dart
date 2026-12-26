@@ -11,6 +11,7 @@ import 'app_state.dart';
 import 'chat/scheduled.dart';
 import 'chat/snooze.dart';
 import 'circles/circles.dart' show CirclesHost;
+import 'claude/assistant_host.dart';
 import 'desktop/window_size.dart' show isUnderTest;
 import 'files/files_host.dart';
 import 'friends/buddies.dart';
@@ -30,7 +31,7 @@ import 'standalone/chats.dart';
 import 'voice/channels.dart' show Voice;
 import 'voice/rooms_host.dart';
 
-class AppCore with LinkHost, BoardHost, HomesHost, OwnRoomHost, RelaysHost, FallbackHost, PeopleHost, FriendsHost, CirclesHost, RoomsHost, FilesHost {
+class AppCore with LinkHost, BoardHost, HomesHost, OwnRoomHost, RelaysHost, FallbackHost, PeopleHost, FriendsHost, CirclesHost, RoomsHost, AssistantHost, FilesHost {
   /// A test may give it a clock and timers of its own.
   AppCore({Net? network, DateTime Function()? now, Timer Function(Duration, void Function())? timer}) : _given = network, _now = now, _timer = timer;
 

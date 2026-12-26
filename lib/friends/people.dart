@@ -71,6 +71,7 @@ Future<void> startOwnFriends(AppState app) {
 void _putAway() {
   final chats = UsernameChats.app;
   if (AppSeen.now.value || chats == null) return;
+  unawaited(chats.seat.keepOldAssistants().catchError((_) {}));
   unawaited(chats.keepOldForm().catchError((_) {}));
   unawaited(chats.seat.keepOldSpaces().catchError((_) {}));
 }

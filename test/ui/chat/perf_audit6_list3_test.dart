@@ -747,7 +747,6 @@ void main() {
         shell: (dir) => FakeClaudeShell((c) async => (code: 0, out: 'ok')),
         key: 'sk-ant-test-0123456789abcdefWXYZ',
       );
-      ClaudeNetwork.startApp(app);
       app.set('plugin_claude', 'on');
     });
     tearDown(() {
@@ -759,15 +758,16 @@ void main() {
     Finder words(String s) => find.textContaining(s, findRichText: true);
 
     testWidgets('twenty doing lines of one task', (tester) async {
+      ClaudeNetwork.startApp(app);
       await pumpScreen(tester, await loadSheet(tester), const ConversationsScreen(), app);
       final dm = ClaudeNetwork.instance.dm;
-      final id = dm.write('Fix the list');
-      dm.say(dm.stateOf(id).copyWith(status: ClaudeTaskStatus.running));
+      final id = await dm.write('Fix the list');
+      await dm.say(dm.stateOf(id).copyWith(status: ClaudeTaskStatus.running));
       await settle(tester);
       expect(words('Working on 1 task'), findsOneWidget);
       final built = await _built(() async {
         for (var i = 0; i < 20; i++) {
-          dm.say(dm.stateOf(id).copyWith(doing: 'step $i'), live: true);
+          await dm.say(dm.stateOf(id).copyWith(doing: 'step $i'), live: true);
           await _frame(tester);
         }
       });
@@ -782,15 +782,16 @@ void main() {
     });
 
     testWidgets('and what its row does show is drawn as it changes', (tester) async {
+      ClaudeNetwork.startApp(app);
       await pumpScreen(tester, await loadSheet(tester), const ConversationsScreen(), app);
       final n = ClaudeNetwork.instance, dm = n.dm;
-      Future<int> draws(void Function() what) async => (await _built(() async {
-            what();
+      Future<int> draws(FutureOr<void> Function() what) async => (await _built(() async {
+            await what();
             await _frame(tester);
             await _frame(tester);
           }))
               .list;
-      Future<void> once(String what, void Function() change, Object there) async {
+      Future<void> once(String what, FutureOr<void> Function() change, Object there) async {
         expect(await draws(change), 1, reason: what);
         expect(there is String ? words(there).evaluate().length : (there as bool Function())(), there is String ? 1 : true, reason: what);
         // And nothing more comes of it.
@@ -799,8 +800,8 @@ void main() {
 
       InboxChatRow row() => tester.widget<InboxChatRow>(find.byWidgetPredicate((w) => w is InboxChatRow && w.chat.network == 'claude'));
       late String first, second;
-      await once('a task', () => first = dm.write('Fix the list'), 'Working on 1 task');
-      await once('another', () => second = dm.write('Then the menu'), 'Working on 2 tasks');
+      await once('a task', () async => first = await dm.write('Fix the list'), 'Working on 1 task');
+      await once('another', () async => second = await dm.write('Then the menu'), 'Working on 2 tasks');
       await draws(() => dm.say(dm.stateOf(first).copyWith(status: ClaudeTaskStatus.running, doing: 'reading')));
       expect(words('Working on 2 tasks'), findsOneWidget);
       await once('one that asks', () => dm.say(dm.stateOf(second).copyWith(status: ClaudeTaskStatus.asking)), 'Waiting for your answer');
@@ -820,7 +821,7 @@ void main() {
       expect(await draws(() => app.set('plugin_claude', 'on')), greaterThanOrEqualTo(1));
       expect(find.byType(InboxChatRow), findsOneWidget);
       // The first word of a new day, by which every row says its time.
-      dm.say(dm.stateOf(first).copyWith(status: ClaudeTaskStatus.running));
+      await dm.say(dm.stateOf(first).copyWith(status: ClaudeTaskStatus.running));
       await settle(tester);
       ListHold.clock = () => DateTime.now().add(const Duration(days: 1));
       await once('a new day', () => dm.say(dm.stateOf(first).copyWith(doing: 'reading'), live: true), 'Working on 1 task');

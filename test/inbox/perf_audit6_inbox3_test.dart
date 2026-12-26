@@ -423,11 +423,11 @@ void main() {
       app.set('plugin_claude', 'on');
       app.set('claude_desk', jsonEncode(const ClaudeDeskSetup(runHere: false).toJson()));
       final n = ClaudeNetwork.instance, dm = n.dm;
-      final task = dm.write('Fix the TL;DR crash');
+      final task = await dm.write('Fix the TL;DR crash');
       for (var i = 0; i < 6; i++) {
-        dm.write('Step $i of it is done.', root: task, by: i.isEven ? ClaudeBy.claude : ClaudeBy.me);
+        await dm.write('Step $i of it is done.', root: task, by: i.isEven ? ClaudeBy.claude : ClaudeBy.me);
       }
-      dm.say(dm.stateOf(task).copyWith(status: ClaudeTaskStatus.running, runner: 'Matt\'s Mac', doing: 'Starting'));
+      await dm.say(dm.stateOf(task).copyWith(status: ClaudeTaskStatus.running, runner: 'Matt\'s Mac', doing: 'Starting'));
       await ui.pumpScreen(tester, await ui.loadSheet(tester), InboxThreadScreen(network: n, chatId: ClaudeNetwork.chatId, root: n.messageOf(dm.message(task)!), chat: 'Claude'), app);
       expect(find.byType(InboxLine), findsNWidgets(7));
       var lines = 0;

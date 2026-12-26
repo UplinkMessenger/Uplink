@@ -34,7 +34,7 @@ void main() {
   });
 
   late AppState app;
-  setUp(() {
+  setUp(() async {
     ListPhone(const []).install();
     Inbox.instance = Inbox.of(const []);
     ClaudeNetwork.debugReset();
@@ -71,7 +71,7 @@ void main() {
     );
     ClaudeNetwork.startApp(app);
     for (final n in ClaudeNetwork.visible) {
-      n.dm.here('MacBook Pro');
+      await n.dm.here('MacBook Pro');
     }
   });
   tearDown(() {
@@ -118,7 +118,7 @@ void main() {
     expect(n.dm.stateOf('t1').status, ClaudeTaskStatus.stopped);
     expect(claude.dm.stateOf('t1').status, ClaudeTaskStatus.running);
     expect(find.byKey(const ValueKey('filter-you')), findsNothing, reason: 'five tasks need no filter');
-    n.dm.write('Name the new release');
+    await n.dm.write('Name the new release');
     await settle(tester);
     await tester.tap(find.byKey(const ValueKey('filter-you')));
     await settle(tester);
@@ -143,7 +143,7 @@ void main() {
   testWidgets('Focus + Inbox promotes a question once, then the active task and finally a regular list', (tester) async {
     final sheet = await loadSheet(tester);
     final n = ClaudeNetwork.instance;
-    final task = n.dm.write('A new task');
+    final task = await n.dm.write('A new task');
     await pumpScreen(
       tester,
       sheet,
@@ -177,10 +177,10 @@ void main() {
   testWidgets('finishing the last focused task restores the inbox without animating incompatible borders', (tester) async {
     final sheet = await loadSheet(tester);
     final n = ClaudeNetwork.codex;
-    n.dm.say(n.dm.stateOf('t1').copyWith(status: ClaudeTaskStatus.done));
+    await n.dm.say(n.dm.stateOf('t1').copyWith(status: ClaudeTaskStatus.done));
     await pumpScreen(tester, sheet, InboxChatScreen(network: n, chatId: n.id), app);
     expect(find.text('Answer in thread'), findsOneWidget);
-    n.dm.say(n.dm.stateOf('t0').copyWith(status: ClaudeTaskStatus.done));
+    await n.dm.say(n.dm.stateOf('t0').copyWith(status: ClaudeTaskStatus.done));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 65));
     expect(tester.takeException(), isNull);
@@ -344,7 +344,7 @@ void main() {
       if (!a.isCodex) app.set('look', 'porcelain');
       ClaudeNetwork.startApp(app);
       final n = ClaudeNetwork.of(a);
-      n.dm.here('Computer');
+      await n.dm.here('Computer');
       await pumpScreen(tester, sheet, InboxChatScreen(network: n, chatId: n.id), app,
           size: a.isCodex ? const Size(390, 844) : const Size(1024, 790), theme: a.isCodex ? 'dark' : 'light');
       if (autoUpdateGoldenFiles) await expectLater(find.byType(WidgetsApp), matchesGoldenFile('../build/assistant-layouts/starters-${a.name}.png'));

@@ -76,20 +76,20 @@ As of 26 December 2026. They come in one at a time, in this order. Where one has
 | 1 | Plugin packs and the marketplace | `lib/plugins/pack`, `lib/market` | `packs` | Codex | | Draft [2117](https://github.com/UplinkMessenger/Uplink/pull/2117), core [1](https://github.com/UplinkMessenger/core/pull/1) |
 | 2 | Files, folder sync and Drop | `lib/files`, `lib/drop` | `shared_files` | Codex | | App switched, under review in [2116](https://github.com/UplinkMessenger/Uplink/pull/2116), core [2](https://github.com/UplinkMessenger/core/pull/2) |
 | 3 | Calls | `lib/voice` | `talk` | Codex | | Draft [2118](https://github.com/UplinkMessenger/Uplink/pull/2118), core [3](https://github.com/UplinkMessenger/core/pull/3) |
-| 4 | The assistant | `lib/claude`, `lib/mcp_images` | `assistant` | Codex | | Draft [2119](https://github.com/UplinkMessenger/Uplink/pull/2119), core [4](https://github.com/UplinkMessenger/core/pull/4) |
+| 4 | The assistant | `lib/claude`, `lib/mcp_images` | `assistant` | Codex | | **In the branch** |
 | 5 | Sending from friends to the network inside the core | `lib/friends`, `lib/net` | `friends`, `people`, `net` | Claude | | Under way |
 | 6 | Money, then the app's lock, the vault and agents | `lib/wallet`, `lib/stardust`, `lib/app_lock`, `lib/vault`, `lib/agents` | `money`, `locks`, `agents` | Claude | | Money under way |
 | 7 | The account, the profile and the record its devices share | `lib/account`, `lib/me`, `lib/invites` | `account`, `sign_ins` | Claude | | Under way |
 | 8 | Other apps' chats | `lib/inbox` | `linked`, `helpers` | Claude | | Under way |
 | 9 | Search and emoji | `lib/app`, `lib/emoji`, `lib/ui/command_palette` | `search` | Claude | | Under way |
 | 10 | The list of all chats | `lib/chat`, `lib/ui/chat` | `list` | Claude | 8, 9 | Rules written |
-| 11 | Summaries, topics and the day | `lib/ai`, `lib/tldr`, `lib/topics` | `recaps` | Codex | 10, for reading all chats | Under way |
-| 12 | Work links | `lib/work`, `lib/github`, `lib/notion` | new `work` | Codex | | Not begun |
-| 13 | Copying a Discord server | `lib/discord_clone` | new `clone` | Codex | | Being recorded |
-| 14 | Games, notes, usage counts, theme codes | `lib/games`, `lib/notes`, `lib/analytics`, `lib/appearance` | new, a file each | Codex | | Being recorded |
-| 15 | Help with signing in, and connection checks | `lib/inbox` | `sign_ins` | Codex | 7, 8 | Rules written |
-| 16 | Playing a file while it comes down | `lib/files/file_stream.dart` | new `shared_files/stream` | Codex | 2 | Not begun |
-| 17 | Shared music, recording and spoken words | `lib/voice`, `packages/uplink_voice` | `talk`, new files | Codex | 3 | Not begun |
+| 11 | Summaries, topics and the day | `lib/ai`, `lib/tldr`, `lib/topics` | `recaps` | Codex | 10, for reading all chats | Draft [2123](https://github.com/UplinkMessenger/Uplink/pull/2123), core [8](https://github.com/UplinkMessenger/core/pull/8) |
+| 12 | Work links | `lib/work`, `lib/github`, `lib/notion` | new `work` | Codex | | Draft [2121](https://github.com/UplinkMessenger/Uplink/pull/2121), core [6](https://github.com/UplinkMessenger/core/pull/6) |
+| 13 | Copying a Discord server | `lib/discord_clone` | new `clone` | Codex | | Draft [2120](https://github.com/UplinkMessenger/Uplink/pull/2120), core [5](https://github.com/UplinkMessenger/core/pull/5) |
+| 14 | Games, notes, usage counts, theme codes | `lib/games`, `lib/notes`, `lib/analytics`, `lib/appearance` | new, a file each | Codex | | Draft [2122](https://github.com/UplinkMessenger/Uplink/pull/2122), core [7](https://github.com/UplinkMessenger/core/pull/7) |
+| 15 | Help with signing in, and connection checks | `lib/inbox` | `sign_ins` | Codex | 7, 8 | Draft [2126](https://github.com/UplinkMessenger/Uplink/pull/2126), core [11](https://github.com/UplinkMessenger/core/pull/11) |
+| 16 | Playing a file while it comes down | `lib/files/file_stream.dart` | new `shared_files/stream` | Codex | 2 | Draft [2124](https://github.com/UplinkMessenger/Uplink/pull/2124), core [9](https://github.com/UplinkMessenger/core/pull/9) |
+| 17 | Shared music, recording and spoken words | `lib/voice`, `packages/uplink_voice` | `talk`, new files | Codex | 3 | Draft [2125](https://github.com/UplinkMessenger/Uplink/pull/2125), core [10](https://github.com/UplinkMessenger/core/pull/10) |
 
 Beside these, Codex is making the core's library smaller.
 
