@@ -30,6 +30,7 @@ import 'package:image/image.dart' as img;
 import '../support/circle_records.dart';
 import '../support/list_harness.dart';
 import '../support/space_call_harness.dart';
+import '../support/space_store.dart';
 
 void _perf(String finding, String what, num number, String unit) {
   // ignore: avoid_print

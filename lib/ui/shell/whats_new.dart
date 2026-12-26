@@ -249,7 +249,7 @@ final List<(List<String>, LucideIcon)> _noteIcons = [
   // 0.13.66: what loads drawn as bones of its own layout (lib/ui/common/boned.dart), and startup's reads side by side.
   (['skeletons while things load'], Lucide.layoutList),
   (['quicker to open'], Lucide.gauge),
-  // 0.13.65: a circle's space open to websites (CircleSpace.web, lib/voice/web_roster.dart).
+  // 0.13.65: a circle's space open to websites (CircleSpace.web).
   (['circle\'s space on your website'], Lucide.globe),
   // 0.13.64: what a removed device lets go of (lib/account, lib/files), starting over (lib/account/recovery.dart), the look
   // into a video before it plays (lib/files/media_inside.dart), received files and signing out (lib/files/received_file.dart,

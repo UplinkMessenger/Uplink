@@ -86,6 +86,7 @@ import 'package:glacier/glacier.dart';
 
 import 'support/fake_friends.dart';
 import 'support/fake_groups.dart';
+import 'support/space_store.dart';
 
 /// The screens drawn with made-up conversations, in light and dark, written to build/shots/ (run with
 /// `flutter test --update-goldens test/screens_test.dart`). Nothing here talks to Android: the channel is answered
@@ -1629,16 +1630,17 @@ void main() {
     final route = _IdRoute(keys.id);
     final store = MemoryHangoutStore();
     final now = DateTime(2026, 11, 15, 19, 40).millisecondsSinceEpoch;
-    store.keepMessages(channel.chatRoom, [
+    final seeded = [
       HangoutMessage(id: '1', from: 'a', name: 'Maya Chen', text: 'Starting the movie in 10, hop in', at: now),
       HangoutMessage(id: '2', from: 'a', name: 'Maya Chen', text: 'Bring snacks 🍿', at: now + 20000),
       HangoutMessage(id: '3', from: 'c', name: 'Riley', text: 'On my way!', at: now + 60000),
       HangoutMessage(id: '4', from: keys.id, name: 'Me', text: 'Saving you a seat', at: now + 90000),
-    ]);
+    ];
+    store.keepMessages(channel.chatRoom, seeded);
     store.keepRoster(channel.chatRoom, Roster.first(channel.owner).next(assigned: {'a': Role.moderator}));
-    final seeded = store.messages(channel.chatRoom);
     final room = HangoutRoom(channel: channel, route: route, name: 'Me', signer: KeysSigner(keys), store: store);
-    room.present.addAll({'a': const HangoutPerson('a', name: 'Maya Chen', inVoice: true), 'c': const HangoutPerson('c', name: 'Riley', guest: true, inVoice: true)});
+    await room.greets(const HangoutPerson('a', name: 'Maya Chen', inVoice: true));
+    await room.greets(const HangoutPerson('c', name: 'Riley', guest: true, inVoice: true));
     final v = Voice.instance;
     v.own = [channel];
     v.putHangout(room);
@@ -1723,9 +1725,8 @@ void main() {
       expect(find.text('Owner'), findsWidgets);
       expect(find.byType(GlacierScope), findsWidgets, reason: 'each section in its colour');
       v.session = s;
-      room.roster = Roster.first(channel.owner).next(assigned: {'a': Role.moderator});
-      room.messages = seeded;
-      store.keepMessages(channel.chatRoom, seeded);
+      await room.holds(seeded);
+      await room.muteForAll('b', false);
       await tester.pumpWidget(const SizedBox());
     }
   });
@@ -1742,10 +1743,11 @@ void main() {
     final route = _IdRoute(keys.id);
     final store = MemoryHangoutStore();
     final now = DateTime(2026, 11, 15, 19, 40).millisecondsSinceEpoch;
-    store.keepMessages(channel.chatRoom, [
+    final seeded = [
       HangoutMessage(id: '1', from: 'a', name: 'Maya Chen', text: 'Starting the movie in 10, hop in', at: now),
       HangoutMessage(id: '2', from: keys.id, name: 'Me', text: 'Saving you a seat', at: now + 90000),
-    ]);
+    ];
+    store.keepMessages(channel.chatRoom, seeded);
     final room = HangoutRoom(channel: channel, route: route, name: 'Me', signer: KeysSigner(keys), store: store);
     final v = Voice.instance;
     v.own = [channel];

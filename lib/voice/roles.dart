@@ -47,9 +47,6 @@ enum Perm {
   /// The permissions a space of [kind] has.
   static Set<Perm> of(SpaceKind kind) => kind == SpaceKind.files ? values.toSet() : values.where((p) => !files.contains(p)).toSet();
 
-  /// What writing in [thread] takes: Comment in a thread, Send messages in the chat itself (null).
-  static Perm toWrite(String? thread) => thread == null ? chat : comment;
-
   /// [perms] as a roster writes them: Comment left out where Send messages, which covers it, is there.
   static Set<Perm> tidy(Set<Perm> perms) => perms.contains(chat) ? perms.difference(const {comment}) : perms;
 
@@ -90,7 +87,6 @@ class Role {
   /// A stage's audience (GMFB-29): may write in the chat and listen, not speak or show video. Made as a stage is
   /// opened ([HangoutRoom.setStage]), and below a member.
   static const listener = 'listener';
-  static const listenerRole = Role(id: listener, name: 'Listener', perms: {Perm.chat}, rank: 5);
 
   /// The colours offered on a role's page: Discord's own role colours.
   static const palette = ['#1abc9c', '#2ecc71', '#3498db', '#9b59b6', '#e91e63', '#f1c40f', '#e67e22', '#e74c3c', '#95a5a6', '#607d8b'];
@@ -321,47 +317,5 @@ class Roster {
     if (banned.contains(ownerId) || muted.contains(ownerId)) return false;
     if (roleById(Role.admin) == null || roleById(newcomer) == null || newcomer == Role.admin) return false;
     return true;
-  }
-
-  /// The next version, changed by [change], to be signed by its author ([signedBy]).
-  Roster next({List<Role>? roles, Map<String, String>? assigned, Map<String, String>? adminGrants, Set<String>? banned, Set<String>? muted, String? newcomer}) => Roster(
-        owner: owner,
-        version: version + 1,
-        roles: roles ?? this.roles,
-        assigned: assigned ?? this.assigned,
-        adminGrants: adminGrants ?? this.adminGrants,
-        banned: banned ?? this.banned,
-        muted: muted ?? this.muted,
-        newcomer: newcomer ?? this.newcomer,
-      );
-
-  /// This roster as [id] (with [publicKey]) signs it, with [sign] the signer.
-  Future<Roster> signedBy(String id, Uint8List publicKey, Future<Uint8List> Function(List<int>) sign) async {
-    final unsigned = Roster(
-      owner: owner,
-      version: version,
-      roles: roles,
-      assigned: assigned,
-      adminGrants: adminGrants,
-      banned: banned,
-      muted: muted,
-      newcomer: newcomer,
-      by: id,
-      byKey: NetCrypto.hex(publicKey),
-    );
-    final s = await sign(unsigned.signed);
-    return Roster(
-      owner: owner,
-      version: version,
-      roles: roles,
-      assigned: assigned,
-      adminGrants: adminGrants,
-      banned: banned,
-      muted: muted,
-      newcomer: newcomer,
-      by: id,
-      byKey: NetCrypto.hex(publicKey),
-      sig: NetCrypto.hex(s),
-    );
   }
 }

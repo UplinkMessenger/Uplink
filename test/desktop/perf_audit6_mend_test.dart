@@ -42,7 +42,6 @@ import 'package:ghost_messaging/ui/calls/voice_screen.dart' show NewChannelScree
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
-import 'package:ghost_messaging/voice/space_history.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
 import '../support/chat_words.dart';
@@ -51,6 +50,7 @@ import '../support/relay_app.dart';
 import '../support/relay_net.dart';
 import '../support/space_call_harness.dart';
 import '../support/test_plugins.dart' show TicketsPlugin;
+import '../support/space_store.dart';
 
 /// What the sixth performance audit's own work no longer brought to the screen, or brought late (batch "mend"): each
 /// test does what the finding's steps say and looks at what is drawn. Each number is printed as
@@ -723,16 +723,6 @@ void main() {
   });
 
   group('mend9: someone blocked, or no longer,', () {
-    late Directory dir;
-    setUp(() {
-      dir = Directory.systemTemp.createTempSync('perf-mend-space');
-      SpaceHistory.instance.dirForTest = dir;
-    });
-    tearDown(() {
-      SpaceHistory.instance.dirForTest = null;
-      dir.deleteSync(recursive: true);
-    });
-
     const spam = Buddy(username: 'spam', id: 'spam-id', key: 'k', name: 'Spam', state: 'blocked');
     final third = Buddy(username: 'third', id: _writer(3), key: 'k', name: 'Writer 3', state: 'blocked');
 

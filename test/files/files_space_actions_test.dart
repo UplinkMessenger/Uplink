@@ -32,6 +32,7 @@ import 'package:glacier/glacier.dart' show GlacierProgressBar, TokenSheet;
 
 import '../support/list_harness.dart';
 import '../support/open_space_fakes.dart' show FakeHub, FakeRoute;
+import '../support/space_store.dart';
 
 class _Downloads extends Fake with ChangeNotifier implements FilesStore {
   _Downloads(this.current);
@@ -307,8 +308,10 @@ void main() {
     final voice = Voice.instance;
     final previous = voice.route;
     final route = FakeRoute(FakeHub(), me.id);
-    final local = MemoryHangoutStore()..keepRoster(team.chatRoom, Roster.first(team.owner, kind: SpaceKind.files));
-    final room = HangoutRoom(channel: team, route: route, name: 'Me', signer: me, store: local);
+    // Somebody else's, who can put this person out of it.
+    final theirs = VoiceChannel(seed: team.seed, name: team.name, kind: team.kind, owner: NetCrypto.hex(NetKeys.generate().public));
+    final local = MemoryHangoutStore()..keepRoster(team.chatRoom, Roster.first(theirs.owner, kind: SpaceKind.files));
+    final room = HangoutRoom(channel: theirs, route: route, name: 'Me', signer: me, store: local);
     voice.testRoute = route;
     voice.putHangout(room);
     addTearDown(() {
@@ -326,7 +329,7 @@ void main() {
     expect(find.byType(RolesScreen), findsOneWidget);
     Navigator.of(t.element(find.byType(RolesScreen))).pop();
     await settle(t);
-    room.putOut = 'You were removed from this space.';
+    await room.putsOut();
     store.put(team, [notes]);
     await settle(t);
     expect(find.text(room.putOut!), findsOneWidget);

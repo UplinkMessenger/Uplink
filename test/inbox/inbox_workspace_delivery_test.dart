@@ -508,7 +508,7 @@ void main() {
   test('Channel labels are links only for known channel entities in the rendered message', () {
     const channel = Mention(0, 8, 'n:channel:F');
     expect(Mention.checked([channel], '#finance', channelLinks: true), [channel]);
-    expect(Mention.listFromJson([channel.toJson()], '#finance'), isEmpty);
+    expect(Mention.checked([channel], '#finance'), isEmpty);
     expect(Mention.checked(const [Mention(0, 8, 'n:U1')], '#finance', channelLinks: true), isEmpty);
     expect(Mention.checked(const [Mention(0, 8, 'n:channel:')], '#finance', channelLinks: true), isEmpty);
   });

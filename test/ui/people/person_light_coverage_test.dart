@@ -23,6 +23,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 import '../../support/list_harness.dart';
 import '../../support/solid_png.dart';
 import '../../support/space_call_harness.dart' show OfflineVoiceRoute;
+import '../../support/space_store.dart';
 
 class _RecordedCanvas implements Canvas {
   final paths = <Rect>[];

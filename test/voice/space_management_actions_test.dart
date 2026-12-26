@@ -8,15 +8,19 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/ui/spaces/automod_screens.dart';
 import 'package:ghost_messaging/ui/calls/hangout_screen.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
+import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/voice/roles.dart';
+import 'package:ghost_messaging/voice/voice.dart';
+import 'package:uplink_crypto/crypto.dart';
 
 import '../support/list_harness.dart';
 import '../support/space_call_harness.dart';
+import '../support/space_store.dart';
 
 void main() {
-  Future<HangoutRoom> open(WidgetTester tester, {Widget Function(HangoutRoom)? screen, String theme = 'light'}) async {
+  Future<HangoutRoom> open(WidgetTester tester, {HangoutRoom? of, Widget Function(HangoutRoom)? screen, String theme = 'light'}) async {
     final h = await SpaceHarness.load(tester);
-    final room = h.room();
+    final room = of ?? h.room();
     addTearDown(room.close);
     await pumpScreen(
       tester,
@@ -86,10 +90,15 @@ void main() {
   });
 
   testWidgets('a moderator who loses access cannot change a description from a stale editor', (tester) async {
-    final room = await open(tester);
+    final owner = NetKeys.generate(), mine = NetKeys.generate(), channel = VoiceChannel.make('Friday hang', owner: NetCrypto.hex(owner.public));
+    final grant = NetCrypto.hex(NetCrypto.sign(owner, Roster.grantMessage(channel.owner, mine.id)));
+    final before = Roster.first(channel.owner).next(assigned: {mine.id: Role.admin}, adminGrants: {mine.id: grant});
+    final after = await before.next(assigned: {}, adminGrants: {}).signedBy(owner.id, owner.public, KeysSigner(owner).sign);
+    final store = MemoryHangoutStore()..keepRoster(channel.chatRoom, before);
+    final room = await open(tester, of: HangoutRoom(channel: channel, route: OfflineVoiceRoute(mine.id), name: 'Me', signer: KeysSigner(mine), store: store));
     await press(tester, 'Description');
     await tester.enterText(find.byKey(const ValueKey('about-words')), 'Unapproved change');
-    room.roster = Roster.first('');
+    await room.debugHear([(owner.id, {'t': 'roster', 'r': after.toJson()})]);
     await press(tester, 'Save');
     expect(room.about, isNull);
     expect(find.textContaining('Only the owner and admins can change'), findsOneWidget);
@@ -128,12 +137,10 @@ void main() {
   });
 
   testWidgets('a space without an owner explains why its roles cannot be managed', (tester) async {
+    final keys = NetKeys.generate();
     final room = await open(
       tester,
-      screen: (room) {
-        room.roster = Roster.first('');
-        return RolesScreen(room: room, settings: true);
-      },
+      of: HangoutRoom(channel: VoiceChannel.make('Friday hang'), route: OfflineVoiceRoute(keys.id), name: 'Me', signer: KeysSigner(keys), store: MemoryHangoutStore()),
     );
     expect(room.canManage, isFalse);
     expect(find.textContaining('before roles'), findsOneWidget);

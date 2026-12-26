@@ -34,6 +34,7 @@ import '../plugins/translate_test.dart' show FakeHost;
 import '../studio/fixtures.dart';
 import 'film.dart';
 import 'more_film.dart' show Stage, StageState;
+import '../support/space_store.dart';
 
 /// A translator that takes as long as the film says.
 class _SlowHost extends FakeHost {
@@ -155,11 +156,7 @@ void main() {
     await f.rest();
     final room = Voice.instance.heldHangout(data.circle.channels.firstWhere((c) => c.name == 'General'))!;
     final about = room.messages.lastWhere((m) => m.thread == null && m.text.isNotEmpty && room.threadOf(m.id).isEmpty);
-    void say(String id, int who, String text) {
-      room.messages = [...room.messages, HangoutMessage(id: id, thread: about.id, from: 'p$who', name: names[who], text: text, at: DateTime.now().millisecondsSinceEpoch)];
-      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
-      room.notifyListeners();
-    }
+    void say(String id, int who, String text) => unawaited(room.says(HangoutMessage(id: id, thread: about.id, from: 'p$who', name: names[who], text: text, at: DateTime.now().millisecondsSinceEpoch)));
 
     f.hideHand();
     await f.shoot('first-reply', const Rect.fromLTWH(386, 300, 624, 340), () async {

@@ -40,6 +40,7 @@ import '../support/circle_records.dart';
 import '../support/hub_pair.dart';
 import '../support/list_harness.dart';
 import '../support/relay_net.dart';
+import '../support/space_store.dart';
 
 /// What a circle's joins, its list's old versions, its members' names, its banner and its unread counts cost (the sixth
 /// performance audit's second pass, batch "circles3"), and that who may have a circle's key, who is banned and who has
@@ -218,7 +219,7 @@ Circle _plain(String digit, String name, {int spaces = 1, Map<String, Object?> e
     );
 
 HangoutMessage _said(String id, String from, String name, int at, {PluginChatNote? note, List<Mention> mentions = const []}) =>
-    HangoutMessage(id: id, from: from, name: name, text: 'Hello', at: at, note: note, mentions: mentions);
+    HangoutMessage(id: id, from: from, name: name, text: mentions.isEmpty ? 'Hello' : '@P, hello', at: at, note: note, mentions: mentions);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -573,17 +574,13 @@ void main() {
     /// A circle's spaces, one for each list of what was said there.
     Future<(Circle, List<HangoutRoom>)> club(List<List<HangoutMessage>> said) async {
       final c = await Circles.instance.join(_plain('5', 'Night Owls', spaces: said.length));
-      return (
-        c,
-        [
-          for (final (i, ch) in c.channels.indexed)
-            () {
-              final room = HangoutRoom(channel: ch, route: _NoRoute(me.id), name: 'Me', signer: KeysSigner(me), store: MemoryHangoutStore()..keepMessages(ch.chatRoom, said[i]));
-              Voice.instance.putHangout(room);
-              return room;
-            }(),
-        ],
-      );
+      final rooms = [
+        for (final (i, ch) in c.channels.indexed)
+          HangoutRoom(channel: ch, route: _NoRoute(me.id), name: 'Me', signer: KeysSigner(me), store: MemoryHangoutStore()..keepMessages(ch.chatRoom, said[i])),
+      ];
+      rooms.forEach(Voice.instance.putHangout);
+      await pumpEventQueue();
+      return (c, rooms);
     }
 
     String? named(Circle c, String id) => circlePeople(c).where((p) => p.id == id).firstOrNull?.name;
@@ -808,7 +805,7 @@ void main() {
       Voice.instance.testRoute = _Route(hub, me.id);
       for (final c in all) {
         for (final ch in c.channels) {
-          Voice.instance.hangoutFor(ch)!.messages = [for (var i = 0; i < unread; i++) _said('${ch.seed.substring(0, 4)}-$i', 'person-${i % 9}', 'Person ${i % 9}', 1000000 + i)];
+          await Voice.instance.hangoutFor(ch)!.holds([for (var i = 0; i < unread; i++) _said('${ch.seed.substring(0, 4)}-$i', 'person-${i % 9}', 'Person ${i % 9}', 1000000 + i)]);
         }
       }
       final general = all.first.channels.first;
@@ -900,6 +897,7 @@ void main() {
       final c = await Circles.instance.join(_plain('4', 'Night Owls', spaces: 4));
       final rooms = [for (final ch in c.channels) HangoutRoom(channel: ch, route: route, name: 'Me', store: MemoryHangoutStore())];
       rooms.forEach(voice.putHangout);
+      await pumpEventQueue();
       var at = 1000, id = 0;
       final others = ['ann', 'ben', 'cy', 'me-1', 'me-2'];
       T any<T>(List<T> of) => of[random.nextInt(of.length)];
@@ -922,31 +920,31 @@ void main() {
       final did = <String, int>{};
       for (var step = 0; step < 1500; step++) {
         final r = any(rooms);
-        final what = any(const ['new', 'new', 'new', 'new', 'in place', 'edit', 'gone', 'read', 'read up to', 'username', 'my username', 'me', 'emptied']);
+        final what = any(const ['new', 'new', 'new', 'new', 'new', 'edit', 'gone', 'read', 'read up to', 'username', 'my username', 'me', 'emptied']);
         switch (what) {
           case 'new':
-            r.messages = [...r.messages, one()];
-          case 'in place':
-            // As tests do; and what is kept is one list for every empty room, never to be added to.
-            r.messages.isEmpty ? r.messages = [one()] : r.messages.add(one());
+            await r.says(one());
           case 'edit' when r.messages.isNotEmpty:
             final e = any(r.messages);
-            r.messages = [for (final m in r.messages) m.id == e.id ? m.copyWith(text: 'Edited', edited: at, mentions: random.nextBool() ? [Mention(0, 2, any(others))] : const []) : m];
+            await r.holds([for (final m in r.messages) m.id == e.id ? m.copyWith(text: '@P, edited', edited: at, mentions: random.nextBool() ? [Mention(0, 2, any(others))] : const []) : m]);
           case 'gone' when r.messages.isNotEmpty:
             final g = any(r.messages);
-            r.messages = [for (final m in r.messages) if (m.id != g.id) m];
+            await r.holds([for (final m in r.messages) if (m.id != g.id) m]);
           case 'read' when random.nextInt(4) == 0 && r.messages.isNotEmpty:
             voice.markRead(r.channel);
           case 'read up to' when r.messages.isNotEmpty:
             voice.readUpTo(r.channel.seed, any(r.messages).at);
           case 'username':
-            r.usernames[any(others)] = any(const ['matt', 'other']);
+            await r.greets(HangoutPerson(any(others), name: 'P', username: any(const ['matt', 'other'])));
           case 'my username':
-            r.username = any(const ['matt', 'other', '']);
+            r
+              ..username = any(const ['matt', 'other', ''])
+              ..sayMe();
+            await pumpEventQueue();
           case 'me':
             route.me = any(const ['me-1', 'me-2']);
           case 'emptied' when random.nextInt(10) == 0:
-            r.messages = const [];
+            await r.holds(const []);
           default:
             continue;
         }
@@ -960,20 +958,22 @@ void main() {
           mentioned += want.last;
         }
       }
-      expect(did.length, 10, reason: '$did');
+      expect(did.length, 9, reason: '$did');
       expect(most, greaterThan(20));
       expect(mentioned, greaterThan(500));
       expect(Circles.instance.unread(c), rooms.fold<int>(0, (n, r) => n + walked(r).first));
       expect(Circles.instance.mentions(c), rooms.fold<int>(0, (n, r) => n + walked(r).last));
     });
 
-    test('counting a circle a thousand times, timed (a noisy number)', () {
+    test('counting a circle a thousand times, timed (a noisy number)', () async {
       for (final n in [200, 10000]) {
         Voice.instance.clearHangouts();
         final c = _plain('4', 'Night Owls', spaces: 5);
         for (final ch in c.channels) {
-          Voice.instance.putHangout(HangoutRoom(channel: ch, route: _NoRoute('me'), name: 'Me', store: MemoryHangoutStore())..messages = [for (var i = 0; i < n ~/ 5; i++) _said('$i', 'person-${i % 9}', 'P', 1000 + i)]);
+          final store = MemoryHangoutStore()..keepMessages(ch.chatRoom, [for (var i = 0; i < n ~/ 5; i++) _said('$i', 'person-${i % 9}', 'P', 1000 + i)]);
+          Voice.instance.putHangout(HangoutRoom(channel: ch, route: _NoRoute('me'), name: 'Me', store: store));
         }
+        await pumpEventQueue();
         final runs = <int>[];
         for (var r = 0; r < 11; r++) {
           final watch = Stopwatch()..start();
@@ -1010,6 +1010,7 @@ void main() {
       final ch = c.channels.single;
       final room = HangoutRoom(channel: ch, route: _NoRoute(me.id), name: 'Me', signer: KeysSigner(me), store: MemoryHangoutStore()..keepMessages(ch.chatRoom, [_said('1', 'ann1', 'Ann', 1), _said('2', 'ann1', 'Anna', 2)]));
       Voice.instance.putHangout(room);
+      await pumpEventQueue();
       circlePeople(c);
       kept.log.clear();
       room.present['ann1'] = const HangoutPerson('ann1', name: 'Anna');

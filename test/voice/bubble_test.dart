@@ -4,7 +4,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/app/bubble.dart';
 import 'package:ghost_messaging/main.dart' show bubbleMain;
-import 'package:ghost_messaging/voice/space_history.dart';
 import 'package:ghost_messaging/sms.dart' show SmsStatus;
 import 'package:ghost_messaging/ui/settings/settings_panes.dart' show bubbleSettingHint, bubbleSettingWords, bubblesKey;
 
@@ -112,7 +111,6 @@ void main() {
 
   testWidgets('the Android bubble entry point loads only the requested thread', (tester) async {
     final asked = _phone();
-    SpaceHistory.instance.dirForTest = null;
     // Warm-up frames use the binding's most recent frame timestamp.
     await tester.pumpWidget(const SizedBox());
     await tester.runAsync(() => bubbleMain(['4']));

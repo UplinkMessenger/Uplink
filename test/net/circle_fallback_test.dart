@@ -83,9 +83,9 @@ void main() {
       await hub.start();
       await room.open();
       await _until(() => annRoom.present.containsKey(bobKeys.id));
-      expect(room.send('Anyone here $said?'), isTrue);
+      expect(await room.send('Anyone here $said?'), isTrue);
       await _until(() => annRoom.messages.any((m) => m.text == 'Anyone here $said?'));
-      expect(annRoom.send('Here $said'), isTrue);
+      expect(await annRoom.send('Here $said'), isTrue);
       await _until(() => room.messages.any((m) => m.text == 'Here $said'));
       await room.close();
       await hub.stop();

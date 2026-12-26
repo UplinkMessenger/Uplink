@@ -1,8 +1,5 @@
-import 'package:ghost_relay/automod/automod.dart' show AutomodRules;
 import '../automod/automod_ai.dart' show AutomodAssistant;
 import '../account/standings.dart';
-import 'space_history.dart';
-import '../circles/circles.dart' show Circles, CirclePerm;
 import 'dart:async';
 import 'dart:convert';
 
@@ -22,9 +19,11 @@ import '../net/net.dart';
 import 'package:uplink_crypto/packet.dart';
 import '../net/switchboard.dart';
 import '../sms.dart';
+import '../wallet/wallet.dart' show Wallet;
 import '../app/keys.dart';
 import '../app/sounds.dart';
 import '../circles/circles.dart';
+import '../circles/paid_circle.dart' show PaidPosts;
 import '../circles/claude.dart' show ClaudeHost;
 import '../circles/sms_space.dart';
 import '../circles/gathering_alerts.dart';
@@ -165,14 +164,7 @@ class Voice extends ChangeNotifier {
       final held = _made(c.seed);
       if (held != null) unawaited(held.setReadOnly(Circles.instance.readOnlyRoomFor(c)));
     }
-    // The spaces are all joined now, or there are none: what was read ahead for it is let go (AppHangoutStore.readAhead).
-    // Where the relay isn't there yet, once it is ([_listenAll]).
-    _circledSaid = true;
-    if (_route != null || channels.isEmpty) SpaceHistory.instance.dropAhead();
   }
-
-  /// Whether the circles have said their spaces since the app started ([setCircled]).
-  bool _circledSaid = false;
 
   /// What this device's spaces stand on, once the relay is connected: the circles' rooms go through it too.
   VoiceRoute? get route => _route;
@@ -854,9 +846,6 @@ class Voice extends ChangeNotifier {
       }
       unawaited(hold(c).catchError((_) => null));
     }
-    // All are joined. The circles' are among them where they were said before the relay was there: a computer that took
-    // on its phone's identity starts its circles beside its routes (lib/desktop/main.dart).
-    if (_circledSaid) SpaceHistory.instance.dropAhead();
   }
 
   /// The newest message in [c]'s chat this device has; null where none (or a group's channel, whose chat is its texts).
@@ -885,13 +874,29 @@ class Voice extends ChangeNotifier {
     return at;
   }
 
-  /// [c]'s messages as held here: its room's while it is open, else as kept.
+  /// [c]'s messages as held here: its room's, and until that is there and has them the last that are kept.
   List<HangoutMessage> _messagesOf(VoiceChannel c) {
     if (!c.hangout) return const [];
-    final room = _hangouts[c.seed];
-    if (room != null) return room.messages;
-    final app = _app;
-    return app == null ? const [] : AppHangoutStore(app).messages(c.chatRoom);
+    final room = _hangouts[c.seed] ?? _left[c.seed], app = _app;
+    if (room != null && (room.isRead || app == null)) {
+      _last.remove(c.chatRoom);
+      return room.messages;
+    }
+    if (_last[c.chatRoom] case final last?) return last;
+    if (app != null) unawaited(_readLast(c.chatRoom, app));
+    return const [];
+  }
+
+  /// The last messages kept of spaces whose rooms are not there yet, by chat room.
+  final _last = <String, List<HangoutMessage>>{};
+
+  Future<void> _readLast(String chat, AppState app) async {
+    _last[chat] = const [];
+    final last = await AppHangoutStore(app).last(chat).catchError((_) => const <HangoutMessage>[]);
+    if (last.isEmpty) return;
+    _last[chat] = last;
+    _messageChanges.say();
+    _roomSaid();
   }
 
   /// [c]'s threads (GMFB-102, tintin: "it should only display the main message"; listed under the space as Discord
@@ -1256,37 +1261,20 @@ class Voice extends ChangeNotifier {
       store: _app == null ? null : AppHangoutStore(_app!),
     );
     room.onRoster = (_) => _enforce();
-    // In a circle's space, whoever the circle put out is not heard (Circles.removeMember).
-    room.shut = (id) => Circles.instance.putOutOf(c, id);
-    // Only whoever the circle's roles let write in this space is heard; in a read-only space, only its owner and admins,
-    // and its room is the one bound to the owner's key, where the relay holds everyone else to it too
-    // (lib/circles/welcome.dart). Delegated agents & human/mixed/agents modes share the exact same policy helper.
+    // In a circle's space whoever it put out is not heard, and nobody but whom its roles let write there; in a read-only
+    // space, only its owner and admins, and its room is the one bound to the owner's key, where the relay holds everyone
+    // else to it too (lib/circles/welcome.dart). Its rules for the automod hold there, and its moderators. Delegated agents
+    // & human/mixed/agents modes share the exact same policy helper.
     wireAgentRoomPolicies(room);
-    // The automod (lib/automod/): in a circle's space, the circle's rules and its moderators; outside one, the space's
-    // own signed rules. A circle's list changing may change its rules: what is held is looked at again.
-    if (c.circle != null) {
-      room.circleAutomod = () {
-        final circle = Circles.instance.circleOf(room.channel);
-        return circle == null ? AutomodRules.defaults : Circles.instance.automodOf(circle);
-      };
-      room.moderates = (id) => Circles.instance.moderatesIn(room.channel, id);
-      if (!_hearsCircles) {
-        _hearsCircles = true;
-        Circles.instance.addListener(_circlesChanged);
-      }
-    }
+    if (c.circle != null) _hearCircles();
     // A moderator's model, where they chose one: a second look at what is held (lib/automod/automod_ai.dart).
     AutomodAssistant.instance.watch(room);
     // In a paid circle where posts cost: each post's receipt, signed as it goes and checked as it comes
     // (lib/circles/paid_circle.dart).
     Circles.instance.wirePaidPosts(room);
-    // A blend's words, key, tag and moderators (lib/circles/blends.dart).
+    // A blend's words and key (lib/circles/blends.dart).
     Circles.instance.blends.wire(room);
-    room.onOpened = () {
-      Circles.instance.blends.opened(room);
-      _mirrorToWeb(room);
-    };
-    room.onMirror = () => _mirrorToWeb(room);
+    room.onOpened = () => Circles.instance.blends.opened(room);
     unawaited(room.setReadOnly(Circles.instance.readOnlyRoomFor(c)));
     // Someone mentioning this device: its notification (lib/voice/mention_alerts.dart).
     room.onFresh = (fresh) {
@@ -1330,31 +1318,21 @@ class Voice extends ChangeNotifier {
     return _hangouts[c.seed] = room;
   }
 
-  /// Whether [_circlesChanged] is told of the circles' changes: from the first of their spaces on.
-  bool _hearsCircles = false;
-
-  /// A circle's list may have changed: in each space of a circle its rules are looked at again and, where the space is
-  /// open to websites, its bans and rules said there too, in the signed words a page reads.
-  void _circlesChanged() {
-    for (final room in [..._hangouts.values]) {
-      if (room.circleAutomod == null) continue;
-      room.automodChanged();
-      _mirrorToWeb(room);
+  /// What tells [_circlesChanged], from the first room of a circle's space on.
+  List<Listenable> _circleNews = const [];
+  void _hearCircles() {
+    if (_circleNews.isNotEmpty) return;
+    _circleNews = [Circles.instance, Wallet.instance, PaidPosts.instance.access, PaidPosts.instance.balanceChanges];
+    for (final it in _circleNews) {
+      it.addListener(_circlesChanged);
     }
   }
 
-  void _mirrorToWeb(HangoutRoom room) {
-    if (!room.channel.webOpen) return;
-    final m = Circles.instance.circleOf(room.channel)?.manifest;
-    if (m == null) return;
-    final admins = {...m.admins.where((id) => !m.removed.contains(id))};
-    unawaited(room.mirrorToWeb(
-      admins: {for (final id in admins) if (m.permsOf(id).contains(CirclePerm.circle)) id},
-      moderators: {for (final id in admins) if (!m.permsOf(id).contains(CirclePerm.circle)) id},
-      removed: m.removed,
-      changedBy: m.by ?? '',
-      rules: AutomodRules.fromJson(m.automod),
-    ));
+  /// A circle's list may have changed, or what this person can pay for: the rooms of the circles' spaces are told.
+  void _circlesChanged() {
+    for (final room in _hangouts.values) {
+      if (room.channel.circle != null) room.tellFacts();
+    }
   }
 
   /// The hangout open in the conversation's place (the pane) while not in its call: VoiceScreen shows it.
@@ -1367,12 +1345,20 @@ class Voice extends ChangeNotifier {
 
   /// For a picture or a test: [room] as its hangout's, with no relay.
   @visibleForTesting
-  void putHangout(HangoutRoom room) => _hangouts[room.channel.seed] = room;
+  void putHangout(HangoutRoom room) {
+    _hearCircles();
+    _hangouts[room.channel.seed] = room;
+  }
 
   @visibleForTesting
   void clearHangouts() {
+    for (final it in _circleNews) {
+      it.removeListener(_circlesChanged);
+    }
+    _circleNews = const [];
     _hangouts.clear();
     _left.clear();
+    _last.clear();
   }
 
   /// For a test: the way to the relay that joining asks ([join]), as if connected; null for none.
@@ -1835,93 +1821,6 @@ class MovedAway extends ValueNotifier<MovedCall?> {
     dismiss();
     await bring(c);
   }
-}
-
-/// A hangout's chat and roster kept with the device's choices (`hangout_<room>_m`, `hangout_<room>_r`).
-class AppHangoutStore implements HangoutStore, HangoutChangesStore, HangoutVotesStore {
-  AppHangoutStore(this.app);
-  final AppState app;
-
-  @override
-  String? votesOf(String room) => app.choice('hangout_${room}_v', '');
-
-  // HangoutRoom tells its own listeners. Writing the replay journal (names,
-  // cosmetics, reactions, polls and receipts) must not redraw every screen.
-  @override
-  void keepVotes(String room, String votes) => app.keep('hangout_${room}_v', votes);
-
-  /// A space's messages: from its file where this device keeps them in files (lib/voice/space_history.dart), else from
-  /// the choices, as before. Read from the choices once files are kept, they are moved into the file and the choice
-  /// emptied, so what was held there is not lost and not read again.
-  @override
-  List<HangoutMessage> messages(String room) {
-    final files = SpaceHistory.instance;
-    final key = 'hangout_${room}_m';
-    if (files.on) {
-      final ahead = files.ahead<HangoutMessage>(room);
-      if (ahead != null) return ahead;
-      final kept = files.rows(room);
-      if (kept != null) return _read(kept);
-      final old = app.choice(key, '');
-      if (old.isEmpty || old == '[]') return const [];
-      files.write(room, old);
-      app.keep(key, '');
-      return _parse(old);
-    }
-    return _parse(app.choice(key, '[]'));
-  }
-
-  /// Has every space's messages read and made aside as the app starts (SpaceHistory.readAhead), for when the relay
-  /// comes up and joins them all.
-  static Future<void> readAhead() => SpaceHistory.instance.readAhead(_read);
-
-  static List<HangoutMessage> _parse(String json) {
-    try {
-      return _read(jsonDecode(json) as List);
-    } catch (_) {
-      return const [];
-    }
-  }
-
-  static List<HangoutMessage> _read(List<Object?> rows) {
-    try {
-      return [for (final j in rows) if (j is Map && j['f'] is String) ?HangoutMessage.fromJson(j.cast<String, dynamic>(), j['f'] as String)];
-    } catch (_) {
-      return const [];
-    }
-  }
-
-  @override
-  void keepMessages(String room, List<HangoutMessage> messages) => _keep(room, messages, null);
-
-  @override
-  void keepChanges(String room, List<HangoutMessage> messages, {Iterable<HangoutMessage> changed = const [], Iterable<String> gone = const [], bool now = false}) =>
-      _keep(room, messages, {for (final m in changed) m.id: m.toStored, for (final id in gone) id: null}, now: now);
-
-  void _keep(String room, List<HangoutMessage> messages, Map<String, Object Function()?>? changes, {bool now = false}) {
-    final files = SpaceHistory.instance;
-    if (!files.on) return app.keep('hangout_${room}_m', jsonEncode([for (final m in messages) m.toStored()]));
-    // Made into JSON when the file is written, a moment after the last change, not at each message: the list as it
-    // stands now, whatever becomes of the room's own.
-    final make = _maker(List.of(messages, growable: false));
-    changes == null ? files.writeLater(room, make, rows: messages.length) : files.writeChanges(room, changes, make, rows: messages.length, now: now);
-    if (app.choice('hangout_${room}_m', '').isNotEmpty) app.keep('hangout_${room}_m', '');
-  }
-
-  /// What makes [held] into JSON, with nothing else about it: many are made aside (SpaceHistory.asideRows).
-  static String Function() _maker(List<HangoutMessage> held) => () => jsonEncode([for (final m in held) m.toStored()]);
-
-  @override
-  Roster? roster(String room) {
-    try {
-      return Roster.fromJson(jsonDecode(app.choice('hangout_${room}_r', '')));
-    } catch (_) {
-      return null;
-    }
-  }
-
-  @override
-  void keepRoster(String room, Roster roster) => app.keep('hangout_${room}_r', jsonEncode(roster.toJson()));
 }
 
 /// A space's thread as its circle's list names it (GMFB-102): the message it hangs from, its replies, the newest's time.

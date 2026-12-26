@@ -18,6 +18,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 
 import '../support/circle_records.dart';
 import '../support/list_harness.dart';
+import '../support/space_store.dart';
 
 // --- a relay of one process (as test/voice/perf_rooms_test.dart's): what one says, everyone else in the room hears ---------
 

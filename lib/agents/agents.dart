@@ -26,7 +26,6 @@ import '../net/hub_carrier.dart' show KeysSigner, NetSigner;
 import '../sms.dart';
 import '../voice/channels.dart' show Voice;
 import '../voice/hangout.dart';
-import '../voice/message_card.dart';
 import '../voice/voice.dart';
 import 'agent.dart';
 import 'agent_voice.dart';
@@ -496,7 +495,7 @@ class AgentsManager extends ChangeNotifier {
     required String text,
     String? replyTo,
     String? thread,
-    List<MessageCard> cards = const [],
+    List<Object?> cards = const [],
   }) async {
     final trimmed = text.trim();
     if (trimmed.isEmpty && cards.isEmpty) {
@@ -539,7 +538,7 @@ class AgentsManager extends ChangeNotifier {
       }
       if (orig != null) {
         if (liveChannel.webOpen && localRoom != null && localRoom.circleOnly(orig)) {
-          room.keepForCircle(orig.id);
+          await room.keepForCircle(orig.id);
         }
         reply = SpaceReply(id: orig.id, from: orig.from, name: orig.name, text: orig.text.length > 140 ? orig.text.substring(0, 140) : orig.text);
       }
@@ -550,7 +549,7 @@ class AgentsManager extends ChangeNotifier {
         return (message: null, error: 'Cannot post to a thread in a web-open space when thread visibility is unknown.');
       }
       if (localRoom.circleOnly(root)) {
-        room.keepForCircle(root.id);
+        await room.keepForCircle(root.id);
       }
     }
 
@@ -563,7 +562,7 @@ class AgentsManager extends ChangeNotifier {
       at: msgAt,
     );
 
-    final ok = room.sendWith(
+    final ok = await room.sendWith(
       id: msgId,
       at: msgAt,
       text: trimmed,

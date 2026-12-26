@@ -26,6 +26,7 @@ import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../support/space_call_harness.dart';
+import '../../support/space_store.dart';
 
 // The front-end performance audit of 2026-12-21, second pass, batch "plates": what the names, plates and frames that move
 // still cost. Counted (frames drawn, widgets built, lists laid out, paths drawn, bytes of picture held), never timed. Each
@@ -232,13 +233,13 @@ void main() {
       _countFrames(tester);
       final h = await SpaceHarness.load(tester);
       final room = h.room();
-      room.present['a'] = const HangoutPerson('a', name: 'Maya Chen', cosmetics: Cosmetics(name: 'shimmer'));
-      room.present['c'] = const HangoutPerson('c', name: 'Riley', cosmetics: Cosmetics(name: 'rainbow'));
+      await room.open();
+      await room.greets(const HangoutPerson('a', name: 'Maya Chen', cosmetics: Cosmetics(name: 'shimmer')));
+      await room.greets(const HangoutPerson('c', name: 'Riley', cosmetics: Cosmetics(name: 'rainbow')));
       final now = DateTime.now();
       for (var i = 0; i < 20; i++) {
-        room.messages.add(HangoutMessage(id: 'm$i', from: i.isEven ? 'a' : 'c', name: i.isEven ? 'Maya Chen' : 'Riley', text: 'Line $i, said a while ago', at: now.subtract(Duration(minutes: 60 - i)).millisecondsSinceEpoch));
+        await room.says(HangoutMessage(id: 'm$i', from: i.isEven ? 'a' : 'c', name: i.isEven ? 'Maya Chen' : 'Riley', text: 'Line $i, said a while ago', at: now.subtract(Duration(minutes: 60 - i)).millisecondsSinceEpoch));
       }
-      await room.open();
       tester.view.physicalSize = const Size(1000, 800) * 2;
       tester.view.devicePixelRatio = 2;
       addTearDown(tester.view.reset);

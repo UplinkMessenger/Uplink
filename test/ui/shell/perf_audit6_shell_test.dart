@@ -36,6 +36,7 @@ import '../../inbox/inbox_account_helper_test.dart' as helper show settle;
 import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 import '../../support/relay_net.dart';
+import '../../support/space_store.dart';
 import '../../support/relay_words.dart';
 import '../../support/relays.dart';
 import '../../support/vouch_world.dart';
@@ -798,12 +799,13 @@ void main() {
       await tester.runAsync(() async {
         await room.open();
         await person.open();
-        // Until the room has what was said before: while that comes, whoever follows every room is told of its start and
-        // its end alone, whatever is said meanwhile (Voice.hangoutFor).
-        for (var w = 0; w < 1000 && room.receivingHistory; w++) {
-          await Future<void>.delayed(const Duration(milliseconds: 10));
-        }
       });
+      // Until the room has what was said before: while that comes, whoever follows every room is told of its start and
+      // its end alone, whatever is said meanwhile (Voice.hangoutFor).
+      for (var w = 0; w < 1000 && room.receivingHistory; w++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await tester.pump(const Duration(milliseconds: 10));
+      }
       expect(room.receivingHistory, isFalse);
       await settle(tester);
       await settle(tester);

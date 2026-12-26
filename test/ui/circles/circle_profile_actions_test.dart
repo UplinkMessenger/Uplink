@@ -24,6 +24,7 @@ import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 import '../../support/open_space_fakes.dart';
 import '../../support/space_call_harness.dart';
+import '../../support/space_store.dart';
 
 Finder _key(String name) => find.byKey(ValueKey(name));
 

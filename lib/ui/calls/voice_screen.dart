@@ -343,7 +343,7 @@ class CallPanel extends StatelessWidget {
                         ),
                           // In a blend, the circle they're in it from (lib/circles/blend.dart).
                           if (room != null && room.channel.blend)
-                            if (shownTag(room.channel.seed, p.me ? room.blendTag?.call() : room.blendTags[p.id]) case final tag?) Padding(padding: const EdgeInsets.only(top: 2), child: CircleTagChip(tag: tag, small: true)),
+                            if (shownTag(room.channel.seed, p.me ? room.tag : room.blendTags[p.id]) case final tag?) Padding(padding: const EdgeInsets.only(top: 2), child: CircleTagChip(tag: tag, small: true)),
                           // How this device's connection to them stands, where it isn't simply through (GMFB-4).
                           LinkWords(id: p.id),
                         ]),

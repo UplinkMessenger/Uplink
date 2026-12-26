@@ -62,7 +62,7 @@ class MentionAlerts {
       key: keyOf(c),
       where: circle?.name ?? 'Spaces',
       title: '$who in #${c.name}',
-      body: m.text.isNotEmpty ? m.text : (m.what.isNotEmpty ? m.what : 'Mentioned you'),
+      body: m.text.isNotEmpty ? m.text : (m.summary.isNotEmpty ? m.summary : 'Mentioned you'),
     ));
   }
 

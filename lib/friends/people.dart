@@ -67,9 +67,12 @@ Future<void> startOwnFriends(AppState app) {
   return Future.wait<void>([rooms, _hearBuddies()]);
 }
 
-/// As the app is put away, its conversations are kept in the form the version before reads, too.
+/// As the app is put away, its conversations and spaces are kept in the form the version before reads, too.
 void _putAway() {
-  if (!AppSeen.now.value) unawaited(UsernameChats.app?.keepOldForm().catchError((_) {}));
+  final chats = UsernameChats.app;
+  if (AppSeen.now.value || chats == null) return;
+  unawaited(chats.keepOldForm().catchError((_) {}));
+  unawaited(chats.seat.keepOldSpaces().catchError((_) {}));
 }
 
 /// What the account's devices keep the same (lib/account/shared_choices.dart): how the app is arranged, and who and what

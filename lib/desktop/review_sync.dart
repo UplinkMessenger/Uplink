@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:uplink_core/uplink_core.dart';
+
 import '../standalone/bookkeeping.dart';
 import '../standalone/chats.dart';
 import '../standalone/store_files.dart';
@@ -166,6 +168,17 @@ class ReviewSync {
         if (!await file.exists()) continue;
         final old = await file.rename('${recovery.path}/${file.uri.pathSegments.last}');
         undo.add(() => old.rename(file.path));
+      }
+      if (roomsOnly && await File(store.chatsFile).exists()) {
+        // The rooms are beside the conversations, which stay. The file is all of it only once it was opened and closed.
+        final chats = UsernameChats(buddies: () => const []);
+        await chats.open(file: store.chatsFile);
+        await chats.close();
+        final old = await File(store.chatsFile).copy('${recovery.path}/${File(store.chatsFile).uri.pathSegments.last}');
+        undo.add(() => old.copy(store.chatsFile));
+        await chats.open(file: store.chatsFile);
+        await chats.seat.spaces.roomsForget();
+        await chats.close();
       }
       // Atomic rename is last. On failure the original profile is still active.
       await store.writeState(clean);

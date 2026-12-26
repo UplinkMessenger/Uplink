@@ -188,7 +188,7 @@ Map<String, int> blendHereByCircle(HangoutRoom room) {
     if (tag != null) out[tag.id] = (out[tag.id] ?? 0) + 1;
   }
 
-  count(room.blendTag?.call());
+  count(room.tag);
   for (final p in room.present.values) {
     count(p.circle ?? room.blendTags[p.id]);
   }
@@ -201,7 +201,7 @@ Map<String, int> blendHereByCircle(HangoutRoom room) {
 List<({BlendTag? tag, List<String> ids})> blendPeopleByCircle(HangoutRoom room, Iterable<String> ids, {Set<String> mine = const {}, Circles? circles}) {
   final blends = (circles ?? Circles.instance).blends;
   final seed = room.channel.seed;
-  final my = room.blendTag?.call();
+  final my = room.tag;
   final by = <String, List<String>>{};
   final unknown = <String>[];
   for (final id in ids) {
@@ -420,7 +420,7 @@ class BlendDrawerList extends StatelessWidget {
         final guests = blends.guestsOf(seed);
         final mine = blends.circlesHere(seed);
         final from = blends.speaksFrom(seed);
-        final myTag = room?.blendTag?.call();
+        final myTag = room?.tag;
         final out = blends.outOf(seed);
         final soft = pageText(t, t.fontSize('sm'), color: t.color('app-ink-2'));
         final raise = this.from ?? context;
@@ -568,7 +568,7 @@ class BlendWritingAs extends StatelessWidget {
         final blends = cs.blends;
         final seed = room.channel.seed;
         if (!room.channel.blend || blends.circlesHere(seed).length < 2) return const SizedBox.shrink();
-        final tag = room.blendTag?.call();
+        final tag = room.tag;
         if (tag == null) return const SizedBox.shrink();
         final t = context.tokens;
         return Padding(

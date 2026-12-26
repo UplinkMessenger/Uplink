@@ -21,6 +21,7 @@ import 'package:glacier/glacier.dart' show GlacierContext;
 
 import '../support/list_harness.dart';
 import '../support/open_space_fakes.dart' show FakeHub, FakeRoute;
+import '../support/space_store.dart';
 
 Finder _row(String label) => find.byWidgetPredicate((w) => w is SettingRow && w.label == label);
 

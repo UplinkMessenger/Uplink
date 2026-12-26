@@ -11,6 +11,7 @@ import 'package:ghost_messaging/ui/circles/new_circle.dart';
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
+import '../support/space_store.dart';
 import '../support/circle_records.dart';
 
 /// A circle's members: whoever added a file is one, and everyone once seen stays one after they have gone.
@@ -56,6 +57,7 @@ void main() {
         const HangoutMessage(id: '2', from: 'ben1', name: 'Ben', text: 'hello from Rockets', at: 2, circle: rockets),
       ]);
     Voice.instance.putHangout(HangoutRoom(channel: ch, route: _NoRoute(keys.id), name: 'Me', signer: KeysSigner(keys), store: store));
+    await pumpEventQueue();
 
     expect(circlePeople(circles.bySeed(blended.seed)!).map((p) => p.name), containsAll(['Ava', 'Ben']), reason: 'in the blend now');
     expect(circles.seenIn(blended).keys, contains('ava1'));

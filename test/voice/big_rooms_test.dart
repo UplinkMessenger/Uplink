@@ -9,6 +9,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 import 'package:ghost_relay/hub.dart';
 
 import '../support/hub_pair.dart';
+import '../support/space_store.dart';
 
 /// Rooms of hundreds: who is here is told to a newcomer by each of them to the
 /// newcomer alone (services/relay/lib/hub.dart toRoomOne), not to the whole room by each, which cost the room's size squared in

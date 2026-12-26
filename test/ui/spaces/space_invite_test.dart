@@ -17,6 +17,7 @@ import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
 import '../../support/space_call_harness.dart';
+import '../../support/space_store.dart';
 
 // Inviting people into a space (lib/ui/spaces/space_invite.dart): friends chosen and sent the space, a text already
 // written, the link copied; nothing offered to someone whose role may not invite; and the friend's app saying who
@@ -215,6 +216,7 @@ void main() {
     final store = MemoryHangoutStore();
     store.keepRoster(c.chatRoom, Roster.first(c.owner).next(roles: [...Role.defaults, const Role(id: 'listener', name: 'Listener', rank: 5, perms: {Perm.speak, Perm.chat})], newcomer: 'listener'));
     final room = HangoutRoom(channel: c, route: _NoRoute(mine.id), name: 'Me', signer: KeysSigner(mine), store: store);
+    await tester.pump();
     expect(room.can(Perm.invite), isFalse);
     Voice.instance.putHangout(room);
     await draw(tester, _Opener((context) => showHangoutMenu(context, c)));

@@ -618,7 +618,7 @@ class ClaudeHost extends ChangeNotifier {
       if (x.text.trim().isEmpty && !x.extras) continue;
       final d = DateTime.fromMillisecondsSinceEpoch(x.at);
       final who = config.isAnswer(x, room.channel) ? assistant.label : (x.name.trim().isEmpty ? 'Someone' : x.name.trim());
-      final line = '[${d.year}-${two(d.month)}-${two(d.day)} ${two(d.hour)}:${two(d.minute)}] $who${x.thread != null ? ' (in the thread)' : ''}: ${_cut(x.fallback, 1500)}';
+      final line = '[${d.year}-${two(d.month)}-${two(d.day)} ${two(d.hour)}:${two(d.minute)}] $who${x.thread != null ? ' (in the thread)' : ''}: ${_cut([for (final card in x.cards) card.line, x.cards.isEmpty ? x.summary : x.text].join('\n'), 1500)}';
       if (size + line.length > historyMost) break;
       size += line.length + 1;
       out.add(line);

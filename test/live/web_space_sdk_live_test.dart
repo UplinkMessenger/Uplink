@@ -21,6 +21,7 @@ import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
 import 'live_kit.dart';
+import '../support/space_store.dart';
 
 final _sdk = Platform.environment['UPLINK_SDK'] ?? '';
 final _hub = Platform.environment['UPLINK_TEST_HUB'] ?? box.hub;
@@ -45,12 +46,14 @@ void main() {
     final made = VoiceChannel.make('Website', owner: NetCrypto.hex(ownerKeys.public), kind: SpaceKind.text);
     final space = VoiceChannel(seed: made.seed, name: made.name, owner: made.owner, kind: made.kind, circle: circleSeed, web: DateTime.now().millisecondsSinceEpoch);
     final owner = await _app(space, ownerKeys, 'Owner'), member = await _app(space, memberKeys, 'Member'), mod = await _app(space, modKeys, 'Moderator');
-    for (final r in [owner, member, mod]) {
-      r.moderates = (id) => id == ownerKeys.id || id == modKeys.id;
+    // What each one's app has of the circle, the last change of which was made by `changedBy`.
+    void circleIs(Iterable<HangoutRoom> devices, Set<String> removed, {String changedBy = ''}) {
+      for (final it in devices) {
+        it.knows(factsOf(admins: [modKeys.id], removed: [...removed], automod: const AutomodRules(level: AutomodLevel.strict), changedBy: changedBy));
+      }
     }
-    Future<void> mirror(HangoutRoom by, Set<String> removed, {String changedBy = ''}) =>
-        by.mirrorToWeb(admins: {modKeys.id}, moderators: const {}, removed: removed, rules: const AutomodRules(level: AutomodLevel.strict), changedBy: changedBy);
-    await mirror(owner, {out.id});
+
+    circleIs([owner, member, mod], {out.id});
 
     final p = await Process.start('node', ['test/live/automod_sdk_peer.mjs', _sdk, owner.channel.link, _hub, 'Visitor']);
     addTearDown(p.kill);
@@ -78,7 +81,7 @@ void main() {
     await answer();
     expect((await say({'do': 'send', 'text': 'hello from the website'}))['error'], isNull);
     await until(() => owner.messages.any((m) => m.text == 'hello from the website') && member.messages.any((m) => m.text == 'hello from the website'), () => 'the app never showed the page\'s words');
-    expect(member.send('hello from the app'), isTrue);
+    expect(await member.send('hello from the app'), isTrue);
     await pageShows((s) => (s['texts'] as List).contains('hello from the app') && s['level'] == 'strict', 'the page never showed the app\'s words or took the circle\'s rules');
 
     // What a member takes back goes from the page.
@@ -94,10 +97,7 @@ void main() {
     await pageShows((s) => !(s['shown'] as List).contains(theirs.id), 'the page went on showing what a moderator took away');
 
     // And puts the member out, with no owner about: a page hears no more of them.
-    await until(() => mod.webRoster != null, () => 'the moderator never had the roster pages go by');
-    await mirror(mod, {out.id, memberKeys.id}, changedBy: modKeys.id);
-    expect(mod.webRoster!.banned, {out.id, memberKeys.id});
-    await until(() => owner.webRoster?.banned.contains(memberKeys.id) ?? false, () => 'the owner never took the moderator\'s ban');
+    circleIs([owner, mod], {out.id, memberKeys.id}, changedBy: modKeys.id);
     await Future<void>.delayed(const Duration(seconds: 1));
     member.send('from someone put out');
     owner.send('from the owner');
@@ -108,13 +108,13 @@ void main() {
     final claude = ClaudeVoice(secrets: MemoryFsStore(), hubFor: (signer) => HubCarrier(url: _hub, signer: signer));
     addTearDown(claude.stop);
     final open = (await claude.roomFor(space))!;
-    expect(open.send('Claude, while it is open'), isTrue);
+    expect(await open.send('Claude, while it is open'), isTrue);
     await pageShows((s) => (s['texts'] as List).contains('Claude, while it is open'), 'the page never showed Claude\'s words');
     final closed = VoiceChannel(seed: space.seed, name: space.name, owner: space.owner, kind: space.kind, circle: space.circle, web: 0);
     owner.updateChannel(closed);
     final again = (await claude.roomFor(closed))!;
     expect(identical(again, open), isTrue);
-    expect(again.send('Claude, once closed'), isTrue);
+    expect(await again.send('Claude, once closed'), isTrue);
     owner.send('the owner, once closed');
     await until(() => owner.messages.any((m) => m.text == 'Claude, once closed'), () => 'the circle never had Claude\'s words');
     await Future<void>.delayed(const Duration(seconds: 2));

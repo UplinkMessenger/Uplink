@@ -16,6 +16,7 @@ import '../studio/fixtures.dart';
 import '../support/circle_records.dart';
 import 'film.dart';
 import 'more_film.dart' show Stage;
+import '../support/space_store.dart';
 
 void main() {
   late StudioData data;

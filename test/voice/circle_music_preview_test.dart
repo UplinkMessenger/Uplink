@@ -17,6 +17,7 @@ import '../support/circle_records.dart';
 import '../support/list_harness.dart';
 import '../support/space_call_harness.dart';
 import '../support/spotify_stand_ins.dart' show FakeHub, FakeMedia, FakeRoute;
+import '../support/space_store.dart';
 
 void main() {
   final voice = Voice.instance;
@@ -107,8 +108,8 @@ void main() {
 
   testWidgets('recent messages compete across spaces and active calls take precedence', (tester) async {
     final sheet = (await SpaceHarness.load(tester)).sheet;
-    local.messages = [const HangoutMessage(id: 'first', from: 'maya', name: 'Maya', at: 100, text: 'Older')];
-    remote.messages = [const HangoutMessage(id: 'last', from: 'me', name: 'Me', at: 400, text: 'Latest')];
+    await local.says(const HangoutMessage(id: 'first', from: 'maya', name: 'Maya', at: 100, text: 'Older'));
+    await remote.says(const HangoutMessage(id: 'last', from: 'me', name: 'Me', at: 400, text: 'Latest'));
     Future<ConversationRow> row(List<String> speakers) async {
       voice.putLook(lounge.room, speakers);
       await pumpScreen(tester, sheet, Center(child: CircleRow(circle: circle)), AppState());

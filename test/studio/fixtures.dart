@@ -25,6 +25,7 @@ import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
+import '../support/space_store.dart';
 
 const names = ['Maya Chen', 'Sam Rivera', 'Zoe Ellis', 'Jordan Lee', 'David Park', 'Ella Brooks', 'Alex Kim', 'Nina Patel'];
 final _images = <String, dynamic>{};
@@ -547,8 +548,8 @@ class StudioData {
       final chat = HangoutRoom(channel: ch, route: LocalRoute(keys.id), name: names[3], signer: KeysSigner(keys), store: store);
       for (final i in [0, 1, 2, 4, 5]) {
         final photo = ProfilePictures.instance.of('p$i');
-        chat.present['p$i'] = HangoutPerson('p$i', name: names[i], inVoice: ch.hasVoice && i < 2,
-            pictureHash: photo == null ? '' : ProfilePictures.hashOf(photo));
+        await chat.greets(HangoutPerson('p$i', name: names[i], inVoice: ch.hasVoice && i < 2,
+            pictureHash: photo == null ? '' : ProfilePictures.hashOf(photo)));
       }
       Voice.instance.putHangout(chat);
       if (launch) room = chat;

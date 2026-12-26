@@ -22,7 +22,6 @@ import 'package:ghost_messaging/store_build.dart';
 import 'package:ghost_messaging/ui/shell/launch_gate.dart';
 import 'package:ghost_messaging/ui/shell/shell.dart';
 import 'package:ghost_messaging/voice/recorder.dart';
-import 'package:ghost_messaging/voice/space_history.dart';
 import 'package:ghost_messaging/vpn/vpn.dart';
 
 class _PaidAnswers extends PayToDm {
@@ -117,7 +116,6 @@ void phoneBoot({required bool screenless}) {
     InstalledPlugins.instance = InstalledPlugins(root: Directory('${dir.path}/plugins'), storeAllowed: false, devAllowed: false);
     ResourcePacks.instance = ResourcePacks(root: Directory('${dir.path}/packs'));
     CallRecorder.folderForTest = Directory('${dir.path}/recordings');
-    SpaceHistory.instance.dirForTest = null;
     Vpn.instance = Vpn(offered: false);
 
     final framework = FlutterError.onError;

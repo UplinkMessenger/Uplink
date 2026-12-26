@@ -75,7 +75,7 @@ class ClaudeVoice implements ClaudeSpeaker {
     final signer = KeysSigner(k);
     final hub = _hub ??= _hubFor(signer);
     unawaited(hub.start());
-    final room = _rooms[channel.seed] ??= HangoutRoom(channel: channel, route: HubVoiceRoute(hub), name: assistant.label, signer: signer, store: MemoryHangoutStore(), bare: true);
+    final room = _rooms[channel.seed] ??= HangoutRoom(channel: channel, route: HubVoiceRoute(hub), name: assistant.label, signer: signer, store: HangoutStore.passing(), bare: true);
     // Held since an earlier answer: the space may have been opened to websites or closed since, which says what its words
     // are sealed with.
     if (room.channel != channel || room.channel.web != channel.web) room.updateChannel(channel);

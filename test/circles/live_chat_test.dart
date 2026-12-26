@@ -27,6 +27,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 import '../support/list_harness.dart' show pumpScreen, settle;
 import '../support/open_space_fakes.dart';
 import '../support/space_call_harness.dart';
+import '../support/space_store.dart';
 
 int get _now => DateTime.now().millisecondsSinceEpoch;
 
@@ -35,12 +36,13 @@ HangoutMessage _post(String who, int at) => HangoutMessage(id: '$who-$at', from:
 Future<HangoutRoom> _room({
   SpaceKind kind = SpaceKind.voice,
   List<HangoutMessage>? history,
-  Map<String, PollVote>? votes,
+  Map<String, (List<int>, int)>? votes,
   Map<String, Object?> extra = const {},
   FakeHub? hub,
   String me = 'me',
   String name = 'Lounge',
   String id = '2',
+  Set<String> banned = const {},
 }) async {
   final circle = Circle(
     seed: id == '2' ? '1' * 64 : id * 64,
@@ -55,21 +57,21 @@ Future<HangoutRoom> _room({
   Circles.instance.all = [circle];
   final channel = circle.channels.single;
   final store = MemoryHangoutStore();
-  store.keepRoster(channel.chatRoom, Roster.first(channel.owner));
+  store.keepRoster(channel.chatRoom, Roster.first(channel.owner).next(banned: banned));
   store.keepMessages(channel.chatRoom, history ?? [_post('Sam', _now - 600000)]);
   if (votes != null) {
     store.keepVotes(
       channel.chatRoom,
       jsonEncode({
-        'plan': {for (final v in votes.entries) v.key: v.value.toJson()},
+        'plan': {for (final v in votes.entries) v.key: [v.value.$1, v.value.$2]},
       }),
     );
   }
   final room = HangoutRoom(channel: channel, route: FakeRoute(hub ?? FakeHub(), me), name: me, store: store);
   await room.open();
-  room.present.addAll({
-    for (final name in ['me', 'Maya', 'Sam', 'Leo', 'Alex']) name: HangoutPerson(name, name: name),
-  });
+  for (final name in ['Maya', 'Sam', 'Leo', 'Alex']) {
+    await room.greets(HangoutPerson(name, name: name));
+  }
   Voice.instance.putHangout(room);
   addTearDown(room.close);
   return room;
@@ -104,14 +106,13 @@ void main() {
   });
 
   test('suggestions omit speakers, writers, self, blocked, banned and absent people and recheck on send', () async {
-    final room = await _room(history: [_post('Alex', _now - 10)]);
+    final room = await _room(history: [_post('Alex', _now - 10)], banned: {'out'});
     Buddies.instance.all = [
       const Buddy(username: 'sam', id: 'Sam', key: ''),
       const Buddy(username: 'absent', id: 'absent', key: ''),
       const Buddy(username: 'leo', id: 'Leo', key: '', state: 'blocked'),
     ];
-    room.present['out'] = const HangoutPerson('out', name: 'Banned');
-    room.roster = room.roster.next(banned: {'out'});
+    await room.greets(const HangoutPerson('out', name: 'Banned'));
     Voice.instance.putLook(room.channel.room, ['Maya']);
     final chat = LiveChat.read(room)!;
     expect(chat.voice, ['Maya']);
@@ -123,12 +124,12 @@ void main() {
     expect(chat.preview({'out', 'me'}), isNull);
     expect(room.messages, hasLength(1));
     Voice.instance.putLook(room.channel.room, ['Maya', 'Sam']);
-    expect(chat.invite(selected, draft.text), isFalse);
+    expect(await chat.invite(selected, draft.text), isFalse);
     Voice.instance.putLook(room.channel.room, []);
-    expect(chat.invite(selected, draft.text), isTrue);
+    expect(await chat.invite(selected, draft.text), isTrue);
     expect(room.messages.last.mentions.single.id, 'Sam');
     expect(room.messages.last.text, isNot(contains('uplink://')));
-    expect(chat.invite(selected, draft.text), isFalse);
+    expect(await chat.invite(selected, draft.text), isFalse);
     expect(Voice.instance.session, isNull);
   });
 
@@ -136,9 +137,10 @@ void main() {
     final room = await _room();
     final chat = LiveChat.read(room)!;
     final draft = chat.preview({'Sam'})!;
-    room.roster = room.roster.next(banned: {room.me});
-    expect(chat.invite({'Sam'}, draft.text), isFalse);
-    expect(chat.start(3, 15), isFalse);
+    room.knows(factsOf(open: false));
+    await pumpEventQueue();
+    expect(await chat.invite({'Sam'}, draft.text), isFalse);
+    expect(await chat.start(3, 15), isFalse);
     Circles.instance.all = [];
     expect(chat.refresh(), isNull);
   });
@@ -151,14 +153,14 @@ void main() {
   test('a gathering uses a normal poll, counts its host once and permits withdrawal', () async {
     final room = await _room();
     final chat = LiveChat.read(room)!;
-    expect(chat.start(1, 15), isFalse);
-    expect(chat.start(4, 500), isFalse);
-    expect(chat.start(4, 30), isTrue);
+    expect(await chat.start(1, 15), isFalse);
+    expect(await chat.start(4, 500), isFalse);
+    expect(await chat.start(4, 30), isTrue);
     final poll = room.messages.last;
-    expect(PollSpec.fromJson(poll.poll!.toJson()), poll.poll);
+    expect(poll.poll?.options, PollSpec.gatheringOptions);
     expect(chat.refresh()!.featured!.count, 1);
-    expect(chat.start(4, 30), isFalse);
-    expect(room.vote(poll, const []), isTrue);
+    expect(await chat.start(4, 30), isFalse);
+    expect(await room.vote(poll, const []), isTrue);
     expect(chat.refresh()!.featured!.count, 0);
     expect(LiveChat.read(room, now: poll.poll!.gathering!.until)!.featured, isNull);
     expect(Voice.instance.session, isNull);
@@ -168,16 +170,16 @@ void main() {
     final hub = FakeHub();
     final host = await _room(hub: hub, me: 'a' * 32);
     final friend = await _room(hub: hub, me: 'b' * 32);
-    expect(LiveChat.read(host)!.start(2, 15, activity: 'Co-op tonight'), isTrue);
+    expect(await LiveChat.read(host)!.start(2, 15, activity: 'Co-op tonight'), isTrue);
     await Future<void>.delayed(Duration.zero);
     final plan = LiveChat.read(friend)!.featured!;
     expect(plan.count, 1);
     expect(plan.mine, isFalse);
     expect(plan.message.text, startsWith('Co-op tonight'));
-    expect(friend.vote(plan.message, const [0]), isTrue);
+    expect(await friend.vote(plan.message, const [0]), isTrue);
     await Future<void>.delayed(Duration.zero);
     expect(LiveChat.read(host)!.featured!.ready, isTrue);
-    expect(friend.vote(plan.message, const []), isTrue);
+    expect(await friend.vote(plan.message, const []), isTrue);
     await Future<void>.delayed(Duration.zero);
     expect(LiveChat.read(host)!.featured!.ready, isFalse);
     expect(Voice.instance.session, isNull);
@@ -201,13 +203,14 @@ void main() {
       final room = await _room(
         history: [poll],
         votes: {
-          'Maya': PollVote([0], now - 2000),
-          'Maya2': PollVote([0], now - 1000),
-          'future': PollVote([0], now + 90000),
-          'old': PollVote([0], now - 8000),
+          'Maya': (const [0], now - 2000),
+          'Maya2': (const [0], now - 1000),
+          'future': (const [0], now + 90000),
+          'old': (const [0], now - 8000),
         },
       );
-      room.usernames.addAll({'Maya': 'maya', 'Maya2': 'MAYA'});
+      await room.greets(const HangoutPerson('Maya', name: 'Maya', username: 'maya'));
+      await room.greets(const HangoutPerson('Maya2', name: 'Maya', username: 'MAYA'));
       final notices = <MentionAlert>[];
       final app = AppState();
       final tracker = GatheringAlerts();
@@ -216,13 +219,13 @@ void main() {
       expect(LiveChat.read(room)!.featured!.count, 1);
       tracker.changed(room, app, alerts);
       expect(notices, isEmpty);
-      expect(room.vote(poll, const [0]), isTrue);
+      expect(await room.vote(poll, const [0]), isTrue);
       expect(LiveChat.read(room)!.featured!.ready, isTrue);
       tracker.changed(room, app, alerts);
       on = true;
       tracker.changed(room, app, alerts);
-      room.vote(poll, const []);
-      room.vote(poll, const [0]);
+      await room.vote(poll, const []);
+      await room.vote(poll, const [0]);
       GatheringAlerts().changed(room, app, alerts);
       expect(notices.length, muted ? 0 : 1);
       if (!muted) expect(notices.single.key, 'space:${room.channel.room}');
@@ -272,7 +275,7 @@ void main() {
     await tester.ensureVisible(find.text('Send invite'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Send invite'));
-    await tester.pump();
+    await roomSettled(tester);
     expect(room.messages.last.mentions.single.id, 'Sam');
     Voice.instance.putLook(channel.room, []);
     await tester.pump();
@@ -351,7 +354,7 @@ void main() {
     await tester.pump();
     await tester.ensureVisible(find.text('Post and count me in'));
     await tester.tap(find.text('Post and count me in'));
-    await tester.pump();
+    await roomSettled(tester);
     final message = room.messages.last;
     expect(message.text, startsWith('Co-op tonight'));
     expect(message.poll!.gathering!.needed, 4);
@@ -368,7 +371,7 @@ void main() {
       dir: '../build/live-preview',
     );
     await tester.tap(find.text('Withdraw'));
-    await tester.pump();
+    await roomSettled(tester);
     expect(find.textContaining('0/4'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.runAsync(room.close);
@@ -420,7 +423,7 @@ void main() {
     testWidgets('ready groups, mentions, calls and active chats rotate in priority order', (tester) async {
       final now = _now;
       final circles = <Circle>[];
-      Future<void> make(String id, String name, {List<HangoutMessage>? history, List<String> call = const [], Map<String, PollVote>? votes}) async {
+      Future<void> make(String id, String name, {List<HangoutMessage>? history, List<String> call = const [], Map<String, (List<int>, int)>? votes}) async {
         final room = (await tester.runAsync(() => _room(id: id, name: name, history: history, votes: votes)))!;
         circles.add(Circles.instance.all.single);
         if (call.isNotEmpty) voice.putLook(room.channel.room, call);
@@ -451,8 +454,8 @@ void main() {
           ),
         ],
         votes: {
-          'Maya': PollVote([0], now - 2000),
-          'me': PollVote([0], now - 1000),
+          'Maya': (const [0], now - 2000),
+          'me': (const [0], now - 1000),
         },
       );
       Circles.instance.all = circles;
@@ -492,8 +495,8 @@ void main() {
         () => _room(
           history: [poll],
           votes: {
-            'Maya': PollVote([0], now - 2000),
-            'Sam': PollVote([0], now - 1000),
+            'Maya': (const [0], now - 2000),
+            'Sam': (const [0], now - 1000),
           },
         ),
       ))!;

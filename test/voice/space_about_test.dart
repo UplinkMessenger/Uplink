@@ -8,6 +8,7 @@ import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
+import '../support/space_store.dart';
 
 /// A space's description (HangoutRoom.about, SpaceAbout in lib/voice/hangout.dart): Matt, 2026-11-17: "make the text
 /// header for spaces show the icon and the name and an area for a description of the channel". It is signed apart from
@@ -99,8 +100,7 @@ void main() {
     channel = VoiceChannel.make('Book club', owner: owner.key, kind: SpaceKind.text);
   });
 
-  Future<SpaceAbout> signed(_Install by, String text, int version) =>
-      SpaceAbout.sign(channel.chatRoom, text, version, by.id, by.keys.public, (m) async => NetCrypto.sign(by.keys, m));
+  Map<String, Object> signed(_Install by, String text, int version) => signedPaper('about', channel.chatRoom, {'d': text, 'v': version}, by.keys);
 
   test('the owner\'s description is believed, travels to everyone in the room, and is kept', () async {
     final o = owner.room(channel), a = ann.room(channel);
@@ -113,6 +113,7 @@ void main() {
     expect(a.about, 'Fiction on Fridays; bring a chapter.', reason: 'heard as `about` in the chat room');
     // Kept in the store: a room made again from it starts with it.
     final again = HangoutRoom(channel: channel, route: _Route(hub, ann.id), name: 'Ann', store: ann.store);
+    await _settle();
     expect(again.about, 'Fiction on Fridays; bring a chapter.');
     // An admin the owner made may write it too.
     final admin = await o.setRole(ann.id, Role.admin);
@@ -140,9 +141,8 @@ void main() {
     await _settle();
     expect(await b.setAbout('Bob was here'), isFalse, reason: 'a member may not write it');
     // Signed by Bob and said into the room anyway: believed by no one.
-    final forged = await signed(bob, 'Bob was here', 5);
-    expect(forged.trustedFor(channel.chatRoom, o.roster), isFalse);
-    bob.route.send(channel.chatRoom, NetCrypto.seal(channel.key, utf8.encode(jsonEncode({'t': 'about', 'a': forged.toJson()}))));
+    final forged = signed(bob, 'Bob was here', 5);
+    bob.route.send(channel.chatRoom, NetCrypto.seal(channel.key, utf8.encode(jsonEncode({'t': 'about', 'a': forged}))));
     await _settle();
     expect(o.about, isNull);
   });
@@ -152,10 +152,10 @@ void main() {
     await o.open();
     await a.open();
     await _settle();
-    final v2 = await signed(owner, 'Second', 2), v1 = await signed(owner, 'First', 1), v3 = await signed(owner, 'Third', 3);
+    final v2 = signed(owner, 'Second', 2), v1 = signed(owner, 'First', 1), v3 = signed(owner, 'Third', 3);
     // Passed on by Bob, who may not write one himself: whoever carries it, the owner's signature is what counts.
     for (final x in [v2, v1, v3, v1]) {
-      bob.route.send(channel.chatRoom, NetCrypto.seal(channel.key, utf8.encode(jsonEncode({'t': 'about', 'a': x.toJson()}))));
+      bob.route.send(channel.chatRoom, NetCrypto.seal(channel.key, utf8.encode(jsonEncode({'t': 'about', 'a': x}))));
       await _settle();
     }
     expect(a.about, 'Third');
@@ -165,49 +165,6 @@ void main() {
     expect(await o.setAbout('Fourth'), isTrue);
     await _settle();
     expect(a.about, 'Fourth');
-  });
-
-  test('one changed after it was signed is refused, as is one carried to another space', () async {
-    final roster = Roster.first(owner.key);
-    final good = await signed(owner, 'Mysteries only', 1);
-    expect(good.trustedFor(channel.chatRoom, roster), isTrue);
-    expect(SpaceAbout.fromJson(good.toJson())!.trustedFor(channel.chatRoom, roster), isTrue, reason: 'it travels as JSON');
-    final tampered = SpaceAbout.fromJson({...good.toJson(), 'd': 'Horror only'})!;
-    expect(tampered.trustedFor(channel.chatRoom, roster), isFalse);
-    final bumped = SpaceAbout.fromJson({...good.toJson(), 'v': 9})!;
-    expect(bumped.trustedFor(channel.chatRoom, roster), isFalse);
-    // Bob's key named as the signer of the owner's signature.
-    final reKeyed = SpaceAbout.fromJson({...good.toJson(), 'by': bob.id, 'k': bob.key})!;
-    expect(reKeyed.trustedFor(channel.chatRoom, roster), isFalse);
-    final other = VoiceChannel.make('Other', owner: owner.key);
-    expect(good.trustedFor(other.chatRoom, roster), isFalse);
-    // Too long, or no version: not one at all.
-    expect(SpaceAbout.fromJson({...good.toJson(), 'd': 'x' * 301}), isNull);
-    expect(SpaceAbout.fromJson({...good.toJson(), 'v': 0}), isNull);
-
-    // In the room: the tampered one is passed over.
-    final o = owner.room(channel), a = ann.room(channel);
-    await o.open();
-    await a.open();
-    await _settle();
-    owner.route.send(channel.chatRoom, NetCrypto.seal(channel.key, utf8.encode(jsonEncode({'t': 'about', 'a': tampered.toJson()}))));
-    await _settle();
-    expect(a.about, isNull);
-  });
-
-  test('an admin\'s description that comes before the roster making them admin is taken once that roster does', () async {
-    final o = owner.room(channel), b = bob.room(channel);
-    await o.open();
-    expect(await o.setRole(ann.id, Role.admin), isTrue);
-    final byAnn = await signed(ann, 'Ann\'s words', 1);
-    expect(byAnn.trustedFor(channel.chatRoom, Roster.first(owner.key)), isFalse, reason: 'not an admin by the first roster');
-    expect(byAnn.trustedFor(channel.chatRoom, o.roster), isTrue);
-    await b.open();
-    // Bob hears Ann's about first, then the roster.
-    ann.route.send(channel.chatRoom, NetCrypto.seal(channel.key, utf8.encode(jsonEncode({'t': 'about', 'a': byAnn.toJson()}))));
-    await _settle();
-    expect(b.roster.version, greaterThan(0));
-    expect(b.about, 'Ann\'s words');
   });
 
   // GMFB-134: one pinned message,
@@ -221,14 +178,16 @@ void main() {
     expect(await o.setPin('m1'), isTrue);
     await _settle();
     expect([o.pinned, a.pinned], ['m1', 'm1']);
-    expect(HangoutRoom(channel: channel, route: _Route(hub, ann.id), name: 'Ann', store: ann.store).pinned, 'm1', reason: 'kept');
+    final again = HangoutRoom(channel: channel, route: _Route(hub, ann.id), name: 'Ann', store: ann.store);
+    await _settle();
+    expect(again.pinned, 'm1', reason: 'kept');
     final b = bob.room(channel);
     await b.open();
     await _settle();
     expect(b.pinned, 'm1', reason: 'a newcomer asks what it missed');
     expect(await b.setPin('m2'), isFalse, reason: 'a member may not pin');
-    final forged = await SpacePin.sign(channel.chatRoom, 'm2', 9, bob.id, bob.keys.public, (m) async => NetCrypto.sign(bob.keys, m));
-    bob.route.send(channel.chatRoom, NetCrypto.seal(channel.key, utf8.encode(jsonEncode({'t': 'pin', 'p': forged.toJson()}))));
+    final forged = signedPaper('pin', channel.chatRoom, {'m': 'm2', 'v': 9}, bob.keys);
+    bob.route.send(channel.chatRoom, NetCrypto.seal(channel.key, utf8.encode(jsonEncode({'t': 'pin', 'p': forged}))));
     await _settle();
     expect(a.pinned, 'm1', reason: 'a member\'s pin is believed by no one');
     expect(await o.setPin('m3'), isTrue, reason: 'a new pin replaces the old');

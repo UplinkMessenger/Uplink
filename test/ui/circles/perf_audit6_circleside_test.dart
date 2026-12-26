@@ -42,6 +42,7 @@ import 'package:glacier/glacier.dart' show GlacierPressable;
 import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 import '../../support/open_space_fakes.dart';
+import '../../support/space_store.dart';
 
 /// What the screens beside a circle cost when something happens that they do not show, and that they still show what
 /// does change (performance audit 6): the members beside a space, the circle's list of spaces, its settings and the
@@ -66,6 +67,7 @@ Future<Map<String, int>> _built(String? Function(Element e) name, Future<void> F
 String? _type(Element e) => '${e.widget.runtimeType}';
 
 int get _now => DateTime.now().millisecondsSinceEpoch;
+final _began = _now - const Duration(hours: 2).inMilliseconds;
 
 Finder _key(String key) => find.byKey(ValueKey(key));
 
@@ -77,7 +79,7 @@ List<HangoutMessage> _talk(String space, {required int n, required int writers, 
           from: 'person-${from + i % writers}',
           name: 'Person ${from + i % writers}',
           text: 'Message $i',
-          at: 1000000 + i * 1000,
+          at: _began + i * 1000,
           thread: i >= n - 2 * replies ? '$space-${i.isEven ? 0 : 1}' : null,
         ),
     ];
@@ -166,7 +168,7 @@ void main() {
       await pumpScreen(tester, await loadSheet(tester), const AppShell(), AppState(), size: const Size(1400, 900), platform: 'desktop');
       final rooms = [for (final c in [busy, other]) for (final ch in c.channels) Voice.instance.hangoutFor(ch)!];
       for (final (i, room) in rooms.take(4).indexed) {
-        room.messages = _talk('s$i', n: 500, writers: 25, from: i * 25);
+        await room.holds(_talk('s$i', n: 500, writers: 25, from: i * 25));
       }
       await _does(tester, () {
         for (final r in rooms) {
@@ -209,6 +211,8 @@ void main() {
       expect(CirclePerson.messagesRead, 0);
       expect(built, isEmpty);
       expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
     });
 
     testWidgets('and what does change is drawn: someone coming, their status, picture and role, their going', (tester) async {
@@ -417,17 +421,20 @@ void main() {
         final tags = [for (final _ in spaces) {for (final p in people) if (random.nextInt(4) == 0) p: any(const [home, rockets])}];
         final calls = any(people);
         // The same state twice over, each time a circle nobody has been seen in yet; and again with those seen.
-        List<List<Object>> read(String way, List<CirclePerson> Function(Circle c, {bool includeVoice}) of) {
+        Future<List<List<Object>>> read(String way, List<CirclePerson> Function(Circle c, {bool includeVoice}) of) async {
           circle = Circle(seed: NetCrypto.hex(NetCrypto.sha256(utf8.encode('$way $round'))), owner: key, manifest: manifest);
           Voice.instance.clearHangouts();
           circles
             ..signerOverride = KeysSigner(me)
             ..all = [circle];
           for (final (i, ch) in circle.channels.indexed) {
-            Voice.instance.putHangout(HangoutRoom(channel: ch, route: FakeRoute(FakeHub(), me.id), name: 'Me', store: MemoryHangoutStore())
-              ..messages = said[i]
-              ..present.addAll(here[i])
-              ..blendTags.addAll(tags[i]));
+            final room = HangoutRoom(channel: ch, route: FakeRoute(FakeHub(), me.id), name: 'Me', store: MemoryHangoutStore()..keepMessages(ch.chatRoom, said[i]));
+            await pumpEventQueue();
+            Voice.instance.putHangout(
+              room
+                ..present.addAll(here[i])
+                ..blendTags.addAll(tags[i]),
+            );
             Voice.instance.putLook(ch.room, ch.hasVoice ? [calls] : const []);
           }
           final channels = [for (final ch in circle.channels) ch.seed];
@@ -440,7 +447,7 @@ void main() {
           ];
         }
 
-        final was = read('was', _everyMessage), now = read('now', circlePeople);
+        final was = await read('was', _everyMessage), now = await read('now', circlePeople);
         expect(now, was, reason: 'round $round');
         final roster = circlePeople(circle);
         guests += roster.where((p) => p.guest).length;
@@ -450,13 +457,13 @@ void main() {
         // And as what is held changes: a message more, one in place, one fewer.
         final room = Voice.instance.heldHangout(circle.channels.first)!;
         const fresh = HangoutMessage(id: 'x', from: 'someone-new', name: 'Nina', text: 'Hi', at: 9000);
-        room.messages = [...room.messages, fresh];
+        await room.says(fresh);
         expect(circlePeople(circle).map((p) => p.id), contains('someone-new'));
-        room.messages.add(const HangoutMessage(id: 'y', from: 'another-new', name: 'Omar', text: 'Hi', at: 9001));
+        await room.says(const HangoutMessage(id: 'y', from: 'another-new', name: 'Omar', text: 'Hi', at: 9001));
         expect(circlePeople(circle).map((p) => p.id), contains('another-new'));
         circles.forgetSeen(circle, ['another-new', 'someone-new']);
+        await room.takesAway(room.messages.last);
         await circles.settled;
-        room.messages = room.messages.sublist(0, room.messages.length - 1);
         expect(circlePeople(circle).map((p) => p.id), isNot(contains('another-new')));
       }
       expect([guests, kicked, alike], everyElement(greaterThan(20)), reason: 'blends, kicks and namesakes were among them');
@@ -537,7 +544,7 @@ void main() {
       await _device(hub, [circle, other]);
       _files(tester).put(circle.channels.last, [for (var i = 0; i < 3; i++) _file(i)]);
       for (final (i, ch) in circle.channels.take(10).indexed) {
-        Voice.instance.hangoutFor(ch)!.messages = _talk('s$i', n: 2000, writers: 40);
+        await Voice.instance.hangoutFor(ch)!.holds(_talk('s$i', n: 2000, writers: 40));
       }
       final elsewhere = Voice.instance.hangoutFor(other.channels.single)!;
       await _does(tester, () => elsewhere.open());
@@ -585,6 +592,8 @@ void main() {
       _perf('circles5', 'views of the whole list made for those 20 ticks', circleViewRuns, 'views');
       expect([built['CircleSpaceList'] ?? 0, circleViewRuns], [0, 0]);
       expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
     });
 
     testWidgets('and what does change is drawn: a thread\'s replies, who is in a call, how many files', (tester) async {
@@ -592,10 +601,7 @@ void main() {
       final space = Voice.instance.hangoutFor(w.circle.channels[4])!;
       Finder replies(int n) => find.descendant(of: _key('circle-thread-${space.channel.seed}-s4-0'), matching: find.text('$n'));
       Future<void> told(List<HangoutMessage> messages) async {
-        await _does(tester, () {
-          space.messages = messages;
-          space.notifyListeners();
-        });
+        await _does(tester, () => space.holds(messages));
         await tester.pump();
       }
 
@@ -618,7 +624,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    test('a space\'s threads are as going through its messages gives them', () {
+    test('a space\'s threads are as going through its messages gives them', () async {
       final random = math.Random(5);
       final voice = Voice.instance;
       addTearDown(voice.clearHangouts);
@@ -634,21 +640,20 @@ void main() {
 
       same('none');
       for (var round = 0; round < 60; round++) {
-        room.messages = [
+        await room.holds([
           for (var i = 0; i < random.nextInt(40); i++)
             HangoutMessage(id: '$i', from: 'a', name: 'A', text: 'x', at: random.nextInt(50), thread: random.nextBool() ? '${random.nextInt(45)}' : null),
-        ];
+        ]);
         same('round $round');
-        room.messages = [...room.messages, HangoutMessage(id: 'r$round', from: 'b', name: 'B', text: 'y', at: 99, thread: '0')];
+        await room.says(HangoutMessage(id: 'r$round', from: 'b', name: 'B', text: 'y', at: 99, thread: '0'));
         same('round $round, a reply more');
-        room.messages.add(HangoutMessage(id: 'p$round', from: 'b', name: 'B', text: 'y', at: 100, thread: '1'));
-        same('round $round, one put in place');
-        room.messages = [for (final m in room.messages) if (m.id != '0') m];
+        await room.holds([for (final m in room.messages) if (m.id != '0') m]);
         same('round $round, a first message gone');
       }
       // Two spaces, neither the other's.
       final second = VoiceChannel.make('Lounge', kind: SpaceKind.text);
-      voice.putHangout(HangoutRoom(channel: second, route: FakeRoute(FakeHub(), 'me'), name: 'Me', store: MemoryHangoutStore())..messages = _talk('b', n: 20, writers: 2));
+      voice.putHangout(HangoutRoom(channel: second, route: FakeRoute(FakeHub(), 'me'), name: 'Me', store: MemoryHangoutStore()..keepMessages(second.chatRoom, _talk('b', n: 20, writers: 2))));
+      await pumpEventQueue();
       expect(facts(voice.threadsIn(second)), facts(_everyThread(_talk('b', n: 20, writers: 2))));
       same('beside another');
     });
@@ -968,7 +973,7 @@ void main() {
         },
       });
       await _does(tester, () => kai.send('A story'), heard: () => general.messages.length == 2);
-      await tester.pump();
+      await _drawn(tester);
       expect(general.messages, hasLength(2));
       expect(find.text('Up to 1 Stardust in all'), findsOneWidget);
       expect(_key('circle-paid-collect-${member.id}-${payer.address}'), findsOneWidget);

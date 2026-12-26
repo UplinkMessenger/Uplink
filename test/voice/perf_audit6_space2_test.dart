@@ -32,12 +32,12 @@ import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:ghost_messaging/files/chat_uploads.dart' show ChatUploads, OutgoingFile;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
-import 'package:ghost_messaging/voice/space_history.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart' show GlacierProgressBar, TokenSheet;
 
 import '../support/circle_records.dart';
 import '../support/list_harness.dart';
+import '../support/space_store.dart';
 
 /// What an open space draws again, and who else hears of it, for one's own message, a reaction, someone coming or
 /// going, a file on its way up, the thread beside it and the names of who reacted (performance audit 6, batch
@@ -115,7 +115,7 @@ class _Guest {
   void go() => route.leave(room.hubRoom);
   void say(Map<String, Object?> what) => route.send(room.hubRoom, NetCrypto.seal(room.channel.key, utf8.encode(jsonEncode(what))));
   void hi([Map<String, Object?> more = const {}]) => say({'t': 'hi', 'n': name, 'u': name.toLowerCase(), 'a': false, ...more});
-  void write(String words, {String? thread}) => say({'t': 'msg', ...HangoutMessage(id: NetCrypto.hex(NetCrypto.randomBytes(8)), from: id, name: name, text: words, at: room.nextMessageTime(), thread: thread).toJson()});
+  void write(String words, {String? thread}) => say({'t': 'msg', ...HangoutMessage(id: NetCrypto.hex(NetCrypto.randomBytes(8)), from: id, name: name, text: words, at: room.nextMessageTime(), thread: thread).toStored()});
   void react(HangoutMessage m, String emoji, {bool on = true}) => say({'t': 'react', 'id': m.id, 'e': emoji, 'on': on, 'at': DateTime.now().millisecondsSinceEpoch});
 }
 
@@ -484,14 +484,15 @@ void main() {
       addTearDown(room.close);
       await room.open();
       final asked = room.resyncHistory();
+      await pumpEventQueue();
       expect(room.receivingHistory, isTrue);
       var shape = 0, own = 0;
       room.shape.addListener(() => shape++);
       room.ownSaid.addListener(() => own++);
-      room.send('Anyone here?');
+      await room.send('Anyone here?');
       expect(room.receivingHistory, isFalse);
       expect((shape, own), (1, 1));
-      room.send('Hello?');
+      await room.send('Hello?');
       expect((shape, own), (1, 2), reason: 'nothing of the people or the rules');
       expect(await asked, isFalse);
     });
@@ -680,7 +681,8 @@ void main() {
       await after('puts a nameplate on', () => quinn.hi({'cx': const Cosmetics(nameplate: 'brackets').toJson()}));
       await after('and takes it off', quinn.hi);
       me.username = 'sam';
-      await after('mentions one\'s other device, not known to be it', () => quinn.say({'t': 'msg', ...HangoutMessage(id: 'c0ffee' * 3, from: quinn.id, name: 'Quinn', text: '@Sam look', at: me.nextMessageTime(), mentions: [Mention(0, 4, riley.me)]).toJson()}));
+      await after('one goes by a username', me.sayMe, shows: false);
+      await after('mentions one\'s other device, not known to be it', () => quinn.say({'t': 'msg', ...HangoutMessage(id: 'c0ffee' * 3, from: quinn.id, name: 'Quinn', text: '@Sam look', at: me.nextMessageTime(), mentions: [Mention(0, 4, riley.me)]).toStored()}));
       await after('which then says it is', () => riley.route.send(me.hubRoom, NetCrypto.seal(me.channel.key, utf8.encode(jsonEncode({'t': 'hi', 'n': 'Riley', 'u': 'sam', 'a': false})))));
 
       // Roles, rules and what is pinned.
@@ -964,16 +966,6 @@ void main() {
   });
 
   group('space26: the names of who reacted', () {
-    late Directory dir;
-    setUp(() {
-      dir = Directory.systemTemp.createTempSync('perf-space2-history');
-      SpaceHistory.instance.dirForTest = dir;
-    });
-    tearDown(() {
-      SpaceHistory.instance.dirForTest = null;
-      if (dir.existsSync()) dir.deleteSync(recursive: true);
-    });
-
     testWidgets('forty who never wrote here react to one message of 5,000', (tester) async {
       final c = await _chat(tester, _said(5000));
       expect(c.room.messages, hasLength(5000));
@@ -984,7 +976,7 @@ void main() {
           g.react(last, '🎉');
         }
       });
-      expect(c.room.reactionsOn(last).single.count, 40);
+      expect(c.room.reactionsOn(last).single.who, hasLength(40));
       spaceNameVisits = 0;
       await _does(tester, () => c.room.updateChannel(c.room.channel));
       _perf('space26', 'the message with 40 reactions drawn once: held messages gone through for their names', spaceNameVisits, 'messages');

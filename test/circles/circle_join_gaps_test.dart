@@ -11,6 +11,7 @@ import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
+import 'package:ghost_messaging/voice/space_facts.dart';
 
 import '../support/circle_records.dart';
 import '../support/hub_pair.dart';
@@ -84,9 +85,9 @@ void main() {
     people.clear();
   });
 
-  Future<_Person> person(String name) async {
+  Future<_Person> person(String name, {void Function(String name, String value)? keep}) async {
     final keys = NetKeys.generate();
-    final hub = HubCarrier(url: box.url, signer: KeysSigner(keys), dial: box.dial);
+    final hub = HubCarrier(url: box.url, signer: KeysSigner(keys), dial: box.dial, kept: keep == null ? null : const {}, keep: keep);
     await hub.start();
     await _until(() => hub.state.value == CarrierState.up, () => '$name never connected');
     final p = _Person(name, keys, hub, Circles.forTest(signer: KeysSigner(keys), route: HubVoiceRoute(hub), name: name, seat: AppCore(timer: hurried)));
@@ -109,8 +110,7 @@ void main() {
     final held = p.held(c);
     final room = HangoutRoom(channel: held.channelOf(held.spaces.firstWhere((s) => s.name == 'General')), route: HubVoiceRoute(p.hub), name: p.name, signer: KeysSigner(p.keys))..circleKeys = p.circles.keys;
     if (wired) {
-      room.shut = (id) => p.circles.putOutOf(room.channel, id);
-      room.mayPost = (id) => p.circles.mayPostIn(room.channel, id);
+      room.facts = () => factsFrom(p.circles, room.channel);
     }
     rooms.add(room);
     await room.open();
@@ -126,7 +126,7 @@ void main() {
     await inRoom(lee, c);
     await _until(() => !lee.circles.loadingSpaces(lee.held(c)), () => 'the first manifest did not settle');
     final writer = await chat(ana, c), reader = await chat(lee, c);
-    expect(writer.send('retained'), isTrue);
+    expect(await writer.send('retained'), isTrue);
     await _until(() => reader.messages.isNotEmpty && !reader.loadingHistory, () => 'the initial history did not settle');
     await ana.hub.stop();
 
@@ -143,7 +143,7 @@ void main() {
     final replay = reader.resyncHistory();
     final manifest = lee.circles.resyncManifest(lee.held(c));
     await lee.circles.settled;
-    expect(reader.loadingHistory, isTrue);
+    await _until(() => reader.loadingHistory, () => 'nothing was asked for again');
     expect(lee.circles.loadingSpaces(lee.held(c)), isTrue);
     expect(await replay, isTrue);
     expect(await manifest, isTrue);
@@ -153,6 +153,37 @@ void main() {
     expect(lee.circles.loadingSpaces(lee.held(c)), isFalse);
     expect(reader.messages.single.text, 'retained');
     expect(delivered, 0);
+  });
+
+  test('what the app could not judge as it came is handed over again, though nobody else is there who has it', () async {
+    final marked = <String>{};
+    final ana = await person('Ana'), sam = await person('Sam'), lee = await person('Lee', keep: (name, _) => marked.add(name.split('|').last));
+    final c = (await ana.circles.make(name: 'Book club'))!;
+    await inRoom(ana, c);
+    for (final it in [sam, lee]) {
+      await it.circles.joinLink(c.link);
+      await inRoom(it, c);
+    }
+    final writer = await chat(ana, c), other = await chat(sam, c);
+    expect(await writer.sendWith(text: 'The call is recorded', note: const PluginChatNote('recordcall', 'started')), isTrue);
+    await _until(() => other.messages.isNotEmpty, () => 'it was not said');
+    await ana.hub.stop();
+    await sam.hub.stop();
+
+    var asked = 0;
+    final held = lee.held(c);
+    final reader = HangoutRoom(channel: held.channelOf(held.spaces.first), route: HubVoiceRoute(lee.hub), name: 'Lee', signer: KeysSigner(lee.keys))
+      ..circleKeys = lee.circles.keys
+      ..mayPostMessage = (message, {isHistory = false}) => ++asked > 1 || (throw const FormatException('The app is not ready'));
+    rooms.add(reader);
+    await reader.open();
+    await _until(() => asked == 1, () => 'the app was not asked');
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect([...reader.messages, ...marked.where((it) => it == reader.hubRoom)], isEmpty, reason: 'the relay is not to go on from here');
+    box.pairs.last.cut();
+    await _until(() => reader.messages.isNotEmpty, () => 'it was not handed over again');
+    expect(reader.messages.single.text, 'The call is recorded');
+    await _until(() => marked.contains(reader.hubRoom), () => 'the relay hands it over for ever');
   });
 
   test('someone invited after the circle\'s key changed is handed it as they come in, not half a minute on', () async {
@@ -224,8 +255,8 @@ void main() {
     final a = await chat(ana, c), m = await chat(maya, c), s = await chat(sam, c, wired: false);
     final mine = await chat(sam, c);
     expect(mine.mayWrite, isFalse, reason: 'his own app, as wired, offers no box');
-    expect(s.send('denied, sent anyway'), isTrue);
-    expect(m.send('a Speaker, after'), isTrue);
+    expect(await s.send('denied, sent anyway'), isTrue);
+    expect(await m.send('a Speaker, after'), isTrue);
     await _until(() => a.messages.any((x) => x.text == 'a Speaker, after'), () => 'the owner never heard Maya');
     await Future<void>.delayed(const Duration(milliseconds: 100));
     expect(a.messages.map((x) => x.text), isNot(contains('denied, sent anyway')));

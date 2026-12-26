@@ -21,17 +21,20 @@ import 'package:ghost_messaging/ui/wallet/tips_ui.dart';
 import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/files/chat_uploads.dart' show OutgoingFile;
 import 'package:ghost_messaging/voice/hangout.dart';
-import 'package:ghost_messaging/voice/voice.dart' show SpaceKind;
+import 'package:ghost_messaging/voice/voice.dart' show SpaceKind, VoiceChannel;
 import 'package:glacier/glacier.dart';
+import 'package:uplink_crypto/crypto.dart';
 
 import '../../support/list_harness.dart';
 import '../../support/space_call_harness.dart';
+import '../../support/space_store.dart';
 
 void main() {
   final v = Voice.instance;
-  HangoutRoom chat(SpaceHarness h) {
-    final room = h.room(threaded: true);
+  Future<HangoutRoom> chat(SpaceHarness h, {VoiceChannel? of, SpaceKind kind = SpaceKind.voice}) async {
+    final room = h.room(threaded: true, of: of, kind: kind);
     addTearDown(room.close);
+    await room.debugHear(const []);
     return room;
   }
 
@@ -42,9 +45,9 @@ void main() {
 
   Future<({ValueNotifier<HangoutRoom> active, HangoutRoom next})> switchable(WidgetTester tester) async {
     final h = await SpaceHarness.load(tester);
-    final current = ValueNotifier(chat(h));
+    final current = ValueNotifier(await chat(h));
     addTearDown(current.dispose);
-    final next = chat(h);
+    final next = await chat(h);
     await show(
       tester,
       h,
@@ -113,7 +116,7 @@ void main() {
 
   testWidgets('old search and thread links explain deleted messages and still open valid replies', (tester) async {
     final h = await SpaceHarness.load(tester);
-    final room = chat(h);
+    final room = await chat(h);
     await show(tester, h, HangoutChat(room: room, showMessage: 'missing'));
     expect(find.textContaining("message isn't here any more"), findsOneWidget);
     await tester.pump(const Duration(seconds: 5));
@@ -134,7 +137,7 @@ void main() {
 
   testWidgets('the wide beveled transcript shows callers, status changes and outgoing files', (tester) async {
     final h = await SpaceHarness.load(tester);
-    final room = chat(h)..opened = true;
+    final room = await chat(h)..opened = true;
     room.present['a'] = const HangoutPerson('a', name: 'Maya');
     room.present['c'] = const HangoutPerson('c', name: 'Riley');
     room.outgoing.add(
@@ -162,7 +165,7 @@ void main() {
 
   testWidgets('the beveled message menu copies, replies and deletes the selected line', (tester) async {
     final h = await SpaceHarness.load(tester);
-    final room = chat(h);
+    final room = await chat(h);
     String? copied;
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
       if (call.method == 'Clipboard.setData') copied = call.arguments['text'];
@@ -195,7 +198,7 @@ void main() {
 
   testWidgets('joining a space while offline leaves the chat in place and explains the failure', (tester) async {
     final h = await SpaceHarness.load(tester);
-    final room = chat(h);
+    final room = await chat(h);
     v.putHangout(room);
     await show(tester, h, HangoutScreen(channel: room.channel), bevel: true);
     await tester.tap(find.text('Join voice'));
@@ -207,12 +210,11 @@ void main() {
 
   testWidgets('a removed participant sees the reason in place of a composer', (tester) async {
     final h = await SpaceHarness.load(tester);
-    final room = chat(h)
-      ..opened = true
-      ..putOut = 'Removed from this space';
+    final room = await chat(h, of: VoiceChannel.make('Friday hang', owner: NetCrypto.hex(NetKeys.generate().public)))..opened = true;
     v.putHangout(room);
+    await room.putsOut();
     await show(tester, h, HangoutScreen(channel: room.channel));
-    expect(find.text('Removed from this space'), findsOneWidget);
+    expect(find.text('You were removed from this space.'), findsOneWidget);
     expect(find.byType(SpaceComposer), findsNothing);
   });
 
@@ -239,7 +241,7 @@ void main() {
 
   testWidgets('a thread lists only files queued for that conversation', (tester) async {
     final h = await SpaceHarness.load(tester);
-    final room = chat(h);
+    final room = await chat(h);
     final root = room.messages.first;
     for (final id in ['elsewhere', root.id]) {
       room.outgoing.add(
@@ -264,10 +266,9 @@ void main() {
   group('space chat controls', () {
     testWidgets('beveled text rooms show readers including people outside a call', (tester) async {
       final h = await SpaceHarness.load(tester);
-      final room = chat(h)..opened = true;
-      room.channel = room.channel.copyWith(kind: SpaceKind.text);
-      room.present['a'] = const HangoutPerson('a', name: 'Maya');
-      room.present['c'] = const HangoutPerson('c', name: 'Riley');
+      final room = await chat(h, kind: SpaceKind.text)..opened = true;
+      await room.greets(const HangoutPerson('a', name: 'Maya'));
+      await room.greets(const HangoutPerson('c', name: 'Riley'));
       await show(tester, h, HangoutChat(room: room), bevel: true);
       expect(find.text('People Here: 3'), findsOneWidget);
       expect(find.text('You'), findsWidgets);
@@ -276,7 +277,7 @@ void main() {
 
     testWidgets('a pending call cannot be joined twice from the people tab', (tester) async {
       final h = await SpaceHarness.load(tester);
-      final room = chat(h);
+      final room = await chat(h);
       final c = room.channel;
       v.putHangout(room);
       v.putLook(c.room, ['a']);
@@ -295,7 +296,7 @@ void main() {
 
     testWidgets('the space title opens its menu and description editor', (tester) async {
       final h = await SpaceHarness.load(tester);
-      final room = chat(h);
+      final room = await chat(h);
       v.putHangout(room);
       await show(tester, h, HangoutScreen(channel: room.channel));
       await tester.tap(find.byKey(const ValueKey('space-title-menu')));
@@ -335,7 +336,7 @@ void main() {
   group('message actions', () {
     testWidgets('more reactions opens the full picker for the selected message', (tester) async {
       final h = await SpaceHarness.load(tester);
-      final room = chat(h);
+      final room = await chat(h);
       final message = room.messages.first;
       await show(tester, h, HangoutChat(room: room));
       await tester.longPress(find.text(message.text, findRichText: true).first);
@@ -350,7 +351,7 @@ void main() {
 
     testWidgets('the tip page targets the author and the receipt appears on that message only', (tester) async {
       final h = await SpaceHarness.load(tester);
-      final room = chat(h);
+      final room = await chat(h);
       final message = room.messages.first;
       final previousBook = TipBook.instance;
       final previous = StardustV2.instance;
@@ -388,7 +389,7 @@ void main() {
   group('message navigation', () {
     testWidgets('the background menu can open members without acting on a nearby message', (tester) async {
       final h = await SpaceHarness.load(tester);
-      final room = chat(h);
+      final room = await chat(h);
       await show(tester, h, HangoutChat(room: room));
       final list = find.byType(ChatListView);
       await tester.tapAt(tester.getTopLeft(list) + const Offset(10, 14), buttons: kSecondaryButton);
@@ -402,7 +403,7 @@ void main() {
 
     testWidgets('discarding a failed upload in a thread leaves another chat upload in place', (tester) async {
       final h = await SpaceHarness.load(tester);
-      final room = chat(h);
+      final room = await chat(h);
       final root = room.messages.first;
       for (final id in ['second', root.id]) {
         room.outgoing.add(
@@ -425,7 +426,7 @@ void main() {
 
     testWidgets('a pin and a thread menu can both take readers to the same parent message', (tester) async {
       final h = await SpaceHarness.load(tester);
-      final room = chat(h);
+      final room = await chat(h);
       final root = room.messages.first;
       expect(await room.setPin(root.id), isTrue);
       await show(tester, h, HangoutChat(room: room));

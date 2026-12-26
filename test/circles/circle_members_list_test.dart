@@ -24,6 +24,7 @@ import '../support/circle_records.dart';
 import '../support/list_harness.dart' show pumpScreen, settle;
 import '../support/open_space_fakes.dart' show FakeHub, FakeMedia, FakeRoute;
 import '../support/space_call_harness.dart';
+import '../support/space_store.dart';
 
 /// Admins, custom roles and regular members, with online and offline people in each group.
 const _people = [

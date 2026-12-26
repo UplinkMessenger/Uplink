@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
+import 'package:uplink_crypto/crypto.dart';
 
 import 'circles_live_kit.dart';
 import 'live_kit.dart';
@@ -120,12 +121,12 @@ void main() {
     }
     final o = await owner.chat(c), m = await maya.chat(c), mine = await sam.chat(c);
     expect(sam.circles.allows(mine.channel, CirclePerm.write), isFalse, reason: 'his app would not offer the box');
-    expect(mine.send('denied'), isFalse, reason: 'nor send');
+    expect(await mine.send('denied'), isFalse, reason: 'nor send');
     // A changed app of his, holding to none of it, sends all the same.
     final s = await sam.chat(c, wired: false);
-    expect(s.send('denied, sent anyway'), isTrue);
+    expect(await s.send('denied, sent anyway'), isTrue);
     // The owner, who may write, says something after it: once that is heard, his would have been too.
-    expect(o.send('the owner, after'), isTrue);
+    expect(await o.send('the owner, after'), isTrue);
     await heard(m, 'the owner, after');
     await grace();
     expect(words(m), isNot(contains('denied, sent anyway')), reason: 'Maya\'s app shows a post General doesn\'t let Sam make');
@@ -153,11 +154,11 @@ void main() {
     expect(o.hubRoom, ro.room);
     expect(y.hubRoom, ro.room, reason: 'a member\'s app is in the room bound to the owner\'s key');
     expect(y.mayWrite, isFalse);
-    expect(y.send('Cy tries'), isFalse);
+    expect(await y.send('Cy tries'), isFalse);
     expect(a.mayWrite, isTrue);
 
-    expect(o.send('from the owner'), isTrue);
-    expect(a.send('from an admin'), isTrue);
+    expect(await o.send('from the owner'), isTrue);
+    expect(await a.send('from an admin'), isTrue);
     await took('the owner\'s and the admin\'s posts reach every reader', () async {
       for (final r in [y, b, d]) {
         await heard(r, 'from the owner');
@@ -168,11 +169,11 @@ void main() {
     // Bo's changed app posts: kept and not kept. The relay keeps neither, hands the first to nobody and the second to the
     // writers alone, whose apps drop it.
     final atOwner = owner.count(ro.room, bo.id);
-    expect(b.send('a reader posts, to be kept'), isTrue);
+    expect(await b.send('a reader posts, to be kept'), isTrue);
     bo.forge(b, {'t': 'msg', 'id': 'e2e-not-kept', 'x': 'a reader posts, not kept', 'at': DateTime.now().millisecondsSinceEpoch, 'n': 'Bo'}, keep: false);
     // A reader may react: after both, so once Dee has his reaction the posts would have come too.
     final post = b.messages.firstWhere((m) => m.text == 'from the owner');
-    expect(b.react(post, '👍'), isTrue);
+    expect(await b.react(post, '👍'), isTrue);
     await until(() => d.reactionsOn(d.messages.firstWhere((m) => m.text == 'from the owner')).any((r) => r.emoji == '👍'), () => 'Dee never saw Bo\'s reaction', within: across);
     await until(() => atOwner.n >= 2, () => 'the owner\'s device had ${atOwner.n} of Bo\'s packets', within: across);
     await grace();
@@ -186,9 +187,9 @@ void main() {
     await until(() => !ana.held(c).manifest.granted(ana.id) && !dee.held(c).manifest.granted(ana.id), () => 'the grant is still held', within: across);
     await until(() => !a.mayWrite, () => 'Ana\'s app still offers the box', within: across);
     ana.forge(a, {'t': 'msg', 'id': 'e2e-unmade', 'x': 'an unmade admin posts', 'at': DateTime.now().millisecondsSinceEpoch, 'n': 'Ana'}, keep: true);
-    expect(o.send('the owner, after'), isTrue);
+    expect(await o.send('the owner, after'), isTrue);
     await heard(d, 'the owner, after');
-    expect(a.react(a.messages.firstWhere((m) => m.text == 'from the owner'), '🔥'), isTrue);
+    expect(await a.react(a.messages.firstWhere((m) => m.text == 'from the owner'), '🔥'), isTrue);
     await until(() => d.reactionsOn(d.messages.firstWhere((m) => m.text == 'from the owner')).any((r) => r.emoji == '🔥'), () => 'Dee never saw Ana\'s reaction', within: across);
     await grace();
     expect(words(d), isNot(contains('an unmade admin posts')), reason: 'the relay still took her for a writer');
@@ -223,17 +224,16 @@ void main() {
     await until(() => !m.mayWrite && !s.mayWrite, () => 'the roster hasn\'t reached them', within: across);
     final dm = m as dynamic;
     expect(dm.mayComment, isTrue);
-    expect(o.send('Long BTC at 64k'), isTrue);
+    expect(await o.send('Long BTC at 64k'), isTrue);
     final post = await heard(m, 'Long BTC at 64k');
     await heard(s, 'Long BTC at 64k');
-    expect(m.send('Me too'), isFalse, reason: 'not in the chat itself');
-    expect(m.send('In at 64.2k', thread: post.id), isTrue);
-    expect(m.react(post, '🔥'), isTrue);
+    expect(await m.send('Me too'), isFalse, reason: 'not in the chat itself');
+    expect(await m.send('In at 64.2k', thread: post.id), isTrue);
+    expect(await m.react(post, '🔥'), isTrue);
     await until(() => o.threadOf(post.id).any((x) => x.text == 'In at 64.2k') && s.threadOf(post.id).any((x) => x.text == 'In at 64.2k'), () => 'the comment didn\'t reach the others', within: across);
-    // Her app holding a roster from before (or a changed one): what she writes in the chat goes out, and nobody shows it.
-    m.roster = Roster.first(o.channel.owner, kind: o.channel.kind);
-    expect(m.send('Pump it'), isTrue);
-    expect(m.send('Out at 66k', thread: post.id), isTrue);
+    // A changed app of hers: what she writes in the chat goes out, and nobody shows it.
+    maya.forge(m, {'t': 'msg', 'id': NetCrypto.hex(NetCrypto.randomBytes(8)), 'x': 'Pump it', 'at': DateTime.now().millisecondsSinceEpoch, 'n': 'Maya'});
+    expect(await m.send('Out at 66k', thread: post.id), isTrue);
     await until(() => o.threadOf(post.id).any((x) => x.text == 'Out at 66k') && s.threadOf(post.id).any((x) => x.text == 'Out at 66k'), () => 'her second comment didn\'t reach the others', within: across);
     await grace();
     expect(o.timeline.map((x) => x.text), isNot(contains('Pump it')));
@@ -250,7 +250,7 @@ void main() {
     await sam.inRoom(c);
     await until(() => owner.circles.presentIn(c).length >= 2, () => 'here: ${owner.circles.presentIn(c)}', within: across);
     final o = await owner.chat(c), m = await maya.chat(c), s = await sam.chat(c);
-    expect(o.send('before the kick'), isTrue);
+    expect(await o.send('before the kick'), isTrue);
     await heard(m, 'before the kick');
     await heard(s, 'before the kick');
 
@@ -266,7 +266,7 @@ void main() {
 
     // His chat is still open (a changed app that stays): what is said now reaches his device and doesn't open.
     final atSam = sam.count(s.hubRoom, owner.id);
-    expect(o.send('after the kick'), isTrue);
+    expect(await o.send('after the kick'), isTrue);
     await heard(m, 'after the kick');
     await until(() => atSam.n >= 1, () => 'nothing of the owner\'s reached Sam\'s device', within: across);
     await grace();
@@ -279,7 +279,7 @@ void main() {
     await took('Sam, back, is handed a newer key', () => until(() => sam.epoch(c) >= 2, () => 'Sam holds ${sam.epoch(c)}, the owner ${owner.epoch(c)}', within: const Duration(seconds: 75)));
     expect(sam.holds(c), isNotNull, reason: 'kicked before he came back: he stays');
     expect(sam.circles.removedFrom.value, isNull);
-    expect(o.send('after he came back'), isTrue);
+    expect(await o.send('after he came back'), isTrue);
     await heard(s, 'after he came back');
     await heard(m, 'after he came back');
     expect(owner.circles.isOut(owner.held(c), sam.id), isFalse);
@@ -301,7 +301,7 @@ void main() {
     expect(owner.held(c).manifest.removed, {sam.id});
     await until(() => maya.epoch(c) == 1, () => 'Maya holds ${maya.epoch(c)}', within: across);
     final atSam = sam.count(s.hubRoom, owner.id);
-    expect(o.send('after the ban'), isTrue);
+    expect(await o.send('after the ban'), isTrue);
     await heard(m, 'after the ban');
     await until(() => atSam.n >= 1, () => 'nothing reached Sam\'s device', within: across);
     await grace();

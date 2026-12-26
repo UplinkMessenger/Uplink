@@ -17,7 +17,6 @@ import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/standalone/standalone.dart';
 import 'package:ghost_messaging/voice/recorder.dart';
-import 'package:ghost_messaging/voice/space_history.dart';
 
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
@@ -126,8 +125,6 @@ void main() {
     MacQuit([]).attach();
     await tester.pumpWidget(const SizedBox());
     await tester.runAsync(() async {
-      // First asked for in here: made in the test's own time, its part of a quit would never be over.
-      SpaceHistory.instance.dirForTest = null;
       final before = StandaloneCalls(record.parent, keychain: false);
       await before.load();
       await before.invokeMethod<void>('setPref', {'key': 'cold', 'value': 'q' * 300000});

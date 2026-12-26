@@ -21,10 +21,12 @@ import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart';
+import 'package:ghost_messaging/voice/space_facts.dart';
 
 import '../../support/circle_records.dart';
 import '../../support/list_harness.dart' show settle;
 import '../../support/space_call_harness.dart';
+import '../../support/space_store.dart';
 
 /// Welcome messages, the welcome space and read-only spaces on the screen: the welcome card atop the welcome space, a
 /// member's read-only space (no box), an admin's
@@ -94,7 +96,7 @@ void main() {
     final store = MemoryHangoutStore()
       ..keepRoster(channel.chatRoom, Roster.first(channel.owner))
       ..keepMessages(channel.chatRoom, said);
-    final room = HangoutRoom(channel: channel, route: _Route(me.id), name: name, signer: KeysSigner(me), store: store)..mayPost = (id) => Circles.instance.mayPostIn(channel, id);
+    final room = HangoutRoom(channel: channel, route: _Route(me.id), name: name, signer: KeysSigner(me), store: store)..facts = () => factsFrom(Circles.instance, channel);
     await room.setReadOnly(Circles.instance.readOnlyRoomFor(channel));
     await room.open();
     return room;

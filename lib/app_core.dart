@@ -27,8 +27,9 @@ import 'platform_info.dart';
 import 'sms.dart';
 import 'standalone/chats.dart';
 import 'voice/channels.dart' show Voice;
+import 'voice/rooms_host.dart';
 
-class AppCore with LinkHost, BoardHost, HomesHost, OwnRoomHost, RelaysHost, FallbackHost, PeopleHost, FriendsHost, CirclesHost {
+class AppCore with LinkHost, BoardHost, HomesHost, OwnRoomHost, RelaysHost, FallbackHost, PeopleHost, FriendsHost, CirclesHost, RoomsHost {
   /// A test may give it a clock and timers of its own.
   AppCore({Net? network, DateTime Function()? now, Timer Function(Duration, void Function())? timer}) : _given = network, _now = now, _timer = timer;
 

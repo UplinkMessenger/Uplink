@@ -20,6 +20,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 
 import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
+import '../../support/space_store.dart';
 
 /// A voice space's call on a computer is the space's own page in the pane, beside the circle's list: the call on top,
 /// two thirds of the pane, and the space's chat with its composer under it. Joining showed a sparse list of who is in it with the

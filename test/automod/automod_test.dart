@@ -11,12 +11,12 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/appearance/looks.dart';
 import 'package:ghost_relay/automod/automod.dart';
 import 'package:ghost_messaging/automod/automod_ai.dart';
-import 'package:ghost_messaging/automod/automod_signed.dart';
 import 'package:ghost_messaging/circles/circle.dart';
 import 'package:ghost_messaging/kit/settings_css.dart';
 import 'package:ghost_messaging/kit/settings_kit.dart';
 import 'package:ghost_messaging/ai/local_ai.dart';
 import 'package:ghost_messaging/main.dart' show InkOverrides, ghostTypography;
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/ui/common/boned.dart';
@@ -30,6 +30,8 @@ import 'package:glacier/glacier.dart';
 import '../support/circle_records.dart';
 import '../support/circle_sample.dart' show sampleCircle;
 import '../support/list_harness.dart' show settle;
+import '../support/space_store.dart';
+import 'package:uplink_routes/carrier.dart' show CarrierError;
 
 class _ReviewQueue implements AutomodReviewer {
   @override
@@ -38,7 +40,7 @@ class _ReviewQueue implements AutomodReviewer {
   final waiting = <String, Completer<AutomodAiReview?>>{};
 
   @override
-  Future<AutomodAiReview?> review(String text, AutomodVerdict v) {
+  Future<AutomodAiReview?> review(String text, core.Verdict v) {
     final reply = Completer<AutomodAiReview?>();
     waiting[text] = reply;
     return reply.future;
@@ -113,7 +115,7 @@ class _Route implements VoiceRoute {
 
   @override
   void send(String room, Uint8List bytes) {
-    if (down) throw StateError('not in that room');
+    if (down) throw CarrierError('not in that room');
     hub.keep(room, me, bytes);
     for (final o in hub.rooms[room]?.values ?? const <_Route>[]) {
       if (o != this) scheduleMicrotask(() => o._packets.add((room: room, from: me, bytes: bytes)));
@@ -173,56 +175,11 @@ void main() {
       }
     });
 
-    test('the signed rules and approval, byte for byte as the SDK writes them', () {
-      final s = v['signed'] as Map, room = s['room'] as String;
-      final a = SpaceAutomod.fromJson(s['rules']['packet'])!;
-      expect(utf8.decode(SpaceAutomod.signedBytes(room, a.rules, a.version, a.by, a.byKey)), s['rules']['bytes']);
-      expect(a.toJson(), s['rules']['packet']);
-      final roster = Roster.first(a.byKey);
-      expect(a.trustedFor(room, roster), isTrue);
-      expect(a.trustedFor('another-room', roster), isFalse);
-      expect(a.trustedFor(room, Roster.first(NetCrypto.hex(NetKeys.generate().public))), isFalse, reason: 'not the owner\'s');
-      // The owner's, which start an epoch: later than any version without one.
-      final e = SpaceAutomod.fromJson(s['epoch']['packet'])!;
-      expect(utf8.decode(SpaceAutomod.signedBytes(room, e.rules, e.version, e.by, e.byKey, e.epoch, e.epochSig)), s['epoch']['bytes']);
-      expect(e.toJson(), s['epoch']['packet']);
-      expect(e.trustedFor(room, roster), isTrue);
-      expect(e.trustedFor('another-room', roster), isFalse);
-      expect(e.newerThan(a), isTrue);
-      expect(a.newerThan(e), isFalse);
-      final ok = AutomodApproval.fromJson(s['approval']['packet'])!, text = s['approval']['text'] as String;
-      expect(utf8.decode(AutomodApproval.signedBytes(room, ok.id, ok.edited, ok.by, ok.byKey, ok.words)), s['approval']['bytes']);
-      expect(ok.toJson(), s['approval']['packet']);
-      expect(ok.signedIn(room), isTrue);
-      expect(ok.signedIn('another-room'), isFalse);
-      expect(ok.covers(ok.edited, text), isTrue);
-      expect(ok.covers(0, text), isTrue, reason: 'as it was before that edit');
-      expect(ok.covers(ok.edited + 1, text), isFalse, reason: 'edited since');
-      expect(ok.covers(ok.edited, '$text.'), isFalse, reason: 'other words');
-    });
-
-    test('a signed piece with a field missing, or a number out of its range, is not read', () {
-      final s = v['signed'] as Map;
-      final rules = (s['rules']['packet'] as Map).cast<String, Object?>(), epoch = (s['epoch']['packet'] as Map).cast<String, Object?>();
-      final ok = (s['approval']['packet'] as Map).cast<String, Object?>();
-      const past = 9007199254740992;
-      for (final bad in [
-        {...rules, 'v': 0}, {...rules, 'v': past}, {...rules, 'v': 1.5}, {...rules, 'v': '3'},
-        {...rules, 'e': 0, 'es': epoch['es']}, {...rules, 'e': 5}, {...rules, 'es': epoch['es']}, {...rules, 'e': null, 'es': null},
-        {...epoch, 'e': past}, {...epoch, 'e': -1}, {...epoch, 'es': 'ab'}, {...epoch}..remove('es'), {...epoch}..remove('e'),
-      ]) {
-        expect(SpaceAutomod.fromJson(bad), isNull, reason: '$bad');
-      }
-      for (final bad in [{...ok}..remove('h'), {...ok, 'h': 'ab'}, {...ok, 'h': null}, {...ok, 'e': -1}, {...ok, 'e': past}, {...ok, 'm': ''}, {...ok, 'm': 'x' * 65}]) {
-        expect(AutomodApproval.fromJson(bad), isNull, reason: '$bad');
-      }
-    });
-
-    test('what an approval covers: every word a message shows, the empty parts left out', () {
-      HangoutMessage of(Map<String, Object?> j) => HangoutMessage.fromJson({'id': '0' * 16, 'x': '', 'at': 1, ...j}, 'ann')!;
-      expect(automodTextOf(of({'x': 'hello'})), 'hello');
+    test('what the automod reads of a message: every word it shows, the empty parts left out', () async {
+      Future<String> of(Map<String, Object?> j) async => automodTextOf((await messageOf({'id': '0' * 16, 'x': 'x', 'at': 1, ...j}, 'ann'))!);
+      expect(await of({'x': 'hello'}), 'hello');
       expect(
-        automodTextOf(of({
+        await of({
           'w': 'a trade',
           'em': [
             {
@@ -234,21 +191,20 @@ void main() {
             },
             {'k': 'order', 'ds': 'filled'},
           ],
-        })),
+        }),
         'a trade\nBTC long\npaper\nEntry 61,200\n3x\nOpen\nCopy\norder\nfilled',
       );
-      expect(automodTextOf(of({'w': 'where to?', 'pl': {'o': ['the pub', 'home']}})), 'where to?\nthe pub\nhome');
+      expect(await of({'x': 'where to?', 'w': 'where to?', 'pl': {'o': ['the pub', 'home']}}), 'where to?\nthe pub\nhome');
     });
 
-    test('a message\'s words, as the SDK reads them for the automod and for an approval', () {
+    test('a message\'s words, as the SDK reads them for the automod', () async {
       // Those no app writes (a poll's answers of other kinds, files with no key) read differently here: what is shown
-      // here is what is read, and an approval of one read otherwise there just isn't taken.
+      // here is what is read.
       final shown = (v['texts'] as List).where((c) => !(c['about'] as String).startsWith(RegExp('a poll|files'))).toList();
       expect(shown, hasLength(greaterThanOrEqualTo(3)));
       for (final c in shown) {
-        final m = HangoutMessage.fromJson((c['message'] as Map).cast(), 'someone')!;
+        final m = (await messageOf((c['message'] as Map).cast(), 'someone'))!;
         expect(automodTextOf(m), c['text'], reason: c['about'] as String);
-        expect(automodWords(automodTextOf(m)), c['h'], reason: c['about'] as String);
       }
       // And a poll and files as the app writes them, read by the SDK in test/live/automod_sdk_live_test.dart.
     });
@@ -277,18 +233,18 @@ void main() {
       await b.open();
       await _settle();
       const hidden = 'f8ggot';
-      expect(a.automodRefuses(hidden)?.reasons.single.match, 'f****t');
-      expect(a.send(hidden), isFalse);
-      expect(a.send('Press F8 to start'), isTrue);
+      expect(a.automodRefuses(hidden)?.reasons.single.shown, 'f****t');
+      expect(await a.send(hidden), isFalse);
+      expect(await a.send('Press F8 to start'), isTrue);
       await _settle();
-      expect(a.edit(a.messages.single, 'F8GG0T!'), isFalse);
+      expect(await a.edit(a.messages.single, 'F8GG0T!'), isFalse);
 
       // An older client may still send it. The reader checks it independently.
       final incoming = {'t': 'msg', 'id': '8' * 16, 'x': hidden, 'n': 'Ann', 'at': DateTime.now().millisecondsSinceEpoch};
       ann.route.send(channel.chatRoom, NetCrypto.seal(channel.key, utf8.encode(jsonEncode(incoming))));
       await _settle();
       expect(texts(b), ['Press F8 to start']);
-      expect(b.heldMessages.single.verdict.action, AutomodAction.block);
+      expect(b.heldMessages.single.verdict.action, core.Action.block);
     });
 
     test('blocked is never sent; held waits for the owner, who lets it through for everyone, a latecomer too', () async {
@@ -298,13 +254,13 @@ void main() {
       }
       await _settle();
 
-      expect(a.automodRefuses('n1gg3r')?.reasons.first.category, 'slur');
-      expect(a.send('n1gg3r'), isFalse, reason: 'blocked: not sent');
+      expect(a.automodRefuses('n1gg3r')?.reasons.first.kind, core.Kind.slur);
+      expect(await a.send('n1gg3r'), isFalse, reason: 'blocked: not sent');
       await _settle();
       expect(texts(b), isNot(contains('n1gg3r')));
       expect(o.reviewable, isEmpty, reason: 'nothing went to be held');
 
-      expect(a.send('you are a stupid bitch'), isTrue, reason: 'held: sent, and waits');
+      expect(await a.send('you are a stupid bitch'), isTrue, reason: 'held: sent, and waits');
       await _settle();
       expect(texts(a), contains('you are a stupid bitch'), reason: 'its writer sees it');
       expect(a.heldOwn, hasLength(1));
@@ -312,7 +268,7 @@ void main() {
       expect(b.mayReview, isFalse);
       expect(b.reviewable, isEmpty);
       expect(o.mayReview, isTrue);
-      expect(o.reviewable.single.verdict.reasons.first.category, 'harassment');
+      expect(o.reviewable.single.verdict.reasons.first.kind, core.Kind.harassment);
 
       expect(await o.approve(o.reviewable.single), isTrue);
       await _settle();
@@ -328,82 +284,24 @@ void main() {
       expect(c.heldMessages, isEmpty);
     });
 
-    test('a member\'s own approval stands in nobody\'s way: the owner\'s counts all the same', () async {
-      final o = owner.room(channel), a = ann.room(channel), b = bob.room(channel);
-      for (final r in [o, a, b]) {
-        await r.open();
-      }
-      await _settle();
-      expect(a.send('you are a stupid bitch'), isTrue);
-      await _settle();
-      final id = b.heldMessages.single.message.id;
-
-      // Ann signs one for her own message, edited far in the future, and says it as the app would.
-      final forged = await AutomodApproval.sign(channel.chatRoom, id, 1 << 52, 'you are a stupid bitch', ann.id, ann.keys.public, KeysSigner(ann.keys).sign);
-      ann.route.send(channel.chatRoom, NetCrypto.seal(channel.key, utf8.encode(jsonEncode({'t': 'amok', 'a': forged.toJson()}))));
-      await _settle();
-      expect(b.heldMessages, hasLength(1), reason: 'hers doesn\'t count');
-
-      expect(await o.approve(o.reviewable.single), isTrue);
-      await _settle();
-      expect(texts(b), contains('you are a stupid bitch'), reason: 'the owner\'s does');
-    });
-
-    test('an admin\'s rules heard before the roster that makes them one are taken with it; a member\'s own never', () async {
-      final o = owner.room(channel), a = ann.room(channel), b = bob.room(channel);
-      for (final r in [o, a, b]) {
-        await r.open();
-      }
-      await _settle();
-      Future<void> say(_Install who, AutomodRules rules, int version) async {
-        final signed = await SpaceAutomod.sign(channel.chatRoom, rules, version, who.id, who.keys.public, KeysSigner(who.keys).sign);
-        who.route.send(channel.chatRoom, NetCrypto.seal(channel.key, utf8.encode(jsonEncode({'t': 'automod', 'a': signed.toJson()}))));
-        await _settle();
-      }
-
-      // Bob's own, far ahead; then Cat's, before she is an admin.
-      await say(bob, const AutomodRules(level: AutomodLevel.off), 1000000);
-      await say(cat, const AutomodRules(level: AutomodLevel.strict), 1);
-      expect(a.automod.level, AutomodLevel.standard, reason: 'neither trusted yet');
-      expect(await o.setRole(cat.id, Role.admin), isTrue);
-      await _settle();
-      expect(a.automod.level, AutomodLevel.strict, reason: 'Cat\'s, now she is an admin');
-    });
-
     test('an approval lets through the words it was made of, not others its writer says under the same id', () async {
       final o = owner.room(channel), a = ann.room(channel);
       await o.open();
       await a.open();
       await _settle();
-      expect(a.send('you are a stupid bitch'), isTrue);
+      expect(await a.send('you are a stupid bitch'), isTrue);
       await _settle();
       final held = o.reviewable.single.message;
       expect(await o.approve(o.reviewable.single), isTrue);
       await _settle();
       // The same id and time with a slur, unsigned, as an app from before signatures would: kept by the relay ahead of
-      // the first, so whoever comes later hears it first. (Under the first's own seal it is no message at all: below.)
-      hub.kept[channel.chatRoom]!.insert(0, (from: ann.id, bytes: NetCrypto.seal(channel.key, utf8.encode(jsonEncode({'t': 'msg', ...held.copyWith(unsealed: true).toJson(), 'x': 'all niggers out'})))));
+      // the first, so whoever comes later hears it first.
+      hub.kept[channel.chatRoom]!.insert(0, (from: ann.id, bytes: NetCrypto.seal(channel.key, utf8.encode(jsonEncode({'t': 'msg', ...held.toStored(), 'x': 'all niggers out'})))));
       final b = bob.room(channel);
       await b.open();
       await _settle();
       expect(texts(b), isNot(contains('all niggers out')));
-      expect(b.heldMessages.single.verdict.action, AutomodAction.block);
-    });
-
-    // Each message is signed by its writer too (lib/voice/space_seals.dart): what the automod holds keeps its seal,
-    // and is checked like any other.
-    test('a held message whose seal isn\'t its writer\'s leaves the review list', () async {
-      final o = owner.room(channel), a = ann.room(channel);
-      await o.open();
-      await a.open();
-      await _settle();
-      expect(a.send('you are a stupid bitch'), isTrue);
-      await _settle();
-      final held = o.reviewable.single.message;
-      expect(held.handable, isTrue, reason: 'held with its seal');
-      ann.route.send(channel.chatRoom, NetCrypto.seal(channel.key, utf8.encode(jsonEncode({'t': 'msg', ...held.toJson(), 'id': 'a' * 16}))));
-      await _settle();
-      expect([for (final h in o.heldMessages) h.message.id], [held.id], reason: 'the same words and seal under another id');
+      expect(b.heldMessages.single.verdict.action, core.Action.block);
     });
 
     test('a held message let through, and one changed, are handed on signed by another member', () async {
@@ -412,16 +310,15 @@ void main() {
         await r.open();
       }
       await _settle();
-      expect(a.send('you are a stupid bitch'), isTrue);
+      expect(await a.send('you are a stupid bitch'), isTrue);
       await _settle();
       expect(await o.approve(o.reviewable.single), isTrue);
       await _settle();
-      expect(a.send('i know where you live'), isTrue);
+      expect(await a.send('i know where you live'), isTrue);
       await _settle();
-      expect(a.edit(a.messages.last, 'see you saturday'), isTrue);
+      expect(await a.edit(a.messages.last, 'see you saturday'), isTrue);
       await _settle();
       expect(texts(b), ['you are a stupid bitch', 'see you saturday']);
-      expect([for (final m in b.messages) m.handable], [true, true]);
       // The relay has none of it, and only Bob is here to ask.
       hub.kept.clear();
       await a.close();
@@ -439,96 +336,19 @@ void main() {
         await r.open();
       }
       await _settle();
-      expect(a.send('i know where you live'), isTrue);
+      expect(await a.send('i know where you live'), isTrue);
       await _settle();
       final held = b.heldMessages.single.message;
-      expect(o.dismiss(o.reviewable.single), isTrue);
+      expect(await o.dismiss(o.reviewable.single), isTrue);
       await _settle();
       void say(Map<String, Object?> j) => ann.route.send(channel.chatRoom, NetCrypto.seal(channel.key, utf8.encode(jsonEncode(j))));
-      say({'t': 'msg', ...held.toJson()});
+      say({'t': 'msg', ...held.toStored()});
       say({'t': 'hist', 'm': [held.toStored()]});
       await _settle();
       for (final r in [o, b]) {
         expect(r.heldMessages, isEmpty);
         expect(texts(r), isNot(contains('i know where you live')));
       }
-    });
-
-    test('a message shown without its unfit quote keeps no seal, so it is never handed on as its writer\'s', () async {
-      final a = ann.room(channel), b = bob.room(channel);
-      await a.open();
-      await b.open();
-      await _settle();
-      expect(a.send('he said it', reply: SpaceReply(id: '9' * 16, from: owner.id, name: 'Matt', text: 'all niggers out')), isTrue);
-      expect(a.send('good morning'), isTrue);
-      await _settle();
-      HangoutMessage of(HangoutRoom r, String words) => r.messages.singleWhere((m) => m.text == words);
-      expect(of(b, 'he said it').reply!.text, '…');
-      expect(of(b, 'he said it').handable, isFalse);
-      expect(of(b, 'good morning').handable, isTrue);
-      expect(of(a, 'he said it').handable, isTrue, reason: 'its writer\'s own copy is whole');
-    });
-
-    test('an admin\'s rules at the highest version don\'t keep the owner from setting them', () async {
-      final o = owner.room(channel), a = ann.room(channel), b = bob.room(channel), c = cat.room(channel);
-      for (final r in [o, a, b, c]) {
-        await r.open();
-      }
-      await _settle();
-      expect(await o.setRole(ann.id, Role.admin), isTrue);
-      expect(await o.setRole(bob.id, Role.admin), isTrue);
-      await _settle();
-      // Said by a changed app of Ann's, whose own room here doesn't hear it.
-      void say(Map<String, Object> j) => ann.route.send(channel.chatRoom, NetCrypto.seal(channel.key, utf8.encode(jsonEncode({'t': 'automod', 'a': j}))));
-      final most = await SpaceAutomod.sign(channel.chatRoom, const AutomodRules(level: AutomodLevel.off), automodNumberMost, ann.id, ann.keys.public, KeysSigner(ann.keys).sign);
-      say(most.toJson());
-      await _settle();
-      expect(c.automod.level, AutomodLevel.off, reason: 'an admin\'s rules, as any');
-
-      // Another admin can't go past it; the owner can, and admins go on from the owner's.
-      expect(await b.setAutomod(const AutomodRules(level: AutomodLevel.relaxed)), isFalse);
-      expect(await o.setAutomod(const AutomodRules(level: AutomodLevel.strict)), isTrue);
-      await _settle();
-      say(most.toJson());
-      await _settle();
-      for (final r in [o, a, b, c]) {
-        expect(r.automod.level, AutomodLevel.strict, reason: 'the owner\'s epoch is later');
-      }
-      expect(await b.setAutomod(const AutomodRules(level: AutomodLevel.relaxed)), isTrue);
-      await _settle();
-      expect(c.automod.level, AutomodLevel.relaxed);
-
-      // An epoch nobody but the owner signed is none.
-      final forged = await SpaceAutomod.next(channel.chatRoom, const AutomodRules(level: AutomodLevel.off), null,
-          owner: true, now: automodNumberMost, by: ann.id, publicKey: ann.keys.public, sign: KeysSigner(ann.keys).sign);
-      say(forged!.toJson());
-      await _settle();
-      expect(c.automod.level, AutomodLevel.relaxed);
-
-      // Someone who comes later, with rules of their own from before the owner's, is handed the newest.
-      await c.close();
-      expect(await o.setAutomod(const AutomodRules(level: AutomodLevel.strict)), isTrue);
-      await _settle();
-      hub.kept.clear();
-      await c.open();
-      await _settle();
-      expect(c.automod.level, AutomodLevel.strict, reason: 'a later epoch, though a lower version than the one held');
-    });
-
-    test('rules signed wrongly under a name don\'t keep that one\'s own out', () async {
-      final o = owner.room(channel), a = ann.room(channel);
-      await o.open();
-      await a.open();
-      await _settle();
-      final cats = await SpaceAutomod.sign(channel.chatRoom, const AutomodRules(level: AutomodLevel.strict), 2, cat.id, cat.keys.public, KeysSigner(cat.keys).sign);
-      for (final j in [{...cats.toJson(), 'v': 900}, cats.toJson()]) {
-        bob.route.send(channel.chatRoom, NetCrypto.seal(channel.key, utf8.encode(jsonEncode({'t': 'automod', 'a': j}))));
-      }
-      await _settle();
-      expect(a.automod.level, AutomodLevel.standard, reason: 'Cat is no admin yet');
-      expect(await o.setRole(cat.id, Role.admin), isTrue);
-      await _settle();
-      expect(a.automod.level, AutomodLevel.strict);
     });
 
     test('an admin removed takes their rules with them; what the next admin sets wins on every device', () async {
@@ -550,7 +370,6 @@ void main() {
       expect(o.automod.level, AutomodLevel.standard);
       expect(b.automod.level, AutomodLevel.standard);
       expect(await b.setAutomod(const AutomodRules(level: AutomodLevel.strict)), isTrue);
-      expect(b.ownAutomod!.version, 4, reason: 'goes on from Ann\'s third');
       await _settle();
       expect(o.automod.level, AutomodLevel.strict);
     });
@@ -587,7 +406,7 @@ void main() {
       await b.open();
       await _settle();
       void say(Map<String, Object> j) => ann.route.send(channel.chatRoom, NetCrypto.seal(channel.key, utf8.encode(jsonEncode({'t': 'msg', 'n': 'Ann', ...j}))));
-      expect(o.send('you are a stupid bitch'), isTrue, reason: 'the owner\'s words are not looked at');
+      expect(await o.send('you are a stupid bitch'), isTrue, reason: 'the owner\'s words are not looked at');
       await _settle();
       final said = b.messages.single;
       // Quoted as it was said: shown. Words nobody said, or under a name unfit to show: not.
@@ -611,21 +430,21 @@ void main() {
         await r.open();
       }
       await _settle();
-      expect(a.send('see you friday'), isTrue);
+      expect(await a.send('see you friday'), isTrue);
       await _settle();
       final sent = a.messages.last;
-      expect(a.edit(sent, 'i know where you live'), isTrue, reason: 'held, not blocked: changed');
+      expect(await a.edit(sent, 'i know where you live'), isTrue, reason: 'held, not blocked: changed');
       await _settle();
       expect(texts(b), isNot(contains('i know where you live')));
       expect(texts(b), isNot(contains('see you friday')), reason: 'not left as it was either');
       expect(o.reviewable.single.message.text, 'i know where you live');
-      expect(a.edit(a.messages.last, 'see you saturday'), isTrue);
+      expect(await a.edit(a.messages.last, 'see you saturday'), isTrue);
       await _settle();
       expect(texts(b), contains('see you saturday'));
       expect(o.reviewable, isEmpty);
       // Changed into what is blocked (a death threat is): not changed at all.
-      expect(a.edit(a.messages.last, 'kys'), isFalse);
-      expect(a.edit(a.messages.last, 'i will kill you'), isFalse);
+      expect(await a.edit(a.messages.last, 'kys'), isFalse);
+      expect(await a.edit(a.messages.last, 'i will kill you'), isFalse);
     });
 
     test('the owner removes a held message: gone for everyone; a moderator lets through only those below them', () async {
@@ -637,15 +456,15 @@ void main() {
       expect(await o.setRole(bob.id, Role.moderator), isTrue);
       await _settle();
       expect(b.mayReview, isTrue);
-      expect(a.send('i know where you live'), isTrue);
+      expect(await a.send('i know where you live'), isTrue);
       await _settle();
       expect(b.reviewable, hasLength(1), reason: 'a moderator reviews a member\'s');
-      expect(o.dismiss(o.reviewable.single), isTrue);
+      expect(await o.dismiss(o.reviewable.single), isTrue);
       await _settle();
       expect(b.heldMessages, isEmpty, reason: 'removed everywhere');
       expect(texts(b), isNot(contains('i know where you live')));
       // A moderator's own words are never looked at.
-      expect(b.send('you are a stupid bitch'), isTrue);
+      expect(await b.send('you are a stupid bitch'), isTrue);
       await _settle();
       expect(texts(a), contains('you are a stupid bitch'));
     });
@@ -658,7 +477,7 @@ void main() {
       }
       await _settle();
       expect(a.present[bob.id]?.name, 'Member ${bob.id.substring(0, 4)}');
-      expect(b.send('hello'), isTrue);
+      expect(await b.send('hello'), isTrue);
       await _settle();
       expect(a.messages.last.name, 'Member ${bob.id.substring(0, 4)}');
 
@@ -667,7 +486,7 @@ void main() {
       await _settle();
       expect(a.automod.level, AutomodLevel.strict);
       expect(a.automodRefuses('buy my MIXTAPES'), isNotNull, reason: 'the space\'s own word');
-      expect(a.send('this is fucking great'), isTrue, reason: 'held at strict');
+      expect(await a.send('this is fucking great'), isTrue, reason: 'held at strict');
       await _settle();
       expect(texts(b), isNot(contains('this is fucking great')));
       // Back to standard: what it held that standard lets through is shown.
@@ -685,19 +504,19 @@ void main() {
       var rules = const AutomodRules();
       final o = owner.room(channel), a = ann.room(channel), b = bob.room(channel);
       for (final r in [o, a, b]) {
-        r.circleAutomod = () => rules;
-        r.moderates = (id) => id == cat.id;
+        r.facts = () => factsOf(automod: rules, moderators: [cat.id]);
       }
       for (final r in [o, a, b]) {
         await r.open();
       }
       await _settle();
       expect(await o.setAutomod(const AutomodRules(level: AutomodLevel.off)), isFalse, reason: 'the circle\'s list says it');
-      expect(a.send('you are a stupid bitch'), isTrue);
+      expect(await a.send('you are a stupid bitch'), isTrue);
       await _settle();
       expect(texts(b), isNot(contains('you are a stupid bitch')));
       rules = const AutomodRules(level: AutomodLevel.relaxed);
-      b.automodChanged();
+      b.tellFacts();
+      await _settle();
       expect(texts(b), contains('you are a stupid bitch'), reason: 'relaxed holds nothing');
     });
 
@@ -706,11 +525,12 @@ void main() {
       await o.open();
       await a.open();
       await _settle();
-      expect(a.send('show me your tits'), isTrue);
+      expect(await a.send('show me your tits'), isTrue);
       await _settle();
       expect(o.reviewable, hasLength(1));
       await o.close();
       final again = HangoutRoom(channel: channel, route: owner.route, name: 'Matt', signer: KeysSigner(owner.keys), store: owner.store);
+      await again.open();
       expect(again.reviewable.single.message.text, 'show me your tits');
     });
   });
@@ -790,7 +610,7 @@ void main() {
         await _settle();
         ai.watch(room);
         for (var i = 1; i <= count; i++) {
-          expect(peer.send('checkpoint $i'), isTrue);
+          expect(await peer.send('checkpoint $i'), isTrue);
           await _settle();
         }
         expect(room.reviewable, hasLength(count));
@@ -963,8 +783,8 @@ void main() {
 
       test('review results are scoped to the message and a failed request can be retried', () async {
         useReviewer();
-        final v = automodCheck('checkpoint', const AutomodRules(hold: ['checkpoint']));
-        HeldMessage item(String text) => HeldMessage(HangoutMessage(id: 'same-id', from: 'sam', name: 'Sam', text: text, at: 1), v);
+        final rules = jsonEncode(const AutomodRules(hold: ['checkpoint']).toJson());
+        HeldMessage item(String text) => HeldMessage(HangoutMessage(id: 'same-id', from: 'sam', name: 'Sam', text: text, at: 1), rules);
         final first = item('checkpoint from one room');
         final second = item('checkpoint from another room');
         final pending = ai.ask(first);
@@ -1000,8 +820,8 @@ void main() {
         final block = '🪐' * automodWordLength;
         await add('  ${block}first  ');
         expect(rules.value.block, [block]);
-        final verdict = automodCheck('checkpoint', const AutomodRules(block: ['checkpoint']));
-        expect(verdict.action, AutomodAction.block);
+        final verdict = core.roomVerdict('checkpoint', jsonEncode(const AutomodRules(block: ['checkpoint']).toJson()));
+        expect(verdict.action, core.Action.block);
         expect(automodRefusalWords(verdict), contains('Your own word'));
         await add('${block}second');
         expect(rules.value.block, [block]);
@@ -1030,6 +850,18 @@ void main() {
         await _settle();
       });
 
+      // A sheet goes, then its choice is made: signed, said, and heard back.
+      Future<void> heardBack() async {
+        for (var i = 0; i < 4; i++) {
+          await tester.pump(const Duration(milliseconds: 300));
+          await tester.runAsync(() async {
+            await Future<void>.delayed(const Duration(milliseconds: 30));
+            await _settle();
+          });
+        }
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+
       for (final theme in ['dark', 'light']) {
         await page(tester, SpaceAutomodScreen(room: o), theme: theme);
         expect(tester.takeException(), isNull, reason: theme);
@@ -1043,25 +875,13 @@ void main() {
         await tester.pump(const Duration(milliseconds: 200));
       }
       await tester.tap(find.text('Let it through').last);
-      // The sheet goes, then its choice is made: signed, said, and heard back.
-      for (var i = 0; i < 4; i++) {
-        await tester.pump(const Duration(milliseconds: 300));
-        await tester.runAsync(() async {
-          await Future<void>.delayed(const Duration(milliseconds: 30));
-          await _settle();
-        });
-      }
-      await tester.pump(const Duration(milliseconds: 100));
+      await heardBack();
       expect(o.reviewable, isEmpty);
       expect(a.heldOwn, isEmpty, reason: 'let through for its writer too');
       expect(find.text('Nothing is waiting'), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('automod-level-strict')));
-      await tester.runAsync(() async {
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-        await _settle();
-      });
-      await tester.pump(const Duration(milliseconds: 100));
+      await heardBack();
       expect(o.automod.level, AutomodLevel.strict);
       expect(a.automod.level, AutomodLevel.strict, reason: 'signed, and taken by everyone in the space');
 
@@ -1073,17 +893,11 @@ void main() {
         await tester.pump(const Duration(milliseconds: 200));
       }
       await tester.tap(find.text('Blocked').last);
-      for (var i = 0; i < 4; i++) {
-        await tester.pump(const Duration(milliseconds: 300));
-        await tester.runAsync(() async {
-          await Future<void>.delayed(const Duration(milliseconds: 30));
-          await _settle();
-        });
-      }
+      await heardBack();
       expect(o.automod.kinds, {'profanity': AutomodAction.block});
       expect(a.automod.kinds, {'profanity': AutomodAction.block});
       expect(automodCheck('this is fucking great', a.automod).action, AutomodAction.block);
-      expect(a.send('this is fucking great'), isFalse, reason: 'refused on the writer\'s own device');
+      expect(await a.send('this is fucking great'), isFalse, reason: 'refused on the writer\'s own device');
 
       // A member sees the rules, and can't change them.
       await page(tester, SpaceAutomodScreen(room: a));

@@ -15,11 +15,11 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_relay/automod/automod.dart' show AutomodRules;
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
+import 'package:ghost_messaging/voice/space_facts.dart';
 
 import '../support/circle_records.dart';
 import 'live_kit.dart';
@@ -118,18 +118,11 @@ class Person {
     final ch = held.channelOf(s);
     final room = HangoutRoom(channel: ch, route: HubVoiceRoute(hub), name: name, signer: signer, store: store)..circleKeys = circles.keys;
     if (wired) {
-      room.shut = (id) => circles.putOutOf(room.channel, id);
-      room.mayPost = (id) => circles.mayPostIn(room.channel, id);
+      // What the circle says of the space, looked at again as the circle changes.
+      room.facts = () => factsFrom(circles, room.channel);
       circles.wirePaidPosts(room);
-      // The automod as the app wires it in a circle's space: the circle's rules and its moderators, looked at again
-      // as the circle changes.
-      room.circleAutomod = () {
-        final circle = circles.circleOf(room.channel);
-        return circle == null ? AutomodRules.defaults : circles.automodOf(circle);
-      };
-      room.moderates = (id) => circles.moderatesIn(room.channel, id);
-      circles.addListener(room.automodChanged);
-      _unfollow.add(() => circles.removeListener(room.automodChanged));
+      circles.addListener(room.tellFacts);
+      _unfollow.add(() => circles.removeListener(room.tellFacts));
       void follow() => unawaited(room.setReadOnly(circles.readOnlyRoomFor(room.channel)));
       circles.addListener(follow);
       _unfollow.add(() => circles.removeListener(follow));

@@ -22,6 +22,7 @@ import 'package:ghost_relay/ws_door.dart' show dialGuarded;
 import '../support/chunk_seal.dart';
 import '../support/circle_records.dart';
 import '../support/host_support.dart';
+import '../support/space_store.dart';
 
 // The actual relay executable, isolated from the developer's accounts and
 // relay settings. Only loopback traffic crosses the process boundary.
@@ -105,7 +106,7 @@ class _Client {
 }
 
 Future<void> _say(HangoutRoom from, HangoutRoom to, String text) async {
-  expect(from.send(text), isTrue);
+  expect(await from.send(text), isTrue);
   await waitFor(() => to.messages.any((m) => m.text == text), 'message lost: $text');
 }
 

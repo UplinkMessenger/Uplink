@@ -33,6 +33,7 @@ import 'package:ghost_messaging/ui/chat/translated_card.dart' show TranslationMa
 import '../../inbox/inbox_screens_test.dart' show FakeNetwork;
 import '../../support/list_harness.dart';
 import '../../support/space_call_harness.dart' show SpaceHarness;
+import '../../support/space_store.dart';
 
 class _Network extends FakeNetwork {
   _Network(List<InboxMessage> messages)
@@ -512,7 +513,7 @@ void main() {
   });
 
   testWidgets('a read-only space still offers copy and open, with no reply shortcuts', (t) async {
-    final room = (await SpaceHarness.load(t)).room(threaded: true)..mayPost = (_) => false;
+    final room = (await SpaceHarness.load(t)).room(threaded: true)..knows(factsOf(open: false));
     await screen(t, HangoutChat(room: room));
     await secondary(t, t.getCenter(find.text('On my way!')));
     expect(choice('Copy'), findsOneWidget);

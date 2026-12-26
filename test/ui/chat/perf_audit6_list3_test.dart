@@ -41,6 +41,7 @@ import '../../support/chat_group.dart';
 import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 import '../../support/open_space_fakes.dart';
+import '../../support/space_store.dart';
 
 /// The sixth performance audit's second pass in the list of conversations (lib/ui/chat/conversations.dart): what it is drawn
 /// again for, what moves in it, and the linked chats it opens, each finding measured by a count:
@@ -250,7 +251,7 @@ class _Line extends HubVoiceRoute {
     _rooms.events.listen(_events.add);
   }
   final FakeRoute _rooms;
-  final _events = StreamController<RoomEvent>.broadcast();
+  final _events = StreamController<RoomEvent>.broadcast(sync: true);
   final _joined = <String>{};
 
   @override
@@ -384,27 +385,27 @@ List<HangoutRoom> _someone(FakeHub hub, String name, Iterable<VoiceChannel> chan
   return rooms;
 }
 
-/// What is built of the list for [what], done elsewhere and heard here before the next frame. Where [greeting] is given,
-/// [what] is that person's greeting saying the same as their last: it comes, and nobody is told.
-Future<_Count> _hears(WidgetTester tester, void Function() what, {HangoutPerson? Function()? greeting}) async {
-  var told = 0;
+/// What is built of the list for [what], done elsewhere and heard here before the next frame. Where [sameIn] is
+/// given, [what] is someone's greeting there saying what their last did: it comes, and nobody is told.
+Future<_Count> _hears(WidgetTester tester, void Function() what, {HangoutRoom? sameIn}) async {
+  var told = 0, came = 0;
   void tell() => told++;
   Voice.instance.people.addListener(tell);
-  final had = greeting?.call();
+  StreamSubscription<void>? packets;
   try {
     final built = await _built(() async {
-      await _does(tester, what, heard: () => greeting == null ? told > 0 : !identical(greeting(), had));
+      await _does(tester, () {
+        packets = sameIn?.route.packets.listen((_) => came++);
+        what();
+      }, heard: () => (sameIn == null ? told : came) > 0);
       await _frame(tester);
     });
-    if (greeting == null) {
-      expect(told, greaterThan(0), reason: 'it was heard here');
-    } else {
-      expect(greeting(), isNot(same(had)), reason: 'it was heard here');
-      expect(told, 0, reason: 'and is no news');
-    }
+    expect(sameIn == null ? told : came, greaterThan(0), reason: 'it was heard here');
+    if (sameIn != null) expect(told, 0, reason: 'and is no news');
     return built;
   } finally {
     Voice.instance.people.removeListener(tell);
+    unawaited(packets?.cancel());
   }
 }
 
@@ -512,18 +513,16 @@ void main() {
       await settle(tester);
       await settle(tester);
       expect((await _built(() => settle(tester))).widgets, 0, reason: 'nothing is drawn while nothing happens');
-      // Her first word as someone who was here already, which tells more of her than the one she came with.
-      await _hears(tester, () => maya.first.sayMe());
-      await settle(tester);
 
       for (final (where, down) in [('at its top', 0.0), ('scrolled down', 700.0)]) {
         _scroll().jumpTo(down);
         await settle(tester);
-        final greets = await _hears(tester, () => maya.first.sayMe(), greeting: () => rooms.first.present[maya.first.me]);
+        final greets = await _hears(tester, () => maya.first.sayMe(), sameIn: rooms.first);
         _perf('list31', 'times the conversation list was built when a member of a circle greeted its space again, the list $where', greets.list, 'builds');
         _perf('list31', 'widgets built in the list for that greeting, the list $where', greets.widgets, 'widgets');
         _perf('list31', 'conversation rows built for that greeting, the list $where', greets.rows, 'rows');
         final sam = _someone(hub, 'Sam', circle.channels.take(1)).single;
+        await tester.pump();
         final comes = await _hears(tester, () => unawaited(sam.open()));
         _perf('list31', 'times the list was built when someone came into a space, the list $where', comes.list, 'builds');
         _perf('list31', 'widgets built in the list for that coming, the list $where', comes.widgets, 'widgets');
@@ -630,6 +629,7 @@ void main() {
       Future<int> word() async {
         final here = sam;
         sam = here == null ? _someone(hub, 'Sam', [club]).single : null;
+        await tester.pump();
         return (await _hears(tester, () => unawaited(here == null ? sam!.open() : here.close()))).list;
       }
 
@@ -870,14 +870,13 @@ void main() {
       Inbox.instance = Inbox.of([telegram]);
       final club = VoiceChannel.make('Club', kind: SpaceKind.text);
       _device(FakeHub(), const [], own: [club]);
-      final room = Voice.instance.hangoutFor(club)!..messages = [HangoutMessage(id: 'a', from: 'maya', name: 'Maya', text: 'Hello', at: _ago(8).millisecondsSinceEpoch)];
+      final room = Voice.instance.hangoutFor(club)!;
+      await room.says(HangoutMessage(id: 'a', from: 'maya', name: 'Maya', text: 'Hello', at: _ago(8).millisecondsSinceEpoch));
       await _window(tester);
       expect(_order(), ['Friend 1', 'Friend 2', 'Friend 3', 'telegram 0', 'telegram 1', 'telegram 2', 'Club']);
       final comes = {
         'telegram 2': () => telegram.hear('c2', 'From the network'),
-        'Club': () => room
-          ..messages = [...room.messages, HangoutMessage(id: 'b', from: 'maya', name: 'Maya', text: 'In the space', at: DateTime.now().millisecondsSinceEpoch)]
-          ..notifyListeners(),
+        'Club': () => room.says(HangoutMessage(id: 'b', from: 'maya', name: 'Maya', text: 'In the space', at: DateTime.now().millisecondsSinceEpoch)),
         'Friend 3': () => _texts(phone, 3, 'A text'),
       };
       var remade = 0, popped = 0;

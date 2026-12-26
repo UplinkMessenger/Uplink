@@ -9,6 +9,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:ghost_relay/automod/automod.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../../art/app_icon.dart';
 import '../../automod/automod_ai.dart';
@@ -67,8 +68,10 @@ String automodKindWords(AutomodAction? a) => switch (a) {
       AutomodAction.block => 'Blocked'.t,
     };
 
+String _reason(core.Reason it) => automodCategoryLabel(it.kind.name.toLowerCase());
+
 /// Why a message wasn't sent, for the composer's toast.
-String automodRefusalWords(AutomodVerdict v) => 'Not sent: the automod blocks this here ({why}). Change it and send again.'.tf({'why': automodCategoryLabel(v.reasons.first.category)});
+String automodRefusalWords(core.Verdict v) => 'Not sent: the automod blocks this here ({why}). Change it and send again.'.tf({'why': _reason(v.reasons.first)});
 
 /// The automod's settings: level, names, a moderator's model, and the space's own words. [onChanged] sets them for
 /// everyone (a circle's list, or a space's signed rules); null where this device may only read them.
@@ -297,8 +300,8 @@ class _HeldRow extends StatelessWidget implements PaneRow {
     final m = held.message, v = held.verdict;
     final ai = AutomodAssistant.instance;
     final said = ai.opinionOf(held);
-    final why = {for (final r in v.reasons) automodCategoryLabel(r.category)}.join(', ');
-    final verdict = v.action == AutomodAction.block ? 'Blocked'.t : 'Held'.t;
+    final why = {...v.reasons.map(_reason)}.join(', ');
+    final verdict = v.action == core.Action.block ? 'Blocked'.t : 'Held'.t;
     final opinion = ai.asking(held)
         ? 'Asking your model…'.t
         : said == null
@@ -310,7 +313,7 @@ class _HeldRow extends StatelessWidget implements PaneRow {
               }}${said.why.isEmpty ? '' : ' — ${said.why}'}';
     final text = automodTextOf(m);
     return SettingRow(
-      icon: AppIcon(v.action == AutomodAction.block ? Lucide.ban : Lucide.circleAlert, size: 18),
+      icon: AppIcon(v.action == core.Action.block ? Lucide.ban : Lucide.circleAlert, size: 18),
       label: [m.name.isEmpty ? m.from.substring(0, 4) : m.name, ?spaceName].join(' · '),
       labelAfter: Text('$verdict · $why'),
       hint: Text([text.isEmpty ? m.summary : text, ?opinion].join('\n'), maxLines: 6, overflow: TextOverflow.ellipsis),
@@ -343,7 +346,7 @@ class SpaceAutomodScreen extends StatelessWidget {
             padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(2), t.space(4), t.space(8) + MediaQuery.paddingOf(context).bottom),
             children: [
               if (room.mayReview) ...[AutomodReview(rooms: [room]), SizedBox(height: t.space(6))],
-              AutomodSettings(rules: room.automod, onChanged: room.canManage && room.circleAutomod == null ? (r) => unawaited(room.setAutomod(r)) : null),
+              AutomodSettings(rules: room.automod, onChanged: room.canManage && room.channel.circle == null ? (r) => unawaited(room.setAutomod(r)) : null),
             ],
           ),
         ),

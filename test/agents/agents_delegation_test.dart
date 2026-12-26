@@ -24,6 +24,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 
 import '../support/circle_records.dart';
 import '../support/list_harness.dart' show loadSheet, pumpScreen;
+import '../support/space_store.dart';
 
 /// In-memory multi-peer relay bus so [HangoutRoom]s (agents and human peers)
 /// can exchange encrypted packets directly in unit and widget tests.
@@ -313,7 +314,7 @@ void main() {
       // 2. Human-only space: human writes; agent blocked both in gateway and on wire.
       final humanRoom = memberRooms[setup.human.seed]!;
       expect(humanRoom.mayWrite, isTrue);
-      expect(humanRoom.send('Hello humans!'), isTrue);
+      expect(await humanRoom.send('Hello humans!'), isTrue);
       final blocked = await mgr.sendAsAgent(agentA, spaceId: AgentDelegation.spaceHandle(setup.human.seed), text: 'nope');
       expect(blocked.message, isNull);
 
@@ -600,10 +601,10 @@ void main() {
 
       // A full page of our own posts must not hide the next incoming message.
       final room = humanRooms[setup.mixed.seed]!;
-      room.messages = [
+      await room.holds([
         for (var i = 0; i < 3; i++) HangoutMessage(id: 'a$i', from: agent.id, name: agent.name, text: 'ours', at: 10),
         for (var i = 0; i < 201; i++) HangoutMessage(id: 'b${i.toString().padLeft(3, '0')}', from: owner.id, name: 'Marco', text: 'message $i', at: 10),
-      ];
+      ]);
       Future<Map> poll(int limit, {String? afterId}) async {
         final (status, response) = await ask2(
           'POST',
@@ -711,7 +712,7 @@ void main() {
           messageId: msgId,
           at: msgAt,
         );
-        final sent = agentRoom.sendWith(id: msgId, at: msgAt, text: 'Schema migration done', agent: bound);
+        final sent = await agentRoom.sendWith(id: msgId, at: msgAt, text: 'Schema migration done', agent: bound);
         expect(sent, isTrue);
         final until = DateTime.now().add(const Duration(seconds: 3));
         while ((room.messages.isEmpty || room.loadingHistory) && DateTime.now().isBefore(until)) {

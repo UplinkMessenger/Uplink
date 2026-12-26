@@ -50,6 +50,7 @@ import 'package:uplink_crypto/packet.dart';
 import '../studio/fixtures.dart';
 import '../support/wallet_harness.dart';
 import 'film.dart';
+import '../support/space_store.dart';
 
 /// Something the film changes, on the app's own ground.
 class Stage extends StatefulWidget {
@@ -360,7 +361,7 @@ void main() {
     final store = MemoryHangoutStore()
       ..keepRoster(ch.chatRoom, Roster.first(ch.owner, kind: ch.kind))
       ..keepMessages(ch.chatRoom, [HangoutMessage(id: 'said', from: 'p1', name: names[1], text: 'Everything is ready on my side.', at: asked - 60000), poll])
-      ..keepVotes(ch.chatRoom, jsonEncode({poll.id: {for (final (i, c) in const [(0, 0), (1, 1), (2, 1)]) 'p$i': PollVote([c], asked + 1000 * i).toJson()}}));
+      ..keepVotes(ch.chatRoom, jsonEncode({poll.id: {for (final (i, c) in const [(0, 0), (1, 1), (2, 1)]) 'p$i': [[c], asked + 1000 * i]}}));
     final room = HangoutRoom(channel: ch, route: LocalRoute(me), name: names[3], signer: KeysSigner(data.keys), store: store);
     await f.open(size: const Size(620, 520), screen: Stage(child: (_) => HangoutChat(room: room)));
     final card = f.tester.getRect(key('poll-ship'));

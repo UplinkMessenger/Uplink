@@ -16,6 +16,7 @@ import 'package:glacier/glacier.dart';
 
 import '../support/circle_records.dart';
 import '../support/space_call_harness.dart';
+import '../support/space_store.dart';
 
 /// Names in a circle's space take the colour of their highest coloured role in the circle: the chat had coloured them
 /// by the space's own roles, so a role given in the circle never showed there.

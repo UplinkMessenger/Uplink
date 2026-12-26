@@ -346,6 +346,9 @@ class CircleManifest {
   };
   core.CircleStand _stand(String id) => _stands[id] ?? _record.rest;
 
+  /// Everyone it says anything of.
+  Iterable<String> get named => _stands.keys;
+
   /// Whether [id] may change it: its owner, and those the owner made admins.
   bool canSign(String id) => id.isNotEmpty && _stand(id).admin;
 

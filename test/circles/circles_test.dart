@@ -14,13 +14,14 @@ import 'package:ghost_messaging/ui/circles/circle_screen.dart';
 import 'package:ghost_messaging/ui/common/common.dart' show IconTap;
 import 'package:ghost_messaging/ui/circles/circle_list.dart';
 import 'package:ghost_messaging/ui/shell/shell.dart';
-import 'package:ghost_messaging/voice/hangout.dart' show HangoutRoom, MemoryHangoutStore;
+import 'package:ghost_messaging/voice/hangout.dart' show HangoutRoom;
 import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
 import '../support/circle_records.dart';
 import '../support/list_harness.dart';
+import '../support/space_store.dart';
 
 /// Circles (lib/circles, lib/ui/circles).
 ///

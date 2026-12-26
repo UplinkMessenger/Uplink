@@ -41,6 +41,7 @@ import '../../inbox/inbox_screens_test.dart' show FakeNetwork;
 import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 import '../../support/spotify_stand_ins.dart' show FakeHub, FakeRoute;
+import '../../support/space_store.dart';
 
 class _Phone implements SmsCalls, PhoneSide {
   _Phone(this.phone);

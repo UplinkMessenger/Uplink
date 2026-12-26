@@ -31,6 +31,7 @@ import '../../support/circle_records.dart';
 import '../../support/drawn_ink.dart';
 import '../../support/list_harness.dart';
 import '../../support/open_space_fakes.dart' show FakeHub, FakeRoute;
+import '../../support/space_store.dart';
 
 Finder _key(String id) => find.byKey(ValueKey(id));
 
@@ -193,6 +194,7 @@ void main() {
 
   test('one card and read action per space, without touching another circle', () async {
     final a = await _circle('1'), b = await _circle('2');
+    await pumpEventQueue();
     final scope = TldrScope.circle(a);
     final day = TldrDay(app: app, scope: scope)..start();
     addTearDown(day.dispose);
@@ -216,6 +218,7 @@ void main() {
     final circle = await _circle('4');
     final c = TldrScope.circle(circle);
     final d = TldrScope.circle(await _circle('5'));
+    await pumpEventQueue();
     for (final scope in [a, c]) {
       scope.setEnabled(app, true);
       final day = TldrDay(app: app, scope: scope)..start();
@@ -423,6 +426,9 @@ void main() {
     expect(shell.pageOpen, isTrue);
     expect(shell.circleOpen, isTrue);
     expect(tester.takeException(), isNull);
+    // The space it opens on asks for what was said in it.
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 10));
   });
 
   testWidgets("on a phone a dashboard is removed by holding its row, or from its page", (tester) async {

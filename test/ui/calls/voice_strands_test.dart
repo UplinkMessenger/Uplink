@@ -21,6 +21,7 @@ import 'package:ghost_messaging/voice/voice_shape.dart';
 
 import '../../support/fake_video.dart';
 import '../../support/list_harness.dart';
+import '../../support/space_store.dart';
 
 /// Voice messages drawn as what was said (lib/voice/voice_shape.dart, lib/ui/calls/voice_strands.dart).
 class _Store extends Fake with ChangeNotifier implements FilesStore {
@@ -113,15 +114,11 @@ void main() {
   });
 
   group('on the message', () {
-    test('it goes with a voice message, comes back from what is kept, and is on nothing else', () {
-      final shape = VoiceShape.of([.1, .5, .2], const Duration(seconds: 3)), m = message(file(), shape: shape);
-      final wire = Map<String, dynamic>.from(m.toJson());
-      expect(wire['wf'], shape.said);
-      expect(HangoutMessage.fromJson(wire, 'a')!.shape, shape);
-      expect(HangoutMessage.fromJson(wire, 'a')!.copyWith(text: 'x').shape, shape);
-      expect(HangoutMessage.fromJson({...wire, 'wf': 'nonsense'}, 'a')!.shape, isNull);
-      expect(HangoutMessage.fromJson({...wire}..remove('vo'), 'a')!.shape, isNull);
-      expect(message(file()).toJson().containsKey('wf'), isFalse);
+    test('it goes with a voice message, and is on nothing else', () async {
+      final shape = VoiceShape.of([.1, .5, .2], const Duration(seconds: 3)), said = message(file(), shape: shape).toStored();
+      expect((await messageOf(said, 'a'))!.shape, shape);
+      expect((await messageOf({...said, 'wf': 'nonsense'}, 'a'))!.shape, isNull);
+      expect((await messageOf({...said}..remove('vo'), 'a'))!.shape, isNull);
     });
 
     testWidgets('the recorder says how loud it was before it is sent', (t) async {

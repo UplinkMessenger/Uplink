@@ -77,6 +77,7 @@ import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 import '../../support/open_space_fakes.dart';
 import '../../support/space_call_harness.dart';
+import '../../support/space_store.dart';
 
 // The sixth performance audit's second pass, batch "faces": what drew the whole app, or the whole window, again for
 // something that concerned one small part of it or none. Counted, never timed: who is told, widgets built, things
@@ -290,9 +291,9 @@ Future<({AppState app, HangoutRoom room, _Net net})> _window(WidgetTester tester
   final app = AppState();
   await pumpScreen(tester, await loadSheet(tester), const AppShell(), app, size: const Size(1400, 900), platform: 'desktop');
   final rooms = [for (final c in circle.channels) Voice.instance.hangoutFor(c)!], room = rooms.first;
-  room.messages = [
+  await room.holds([
     for (var i = 0; i < 30; i++) HangoutMessage(id: 'm$i', from: 'person-${i % 12}', name: 'Person ${i % 12}', text: 'Message $i', at: 1000000 + i * 1000),
-  ];
+  ]);
   await tester.runAsync(() async {
     for (final r in rooms) {
       await r.open();
@@ -775,18 +776,24 @@ void main() {
 
     testWidgets('what a message offers as the last post paid for is made elsewhere, and as more are', (tester) async {
       circles.signerOverride = KeysSigner(member);
-      Voice.instance.testRoute = FakeRoute(FakeHub(), member.id);
-      final space = circle.channels.single, room = Voice.instance.hangoutFor(space)!;
-      addTearDown(() async {
-        await room.close();
-        Voice.instance.clearHangouts();
-        Voice.instance.testRoute = null;
-      });
-      room.messages = [
+      final space = circle.channels.single;
+      // All of it was paid for and is kept.
+      AppHangoutStore(app).keepMessages(space.chatRoom, [
         for (var i = 0; i < 4; i++) HangoutMessage(id: 'm$i', from: 'person-$i', name: 'Person $i', text: 'Message $i', at: 1000000 + i * 1000),
         HangoutMessage(id: 'r', from: member.id, name: 'Kai', text: 'My reply', thread: 'm3', at: 1009000),
-      ];
-      await tester.runAsync(room.open);
+      ]);
+      Voice.instance
+        ..testApp = app
+        ..testRoute = FakeRoute(FakeHub(), member.id);
+      late final HangoutRoom room;
+      addTearDown(() async {
+        await room.close();
+        Voice.instance
+          ..clearHangouts()
+          ..testApp = null
+          ..testRoute = null;
+      });
+      await tester.runAsync(() => (room = Voice.instance.hangoutFor(space)!).open());
       for (var i = 0; i < 200 && room.receivingHistory; i++) {
         await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
       }
@@ -802,9 +809,9 @@ void main() {
 
       // The whole balance, on a post in another space or from another of this person's devices.
       expect(await PaidPosts.instance.pays(terms, member.id, 'post-32', receipt(32), me: member.id), isTrue);
+      await tester.pump();
+      await tester.pump();
       expect(room.mayWrite, isFalse);
-      await tester.pump();
-      await tester.pump();
       expect(await _offered(tester, mouse, message, start: 'hover-'), isNot(anyOf(contains('reply'), contains('thread'))));
       expect(await _offered(tester, mouse, reply, start: 'hover-'), isNot(contains('edit')));
 

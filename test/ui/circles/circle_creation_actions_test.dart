@@ -21,10 +21,12 @@ import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/files/chat_uploads.dart' show OutgoingFile;
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart' show GlacierSwitch, TokenSheet;
+import 'package:ghost_messaging/voice/hangout.dart' show HangoutPerson;
 
 import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 import '../../support/space_call_harness.dart';
+import '../../support/space_store.dart';
 
 class _SmsPhone extends CircleDevice {
   const _SmsPhone();
@@ -240,10 +242,10 @@ void main() {
       owner: '',
       manifest: CircleManifest(name: 'Film', version: 1, owner: '', spaces: [space]),
     );
+    await room.greets(HangoutPerson(previous.id, name: 'Maya', cosmetics: const Cosmetics(nameplate: 'lavender')));
     await circles.join(c);
     circles.noteSeen(c, {previous.id: 'Maya', now: 'Maya'});
     await circles.heardWas(c, previous, now);
-    room.worn[previous.id] = const Cosmetics(nameplate: 'lavender');
     final people = circlePeople(c);
     expect(people.any((p) => p.id == previous.id), isFalse);
     expect(people.singleWhere((p) => p.id == now).nameplate, 'lavender');

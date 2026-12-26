@@ -18,6 +18,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 
 import '../support/list_harness.dart' show pumpScreen;
 import '../support/space_call_harness.dart';
+import '../support/space_store.dart';
 
 /// Enter in a space's box, and people's pictures by their messages.
 const _maya = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';

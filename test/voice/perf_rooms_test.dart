@@ -23,6 +23,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 
 import '../support/circle_records.dart';
 import '../support/list_harness.dart';
+import '../support/space_store.dart';
 
 /// What a message in a circle's space draws again, in the app's own window (docs/reports/performance-audit-2.md, finding 2).
 
@@ -161,13 +162,14 @@ Future<({HangoutRoom room, List<HangoutRoom> people, Circle busy})> _window(Widg
   return (room: room, people: people, busy: busy);
 }
 
-/// [what] done by someone else, and the frames after it.
-Future<void> _does(WidgetTester tester, void Function() what) async {
+/// [what] done by someone else, and the frames after it: half a second of them, so the next comes before Home has
+/// counted this one.
+Future<void> _does(WidgetTester tester, Future<void> Function() what) async {
   await tester.runAsync(() async {
-    what();
+    await what();
     await Future<void>.delayed(const Duration(milliseconds: 60));
   });
-  for (var f = 0; f < 12; f++) {
+  for (var f = 0; f < 10; f++) {
     await tester.pump(const Duration(milliseconds: 50));
   }
 }
@@ -223,8 +225,8 @@ void main() {
       matching: find.byWidgetPredicate((w) => w is GlacierPressable && (w.semanticLabel?.contains(words) ?? false)),
     );
     late HangoutMessage said;
-    await _does(tester, () {
-      a.send('Who has the keys?');
+    await _does(tester, () async {
+      await a.send('Who has the keys?');
       said = a.messages.last;
     });
     expect(inChat('Who has the keys?'), findsOneWidget);
@@ -288,7 +290,7 @@ void main() {
     expect(onRail('60'), findsNothing);
     await _does(tester, () => w.people.first.edit(w.people.first.messages.last, 'Last one'));
     expect(onRail('61'), findsOneWidget);
-    await _does(tester, () => Circles.instance.markRead(w.busy));
+    await _does(tester, () async => Circles.instance.markRead(w.busy));
     expect(onRail('61'), findsNothing);
   });
 

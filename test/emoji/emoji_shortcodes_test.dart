@@ -18,6 +18,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 
 import '../support/list_harness.dart';
 import '../support/space_call_harness.dart';
+import '../support/space_store.dart';
 
 /// Emoji by shortcode in the composer (GMFB-22, Matt, Mac 0.12.6: "typing :joy: or something should expand the emoji
 /// to the joy emoji and auto suggest with a popup"): the rules (lib/emoji/emoji_shortcodes.dart), then a space's chat and a

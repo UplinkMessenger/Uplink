@@ -31,6 +31,7 @@ import '../../support/chat_group.dart';
 import '../../support/list_harness.dart';
 import '../../support/open_space_fakes.dart' show FakeHub, FakeMedia, FakeRoute;
 import '../../support/test_plugins.dart' show TicketsPlugin;
+import '../../support/space_store.dart';
 
 class _DevTickets extends TicketsPlugin {
   @override
@@ -138,12 +139,10 @@ void main() {
     final room = HangoutRoom(
       channel: channel,
       route: FakeRoute(FakeHub(), 'me'),
-      store: MemoryHangoutStore(),
+      store: MemoryHangoutStore()
+        ..keepMessages(channel.chatRoom, [HangoutMessage(id: 'new', from: 'alex', name: 'Alex', text: 'Hello', at: DateTime.now().millisecondsSinceEpoch)]),
       name: 'Me',
     );
-    room.messages = [
-      HangoutMessage(id: 'new', from: 'alex', name: 'Alex', text: 'Hello', at: DateTime.now().millisecondsSinceEpoch),
-    ];
     Voice.instance
       ..own = [channel]
       ..putHangout(room);

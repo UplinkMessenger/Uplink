@@ -32,6 +32,7 @@ import '../../inbox/inbox_account_helper_test.dart' as helper show settle;
 import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 import '../../support/open_space_fakes.dart' show FakeHub, FakeMedia, FakeRoute;
+import '../../support/space_store.dart';
 
 /// What one opening draws of the app's frame (the sixth performance audit's second pass, batch "shell2"): how often the
 /// whole frame is drawn for one page opened, with the circle's list and its members beside it (shell21); what of the
@@ -213,7 +214,7 @@ void main() {
     for (final c in circles) {
       await Circles.instance.join(c);
       for (final (i, s) in c.channels.indexed) {
-        Voice.instance.hangoutFor(s)!.messages = _said('${c.name} $i', each);
+        await Voice.instance.hangoutFor(s)!.holds(_said('${c.name} $i', each));
       }
     }
     addTearDown(() async {
@@ -573,9 +574,7 @@ void main() {
       // Someone new writes there.
       expect(find.descendant(of: aside(b), matching: find.text('Nina Patel')), findsNothing);
       final room = Voice.instance.heldHangout(b.channels.first)!;
-      room.messages = [...room.messages, HangoutMessage(id: 'nina', from: 'nina'.padRight(32, 'e'), name: 'Nina Patel', text: 'Hello', at: DateTime.now().millisecondsSinceEpoch)];
-      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
-      room.notifyListeners();
+      await room.says(HangoutMessage(id: 'nina', from: 'nina'.padRight(32, 'e'), name: 'Nina Patel', text: 'Hello', at: DateTime.now().millisecondsSinceEpoch));
       await settle(tester);
       expect(find.descendant(of: aside(b), matching: find.text('Nina Patel')), findsOneWidget);
       // Put away and brought back, and gone with the circle.
@@ -707,7 +706,7 @@ void main() {
       final shell = await window(tester, [c], each: 12);
       final room = Voice.instance.heldHangout(c.channels.first)!;
       final root = room.messages[10];
-      room.messages = [...room.messages, HangoutMessage(id: 'other-answer', from: root.from, name: root.name, text: 'Another answer', at: DateTime.now().millisecondsSinceEpoch, thread: root.id)];
+      await room.says(HangoutMessage(id: 'other-answer', from: root.from, name: root.name, text: 'Another answer', at: DateTime.now().millisecondsSinceEpoch, thread: root.id));
       shell.openCircle(c);
       await settle(tester);
       // What the chat listens to is what the frame says to whoever asks.

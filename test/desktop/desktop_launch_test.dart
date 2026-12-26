@@ -22,7 +22,6 @@ import 'package:ghost_messaging/standalone/welcome.dart';
 import 'package:ghost_messaging/ui/people/username_prompt.dart' show usernamePromptLive;
 import 'package:ghost_messaging/voice/recorder.dart';
 import 'package:uplink_voice/rtc.dart' show CallSeen;
-import 'package:ghost_messaging/voice/space_history.dart';
 
 import '../support/list_harness.dart';
 import '../support/unreadable_store.dart';
@@ -145,7 +144,6 @@ void main() {
     });
     var frames = 0;
     CallRecorder.folderForTest = Directory('${dir.path}/recordings');
-    SpaceHistory.instance.dirForTest = null;
     addTearDown(() {
       for (final start in starts) {
         start.desktop.updates?.dispose();

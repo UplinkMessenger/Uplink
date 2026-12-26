@@ -46,6 +46,7 @@ import '../../support/circle_records.dart';
 import '../../support/drawn_ink.dart';
 import '../../support/hover.dart';
 import '../../support/list_harness.dart';
+import '../../support/space_store.dart';
 
 Future<void> _fonts() async {
   final loader = FontLoader('Inter Variable')..addFont(File('assets/fonts/InterVariable-latin.ttf').readAsBytes().then((b) => ByteData.view(Uint8List.fromList(b).buffer)));
@@ -269,8 +270,10 @@ Future<VoiceChannel> _seedSpaces() async {
     HangoutMessage(id: 'f1', from: 'b', name: 'Sam Rivera', text: 'Pizza at mine on Friday?', at: _ago(const Duration(hours: 5, minutes: 10))),
     HangoutMessage(id: 'f2', from: _mine.id, name: 'Me', text: 'I will bring drinks', at: _ago(const Duration(hours: 5))),
   ]);
-  Voice.instance.markRead(hang);
-  Voice.instance.markRead(music);
+  // Its rooms tell what is in them only later.
+  Voice.instance
+    ..readUpTo(hang.seed, _ago(const Duration(hours: 4)))
+    ..readUpTo(music.seed, _ago(const Duration(days: 5)));
   return hang;
 }
 

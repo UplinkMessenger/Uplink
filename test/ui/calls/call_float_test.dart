@@ -40,14 +40,15 @@ import 'package:ghost_messaging/ui/calls/tile_grid.dart' show VideoShapes;
 import 'package:ghost_messaging/ui/calls/voice_screen.dart';
 import 'package:ghost_messaging/voice/channels.dart' show Voice, VoiceRing;
 import 'package:ghost_messaging/voice/hangout.dart' show HangoutPerson;
+import 'package:ghost_messaging/voice/space_facts.dart';
 import 'package:ghost_messaging/voice/leveler.dart' show AutoLeveler;
-import 'package:ghost_messaging/voice/roles.dart' show Roster;
 import 'package:uplink_voice/rtc.dart' show RtcMedia;
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../support/list_harness.dart' show ListPhone, pumpScreen;
 import '../../support/space_call_harness.dart' show SpaceHarness;
+import '../../support/space_store.dart';
 
 /// The call's picture floating over the app (GMFB-64, Kevin, Android 0.12.29: "Streaming or video calling would be nice
 /// if there were a pop out option"),
@@ -1342,11 +1343,8 @@ void main() {
 
     testWidgets('a regular member sees a moderator mute without permission to reverse it', (tester) async {
       final h = await SpaceHarness.load(tester);
-      final room = h.room();
+      final room = h.room(of: VoiceChannel.make('Friday hang', owner: NetCrypto.hex(NetKeys.generate().public)), muted: {'a'});
       addTearDown(room.close);
-      final other = h.room();
-      addTearDown(other.close);
-      room.roster = Roster.first(other.channel.owner).next(muted: {'a'});
       v.putHangout(room);
       final s = _call(room.channel, video: const {});
       addTearDown(() => v.putLook(room.channel.room, const []));
@@ -1381,8 +1379,7 @@ void main() {
     for (final open in [false, true]) {
       testWidgets('a ${open ? 'floor' : 'regular'} call shows the shared screen above its chat', (tester) async {
         final h = await SpaceHarness.load(tester);
-        final room = h.room();
-        if (open) room.channel = room.channel.copyWith(kind: SpaceKind.open);
+        final room = h.room(kind: open ? SpaceKind.open : SpaceKind.voice);
         final c = room.channel;
         addTearDown(room.close);
         v.putHangout(room);
@@ -1427,15 +1424,12 @@ void main() {
       guest = cs.bySeed(guest.seed)!;
       final c = host.channelOf(host.space(space.seed)!);
       cs.blends.speakFrom(host, space.seed);
-      final room = h.room()
-        ..channel = c
-        ..blendTag = () => cs.blends.tagFor(c);
+      final room = h.room(of: c)..facts = () => factsFrom(cs, c);
       addTearDown(room.close);
       v.putHangout(room);
       addTearDown(v.clearHangouts);
       final guestTag = cs.blends.tagFor(guest.channelOf(guest.space(space.seed)!))!;
-      room.blendTags['a'] = guestTag;
-      room.present['a'] = const HangoutPerson('a', name: 'Maya', inVoice: true);
+      await room.greets(HangoutPerson('a', name: 'Maya', inVoice: true, circle: guestTag));
       final s = _call(c, video: const {});
       addTearDown(() => v.putLook(c.room, const []));
       await pumpScreen(tester, h.sheet, CallPanel(session: s), AppState(), size: const Size(810, 1010));

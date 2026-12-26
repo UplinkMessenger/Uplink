@@ -18,6 +18,7 @@ import 'package:ghost_relay/files.dart';
 import 'package:ghost_relay/relay.dart';
 
 import 'files_space_test.dart' show FakeHub, FakeRoute, until, bytesOf;
+import '../support/space_store.dart';
 
 void main() {
   final maya = KeysSigner(NetKeys.generate()), sam = KeysSigner(NetKeys.generate()), theo = KeysSigner(NetKeys.generate());

@@ -18,6 +18,7 @@ import 'package:ghost_messaging/voice/voice.dart' show SpaceKind;
 import '../../support/circle_records.dart';
 import '../../support/list_harness.dart' show ListPhone, pumpScreen, settle;
 import '../../support/space_call_harness.dart';
+import '../../support/space_store.dart';
 
 /// Threads in a space's chat (GMFB-36, from the Uplink gap review): a thread's replies stay off the chat, a line under
 /// the message says how many and who wrote last, and pressing it opens the thread with its replies and a box: its page on
@@ -27,6 +28,7 @@ void main() {
     final h = await SpaceHarness.load(tester);
     addTearDown(tester.view.reset);
     final room = h.room(threaded: true);
+    await tester.pump();
     expect(room.timeline.length, 4);
     await h.shoot(tester, HangoutChat(room: room), 'thread-chat', size: SpaceHarness.phone);
     expect(tester.takeException(), isNull);
@@ -301,7 +303,7 @@ void main() {
     testWidgets('a long thread opens at its newest reply, and follows one that comes (${wide ? 'beside the chat' : 'its page on a phone'})', (tester) async {
       final h = await SpaceHarness.load(tester);
       addTearDown(tester.view.reset);
-      final room = _longThread(h.room(threaded: true));
+      final room = await _longThread(h.room(threaded: true));
       await h.shoot(tester, HangoutChat(room: room), 'thread-long', size: wide ? SpaceHarness.computer : SpaceHarness.phone, dir: '../build/thread-shots');
       await tester.tap(find.text('30 replies'));
       for (var i = 0; i < 20; i++) {
@@ -323,9 +325,7 @@ void main() {
       expect(pos.pixels, pos.minScrollExtent, reason: 'at the newest end');
 
       // Another reply comes while the thread is at its foot: it is shown.
-      room.messages = [...room.messages, HangoutMessage(id: 't-late', from: 'c', name: 'Riley', text: 'Late reply', at: room.messages.last.at + 60000, thread: '1')];
-      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
-      room.notifyListeners();
+      await room.says(HangoutMessage(id: 't-late', from: 'c', name: 'Riley', text: 'Late reply', at: room.messages.last.at + 60000, thread: '1'));
       await tester.pumpAndSettle(const Duration(milliseconds: 50));
       expect(shown('Late reply'), isTrue);
       expect(tester.takeException(), isNull);
@@ -362,9 +362,10 @@ void main() {
 }
 
 /// [room] with its thread made 30 replies long (GMFB-36's two and 28 more), every other one long enough to wrap.
-HangoutRoom _longThread(HangoutRoom room) {
+Future<HangoutRoom> _longThread(HangoutRoom room) async {
+  await room.debugHear(const []);
   final root = room.messages.firstWhere((m) => m.id == '1');
-  room.messages = [
+  await room.holds([
     for (final m in room.messages)
       if (m.thread == null) m,
     for (var i = 0; i < 30; i++)
@@ -376,6 +377,6 @@ HangoutRoom _longThread(HangoutRoom room) {
         at: root.at + 10000 + i * 6 * 60000,
         thread: '1',
       ),
-  ]..sort((a, b) => a.at.compareTo(b.at));
+  ]);
   return room;
 }

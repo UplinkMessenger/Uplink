@@ -9,6 +9,7 @@ import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
+import '../support/space_store.dart';
 import '../support/circle_records.dart';
 
 /// Removing someone from a circle:
@@ -168,7 +169,7 @@ void main() {
   test('in a circle\'s space, whoever was removed is not heard', () async {
     final hub = _Hub();
     final c = VoiceChannel.make('General', kind: SpaceKind.text);
-    final room = HangoutRoom(channel: c, route: _Route(hub, 'me'), name: 'Me')..shut = (id) => id == 'gone';
+    final room = HangoutRoom(channel: c, route: _Route(hub, 'me'), name: 'Me')..facts = () => factsOf(removed: ['gone']);
     await room.open();
     for (final who in ['gone', 'maya']) {
       final r = _Route(hub, who);

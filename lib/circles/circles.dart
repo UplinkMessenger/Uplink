@@ -280,7 +280,7 @@ class Circles extends ChangeNotifier {
       ];
     }
     if (it.asks case final asks?) adminAsks = asks;
-    if (it.same case final same?) _same = {for (final (:old, :now) in same) old: now};
+    if (it.same case final same?) moved = {for (final (:old, :now) in same) old: now};
     if (it.left case final all?) {
       _gone = {for (final c in all) if (c.gone) c.seed};
       left = {for (final c in all) if (c.at > 0) c.seed: c.at};
@@ -319,7 +319,7 @@ class Circles extends ChangeNotifier {
     _loadPosts(app);
     blends._load(app);
     CircleKeys.app = keys;
-    HangoutRoom.sameAs = sameAs;
+    HangoutRoom.moved = () => moved;
     try {
       _keysText = await Sms.instance.secretRead(CircleKeys.secretsName) ?? '';
     } catch (_) {
@@ -538,10 +538,11 @@ class Circles extends ChangeNotifier {
 
   // The people in them.
 
-  Map<String, String> _same = {};
+  /// The ids that people had before, each with the one they have now: another map each time one more is known.
+  Map<String, String> moved = {};
 
   /// The id that the person who once had [id] has now.
-  String sameAs(String id) => _same[id] ?? id;
+  String sameAs(String id) => moved[id] ?? id;
 
   Map<String, String> seenIn(Circle c) => UnmodifiableMapView(_about[c.seed]?.people ?? const {});
   String? seenNameIn(Circle c, String id) => _about[c.seed]?.people[id];
@@ -616,13 +617,11 @@ class Circles extends ChangeNotifier {
 
   bool mayManageRole(Circle c, String role) => _now(c).manifest.mayManageRole(signer?.id ?? '', role);
 
-  /// Whose words the automod leaves alone: the owner's, and those of whoever may change the circle.
-  bool moderatesIn(VoiceChannel space, String id) => switch (circleOf(space)) {
-    final c? => _moderates(c, id),
-    _ => false,
-  };
-  bool moderates(Circle c) => _moderates(_now(c), signer?.id ?? '');
-  static bool _moderates(Circle c, String id) => id.isNotEmpty && (id == c.manifest.ownerId || c.manifest.permsOf(id).contains(CirclePerm.circle));
+  /// Whether the automod leaves this person's words alone: the owner's, and those of whoever may change the circle.
+  bool moderates(Circle c) {
+    final id = signer?.id ?? '', list = _now(c).manifest;
+    return id.isNotEmpty && (id == list.ownerId || list.permsOf(id).contains(CirclePerm.circle));
+  }
 
   bool canSetAgentMode(Circle c, String seed, SpaceAgentMode mode) {
     final current = _now(c), space = current.space(seed);
@@ -698,19 +697,11 @@ class Circles extends ChangeNotifier {
   void wirePaidPosts(HangoutRoom room) {
     String? mine() => signer?.id;
     String post(String id) => '${room.channel.chatRoom}/$id';
-    room.mayPay = () {
-      final me = mine(), own = Wallet.instance.own;
-      final pay = me == null ? null : billsIn(room.channel, me);
-      if (pay == null) return true;
-      return own != null && PaidPosts.instance.mayPost(pay, me!, own.address);
-    };
-    room.stamp = (m) {
-      final pay = billsIn(room.channel, m.from);
-      if (pay == null) return m;
+    room.stamp = (id) {
+      final pay = billsIn(room.channel, room.me);
+      if (pay == null) return const {};
       final own = Wallet.instance.own;
-      if (own == null) return null;
-      final r = PaidPosts.instance.next(pay, m.from, post(m.id), own.address, own.signDigest);
-      return r == null ? null : m.withPaid(r.toJson());
+      return own == null ? null : PaidPosts.instance.next(pay, room.me, post(id), own.address, own.signDigest)?.toJson();
     };
     room.pays = (m) async {
       final pay = billsIn(room.channel, m.from);
@@ -985,7 +976,7 @@ class Circles extends ChangeNotifier {
     _given = _starting = false;
     _keeps = true;
     _about.clear();
-    _same = {};
+    moved = {};
     _gone = {};
     left = {};
     invites = const [];

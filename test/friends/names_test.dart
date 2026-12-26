@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/friends/names.dart';
-import 'package:ghost_messaging/voice/hangout.dart';
+import '../support/space_store.dart';
 
 /// Names with no "@" in front (lib/friends/names.dart): someone
 /// with no display name went by "@username".
@@ -20,8 +20,8 @@ void main() {
     expect(const Buddy(username: 'maya', id: 'a', key: 'k', name: 'Maya Chen').shown, 'Maya Chen');
   });
 
-  test('a space\'s message from a build that still says "@username" reads as the name', () {
-    expect(HangoutMessage.fromJson({'id': 'a', 'x': 'hi', 'at': 1, 'n': '@maya'}, 'f')!.name, 'maya');
-    expect(HangoutMessage.fromJson({'id': 'a', 'x': 'hi', 'at': 1, 'n': 'Maya Chen'}, 'f')!.name, 'Maya Chen');
+  test('a space\'s message from a build that still says "@username" reads as the name', () async {
+    expect((await messageOf({'id': 'a', 'x': 'hi', 'at': 1, 'n': '@maya'}, 'f'))!.name, 'maya');
+    expect((await messageOf({'id': 'a', 'x': 'hi', 'at': 1, 'n': 'Maya Chen'}, 'f'))!.name, 'Maya Chen');
   });
 }

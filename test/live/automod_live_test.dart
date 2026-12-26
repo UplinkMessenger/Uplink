@@ -9,13 +9,14 @@ import 'package:ghost_messaging/voice/hangout.dart';
 
 import 'circles_live_kit.dart';
 import 'live_kit.dart';
+import '../support/space_store.dart';
 
 List<String> words(HangoutRoom r) => [for (final m in r.messages) m.text];
 
 /// What a changed app sends as a message of [from]'s: past every check the app makes before sending.
 Map<String, Object?> forged(Person from, String text) => {
       't': 'msg',
-      ...HangoutMessage(id: 'forged-${DateTime.now().microsecondsSinceEpoch}', from: from.id, name: from.name, text: text, at: DateTime.now().millisecondsSinceEpoch).toJson(),
+      ...HangoutMessage(id: 'forged-${DateTime.now().microsecondsSinceEpoch}', from: from.id, name: from.name, text: text, at: DateTime.now().millisecondsSinceEpoch).toStored(),
     };
 
 void main() {
@@ -31,14 +32,14 @@ void main() {
     expect(m.automod.level, AutomodLevel.standard, reason: 'on unless the owner says otherwise');
 
     // Swearing on its own is let through, and so is care.
-    expect(m.send('this is fucking great, holy shit'), isTrue);
-    expect(m.send('please don\'t kill yourself, call 988'), isTrue);
+    expect(await m.send('this is fucking great, holy shit'), isTrue);
+    expect(await m.send('please don\'t kill yourself, call 988'), isTrue);
     await heard(s, 'this is fucking great, holy shit');
     await heard(o, 'this is fucking great, holy shit');
 
     // Refused on Maya's own device, whatever way it is written.
     for (final bad in ['n1gg3r', 'you dirty k i k e', 'k\u200bi\u200bk\u200be', 'n.i.g.g.e.r', 'gas the jews!', 'kys!', '||kys||', 'i will kill you', 'imma kill u', 'hitler did nothing wrong']) {
-      expect(m.send(bad), isFalse, reason: '"$bad" sent');
+      expect(await m.send(bad), isFalse, reason: '"$bad" sent');
     }
 
     // Her changed app sends them anyway: every other device hides them, and shows the owner what was blocked.
@@ -47,9 +48,9 @@ void main() {
       maya.forge(m, forged(maya, bad));
     }
     // Targeted abuse is held for a moderator.
-    expect(m.send('you are a stupid bitch'), isTrue, reason: 'held, so sent');
+    expect(await m.send('you are a stupid bitch'), isTrue, reason: 'held, so sent');
     expect(m.heldOwn, isNotEmpty, reason: 'her own held message marked held for her');
-    expect(m.send('Maya, after'), isTrue);
+    expect(await m.send('Maya, after'), isTrue);
     await heard(s, 'Maya, after');
     await heard(o, 'Maya, after');
     await grace();
@@ -74,7 +75,7 @@ void main() {
     final troll = await Person.up('ams', 'SiegHeil88');
     await troll.acceptInvite(owner.held(c), by: 'Owner');
     final t = await troll.chat(c);
-    expect(t.send('hello all'), isTrue);
+    expect(await t.send('hello all'), isTrue);
     final hi = await heard(s, 'hello all');
     expect(hi.name, 'Member ${troll.id.substring(0, 4)}');
     expect((await heard(o, 'hello all')).name, isNot(contains('Heil')));
@@ -94,12 +95,12 @@ void main() {
     expect(await maya.circles.setAutomod(maya.held(c), AutomodRules.defaults), isFalse, reason: 'a member may not change it');
     await until(() => m.automod == rules && s.automod == rules, () => 'the rules never reached everyone: ${m.automod} ${s.automod}', within: across);
 
-    expect(m.send('what the fuck'), isFalse, reason: 'swearing blocked here');
-    expect(m.send('you are a stupid bitch'), isTrue);
+    expect(await m.send('what the fuck'), isFalse, reason: 'swearing blocked here');
+    expect(await m.send('you are a stupid bitch'), isTrue);
     await heard(s, 'you are a stupid bitch');
-    expect(m.send('spoilers: he dies'), isTrue, reason: 'held, so sent');
+    expect(await m.send('spoilers: he dies'), isTrue, reason: 'held, so sent');
     maya.forge(m, forged(maya, 'holy shit'));
-    expect(m.send('Maya, after'), isTrue);
+    expect(await m.send('Maya, after'), isTrue);
     await heard(s, 'Maya, after');
     await heard(o, 'Maya, after');
     await grace();

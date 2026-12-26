@@ -70,7 +70,7 @@ abstract final class ChatMapData {
       mine: m.from == me,
       name: m.from == me ? 'You' : (m.name.isEmpty ? Voice.instance.nameOf(m.from) : m.name),
       text: m.text,
-      attachment: m.text.isEmpty ? m.what : '',
+      attachment: m.text.isEmpty ? m.summary : '',
       summarize: m.from == me || !(blocked?.contains(m.from) ?? Buddies.instance.isBlocked(m.from)),
     );
   }

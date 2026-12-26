@@ -120,7 +120,7 @@ void main() {
       }
       for (var i = 0; i < rooms.length; i++) {
         sent[lineOf(i)] = DateTime.now();
-        expect(rooms[i].send(lineOf(i)), isTrue, reason: people[i].relay.code);
+        expect(await rooms[i].send(lineOf(i)), isTrue, reason: people[i].relay.code);
       }
       bool allHeard() => [for (var i = 0; i < rooms.length; i++) sent.keys.every((w) => w == lineOf(i) || heard[i].containsKey(w))].every((b) => b);
       String missing() => [

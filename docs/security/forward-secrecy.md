@@ -445,7 +445,7 @@ after a split key (`_keySettled`) brought only the answerer's own.
 
 Since then every message, edit, deletion, vote and reaction is signed by whoever said it, with their device's net key
 (`NetSigner`), and the signature (`sl`: their 33-byte key, then the 64-byte signature, in base64) goes with it and is
-kept with it (lib/voice/space_seals.dart). The SDK signs the same packets in another form
+kept with it (native/core/src/spaces/seals.rs). The SDK signs the same packets in another form
 under `sg` (sdk, PROTOCOL.md); its `sg` is passed over here, and a deletion goes with that signature as well as its
 seal, since the SDK's chat takes what was written with it away for nothing less. What is signed starts with words naming it and its version, then the
 space's chat room (`VoiceChannel.chatRoom`, the same under every key), then who:
@@ -458,7 +458,7 @@ space's chat room (`VoiceChannel.chatRoom`, the same under every key), then who:
 | A vote (`vote`) | The poll's id, the time, the answers chosen |
 | A reaction (`react`) | The message's id, the emoji, on or off, the time |
 
-Strings go as two bytes of length and their UTF-8, times as eight bytes. `test/space_seals_vectors.json` pins every
+Strings go as two bytes of length and their UTF-8, times as eight bytes. `native/core/vectors/space_seals_vectors.json` pins every
 layout. An edited message carries the hash of the words its own signature covers (`sh`) and the edit's signature
 (`se`), so a device can hand it on as it now reads.
 
@@ -493,7 +493,7 @@ signs it again.
   their writer. A deletion from a build before has no signature: it is kept by whoever took it, so that the message
   isn't taken again, but not handed on. A signed one reaches a device that was away only from a device that took it
   signed, and only where the answer names it: a member who leaves one out can't be caught at it. The SDK doesn't speak
-  in a circle's spaces yet; when it does, the vectors are what it signs by. Tests: `test/voice/space_seals_test.dart`,
+  in a circle's spaces yet; when it does, the vectors are what it signs by. Tests: `native/core/src/spaces/seals.rs`,
   `test/voice/hangout_test.dart` ("signed history"), `test/circles/circle_keys_test.dart` ("what was said under an older key"),
   `test/live/circles_messages_live_test.dart`.
 

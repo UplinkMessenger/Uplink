@@ -15,6 +15,7 @@ import 'package:ghost_messaging/ui/calls/voice.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 
 import '../support/list_harness.dart';
+import '../support/space_store.dart';
 
 /// Voice messages from a computer (GMFB-32, from the Uplink gap review: "voice messages from the desktop"): the
 /// computer's own recorder asked through lib/desktop/desk_voice.dart, for a text (the carrier's limit) or a file (a
@@ -246,7 +247,7 @@ void main() {
     });
   });
 
-  test('a voice message to a space goes as its file marked a voice message, and comes back one', () {
+  test('a voice message to a space goes as its file marked a voice message, and comes back one', () async {
     final file = SpaceFile(
       id: NetCrypto.hex(NetCrypto.randomBytes(16)),
       name: 'voice-1763850000000.m4a',
@@ -260,15 +261,13 @@ void main() {
       at: 0,
     );
     final sent = HangoutMessage(id: 'v1', from: 'mac', name: 'Me', text: '', at: 1763850000000, files: [file], voice: true);
-    final wire = sent.toJson();
-    expect(wire['vo'], 1);
-    final heard = HangoutMessage.fromJson(Map<String, dynamic>.from(wire), 'mac')!;
+    final heard = (await messageOf(sent.toStored(), 'mac'))!;
     expect(heard.voice, isTrue);
     expect(heard.files.single.name, 'voice-1763850000000.m4a');
     expect(heard.files.single.size, 30000);
     // A file with words beside it, or two files, is not a voice message.
-    final two = HangoutMessage(id: 'v2', from: 'mac', name: 'Me', text: '', at: 1, files: [file, file], voice: true).toJson();
-    expect(HangoutMessage.fromJson(Map<String, dynamic>.from(two), 'mac')!.voice, isFalse);
+    final two = HangoutMessage(id: 'v2', from: 'mac', name: 'Me', text: '', at: 1, files: [file, file], voice: true);
+    expect((await messageOf(two.toStored(), 'mac'))!.voice, isFalse);
   });
 
   group('the recorder\'s row', () {

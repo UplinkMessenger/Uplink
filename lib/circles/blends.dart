@@ -214,22 +214,6 @@ class CircleBlends {
   /// The ids that may moderate a circle: its owner and the admins the owner granted.
   static List<String> _modsOf(CircleManifest m) => [if (m.ownerId.isNotEmpty) m.ownerId, ...m.admins];
 
-  /// Whether [by] may moderate [target] in the blend [space] (delete what they wrote, mute them, put them out of the
-  /// call): the host circle's owner and admins anyone; a guest circle's owner and admins their own circle's people, by
-  /// the circle [tag] they speak from. Nobody but themselves the host circle's owner.
-  bool mayModerate(VoiceChannel space, String by, String target, BlendTag? tag) {
-    if (!space.blend || by.isEmpty) return false;
-    final members = membersOf(space.seed);
-    if (members.isEmpty) return false;
-    bool isIn(List<String> ids, String id) => ids.contains(id) || ids.contains(_c.sameAs(id));
-    final owner = hostOwnerOf(space.seed);
-    if (owner.isNotEmpty && isIn([NetCrypto.idOf(NetCrypto.unhex(owner))], target) && !isIn([target], by)) return false;
-    if (isIn(members.first.mods, by)) return true;
-    if (tag == null || tag.id == blendHostId) return false;
-    final circle = members.where((m) => m.id == tag.id).firstOrNull;
-    return circle != null && isIn(circle.mods, by);
-  }
-
   // --- changing a blend ---------------------------------------------------------------------------------------------
 
   /// Makes [seed], a space of [c], a blend: its first key, said in its room. Whoever may manage [c]'s spaces.
@@ -424,7 +408,7 @@ class CircleBlends {
     final s = _c.signer;
     if (room != null && s != null) {
       final said = await _signedWords(guest.manifest, s, 'bye', seed, g.id, {'bye': 1, 'at': DateTime.now().millisecondsSinceEpoch});
-      room.sayPlain({'t': 'blend-bye', 'i': g.id, 'b': _sealFor(g.secret, seed, 'bye', said)}, keep: true);
+      room.signal({'t': 'blend-bye', 'i': g.id, 'b': _sealFor(g.secret, seed, 'bye', said)}, keep: true);
     }
     final ok = await _c.removeSpace(guest, seed);
     if (ok && hostOf(seed) == null && guestsOf(seed).isEmpty) _forget(seed);
@@ -464,7 +448,7 @@ class CircleBlends {
       case 'blend?':
         // Said again by a host device, to the one asking: it is signed, so whoever says it changes nothing.
         final r = _rosters[seed];
-        if (r != null && hostOf(seed) != null) room.sayPlain({'t': 'blend', 'to': from, 'r': r.toJson()});
+        if (r != null && hostOf(seed) != null) room.signal({'t': 'blend', 'to': from, 'r': r.toJson()});
       case 'blend-hi' || 'blend-bye':
         // A guest circle that came in, or changed, or went: its place in the host's record.
         if (m case {'i': final String id, 'b': final String sealed} when hostOf(seed) != null) {
@@ -536,7 +520,7 @@ class CircleBlends {
     final now = DateTime.now().millisecondsSinceEpoch;
     if (now - (_asked[seed] ?? 0) < _askEvery.inMilliseconds) return;
     _asked[seed] = now;
-    room.sayPlain({'t': 'blend?'});
+    room.signal({'t': 'blend?'});
   }
 
   // --- keeping everything in step -----------------------------------------------------------------------------------
@@ -591,7 +575,7 @@ class CircleBlends {
     _hold(r);
     _said['r:${s.seed}'] = mark;
     _keep();
-    room.sayPlain({'t': 'blend', 'r': r.toJson()}, keep: true);
+    room.signal({'t': 'blend', 'r': r.toJson()}, keep: true);
     _c._tell();
   }
 
@@ -607,7 +591,7 @@ class CircleBlends {
     final words = await _hiWords(c, s.seed, g, signer, body);
     _said['h:${s.seed}:${c.seed}'] = mark;
     _keep();
-    room.sayPlain(words, keep: true);
+    room.signal(words, keep: true);
   }
 
   Future<Map<String, Object?>> _hiWords(Circle c, String seed, BlendGuest g, NetSigner signer, Map<String, Object?> body) async {
@@ -631,13 +615,10 @@ class CircleBlends {
     return BlendRoster.make(seed: seed, host: h, hostTag: BlendTag(id: blendHostId, name: c.name, hue: c.hue), hostMods: _modsOf(c.manifest), signerId: signer.id, publicKey: signer.publicKey, sign: signer.sign, version: c.manifest.version);
   }
 
-  /// [room], a blend's chat, wired to what this does: its words, its key, its tag and its moderators.
+  /// [room], a blend's chat, wired to what this does: its words and its key.
   void wire(HangoutRoom room) {
     room.onBlend = (from, m) => heard(room, from, m);
     room.onBlendKeyMissing = () => askFor(room);
-    room.blendTag = () => tagFor(room.channel);
-    room.mayModerate = (by, target, tag) => mayModerate(room.channel, by, target, tag);
-    room.blendOut = () => outOf(room.channel.seed);
   }
 
   /// The room [room] opened (or came back): what this device has to say there is said.

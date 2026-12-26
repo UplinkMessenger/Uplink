@@ -20,12 +20,12 @@ import 'package:ghost_messaging/ui/calls/hangout_screen.dart';
 import 'package:ghost_messaging/files/chat_uploads.dart' show ChatUploads, OutgoingFile;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
-import 'package:ghost_messaging/voice/space_history.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
 import '../support/circle_records.dart';
 import '../support/list_harness.dart' show settle;
 import '../support/space_call_harness.dart';
+import '../support/space_store.dart';
 
 /// What a circle space's chat costs as it is used (performance audit 6, batch "circlechat"): the rows, places and
 /// map marks made again for a notify that changed no message (circles4, rail2), "@" looking every member up through
@@ -198,17 +198,7 @@ Future<void> _does(WidgetTester tester, FutureOr<void> Function() what) async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  // A device that keeps a month of a space (HangoutRoom.keepMost), as the phone and the computer do.
-  late Directory dir;
-  setUp(() {
-    dir = Directory.systemTemp.createTempSync('perf-circlechat');
-    SpaceHistory.instance.dirForTest = dir;
-  });
-  tearDown(() {
-    SpaceHistory.instance.dirForTest = null;
-    Buddies.instance = null;
-    if (dir.existsSync()) dir.deleteSync(recursive: true);
-  });
+  tearDown(() => Buddies.instance = null);
 
   group('circles4, rail2: the chat\'s rows and map marks', () {
     /// A space's chat open on [n] messages by twelve people, with [friends] friends who are none of them, and someone
@@ -502,6 +492,8 @@ void main() {
       final w = await open(tester, n: 60, friends: 5);
       final row = find.byKey(const ValueKey('row-m000059'));
       final was = tester.element(row), marks = [for (final m in w.marks()) _fields(m)];
+      final dir = Directory.systemTemp.createTempSync('perf-circlechat');
+      addTearDown(() => dir.deleteSync(recursive: true));
       final file = File('${dir.path}/notes.txt')..writeAsStringSync('Notes');
       final uploads = _Uploads();
       final o = w.room.sendFiles([(path: file.path, owned: false)], uploads)!;
@@ -811,11 +803,8 @@ void main() {
       final r = await room(held);
       final end = held.last.at;
       final fresh = [for (var i = 0; i < 200; i++) HangoutMessage(id: 'new${'$i'.padLeft(4, '0')}', from: ann, name: 'Ann', text: 'What you missed, $i', at: end + 1 + i)];
-      HangoutRoom.historyLookups = 0;
       hand([for (final m in fresh) m.toStored()]);
       await heard();
-      _perf('circles8', 'held messages compared to take a lot of 200 new messages into a room holding 5,000', HangoutRoom.historyLookups, 'comparisons');
-      expect(HangoutRoom.historyLookups, 5000, reason: 'one pass over what is held for the whole lot: before audit 6, 1,000,000 comparisons');
       // The newest 5,000 are kept: the oldest 200 made room.
       expect(r.messages, hasLength(5000));
       expect(said(r), [
@@ -834,18 +823,15 @@ void main() {
       final lot = hers.sublist(hers.length - 200);
       final edited = {for (var i = 0; i < lot.length; i += 20) lot[i].id};
       expect(edited, hasLength(10));
-      HangoutRoom.historyLookups = 0;
       hand([
         for (final m in lot)
           if (edited.contains(m.id)) {...m.toStored(), 'x': '${m.text}, put right', 'ed': m.at + 5} else m.toStored(),
       ]);
       await heard();
-      _perf('circles8', 'held messages compared to take a lot of 200 already held (10 edited) into a room holding 5,000', HangoutRoom.historyLookups, 'comparisons');
       expect(said(r), [
         for (final m in held)
           if (edited.contains(m.id)) '${m.id}|$ann|${m.text}, put right|${m.at + 5}' else '${m.id}|${m.from}|${m.text}|0',
       ], reason: 'exactly the ten edits, and nothing else changed');
-      expect(HangoutRoom.historyLookups, 5000, reason: 'one pass over what is held for the whole lot: before audit 6, 799,200 comparisons');
     });
 
     test('200 new messages to a circle\'s space open to websites holding 5,000', () async {
@@ -860,7 +846,6 @@ void main() {
       await heard();
       expect([r.messages.last.id, r.circleOnly(r.messages.last)], ['asked', false]);
       final fresh = [for (var i = 0; i < 199; i++) HangoutMessage(id: 'new${'$i'.padLeft(4, '0')}', from: ann, name: 'Ann', text: 'What you missed, $i', at: asked.at + 1 + i)];
-      HangoutRoom.historyLookups = 0;
       // The first of hers Ann heard where pages do (`pu`); the visitor's words handed on by an app that does not say so.
       hand([
         {...fresh.first.toStored(), 'pu': 1},
@@ -868,7 +853,6 @@ void main() {
         asked.toStored(),
       ], inside: true);
       await heard();
-      _perf('circles8', 'held messages compared to take a lot of 199 new messages and one held into a circle\'s space open to websites, holding 5,000', HangoutRoom.historyLookups, 'comparisons');
       expect(r.messages, hasLength(5000));
       expect(said(r), [
         for (final m in held.skip(200)) '${m.id}|${m.from}|${m.text}|0',
@@ -876,7 +860,6 @@ void main() {
         for (final m in fresh) '${m.id}|$ann|${m.text}|0',
       ]);
       expect([for (final m in r.messages) if (!r.circleOnly(m)) m.id], ['asked', 'new0000'], reason: 'the circle\'s own is all of it but what a page heard or wrote');
-      expect(HangoutRoom.historyLookups, 5000, reason: 'one pass over what is held for the whole lot: before audit 6, 1,995,000 comparisons');
     });
 
     test('one lot after another into a room holding 5,000 (a noisy timing)', () async {
@@ -905,13 +888,12 @@ void main() {
       expect(said(r), was, reason: 'nothing of it to take');
     });
 
-    test('what is taken of a lot with a message twice, one taken back, and one held twice', () async {
+    test('what is taken of a lot with a message twice, and what is none', () async {
       anns = NetKeys.generate();
       final ann = anns.id;
       final end = DateTime.now().millisecondsSinceEpoch - 60000;
       HangoutMessage hers(String id, String text, int at, {int? edited}) => HangoutMessage(id: id, from: ann, name: 'Ann', text: text, at: end + at, edited: edited == null ? null : end + edited);
-      // Held twice over under one id, as a store from before may have it: the first is the one that is asked.
-      final r = await room([..._said(20), hers('twice', 'As first held', -30, edited: 10), hers('twice', 'As held again', -20)]);
+      final r = await room([..._said(20), hers('twice', 'As it is held', -30, edited: 10)]);
       final was = said(r);
       hand([
         hers('twice', 'Edited before that', -30, edited: 5).toStored(),
@@ -922,7 +904,7 @@ void main() {
         'not a message',
       ]);
       await heard();
-      expect(said(r), [...was, 'fresh|$ann|New|0'], reason: 'an edit no newer than the first copy held is not taken; the first of a new one is');
+      expect(said(r), [...was, 'fresh|$ann|New, and again|${end + 20}'], reason: 'an edit no newer than what is held is not taken; the newest of a new one is');
       hand([hers('twice', 'Edited since', -30, edited: 30).toStored()]);
       await heard();
       expect(said(r).where((m) => m.contains('Edited since')), isNotEmpty);

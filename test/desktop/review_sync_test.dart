@@ -7,6 +7,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/desktop/review_sync.dart';
 import 'package:ghost_messaging/standalone/chats.dart';
 import 'package:ghost_messaging/standalone/standalone.dart';
+import 'package:ghost_messaging/voice/hangout.dart' show HangoutMessage;
+import 'package:uplink_core/uplink_core.dart' show Turns;
+
+import '../support/space_store.dart' show StoredMessage;
 
 import '../support/chat_words.dart';
 
@@ -178,6 +182,23 @@ void main() {
     original['prefs'].remove('hub_room_at|relay|ab');
     original['prefs'].remove('hangout_ab_m');
     expect(jsonDecode(await state.readAsString()), original);
+  });
+
+  test('rooms-only replay forgets the spaces beside the conversations, which stay', () async {
+    const space = 'ab';
+    final before = await opened();
+    await before.chats.textIn('@four', 'hello', 3);
+    final said = HangoutMessage(id: '1', from: 'cc', name: 'Ann', text: 'in the space', at: DateTime.now().millisecondsSinceEpoch);
+    await before.chats.seat.spaces.roomTakeOld(space: space, file: utf8.encode(jsonEncode([said.toStored()])), tail: null, choices: const []);
+    expect(await before.chats.seat.spaces.roomMessages(space, 5), hasLength(1));
+    await before.flushed();
+    await before.chats.close();
+    await review.request(() async => true, roomsOnly: true);
+    await review.prepare(() async => spaces);
+    expect(review.error, isNull);
+    final chats = (await opened()).chats;
+    expect(chats.withAddress('@four')!.last!.body, 'hello');
+    expect(await chats.seat.spaces.roomMessages(space, 5), isEmpty);
   });
 
   test('failure to restart does not reset a later launch', () async {

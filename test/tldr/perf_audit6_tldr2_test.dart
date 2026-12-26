@@ -53,6 +53,7 @@ import '../support/circle_records.dart';
 import '../support/drawn_ink.dart';
 import '../support/list_harness.dart';
 import '../support/spotify_stand_ins.dart' show FakeHub, FakeRoute;
+import '../support/space_store.dart';
 
 /// The sixth performance audit, batch "tldr2": TL;DR's own widgets. What they are made from is worked out once for each
 /// thing that changes it (tldr21, tldr23); they are drawn again for what they show and not for whatever else is told
@@ -713,7 +714,7 @@ void main() {
         ..keepMessages(room.chatRoom, [
           for (var i = 0; i < 6; i++)
             HangoutMessage(id: 'file$i', from: 'jo', name: 'Jo', text: 'Map $i', at: began.add(Duration(seconds: 10 + i * 20)).millisecondsSinceEpoch, files: [
-              SpaceFile(id: 'id$i', name: 'roof$i.pdf', size: 123, mime: 'application/pdf', sha: '', key: Uint8List(32), prefix: Uint8List(8), by: 'jo', byName: 'Jo', at: 0),
+              SpaceFile(id: '$i' * 32, name: 'roof$i.pdf', size: 123, mime: 'application/pdf', sha: '', key: Uint8List(32), prefix: Uint8List(8), by: 'jo', byName: 'Jo', at: 0),
             ]),
         ]);
       Voice.instance.putHangout(HangoutRoom(channel: room, route: FakeRoute(FakeHub(), 'me'), name: 'Me', store: store));
@@ -741,6 +742,7 @@ void main() {
 
     Future<_Reads> rewind(WidgetTester t) async {
       recorded();
+      await t.pump();
       await open(t, '[["callRewind",0,0,12,5]]');
       await filmShown(t, _key('callRewind-mark-0'));
       expect(find.text(' 1 / 2'), findsOneWidget);

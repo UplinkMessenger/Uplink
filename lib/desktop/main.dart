@@ -24,6 +24,7 @@ import '../account/account.dart';
 import '../api/methods.dart' show startAgentsGateway;
 import '../app_lock/app_lock.dart';
 import '../app/app_seen.dart';
+import '../app_core.dart';
 import '../app_state.dart';
 import '../kit/settings_css.dart';
 import '../appearance/looks.dart';
@@ -101,7 +102,6 @@ import 'review_sync.dart';
 import 'ui/link_offer.dart';
 import '../l10n/words.dart';
 import '../net/tunnel/tunnel.dart' show Tunnel, TunnelHttpOverrides;
-import '../voice/space_history.dart';
 import '../ui/motion/motion.dart' show ThemeWash;
 
 /// How long a window's size stands still before the theme is worked out for it. Null in a test that sizes a window
@@ -189,7 +189,7 @@ Future<void> _startDesktop({
     _isolatedKeptBase = null;
   }
   if (PlatformInfo.isMacOS) {
-    MacQuit([TdJson.shutdown, SpaceHistory.instance.putAway, store.flushPrefs]).attach();
+    MacQuit([TdJson.shutdown, store.flushPrefs]).attach();
   }
   // Closed to every other account on the computer before anything is written in it (DeskStore.closeFolder).
   await store.closeFolder();
@@ -268,9 +268,7 @@ Future<void> _startDesktop({
   // made small for it. Read only now that what answers the screens is chosen (Sms.calls, above): read before, as 0.10.0
   // did, the choices came from nowhere and every launch started with none, a computer of its own back at the welcome.
   final state = AppState();
-  // Where each space's messages are kept, found before any space is read (lib/voice/space_history.dart); then what is
-  // there is read ahead of the relay, aside, and nothing waits for it.
-  final loaded = await Future.wait<Object?>([accentsReady, state.load(), SpaceHistory.instance.ready().then((_) => unawaited(AppHangoutStore.readAhead()))]);
+  final loaded = await Future.wait<Object?>([accentsReady, state.load()]);
   // The language chosen, loaded before the first page is drawn (lib/l10n/words.dart, GMFB-32).
   final lock = AppLock.start(state, folder: store.dir, keychain: store.keychain);
   // Asked for beside the language, and waited for below, where what went wrong with it is said.
@@ -800,7 +798,7 @@ class _DesktopAppState extends State<DesktopApp> {
     final recover = Circles.instance.all.isEmpty && !Circles.instance.loadingList && widget.state.choice('acct_taken', '').isEmpty;
     Future<void> restart({bool roomsOnly = false}) async {
       try {
-        await SpaceHistory.instance.flush();
+        await AppCore.of(widget.state).keepOldSpaces(after: Duration.zero);
         await review.request(Sms.instance.restartApp, roomsOnly: roomsOnly);
       } catch (_) {
         if (context.mounted) toast(context, 'Could not restart Review. Try again.');

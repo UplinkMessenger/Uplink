@@ -47,15 +47,9 @@ void main() {
       final text = [for (var i = 0; i < 60; i++) '@ab'].join(' ');
       final many = [for (var i = 0; i < 60; i++) Mention(i * 4, 3, _maya)];
       expect(Mention.checked(many, text), hasLength(Mention.most));
-      expect(Mention.listFromJson([for (final m in many) m.toJson()], text), hasLength(Mention.most));
     });
 
-    test('from the wire: three things each, and anything else passed over', () {
-      const text = 'yo @Maya';
-      expect(Mention.listFromJson([[3, 5, _maya]], text), const [Mention(3, 5, _maya)]);
-      expect(Mention.listFromJson([[3, 5, _maya], 'x', [1], [3.5, 5, _maya], [3, '5', _maya], [3, 5, 7], null], text), const [Mention(3, 5, _maya)]);
-      expect(Mention.listFromJson('nope', text), isEmpty);
-      expect(Mention.listFromJson(null, text), isEmpty);
+    test('on the wire it is three things', () {
       expect(const Mention(3, 5, _maya).toJson(), [3, 5, _maya]);
     });
 

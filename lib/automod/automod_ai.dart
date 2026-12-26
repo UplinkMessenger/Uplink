@@ -11,7 +11,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:ghost_relay/automod/automod.dart';
+import 'package:ghost_relay/automod/automod.dart' show AutomodAi;
+import 'package:uplink_core/uplink_core.dart' show Verdict;
 
 import '../ai/qwen.dart';
 import '../ai/local_ai.dart';
@@ -58,8 +59,8 @@ const automodAiQuestion =
     'Answer with one word, FINE, BREAKS or UNSURE, then a dash and one short sentence saying why.';
 
 /// The words the model is given: what the filter found, then the message.
-String automodAiPrompt(String text, AutomodVerdict v) {
-  final found = {for (final r in v.reasons) automodCategoryWords[r.category] ?? r.category}.join(', ');
+String automodAiPrompt(String text, Verdict v) {
+  final found = {for (final r in v.reasons) automodCategoryWords[r.kind.name.toLowerCase()] ?? r.kind.name}.join(', ');
   return 'The filter flagged it for: $found.\nMessage:\n$text';
 }
 
@@ -79,7 +80,7 @@ abstract class AutomodReviewer {
   String get label;
 
   /// What the model makes of [text], held as [v]; null where it couldn't answer.
-  Future<AutomodAiReview?> review(String text, AutomodVerdict v);
+  Future<AutomodAiReview?> review(String text, Verdict v);
 }
 
 /// The app's own model, where this device has it downloaded (Settings › AI).
@@ -88,7 +89,7 @@ class AppleReviewer implements AutomodReviewer {
   @override
   String get label => 'Apple Intelligence';
   @override
-  Future<AutomodAiReview?> review(String text, AutomodVerdict v) async => automodAiRead(
+  Future<AutomodAiReview?> review(String text, Verdict v) async => automodAiRead(
       await LocalAi.instance.review(automodAiQuestion, automodAiPrompt(text, v)));
 }
 
@@ -97,7 +98,7 @@ class QwenReviewer implements AutomodReviewer {
   @override
   String get label => '${Qwen.instance.active?.label ?? 'Qwen'} on this device';
   @override
-  Future<AutomodAiReview?> review(String text, AutomodVerdict v) async => automodAiRead(await Qwen.instance.answer(automodAiQuestion, automodAiPrompt(text, v)));
+  Future<AutomodAiReview?> review(String text, Verdict v) async => automodAiRead(await Qwen.instance.answer(automodAiQuestion, automodAiPrompt(text, v)));
 }
 
 /// A server on this computer that speaks OpenAI's chat completions: `http://127.0.0.1:11434/v1` for Ollama,
@@ -134,7 +135,7 @@ class LocalServerReviewer implements AutomodReviewer {
   String get label => '$model at ${base.host}:${base.port}';
 
   @override
-  Future<AutomodAiReview?> review(String text, AutomodVerdict v) async {
+  Future<AutomodAiReview?> review(String text, Verdict v) async {
     if (_closed || !local(base)) return null;
     try {
       final req = await _http().postUrl(base.replace(path: '${base.path.replaceAll(RegExp(r'/+$'), '')}/chat/completions')).timeout(const Duration(seconds: 5));

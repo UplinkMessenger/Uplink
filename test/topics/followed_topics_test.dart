@@ -34,6 +34,7 @@ import 'package:ghost_messaging/voice/voice.dart' show VoiceChannel;
 import '../support/drawn_ink.dart';
 import '../support/list_harness.dart';
 import '../support/open_space_fakes.dart' show FakeHub, FakeRoute;
+import '../support/space_store.dart';
 
 const _name = 'Friday’s show';
 const _before = 'East gate at 7 PM';
@@ -515,7 +516,8 @@ void main() {
     );
     final room = HangoutRoom(
       channel: channel, route: FakeRoute(FakeHub(), 'this-device'), store: MemoryHangoutStore(), name: 'You',
-    )..messages = [message];
+    );
+    await room.says(message);
     Voice.instance
       ..own = [channel]
       ..putHangout(room);
@@ -524,14 +526,14 @@ void main() {
         ..own = previous
         ..clearHangouts();
     });
-    final source = TopicSource.inSpace(channel, message)!;
+    final source = TopicSource.inSpace(channel, room.messages.single)!;
     expect(await topics.attach(_name, source.ref), isTrue);
     await openList(tester);
     await press(tester, find.text('Open original'));
     final original = tester.widget<HangoutScreen>(find.byType(HangoutScreen));
     expect(original.channel.room, channel.room);
     expect(original.showMessage, message.id);
-    expect(room.messages, [message]);
+    expect(room.messages.single.id, message.id);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(seconds: 4));
   });

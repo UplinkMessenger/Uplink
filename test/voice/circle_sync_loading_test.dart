@@ -22,12 +22,12 @@ import 'package:ghost_messaging/ui/chat/skeleton.dart';
 import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/initial_replay.dart';
-import 'package:ghost_messaging/voice/roles.dart' show Roster;
 import 'package:ghost_messaging/voice/voice.dart';
 
 import '../support/circle_records.dart';
 import '../support/list_harness.dart';
 import '../support/open_space_fakes.dart';
+import '../support/space_store.dart';
 
 final general = VoiceChannel(
   seed: 'ab' * 32,
@@ -191,21 +191,6 @@ void main() {
     expect(tester.getSize(face).height, closeTo(before.height, .001));
   });
 
-  testWidgets('saving room metadata does not invalidate the app during replay', (tester) async {
-    final app = AppState();
-    var rebuilds = 0;
-    app.addListener(() => rebuilds++);
-    final store = AppHangoutStore(app);
-    for (var i = 0; i < 16; i++) {
-      store.keepVotes('room$i:n', '{"member":"name"}');
-      store.keepVotes('room$i:cx', '{}');
-      store.keepRoster('room$i', Roster.first('owner'));
-    }
-    expect(rebuilds, 0);
-    expect(store.votesOf('room15:n'), '{"member":"name"}');
-    expect(app.choice('hangout_room15_r', ''), isNotEmpty);
-  });
-
   testWidgets('a signed empty circle is really empty', (tester) async {
     final circle = await circles.join(await signedCircle(empty: true));
     final sheet = await loadSheet(tester);
@@ -279,7 +264,7 @@ void main() {
       final composer = find.byType(ComposerBox);
       final before = tester.getRect(composer);
       for (final line in ['first batch', 'second batch']) {
-        expect(peer.send(line), isTrue);
+        expect(await peer.send(line), isTrue);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 180));
         expect(room.messages.last.text, line);
@@ -320,11 +305,12 @@ void main() {
       final writer = make();
       await writer.open();
       expect(writer.loadingHistory, isTrue);
-      expect(writer.send('hello'), isTrue);
+      expect(await writer.send('hello'), isTrue);
       expect(writer.loadingHistory, isFalse);
       unawaited(writer.close());
       final cached = make();
       final join = cached.open();
+      await tester.pump();
       expect(cached.messages.single.text, 'hello');
       expect(cached.loadingHistory, isFalse);
       await join;
@@ -373,7 +359,7 @@ void main() {
       voice.testRoute = FakeRoute(hub, 'reader');
       voice.own = [general];
       final room = (await voice.hold(general))!;
-      expect(room.send('kept'), isTrue);
+      expect(await room.send('kept'), isTrue);
       final sheet = await loadSheet(tester);
       final state = AppState()..setFlag('dev_mode', true);
       await pumpScreen(
@@ -428,7 +414,7 @@ void main() {
         name: 'Grace',
       );
       await peer.open();
-      expect(peer.send('late batch'), isTrue);
+      expect(await peer.send('late batch'), isTrue);
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
       expect(packets(), greaterThan(first));

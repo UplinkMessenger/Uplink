@@ -72,16 +72,6 @@ class Mention {
     return kept;
   }
 
-  /// From a message's `mn`, checked against its words ([checked]); what can't be read is passed over.
-  static List<Mention> listFromJson(Object? j, String text) {
-    if (j is! List) return const [];
-    return checked([
-      // No more looked at than could ever be kept, however long a list is sent.
-      for (final e in j.take(most * 4))
-        if (e is List && e.length == 3 && e[0] is int && e[1] is int && e[2] is String) Mention(e[0] as int, e[1] as int, e[2] as String),
-    ], text);
-  }
-
   /// [mentions], written against [text] as the composer holds it, against its words as they are sent: without the
   /// space at either end ([String.trim], which the sending does too).
   static List<Mention> trimmed(Iterable<Mention> mentions, String text) {

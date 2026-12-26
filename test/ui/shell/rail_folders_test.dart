@@ -28,6 +28,7 @@ import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
+import '../../support/space_store.dart';
 
 /// The rail in the person's own order, with folders.
 Circle _circle(String n, String name, String hue) => Circle(

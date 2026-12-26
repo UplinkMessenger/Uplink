@@ -38,6 +38,7 @@ import 'package:uplink_notes/uplink_notes.dart' show MarkdownView;
 
 import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
+import '../../support/space_store.dart';
 
 /// The sixth performance audit, batch "cards": an agent's poll of every space it may read (cards1: lib/agents,
 /// lib/api/methods.dart), the first frame of a text file's and a GitHub link's card when its row comes back (cards2:
@@ -140,14 +141,14 @@ class _Member {
   }
 
   /// [texts] said in [space], a second apart.
-  void say(Circle circle, CircleSpace space, int count, {int from = _t0, String by = 'maya'}) {
+  Future<void> say(Circle circle, CircleSpace space, int count, {int from = _t0, String by = 'maya'}) async {
     final channel = circle.channelOf(space);
     final room = rooms[space.seed] ??= HangoutRoom(channel: channel, route: _NoRoute(keys.id), name: 'Sara', signer: KeysSigner(keys), store: MemoryHangoutStore());
-    room.messages = [
-      ...room.messages,
-      for (var i = 0; i < count; i++)
+    for (var i = 0; i < count; i++) {
+      await room.says(
         HangoutMessage(id: '${space.name}-${by == 'maya' ? '' : 'own-'}${from + i * 1000}'.replaceAll(' ', ''), from: by, name: 'Maya', text: 'Message $i in ${space.name}', at: from + i * 1000),
-    ];
+      );
+    }
   }
 
   /// Asked as the gateway asks once it knows the agent by its token (lib/api/server.dart).
@@ -189,7 +190,7 @@ Future<(_Member, List<(Circle, CircleSpace)>)> _member({int circles = 10, int sp
     final circle = await m.circle('Circle $c', list);
     for (final space in list) {
       // Some at the very same moment in several spaces, so that the page falls back on the ids.
-      m.say(circle, space, 3, from: _t0 + (c % 3) * 1000);
+      await m.say(circle, space, 3, from: _t0 + (c % 3) * 1000);
       open.add((circle, space));
     }
   }
@@ -474,7 +475,7 @@ void main() {
       final dear = _text('Paid', 0), paid = await m.circle('Paid', [dear], extra: {'pay': {'cents': 500}});
       final gone = _text('Gone', 0), out = await m.circle('Out', [gone], owner: other, extra: {'rm': [m.keys.id]});
       for (final (circle, space) in [(home, mixed), (home, agents), (home, human), (home, news), (home, docs), (theirs, guest), (noAgents, shy), (paid, dear), (out, gone)]) {
-        m.say(circle, space, 2);
+        await m.say(circle, space, 2);
       }
       await m.begin(ttl: const Duration(hours: 1));
       Future<void> gives(List<(Circle, CircleSpace)> open) async {
@@ -492,8 +493,8 @@ void main() {
       await gives([(home, mixed), (home, agents), (theirs, guest)]);
 
       // Each change is there at the next question: a message, a space made for people alone, a circle left, one joined.
-      m.say(home, mixed, 1, from: _t0 + 9000);
-      m.say(home, mixed, 1, from: _t0 + 9500, by: m.agent.id);
+      await m.say(home, mixed, 1, from: _t0 + 9000);
+      await m.say(home, mixed, 1, from: _t0 + 9500, by: m.agent.id);
       await gives([(home, mixed), (home, agents), (theirs, guest)]);
       expect(jsonEncode(await m.ask('agent.spaces.poll', {'excludeSelf': false})), jsonEncode(m.polled([(home, mixed), (home, agents), (theirs, guest)], excludeSelf: false)));
       final closed = home.copyWith(
@@ -502,7 +503,7 @@ void main() {
       await gives([(closed, mixed)]);
       final late = _text('Late', 0);
       final joined = await m.circle('Joined', [late], owner: other);
-      m.say(joined, late, 2, from: _t0 + 500);
+      await m.say(joined, late, 2, from: _t0 + 500);
       await gives([(closed, mixed), (joined, late)]);
 
       // And the agent's own standing: past its time, then in time again, then revoked while its call was under way.

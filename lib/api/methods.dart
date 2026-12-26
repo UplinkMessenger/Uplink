@@ -22,7 +22,6 @@ import '../app_version.dart' show appVersion;
 import '../ui/shell/shell.dart';
 import '../voice/channels.dart' show Voice;
 import '../voice/hangout.dart' show HangoutMessage;
-import '../voice/message_card.dart';
 import 'api.dart';
 import 'server.dart' show ApiServer;
 
@@ -789,7 +788,7 @@ List<ApiMethod> agentApiMethods({AgentsManager? manager}) {
         final rec = _resolveAgent(p, mgr());
         final spaceId = _str(p, 'spaceId');
         final circleId = p['circleId'] as String?;
-        final cards = p['cards'] is List ? MessageCard.listFromJson(p['cards']) : const <MessageCard>[];
+        final cards = p['cards'] is List ? p['cards'] as List<Object?> : const <Object?>[];
         final outcome = await mgr().sendAsAgent(
           rec,
           spaceId: spaceId,

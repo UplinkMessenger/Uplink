@@ -29,6 +29,7 @@ import '../support/chat_words.dart';
 import '../support/fake_friends.dart';
 import '../support/list_harness.dart';
 import '../support/version_before.dart';
+import '../support/space_store.dart';
 
 /// The frontend performance audit's Store batch: what a small note costs a computer to keep, counted.
 ///
@@ -208,7 +209,7 @@ void main() {
         ..testApp = null);
       StandaloneFiles.written.clear();
       for (var i = 0; i < 10; i++) {
-        room.messages = [...room.messages, HangoutMessage(id: 'new-$i', from: 'a', name: 'Maya', text: 'Line $i', at: 1797451200000 + i * 1000)];
+        await room.says(HangoutMessage(id: 'new-$i', from: 'a', name: 'Maya', text: 'Line $i', at: 1797451200000 + i * 1000));
         voice.markRead(room.channel);
         await calls.flushed();
         // Told to the account's other device, which says it has it (Friends.readSettle).

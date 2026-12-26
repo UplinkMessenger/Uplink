@@ -13,6 +13,7 @@ import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
 import '../support/space_call_harness.dart';
+import '../support/space_store.dart';
 
 /// Editing a message in a space or a circle: its writer's, from any of their devices, and
 /// nobody else's; told to everyone in the room and kept for whoever is away.
@@ -70,7 +71,7 @@ Future<void> _settle() => Future<void>.delayed(const Duration(milliseconds: 20))
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (_) async => null));
-  tearDown(() => HangoutRoom.sameAs = (id) => id);
+  tearDown(() => HangoutRoom.moved = () => const {});
 
   test('its writer edits it; the edit is said, kept for the away, and the message marked edited', () async {
     final (:room, :route) = _room();
@@ -79,14 +80,15 @@ void main() {
     final hers = room.messages.firstWhere((m) => m.id == 'm2');
     expect(room.canEdit(mine), isTrue);
     expect(room.canEdit(hers), isFalse, reason: 'nobody else\'s, whatever their role');
-    expect(room.edit(mine, 'See you at 7'), isTrue);
+    expect(await room.edit(mine, 'See you at 7'), isTrue);
+    await _settle();
     final now = room.messages.firstWhere((m) => m.id == 'm1');
     expect((now.text, now.edited != null), ('See you at 7', true));
     final said = route.said.lastWhere((m) => m['t'] == 'edit');
     expect((said['id'], said['x']), ('m1', 'See you at 7'));
-    expect(room.edit(now, 'See you at 7'), isFalse, reason: 'nothing changed');
-    // Kept: its edited words and when, as the history hands them to whoever comes later.
-    final back = HangoutMessage.fromJson(jsonDecode(jsonEncode(now.toJson())) as Map<String, dynamic>, now.from)!;
+    expect(await room.edit(now, 'See you at 7'), isFalse, reason: 'nothing changed');
+    // Kept: its edited words and when.
+    final back = (await room.store.last(room.channel.chatRoom)).firstWhere((m) => m.id == 'm1');
     expect((back.text, back.edited), ('See you at 7', now.edited));
   });
 
@@ -106,7 +108,7 @@ void main() {
   });
 
   test('an id carried over to the writer\'s identity edits as them; an edit before its message waits for it', () async {
-    HangoutRoom.sameAs = (id) => id == 'c' * 32 ? _maya : id;
+    HangoutRoom.moved = () => {'c' * 32: _maya};
     final (:room, :route) = _room();
     await room.open();
     final at = DateTime(2026, 11, 20, 10).millisecondsSinceEpoch;

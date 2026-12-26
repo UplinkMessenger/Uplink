@@ -12,6 +12,7 @@ import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/ui/people/profile_card.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
+import '../../support/space_store.dart';
 
 /// Profiles: a
 /// picture and a status go to friends with the name and line, a space hears the status and a mark of the picture and
@@ -188,6 +189,7 @@ void main() {
     await mine.close();
     // Another visit, with Beau away: nobody is present, and the username is there.
     final again = HangoutRoom(channel: c, route: _Route(hub, 'me-id'), name: 'Sam', store: store);
+    await pumpEventQueue();
     expect(again.present, isEmpty);
     expect(again.usernames['beau-id'], 'beau_1');
   });
@@ -209,6 +211,7 @@ void main() {
     expect(mine.wornBy('cleo-id').nameplate, 'galaxy');
     await mine.close();
     final again = HangoutRoom(channel: c, route: _Route(hub, 'me-id'), name: 'Sam', store: store);
+    await pumpEventQueue();
     expect(again.present, isEmpty);
     expect(again.wornBy('cleo-id').nameplate, 'galaxy', reason: 'kept for the next visit');
     expect(again.wornBy('nobody'), Cosmetics.none);

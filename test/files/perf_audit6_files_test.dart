@@ -26,7 +26,7 @@ import 'package:ghost_messaging/ui/shell/shell.dart' show AppShell, AppShellStat
 import 'package:ghost_messaging/ui/spaces/space_chat_files.dart' show autoFetchMost;
 import 'package:ghost_messaging/ui/wallet/wallet_home.dart';
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
-import 'package:ghost_messaging/voice/hangout.dart' show HangoutRoom, MemoryHangoutStore;
+import 'package:ghost_messaging/voice/hangout.dart' show HangoutRoom;
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:ghost_messaging/wallet/chains.dart';
 import 'package:ghost_messaging/wallet/rpc.dart';
@@ -38,6 +38,7 @@ import '../support/chunk_seal.dart';
 import '../support/list_harness.dart';
 import '../support/open_space_fakes.dart' show FakeHub, FakeRoute;
 import '../support/wallet_harness.dart';
+import '../support/space_store.dart';
 
 /// What the Files page costs while a file goes up or comes down, and a QR code on a page that is drawn again (the
 /// sixth performance audit, batch "files"). Each number is printed as `PERF|<finding>|<what>|<number>|<unit>`.

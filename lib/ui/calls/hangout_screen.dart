@@ -67,7 +67,7 @@ import '../circles/circle_welcome.dart' show CircleGreetLine, CircleSystemLine, 
 import '../circles/new_circle.dart' show circleNameInk, circlePeople, circleMemberActions;
 import '../circles/access_commands.dart';
 import '../circles/members_drawer.dart' show CircleMemberFace, showMembersDrawer;
-import '../circles/circle_paid.dart' show CircleChatAccess, payChanges;
+import '../circles/circle_paid.dart' show CircleChatAccess;
 import '../shell/drawer_head.dart';
 import '../chat/composer_box.dart';
 import '../dialup/bevel.dart';
@@ -1062,12 +1062,8 @@ class _HangoutChatState extends State<HangoutChat> {
     _roomChanged(first: true);
     Snoozed.instance.showRequests.addListener(_revealRequested);
     HangoutChat.threadAsked.addListener(_threadAsked);
-    _paidFor = Look(payChanges, () => [widget.room, widget.room.mayPay?.call()], () => setState(() {}));
     _openRequested();
   }
-
-  /// Whether a post here can be paid for, where it costs: a message offers Reply, Edit and its poll only while it can.
-  late final Look _paidFor;
 
   // The pane can switch spaces without being remounted. Resolve incoming
   // search, reminder and thread requests against the room they came from.
@@ -1105,7 +1101,6 @@ class _HangoutChatState extends State<HangoutChat> {
     _finishDeletes(widget.room);
     Snoozed.instance.showRequests.removeListener(_revealRequested);
     HangoutChat.threadAsked.removeListener(_threadAsked);
-    _paidFor.dispose();
     AppSeen.front.removeListener(_frontChanged);
     if (MentionAlerts.showing == widget.room.channel.seed) MentionAlerts.showing = null;
     widget.room.removeListener(_roomChanged);
@@ -1128,9 +1123,9 @@ class _HangoutChatState extends State<HangoutChat> {
   final Set<String> _waved = {};
 
   /// Wave beside a newcomer's line in the circle's greeting space: sends them a welcome (circle_welcome.dart).
-  void _wave(CircleSystemNote note) {
+  Future<void> _wave(CircleSystemNote note) async {
     if (spaceSlowLeft(widget.room, circles: widget.circles) > Duration.zero) return;
-    if (widget.room.send(waveWords(note))) setState(() => _waved.add(note.id));
+    if (await widget.room.send(waveWords(note)) && mounted) setState(() => _waved.add(note.id));
   }
 
   /// A mention pressed in a message: who it is, with a way to mention them back and the space's members.
@@ -1170,7 +1165,7 @@ class _HangoutChatState extends State<HangoutChat> {
       [
         ...pinChoice(widget.room, m),
         // Snooze one message (GMFB-36): back pinned at the top of this chat at its time.
-        snoozeMessageChoice(context, chat: _snoozeKey, id: m.id, title: widget.room.channel.name, words: m.text.isEmpty ? m.what : m.text),
+        snoozeMessageChoice(context, chat: _snoozeKey, id: m.id, title: widget.room.channel.name, words: m.text.isEmpty ? m.summary : m.text),
         ?followSpaceChoice(context, widget.room.channel, m),
       ],
       translateChoices(context, spaceFacts(m, mine: m.from == widget.room.me)),
@@ -1612,7 +1607,7 @@ class _HangoutChatState extends State<HangoutChat> {
                                   Unfold(from: Alignment.topCenter, child: thread == null ? null : ThreadLine(
                                     count: thread.count,
                                     who: thread.last.name.isEmpty ? Voice.instance.nameOf(thread.last.from) : thread.last.name,
-                                    words: thread.last.text.isEmpty ? thread.last.what : thread.last.text,
+                                    words: thread.last.text.isEmpty ? thread.last.summary : thread.last.text,
                                     face: (size) => SpaceFace(room: room, id: thread.last.from, name: thread.last.name.isEmpty ? Voice.instance.nameOf(thread.last.from) : thread.last.name, size: size),
                                     at: DateTime.fromMillisecondsSinceEpoch(thread.last.at),
                                     indent: t.lenOf('2rem') + t.space(2) + t.space(3),
@@ -2194,7 +2189,7 @@ class _Message extends StatelessWidget {
           if (_canTip(m)) StardustTipChoice(() => _tip(context, m, name)),
           if (!inThread) ...pinChoice(room, m),
           // Snooze one message (GMFB-36): back pinned at the top of this chat at its time.
-          snoozeMessageChoice(context, chat: Snoozed.space(room.channel.room), id: m.id, title: room.channel.name, words: m.text.isEmpty ? m.what : m.text),
+          snoozeMessageChoice(context, chat: Snoozed.space(room.channel.room), id: m.id, title: room.channel.name, words: m.text.isEmpty ? m.summary : m.text),
           ?followSpaceChoice(context, room.channel, m),
         ],
         translateChoices(context, spaceFacts(m, mine: mine)),
@@ -2310,7 +2305,7 @@ extension on _Message {
       onMenu: menu,
       onPerson: agent != null ? openAgent : (onPerson == null || _assistant ? null : () => onPerson!(m.from)),
       onPersonMenu: agent != null || onPerson == null || _assistant || room.channel.circle == null ? null : () => _personMenu(context),
-      reactions: [for (final r in reacted) (emoji: r.emoji, count: r.count, mine: r.mine)],
+      reactions: [for (final r in reacted) (emoji: r.emoji, count: r.who.length, mine: r.mine)],
       reactionsKey: ValueKey('reactions-${m.id}'),
       reactionWhoOf: _whoReacted,
       onReact: room.mayReact ? react : null,
@@ -2738,7 +2733,7 @@ class _AboutPageState extends State<_AboutPage> {
                   placeholder: 'What this space is for'.t,
                   autoFocus: true,
                   autoCapitalize: TextCapitalization.sentences,
-                  maxLength: SpaceAbout.most,
+                  maxLength: HangoutRoom.aboutMost,
                   size: GlacierFieldSize.md,
                   onSubmitted: (_) => _save(),
                 ),
@@ -2800,7 +2795,7 @@ class RolesScreen extends StatelessWidget {
                     key: const ValueKey('space-automod'),
                     icon: AppIcon(Lucide.shield, size: 18),
                     label: 'Automod',
-                    hint: Text(room.circleAutomod != null ? 'Set for the whole circle in its settings.'.t : automodLevelLabel(room.automod.level)),
+                    hint: Text(room.channel.circle != null ? 'Set for the whole circle in its settings.'.t : automodLevelLabel(room.automod.level)),
                     value: room.mayReview && room.reviewable.isNotEmpty ? Text('{n} held'.tf({'n': '${room.reviewable.length}'})) : null,
                     onPress: () => push<void>(context, (_) => SpaceAutomodScreen(room: room)),
                   ),
@@ -3715,7 +3710,7 @@ class SpaceComposerState extends State<SpaceComposer> {
 
   /// Send: saves the message being edited, else sends the files picked with the words, else the words alone. Nothing
   /// goes while slow mode's wait is still running; the box is cleared only once the room has taken it.
-  void _send() {
+  Future<void> _send() async {
     if (_command) return _pickCommand();
     _shortcodes.finishFaces();
     final escaped = _circleInput && _text.text.startsWith('//');
@@ -3741,7 +3736,8 @@ class SpaceComposerState extends State<SpaceComposer> {
         toast(context, 'Your role here can\'t send files.', tone: GlacierToastTone.danger);
         return;
       }
-      if (_queueMessage(() => room.sendFiles(List.of(_picked), _uploads, text: words, mentions: mentions, reply: _replying, thread: widget.thread) != null, files: _picked.length)) {
+      if (await _queueMessage(() => room.sendFiles(List.of(_picked), _uploads, text: words, mentions: mentions, reply: _replying, thread: widget.thread) != null, files: _picked.length)) {
+        if (!mounted) return;
         setState(() {
           _picked.clear();
           _replying = null;
@@ -3751,14 +3747,23 @@ class SpaceComposerState extends State<SpaceComposer> {
       return;
     }
     if (_text.text.trim().isEmpty) return;
-    if (_queueMessage(() => room.send(words, mentions: mentions, reply: _replying, thread: widget.thread))) {
-      if (room.heldOwn.isNotEmpty && room.messages.isNotEmpty && room.heldOwn.contains(room.messages.last.id)) toast(context, 'Sent, and held for a moderator: others see it once they let it through.'.t);
-      _text.clear();
-      if (_replying != null) setState(() => _replying = null);
+    // The box is ready for the next words at once; these come back to it where the room doesn't take them.
+    final written = _text.text, named = _text.mentions, reply = _replying, thread = widget.thread;
+    final sent = _queueMessage(() => room.send(words, mentions: mentions, reply: reply, thread: thread));
+    _text.clear();
+    if (reply != null) setState(() => _replying = null);
+    final went = await sent;
+    if (!mounted || !identical(room, widget.room) || thread != widget.thread) return;
+    if (!went) {
+      if (_text.text.isNotEmpty) return;
+      _text.load(written, named);
+      setState(() => _replying ??= reply);
+    } else if (room.heldOwn.isNotEmpty && room.messages.isNotEmpty && room.heldOwn.contains(room.messages.last.id)) {
+      toast(context, 'Sent, and held for a moderator: others see it once they let it through.'.t);
     }
   }
 
-  bool _queueMessage(bool Function() send, {int files = 0, String? kind}) {
+  Future<bool> _queueMessage(FutureOr<bool> Function() send, {int files = 0, String? kind}) async {
     final props = {
       'chat': widget.thread != null ? 'space_thread' : 'space', 'reply': _replying != null,
       'files': files, 'kind': ?kind, 'acceptance': 'local_queue',
@@ -3766,7 +3771,7 @@ class SpaceComposerState extends State<SpaceComposer> {
     Analytics.instance.capture(UsageEvent.messageAttempted, props);
     var queued = false;
     try {
-      return queued = send();
+      return queued = await send();
     } finally {
       Analytics.instance.capture(queued ? UsageEvent.messageSent : UsageEvent.messageFailed, props);
     }
@@ -3990,7 +3995,7 @@ class SpaceComposerState extends State<SpaceComposer> {
     final asset = await pickSticker(context, onCreate: _mayAttach && mcpImagesEnabled(context) ? () => _createImage(McpImageKind.sticker) : null);
     if (asset == null || !mounted) return;
     HapticFeedback.lightImpact();
-    if (!_queueMessage(() => widget.room.sendWith(sticker: stickerName(asset), thread: widget.thread), files: 1, kind: 'sticker')) toast(context, 'Couldn\'t send the sticker.', tone: GlacierToastTone.danger);
+    if (!await _queueMessage(() => widget.room.sendWith(sticker: stickerName(asset), thread: widget.thread), files: 1, kind: 'sticker') && mounted) toast(context, 'Couldn\'t send the sticker.', tone: GlacierToastTone.danger);
   }
 
   /// The microphone, on the phone (android/.../Voice.kt, as a Telegram chat records) or a computer's own
@@ -4039,7 +4044,7 @@ class SpaceComposerState extends State<SpaceComposer> {
       if (VoiceChanger.instance.active && mounted) toast(context, 'Changing your voice…');
       final path = temporary = await VoiceChanger.instance.forSending(recording);
       if (!allowed()) return;
-      if (_queueMessage(() => room.sendFiles([(path: path, owned: true)], _uploads, voice: true, shape: shape, thread: thread) != null, files: 1, kind: 'voice')) {
+      if (await _queueMessage(() => room.sendFiles([(path: path, owned: true)], _uploads, voice: true, shape: shape, thread: thread) != null, files: 1, kind: 'voice')) {
         temporary = null; // The upload owns it now.
       } else if (mounted) {
         toast(context, 'Couldn\'t send the voice message.', tone: GlacierToastTone.danger);
@@ -4125,7 +4130,7 @@ class SpaceComposerState extends State<SpaceComposer> {
             if (!mounted || !identical(widget.room, room) || widget.thread != thread ||
                 room.outOfBlend || _slowLeft > Duration.zero ||
                 !spaceMayWrite(room, circles: widget.circles, thread: thread) ||
-                room.automodRefuses(value) != null || !room.send(value, thread: thread)) {
+                room.automodRefuses(value) != null || !await room.send(value, thread: thread)) {
               throw StateError('Cannot send to space');
             }
           },
@@ -4297,7 +4302,7 @@ class _PinnedBar extends StatelessWidget {
   }
 
   Widget _bar(BuildContext context, Tokens t, HangoutMessage m) {
-    final words = m.text.isEmpty ? m.what : m.text.replaceAll('\n', ' ');
+    final words = m.text.isEmpty ? m.summary : m.text.replaceAll('\n', ' ');
     return Padding(
       padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2), t.space(3), 0),
       child: GlacierPressable(

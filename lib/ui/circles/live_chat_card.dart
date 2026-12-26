@@ -453,8 +453,9 @@ class _LiveChatCardState extends State<LiveChatCard> {
           'Send invite'.t,
           chat.waiting
               ? null
-              : () {
-                  final ok = chat.invite(_chosen, preview.text);
+              : () async {
+                  final ok = await chat.invite(_chosen, preview.text);
+                  if (!mounted) return;
                   setState(() {
                     _feedback = ok ? 'Invite posted in #${chat.channel.name}' : 'The room changed. Review your choices again.';
                     _chosen.clear();
@@ -503,8 +504,9 @@ class _LiveChatCardState extends State<LiveChatCard> {
       'Post and count me in'.t,
       chat.waiting
           ? null
-          : () {
-              final ok = chat.start(_needed, _minutes, activity: _activity.text);
+          : () async {
+              final ok = await chat.start(_needed, _minutes, activity: _activity.text);
+              if (!mounted) return;
               if (ok) _activity.clear();
               setState(() {
                 _planning = !ok;

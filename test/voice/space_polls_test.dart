@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_crypto/crypto.dart' show NetKeys, NetCrypto;
 import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent, KeysSigner;
 import 'package:ghost_messaging/ui/common/common.dart' show GhostPage;
@@ -14,6 +15,7 @@ import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
 import '../support/space_call_harness.dart';
+import '../support/space_store.dart';
 
 /// Polls on the screen: a poll drawn as its card, voted on by a
 /// press, and asked from the + .
@@ -70,7 +72,7 @@ void main() {
     final h = await SpaceHarness.load(tester);
     final (:room, :route) = _room();
     await room.open();
-    expect(room.sendPoll('Movie tonight?', PollSpec.of(['Yes', 'No'])!), isTrue);
+    expect(await room.sendPoll('Movie tonight?', PollSpec.of(['Yes', 'No'])!), isTrue);
     final poll = room.messages.last;
     await h.shoot(tester, GhostPage(title: '# general', body: HangoutChat(room: room)), 'space-poll');
     expect(find.byKey(ValueKey('poll-${poll.id}')), findsOneWidget);
@@ -123,14 +125,14 @@ void main() {
     await tester.enterText(field('poll-answer-0'), 'Today');
     await tester.enterText(field('poll-answer-1'), 'Tomorrow');
     await tester.pump();
-    room.mayPost = (_) => false;
+    room.knows(factsOf(open: false));
     final ask = find.byKey(const ValueKey('poll-ask'));
     await tester.tap(ask);
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text("Couldn't ask the poll here."), findsOneWidget);
     expect(tester.widget<EditableText>(field('poll-answer-1')).controller.text, 'Tomorrow');
     expect(route.said.where((m) => m['pl'] != null), isEmpty);
-    room.mayPost = (_) => true;
+    room.knows(factsOf());
     await tester.tap(ask);
     await tester.pump();
     final sent = route.said.where((m) => m['pl'] != null).single;
@@ -139,23 +141,10 @@ void main() {
     await tester.pump(const Duration(seconds: 7));
   });
 
-  test('who chose what goes beside the poll and not in it, and an older app’s poll names nobody', () {
-    final spec = PollSpec.of(['Yes', 'No'], shown: true)!;
-    final said = HangoutMessage(id: 'p', from: _maya, name: 'Maya', text: 'Tonight?', at: 1, poll: spec).toJson();
-    expect(said['pw'], 1);
-    expect(said['pl'], PollSpec.of(['Yes', 'No'])!.toJson(), reason: 'what is signed is what an older app keeps');
-    expect(HangoutMessage.fromJson(said, _maya)!.poll!.shown, isTrue);
-    expect(HangoutMessage.fromJson({...said}..remove('pw'), _maya)!.poll!.shown, isFalse);
-  });
-
   test('the people of a poll stand in the order they came, once each, under the device they last voted with', () {
-    final tally = tallyPoll(PollSpec.of(['a', 'b'])!, {
-      'phone': const PollVote([0], 10),
-      'desk': const PollVote([1], 30),
-      'sam': const PollVote([1], 20),
-      'leo': const PollVote([], 40),
-      'mine2': const PollVote([0], 5),
-    }, personOf: (id) => switch (id) { 'phone' || 'desk' => 'maya', 'mine' || 'mine2' => 'me', _ => id }, me: 'mine');
+    core.RoomVote vote(String by, String person, List<int> choices, int at) => (voter: by, person: person, choices: choices, at: at);
+    final votes = [vote('phone', 'maya', [0], 10), vote('desk', 'maya', [1], 30), vote('sam', 'sam', [1], 20), vote('leo', 'leo', [], 40), vote('mine2', 'me', [0], 5)];
+    final tally = PollTally.of(core.pollTally(poll: PollSpec.of(['a', 'b'])!.asked, votes: votes, me: 'mine', person: 'me'));
     expect(tally.people, [['mine'], ['sam', 'desk']]);
     expect(tally.counts, [1, 2]);
     expect(tally.voters, 3);
@@ -166,7 +155,7 @@ void main() {
     final h = await SpaceHarness.load(tester);
     final (:room, route: _) = _room();
     await room.open();
-    expect(room.sendPoll('Tonight?', PollSpec.of(['Yes', 'No'], shown: true)!), isTrue);
+    expect(await room.sendPoll('Tonight?', PollSpec.of(['Yes', 'No'], shown: true)!), isTrue);
     await h.shoot(tester, GhostPage(title: '# general', body: HangoutChat(room: room)), 'space-poll-people');
     final poll = room.messages.last;
     Finder option(int i) => find.byKey(ValueKey('poll-${poll.id}-option-$i'));

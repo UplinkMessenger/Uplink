@@ -14,6 +14,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 import 'package:uplink_icons/svg_path.dart';
 
 import '../../support/space_call_harness.dart';
+import '../../support/space_store.dart';
 
 /// One badge beside a name, the one its holder chose.
 const _maya = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';

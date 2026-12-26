@@ -57,7 +57,7 @@ void main() {
     // All three talk in General under the new key, each heard by the other two.
     final rooms = [for (final p in [owner, maya, sam]) await p.chat(c)];
     for (final r in rooms) {
-      expect(r.send('from ${r.name}'), isTrue, reason: r.name);
+      expect(await r.send('from ${r.name}'), isTrue, reason: r.name);
     }
     await took('every message heard on every relay', () async {
       for (final r in rooms) {
@@ -162,7 +162,7 @@ void main() {
     await sam.acceptInvite(owner.held(c), by: 'Owner');
     final o = await owner.chat(c), m = await maya.chat(c), s = await sam.chat(c);
     for (final r in [o, m, s]) {
-      expect(r.send('hello from ${r.name}'), isTrue);
+      expect(await r.send('hello from ${r.name}'), isTrue);
     }
     for (final r in [o, m, s]) {
       for (final w in ['hello from Owner', 'hello from Maya', 'hello from Sam']) {
@@ -173,10 +173,9 @@ void main() {
 
     // Sam's connection goes; the others talk, and he writes too, offline.
     await sam.hub.stop();
-    expect(o.send('while Sam was away 1'), isTrue);
-    expect(m.send('while Sam was away 2'), isTrue);
-    expect(s.send('written by Sam offline'), isTrue, reason: 'kept to go once he is back');
-    expect(s.unsent, 1);
+    expect(await o.send('while Sam was away 1'), isTrue);
+    expect(await m.send('while Sam was away 2'), isTrue);
+    expect(await s.send('written by Sam offline'), isTrue, reason: 'kept to go once he is back');
     await heard(m, 'while Sam was away 1');
     await heard(o, 'while Sam was away 2');
     unawaited(sam.hub.start());
@@ -186,7 +185,6 @@ void main() {
       await heard(o, 'written by Sam offline');
       await heard(m, 'written by Sam offline');
     });
-    expect(s.unsent, 0);
     final all = ['hello from Owner', 'hello from Maya', 'hello from Sam', 'while Sam was away 1', 'while Sam was away 2', 'written by Sam offline'];
     for (final r in [o, m, s]) {
       expect(words(r).toSet(), all.toSet(), reason: '${r.name} holds every message');

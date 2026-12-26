@@ -43,6 +43,7 @@ import 'package:glacier/glacier.dart' show GlacierContext;
 
 import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
+import '../../support/space_store.dart';
 import '../../support/relay_words.dart';
 
 /// The dock inside a circle, its members in a drawer with Add
@@ -195,6 +196,7 @@ void main() {
       v.clearHangouts();
       v.clearRead();
     });
+    await tester.pump();
     expect(Circles.instance.unread(_circle), 2, reason: 'one in each of its two spaces');
     final sheet = await loadSheet(tester);
     await pumpScreen(tester, sheet, const AppShell(), AppState(), size: const Size(900, 832));
@@ -578,6 +580,7 @@ void main() {
     final store = MemoryHangoutStore()
       ..keepRoster(c.chatRoom, Roster.first(c.owner).next(roles: [...Role.defaults, const Role(id: 'listener', name: 'Listener', rank: 5, perms: {Perm.speak, Perm.chat})], newcomer: 'listener'));
     final room = HangoutRoom(channel: c, route: _NoRoute(mine.id), name: 'Me', signer: KeysSigner(mine), store: store);
+    await tester.pump();
     expect(room.can(Perm.invite), isFalse);
     final sheet = await loadSheet(tester);
     await pumpScreen(tester, sheet, Builder(builder: (context) => GestureDetector(onTap: () => showSpaceMembers(context, room), child: const ColoredBox(color: Color(0xFFFFFFFF)))), AppState());
@@ -666,7 +669,7 @@ void main() {
         final room = offlineRoom(c.spaces.first);
         const root = HangoutMessage(id: 'asked-id', from: 'maya', name: 'Maya', text: 'Next meeting', at: 400);
         const thread = SpaceThreadEntry(root: root, count: 1, lastAt: 500);
-        room.messages = [root];
+        await room.holds([root]);
         final view = await list(tester);
         final asks = <({String seed, String root, bool write})>[];
         void changed() {

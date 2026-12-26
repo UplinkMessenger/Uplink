@@ -31,7 +31,7 @@ import 'package:ghost_messaging/ui/command_palette/command_palette.dart';
 import 'package:ghost_messaging/ui/circles/circle_list.dart' show CircleBanner;
 import 'package:ghost_messaging/ui/shell/nav_style.dart';
 import 'package:ghost_messaging/ui/shell/shell.dart';
-import 'package:ghost_messaging/voice/channels.dart' show AppHangoutStore, Voice;
+import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart';
@@ -40,6 +40,7 @@ import '../../inbox/inbox_screens_test.dart' show FakeNetwork;
 import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 import '../../support/open_space_fakes.dart' show FakeHub, FakeMedia, FakeRoute;
+import '../../support/space_store.dart';
 
 class _ListTool extends GhostPlugin {
   @override
@@ -253,6 +254,8 @@ void main() {
         files: [file(3, 'Fern.png')],
       ),
     ]);
+    Voice.instance.messagesIn(chat);
+    await pumpEventQueue();
   });
   tearDown(() async {
     PluginRegistry.instance = shipped;

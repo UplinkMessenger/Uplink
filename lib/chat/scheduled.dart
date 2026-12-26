@@ -141,7 +141,7 @@ Future<bool> sendScheduled(ScheduledMessage m) async {
     case 'space':
       final channel = Voice.instance.channels.where((c) => c.seed == m.target).firstOrNull;
       final room = channel == null ? null : Voice.instance.hangoutFor(channel);
-      return room != null && room.send(m.text);
+      return room != null && await room.send(m.text);
     default:
       return false;
   }

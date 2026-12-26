@@ -9,6 +9,7 @@ import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
+import 'package:ghost_messaging/voice/space_facts.dart';
 
 import '../live/live_kit.dart' show until;
 
@@ -57,8 +58,7 @@ class _Person {
     final held = circles.bySeed(c.seed) ?? c;
     final ch = held.channelOf(held.spaces.firstWhere((s) => s.name == 'General'));
     final room = HangoutRoom(channel: ch, route: HubVoiceRoute(hub), name: name, signer: KeysSigner(keys))..circleKeys = circles.keys;
-    room.shut = (id) => circles.putOutOf(room.channel, id);
-    room.mayPost = (id) => circles.mayPostIn(room.channel, id);
+    room.facts = () => factsFrom(circles, room.channel);
     chats.add(room);
     await room.open();
     await until(() => room.reached, () => '$name never got into General\'s room');

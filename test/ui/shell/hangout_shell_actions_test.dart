@@ -141,7 +141,8 @@ void main() {
   testWidgets('the bevel transcript restores blend changes in time order alongside its messages', (t) async {
     await prepare(t);
     final ch = room.channel;
-    room.channel = VoiceChannel(seed: ch.seed, name: ch.name, owner: ch.owner, circle: 'host', blend: true);
+    room.updateChannel(VoiceChannel(seed: ch.seed, name: ch.name, owner: ch.owner, circle: 'host', blend: true));
+    await t.pump();
     final at = room.timeline.last.at;
     final joined = CircleSystemNote(kind: SystemNoteKind.blendIn, id: 'guest', name: 'Rockets', at: at - 1000);
     final left = CircleSystemNote(kind: SystemNoteKind.blendOut, id: 'guest', name: 'Rockets', at: at + 1000);

@@ -23,6 +23,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart';
 
 import '../support/list_harness.dart';
+import '../support/space_store.dart';
 
 class _LocalTelegram extends Telegram {
   @override

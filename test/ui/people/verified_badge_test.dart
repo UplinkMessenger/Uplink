@@ -14,6 +14,7 @@ import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
 import '../../support/space_call_harness.dart';
+import '../../support/space_store.dart';
 
 /// The verified-number badge: asked of the
 /// relay in batches, kept a while, and drawn by the names of those who verified a number.

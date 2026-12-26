@@ -41,6 +41,7 @@ import 'inbox_account_helper_test.dart' show FakeHelper, msg;
 import '../support/chat_saves.dart';
 import '../support/list_harness.dart';
 import '../support/space_call_harness.dart';
+import '../support/space_store.dart';
 
 // The front-end performance audit of 2026-12-21, second pass, batch "pics2": what goes on drawing with nothing to show
 // for it, and the picture files that stay in memory. Counted (frames drawn, widgets built, objects painted, files read
@@ -352,9 +353,9 @@ void main() {
       _countFrames(t);
       final h = await SpaceHarness.load(t);
       final room = h.room();
-      room.present['a'] = HangoutPerson('a', name: 'Maya Chen', cosmetics: maya);
-      room.present['c'] = HangoutPerson('c', name: 'Riley', cosmetics: riley);
-      room.open();
+      await room.open();
+      await room.greets(HangoutPerson('a', name: 'Maya Chen', cosmetics: maya));
+      await room.greets(HangoutPerson('c', name: 'Riley', cosmetics: riley));
       await _put(t, h, GhostPage(title: '# Friday hang', body: HangoutChat(room: room)));
     }
 
@@ -469,10 +470,10 @@ void main() {
       _countFrames(t);
       final h = await SpaceHarness.load(t);
       final room = h.room();
-      room.present['a'] = const HangoutPerson('a', name: 'Maya Chen');
+      await room.greets(const HangoutPerson('a', name: 'Maya Chen'));
       final now = DateTime.now();
       for (var i = 0; i < 20; i++) {
-        room.messages.add(HangoutMessage(id: 'm$i', from: 'a', name: 'Maya Chen', text: 'Line $i, said a while ago', at: now.subtract(Duration(minutes: 60 - i)).millisecondsSinceEpoch));
+        await room.says(HangoutMessage(id: 'm$i', from: 'a', name: 'Maya Chen', text: 'Line $i, said a while ago', at: now.subtract(Duration(minutes: 60 - i)).millisecondsSinceEpoch));
       }
       room.outgoing.add(OutgoingMessage(
         id: 'out',

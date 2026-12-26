@@ -151,7 +151,7 @@ class LiveChat {
   int get latest => _recent.firstOrNull?.at ?? 0;
 
   GatheringState? gathering(HangoutMessage message) {
-    final goal = message.poll?.gatheringAt(message.at);
+    final goal = message.poll?.gathering;
     if (goal == null || message.at > now || !eligible(message.from) || !_mayInvite(message.from) || room.heldOwn.contains(message.id)) {
       return null;
     }
@@ -238,14 +238,14 @@ class LiveChat {
 
   LiveChat? refresh() => read(room, circles: circles);
 
-  bool invite(Set<String> selected, String reviewed) {
+  Future<bool> invite(Set<String> selected, String reviewed) async {
     final current = refresh();
     final invite = current?.preview(selected);
     if (current == null || current.waiting || invite == null || invite.text != reviewed) return false;
     return room.sendWith(text: invite.text, mentions: invite.mentions);
   }
 
-  bool start(int needed, int minutes, {String activity = ''}) {
+  Future<bool> start(int needed, int minutes, {String activity = ''}) async {
     final current = refresh();
     if (current == null ||
         !current.mayInvite ||

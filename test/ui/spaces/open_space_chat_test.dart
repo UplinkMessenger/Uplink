@@ -14,6 +14,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 
 import '../../support/list_harness.dart';
 import '../../support/open_space_fakes.dart';
+import '../../support/space_store.dart';
 
 /// An open space's chat as bubbles over its floor (lib/ui/spaces/open_space_chat.dart).
 
@@ -76,7 +77,7 @@ void main() {
     await pumpScreen(tester, await loadSheet(tester), OpenSpaceView(session: matt.session, floor: matt.floor), AppState(), size: const Size(1000, 720));
     expect(find.textContaining('Anyone for a game?'), findsNothing);
     await tester.runAsync(() async {
-      expect(maya.room.sendWith(text: 'Anyone for a game?'), isTrue);
+      expect(await maya.room.sendWith(text: 'Anyone for a game?'), isTrue);
       await _until(() => bubbles.side.length == 1);
     });
     await tester.pump();
@@ -104,14 +105,14 @@ void main() {
   });
 
   test('what is said comes up at the side, and what was said before the floor was opened does not', () async {
-    expect(maya.room.sendWith(text: 'Before'), isTrue);
+    expect(await maya.room.sendWith(text: 'Before'), isTrue);
     await _until(() => matt.room.messages.any((m) => m.text == 'Before'));
     // Followed again, as a floor opened now would be: nothing of the chat so far is shown.
     bubbles.follow(null);
     bubbles.follow(matt.room);
     expect(bubbles.side, isEmpty);
 
-    expect(maya.room.sendWith(text: 'Anyone for a game?'), isTrue);
+    expect(await maya.room.sendWith(text: 'Anyone for a game?'), isTrue);
     await _until(() => bubbles.side.length == 1, 'Maya\'s words over the floor');
     final b = bubbles.side.single;
     expect(b.text, 'Anyone for a game?');
@@ -120,14 +121,14 @@ void main() {
     expect(bubbles.opacityOf(b), 1, reason: 'she stands beside him');
 
     // His own are his own, whole.
-    expect(matt.room.sendWith(text: 'Yes'), isTrue);
+    expect(await matt.room.sendWith(text: 'Yes'), isTrue);
     await _until(() => bubbles.side.length == 2);
     expect(bubbles.side.last.from, OpenSpace.meId);
     expect(bubbles.opacityOf(bubbles.side.last), 1);
   });
 
   test('fainter the further off the writer stands, never gone', () async {
-    expect(maya.room.sendWith(text: 'Hello'), isTrue);
+    expect(await maya.room.sendWith(text: 'Hello'), isTrue);
     await _until(() => bubbles.side.length == 1);
     final b = bubbles.side.single;
     expect(bubbles.opacityOf(b), 1);
@@ -144,7 +145,7 @@ void main() {
     final g = matt.floor.addGroup('Valorant')!;
     await _until(() => maya.floor.groups.length == 1 && maya.floor.groupOf(OpenSpace.meId) == g.id, 'Maya is in the group');
     await _until(() => matt.floor.groupOf(maya.id) == g.id);
-    expect(maya.room.sendWith(text: 'Push B'), isTrue);
+    expect(await maya.room.sendWith(text: 'Push B'), isTrue);
     await _until(() => bubbles.over(g.id).length == 1, 'over the group, not at the side');
     expect(bubbles.side, isEmpty);
     final b = bubbles.over(g.id).single;
@@ -165,7 +166,7 @@ void main() {
 
   test('a stack keeps the newest few, and a bubble fades out and goes after a while', () async {
     for (var i = 1; i <= FloorBubbles.most + 3; i++) {
-      expect(maya.room.sendWith(text: 'Line $i'), isTrue);
+      expect(await maya.room.sendWith(text: 'Line $i'), isTrue);
       await _until(() => matt.room.messages.any((m) => m.text == 'Line $i'));
     }
     await _until(() => bubbles.side.isNotEmpty && bubbles.side.last.text == 'Line ${FloorBubbles.most + 3}');

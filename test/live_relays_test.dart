@@ -85,7 +85,7 @@ void main() {
       for (final room in rooms) {
         final words = 'from ${room.name}';
         sent[words] = DateTime.now();
-        expect(room.send(words), isTrue, reason: room.name);
+        expect(await room.send(words), isTrue, reason: room.name);
       }
       bool allHeard() => rooms.every((r) => sent.keys.every((w) => w == 'from ${r.name}' || heard[r.name]!.containsKey(w)));
       String missing() => [

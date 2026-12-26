@@ -69,6 +69,7 @@ import 'files/files_share_in_shots.dart';
 import 'support/fake_friends.dart';
 import 'support/market_fakes.dart';
 import 'support/fake_video.dart';
+import 'support/space_store.dart';
 
 /// The looks (lib/appearance/looks.dart).
 ///
@@ -1217,9 +1218,7 @@ HangoutRoom _aboutSpace() => _about ??= () {
       ]);
       store.keepRoster(channel.chatRoom, Roster.first(channel.owner, kind: SpaceKind.text));
       const words = 'Fiction on Fridays. One chapter a week, spoilers in threads please.';
-      final key = NetCrypto.hex(keys.public);
-      final sig = NetCrypto.sign(keys, SpaceAbout.signedBytes(channel.chatRoom, words, 1, keys.id, key));
-      store.keepAbout(channel.chatRoom, jsonEncode(SpaceAbout(text: words, version: 1, by: keys.id, byKey: key, sig: NetCrypto.hex(sig)).toJson()));
+      store.keepAbout(channel.chatRoom, jsonEncode(signedPaper('about', channel.chatRoom, {'d': words, 'v': 1}, keys)));
       return HangoutRoom(channel: channel, route: _NoRoute(keys.id), name: 'Me', signer: KeysSigner(keys), store: store);
     }();
 HangoutRoom? _about;

@@ -16,6 +16,7 @@ import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:ghost_messaging/appearance/looks.dart';
 import 'package:glacier/glacier.dart';
+import 'space_store.dart';
 
 /// A room with no relay or incoming events.
 class OfflineVoiceRoute implements VoiceRoute {
@@ -83,10 +84,11 @@ class SpaceHarness {
   final levels = ValueNotifier<Map<String, double>>(const {'a': 0.42, 'me': 0.18});
 
   /// A space's chat with a few messages, this device its owner, Maya a moderator.
-  /// [threaded]: Maya's first message has a thread of two replies (GMFB-36).
-  HangoutRoom room({bool threaded = false}) {
+  /// [threaded]: Maya's first message has a thread of two replies (GMFB-36). [of]: another space's. [muted]: for everyone.
+  /// [usernames]: of people who were here before.
+  HangoutRoom room({bool threaded = false, VoiceChannel? of, SpaceKind kind = SpaceKind.voice, Set<String> muted = const {}, Map<String, String> usernames = const {}}) {
     final keys = NetKeys.generate();
-    final channel = VoiceChannel.make('Friday hang', owner: NetCrypto.hex(keys.public));
+    final channel = of ?? VoiceChannel.make('Friday hang', owner: NetCrypto.hex(keys.public), kind: kind);
     final store = MemoryHangoutStore();
     final at = DateTime(2026, 11, 16, 19, 40).millisecondsSinceEpoch;
     store.keepMessages(channel.chatRoom, [
@@ -99,7 +101,8 @@ class SpaceHarness {
         HangoutMessage(id: 't2', from: 'a', name: 'Maya Chen', text: 'The new one with the robots', at: at + 40000, thread: '1'),
       ],
     ]);
-    store.keepRoster(channel.chatRoom, Roster.first(channel.owner).next(assigned: {'a': Role.moderator}));
+    store.keepRoster(channel.chatRoom, Roster.first(channel.owner).next(assigned: {'a': Role.moderator}, muted: muted));
+    store.keep(channel.chatRoom, ':n_v', usernames);
     return HangoutRoom(channel: channel, route: OfflineVoiceRoute(keys.id), name: 'Me', signer: KeysSigner(keys), store: store);
   }
 

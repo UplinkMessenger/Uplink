@@ -41,6 +41,7 @@ import '../support/list_harness.dart' show loadSheet, pumpScreen, settle;
 import '../support/open_space_fakes.dart';
 import '../support/solid_png.dart';
 import '../support/space_call_harness.dart';
+import '../support/space_store.dart';
 
 class _VoiceFilesStore extends Fake with ChangeNotifier implements FilesStore {
   @override

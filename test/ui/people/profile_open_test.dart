@@ -22,6 +22,7 @@ import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
 import '../../support/space_call_harness.dart';
+import '../../support/space_store.dart';
 
 /// (The space below is the mentions test's own.) Mentions in a space's chat on the screen: "@" in the composer offers
 /// the space's people, the one picked goes in as "@Name" and is sent with
@@ -184,8 +185,8 @@ void main() {
     final h = await SpaceHarness.load(tester);
     final (:room, route: _) = _room();
     const worn = Cosmetics(nameplate: 'crystal-valley', decoration: 'crystal-valley', frame: 'crystal-valley');
-    room.present[_maya] = const HangoutPerson(_maya, name: 'Maya Chen', cosmetics: worn);
     await room.open();
+    await room.greets(const HangoutPerson(_maya, name: 'Maya Chen', cosmetics: worn));
     const out = '../build/profile-plate';
     await h.shoot(tester, GhostPage(title: '# general', body: HangoutChat(room: room)), 'valley-chat', dark: true, dir: out);
     await tester.tap(find.byKey(const ValueKey('flat-line-plate')).first);
@@ -213,8 +214,8 @@ void main() {
     addTearDown(() => CosmeticArt.instance.reset());
     final h = await SpaceHarness.load(tester);
     final (:room, route: _) = _room();
-    room.present[_maya] = const HangoutPerson(_maya, name: 'Maya Chen', cosmetics: Cosmetics(nameplate: 'galaxy-5-prismatic-uplink', frame: 'space-station'));
     await room.open();
+    await room.greets(const HangoutPerson(_maya, name: 'Maya Chen', cosmetics: Cosmetics(nameplate: 'galaxy-5-prismatic-uplink', frame: 'space-station')));
     await h.shoot(tester, GhostPage(title: '# general', body: HangoutChat(room: room)), 'profile-plate', dark: true, dir: '../build/profile-plate');
     await tester.tap(find.byKey(const ValueKey('flat-line-plate')).first);
     for (var i = 0; i < 4; i++) {
@@ -239,8 +240,8 @@ void main() {
     testWidgets('their profile effect covers the entire card inside the frame ($worn${effect.isEmpty ? '' : ', $effect'})', (tester) async {
       final h = await SpaceHarness.load(tester);
       final (:room, route: _) = _room();
-      room.present[_maya] = HangoutPerson(_maya, name: 'Maya Chen', cosmetics: Cosmetics(frame: worn, effect: effect));
       await room.open();
+      await room.greets(HangoutPerson(_maya, name: 'Maya Chen', cosmetics: Cosmetics(frame: worn, effect: effect)));
       await h.shoot(tester, GhostPage(title: '# general', body: HangoutChat(room: room)), 'profile-spine', size: SpaceHarness.computer, dark: true, dir: '../build/profile-plate');
       await tester.tap(find.text('Maya Chen').first);
       for (var i = 0; i < 4; i++) {

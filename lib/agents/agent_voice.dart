@@ -5,7 +5,7 @@
 /// [HubCarrier], so messages it writes arrive with `from == agentId`, its own
 /// signature seal (`sl`), and its signed [AgentAttribution] (`ag`).
 ///
-/// Production agent rooms share the exact same policy wiring (`mayPost`,
+/// Production agent rooms share the exact same policy wiring (`facts`,
 /// `mayPostMessage`) as ordinary Circle space rooms (H5).
 library;
 
@@ -20,13 +20,14 @@ import 'package:uplink_crypto/crypto.dart';
 import '../net/hub_carrier.dart';
 import '../net/net.dart';
 import '../voice/hangout.dart';
+import '../voice/space_facts.dart';
 import '../voice/voice.dart';
 
-/// Applies Circle posting policies (`mayPost` / `mayPostMessage`) uniformly to
+/// Applies Circle posting policies (`facts` / `mayPostMessage`) uniformly to
 /// both production [AgentVoice] rooms and test speakers.
 void wireAgentRoomPolicies(HangoutRoom room, {Circles? circles}) {
   final c = circles ?? Circles.instance;
-  room.mayPost = (id) => c.mayPostIn(room.channel, id);
+  room.facts = () => factsFrom(c, room.channel);
   room.mayPostMessage = (m, {bool isHistory = false}) => c.mayPostIn(
         room.channel,
         m.from,
@@ -84,7 +85,7 @@ class AgentVoice implements AgentSpeaker {
           route: HubVoiceRoute(hub),
           name: displayName,
           signer: signer,
-          store: MemoryHangoutStore(),
+          store: HangoutStore.passing(),
           bare: true,
         );
         wireAgentRoomPolicies(created, circles: _circles);

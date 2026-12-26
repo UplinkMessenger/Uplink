@@ -29,7 +29,7 @@ class PollCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final spec = message.poll!;
-    if (room.channel.circle != null && !room.channel.blend && spec.gatheringAt(message.at) != null) {
+    if (room.channel.circle != null && !room.channel.blend && spec.gathering != null) {
       return GatheringBubble(room: room, message: message, maxWidth: maxWidth);
     }
     return ListenableBuilder(
@@ -378,10 +378,12 @@ class _NewPollScreenState extends State<NewPollScreen> {
     setState(() => _answers.add(TextEditingController()..addListener(_changed)));
   }
 
-  void _ask() {
+  Future<void> _ask() async {
     final spec = _spec;
     if (!_ready || spec == null) return;
-    if (!widget.room.sendPoll(_question.text, spec)) {
+    final asked = await widget.room.sendPoll(_question.text, spec);
+    if (!mounted) return;
+    if (!asked) {
       toast(context, 'Couldn\'t ask the poll here.', tone: GlacierToastTone.danger);
       return;
     }

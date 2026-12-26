@@ -20,6 +20,7 @@ import 'package:glacier/glacier.dart' show GlacierContext;
 import '../support/circle_records.dart';
 import '../support/list_harness.dart' show settle;
 import '../support/space_call_harness.dart';
+import '../support/space_store.dart';
 
 /// Mentions in a space's chat on the screen: "@" in the composer offers the space's people, the one picked goes in as
 /// "@Name" and is sent with who it means, and a message that mentions you stands out.

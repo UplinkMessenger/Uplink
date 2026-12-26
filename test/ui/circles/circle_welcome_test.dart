@@ -9,6 +9,8 @@ import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
+import 'package:ghost_messaging/voice/space_facts.dart';
+import '../../support/space_store.dart';
 import '../../support/circle_records.dart';
 
 /// Welcome messages, the welcome space and read-only spaces: what the circle's manifest says, who may post, the room
@@ -155,14 +157,14 @@ void main() {
     final route = _Route(member.id);
     final store = MemoryHangoutStore()..keepRoster(channel.chatRoom, Roster.first(channel.owner));
     final room = HangoutRoom(channel: channel, route: route, name: 'Sam', signer: KeysSigner(member), store: store)
-      ..mayPost = (id) => Circles.instance.mayPostIn(channel, id);
+      ..facts = () => factsFrom(Circles.instance, channel);
     final ro = Circles.instance.readOnlyRoomFor(channel)!;
     await room.setReadOnly(ro);
     await room.open();
     expect(route.joins.single.room, ro.room);
     expect(route.joins.single.ro?['owner'], NetCrypto.hex(owner.public));
     expect(room.mayWrite, isFalse);
-    expect(room.send('hello'), isFalse);
+    expect(await room.send('hello'), isFalse);
 
     Map<String, Object?> msg(String id, String words) => {'t': 'msg', 'id': id, 'x': words, 'at': DateTime.now().millisecondsSinceEpoch, 'n': 'x'};
     route.hand(ro.room, member.id, channel.key, msg('m1', 'from a changed app'));
@@ -194,7 +196,8 @@ void main() {
     expect(route.joins.last.room, channel.chatRoom);
     expect(route.joins.last.ro, isNull);
     expect(room.messages.length, 2);
-    room.mayPost = null;
+    room.knows(HangoutRoom.openToAll);
+    await pumpEventQueue();
     expect(room.mayWrite, isTrue);
     await room.close();
   });

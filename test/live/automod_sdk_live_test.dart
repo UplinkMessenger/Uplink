@@ -1,7 +1,7 @@
 // The app and the SDK in one space on a relay: what either writes, changes or takes away, the other shows so; what either
 // lets through the automod, the other shows; and the rules either sets, the other takes. An approval signs the SHA-256 of
 // what the automod read of a message (automodTextOf here, automodText there), so the two must read every kind of message
-// alike; and each signs what it says in a form of its own (lib/voice/space_seals.dart), which the other must not drop.
+// alike; and each signs what it says in a form of its own (native/core/src/spaces/seals.rs), which the other must not drop.
 //
 //     UPLINK_SDK=<a checkout of sdk, npm ci run in js/> UPLINK_LIVE=1 flutter test test/live/automod_sdk_live_test.dart
 //
@@ -133,16 +133,16 @@ void main() {
     await until(() => member.messages.any((m) => m.id == fromSdk && m.text == 'good morning, all'), () => 'the app didn\'t take the SDK\'s edit');
     await writer.say({'do': 'delete', 'id': fromSdk});
     await until(() => !member.messages.any((m) => m.id == fromSdk), () => 'the app didn\'t take the SDK\'s deletion');
-    expect(member.send('good evening'), isTrue);
+    expect(await member.send('good evening'), isTrue);
     final fromApp = member.messages.last;
     await writer.until((s) => (s['shown'] as List).contains(fromApp.id), 'the SDK never showed the app\'s message');
-    expect(member.edit(fromApp, 'good evening, all'), isTrue);
+    expect(await member.edit(fromApp, 'good evening, all'), isTrue);
     await writer.until((s) => (s['texts'] as List).contains('good evening, all'), 'the SDK didn\'t take the app\'s edit');
     member.delete(fromApp);
     await writer.until((s) => !(s['shown'] as List).contains(fromApp.id), 'the SDK didn\'t take the app\'s deletion');
 
     // And a moderator takes away what someone on the other side wrote: the SDK's here, then the owner in the app.
-    expect(member.send('to be taken away'), isTrue);
+    expect(await member.send('to be taken away'), isTrue);
     final moderated = member.messages.last.id;
     await reader.until((s) => (s['shown'] as List).contains(moderated), 'the SDK\'s moderator never saw it');
     await reader.say({'do': 'delete', 'id': moderated});

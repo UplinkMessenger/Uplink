@@ -497,7 +497,10 @@ class _OpenSpaceViewState extends State<OpenSpaceView> with SingleTickerProvider
                         void say() {
                           final words = _saying.text.trim();
                           if (words.isEmpty) return;
-                          if (room.sendWith(text: words)) _saying.clear();
+                          _saying.clear();
+                          unawaited(room.sendWith(text: words).then((went) {
+                            if (!went && mounted && _saying.text.isEmpty) _saying.text = words;
+                          }));
                         }
 
                         final has = _saying.text.trim().isNotEmpty;

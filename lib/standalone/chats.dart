@@ -92,6 +92,7 @@ class UsernameChats {
         },
       ),
     );
+    seat.spacesIn(file);
     _watch = _chats.chats().listen(_show);
     final read = await begun!;
     record = null;

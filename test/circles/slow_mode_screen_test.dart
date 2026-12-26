@@ -15,6 +15,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 
 import '../support/circle_records.dart';
 import '../support/space_call_harness.dart';
+import '../support/space_store.dart';
 
 /// Slow mode in a circle's space on the screen: a member waits between
 /// messages, with a countdown over the box, and can't send meanwhile.

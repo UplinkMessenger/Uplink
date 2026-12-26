@@ -16,6 +16,7 @@ import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
 import '../../support/space_call_harness.dart';
+import '../../support/space_store.dart';
 
 /// Plugins' notes in a space's chat drawn as cards.
 const _maya = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
@@ -78,12 +79,12 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (_) async => null));
 
-  test('a note travels with its words, which a build from before reads alone; only as much as a card holds', () {
+  test('a note travels with its words, which a build from before reads alone; only as much as a card holds', () async {
     const note = PluginChatNote('recordcall', 'stopped', {'by': 'Maya', 'seconds': '60'});
     final m = HangoutMessage(id: 'x', from: _maya, name: 'Maya', text: '⏹ Maya stopped recording.', at: 1, note: note);
-    final j = m.toJson();
-    expect(j['x'], '⏹ Maya stopped recording.', reason: 'what a build from before shows');
-    expect(HangoutMessage.fromJson(jsonDecode(jsonEncode(j)) as Map<String, dynamic>, _maya)!.note, note);
+    final read = (await messageOf(m.toStored(), _maya))!;
+    expect(read.text, '⏹ Maya stopped recording.', reason: 'what a build from before shows');
+    expect(read.note, note);
     expect(PluginChatNote.fromJson({'p': 'Record Call', 'k': 'x'}), isNull, reason: 'a plugin\'s id is lower case');
     final big = PluginChatNote.fromJson({'p': 'a', 'k': 'b', 'd': {for (var i = 0; i < 20; i++) 'k$i': 'v' * 500}})!;
     expect(big.details.length, PluginChatNote.mostDetails);
@@ -93,8 +94,9 @@ void main() {
   test('sent with words, a note goes out with them', () async {
     final (:room, :route) = _room();
     await room.open();
-    expect(room.sendWith(text: '🔴 Me started recording', note: const PluginChatNote('recordcall', 'started', {'by': 'Me'})), isTrue);
-    expect(route.said.last['pn'], {'p': 'recordcall', 'k': 'started', 'd': {'by': 'Me'}});
+    expect(await room.sendWith(text: '🔴 Me started recording', note: const PluginChatNote('recordcall', 'started', {'by': 'Me'})), isTrue);
+    await pumpEventQueue();
+    expect(route.said.firstWhere((it) => it['t'] == 'msg')['pn'], {'p': 'recordcall', 'k': 'started', 'd': {'by': 'Me'}});
     expect(room.messages.last.note?.kind, 'started');
   });
 
@@ -126,7 +128,7 @@ void main() {
     });
   }
   // GMFB-43: "use the icons ... for starting and stopping recording in the messages sent to chat instead of emoji".
-  test('Record call\'s line is known by its words, and no other is', () {
+  test('Record call\'s line is known by its words, and no other is', () async {
     final started = PluginChatNote.recordingLine('🔴 Maya started recording this call. Only the voices of people who say yes are in it.')!;
     expect(started.started, isTrue);
     expect(started.words, startsWith('Maya started recording this call.'));
@@ -137,8 +139,7 @@ void main() {
     expect(recordingWordsOf('🔴 M started recording this call.')!.icon, Lucide.circleDot);
     expect(recordingWordsOf('⏹ M stopped recording.')!.icon, Lucide.circleStop);
     const m = HangoutMessage(id: 'p', from: _maya, name: 'M', text: '🔴 M started recording this call.', at: 1);
-    expect(m.summary, 'M started recording this call.', reason: 'a list\'s preview has no emoji');
-    expect(m.toJson()['x'], '🔴 M started recording this call.', reason: 'what travels is unchanged: a build from before shows the emoji');
+    expect((await messageOf(m.toStored(), _maya))!.summary, 'M started recording this call.', reason: 'a list\'s preview has no emoji');
   });
 
   test('a shipped plugin draws its card where the registry has none (the browser\'s page)', () {

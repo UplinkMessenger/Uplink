@@ -20,6 +20,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 
 import '../support/circle_records.dart';
 import '../support/space_call_harness.dart';
+import '../support/space_store.dart';
 
 /// Claude in a circle, on the screen (lib/ui/assistant/claude_ui.dart): its answer in a chat, with its face and AI tag, and its
 /// section in Circle settings › Plugins. Pictures: build/shots/claude-*.png.

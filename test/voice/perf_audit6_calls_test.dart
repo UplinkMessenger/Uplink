@@ -46,6 +46,7 @@ import '../support/call_crowd.dart';
 import '../support/circle_records.dart';
 import '../support/list_harness.dart';
 import '../support/space_call_harness.dart';
+import '../support/space_store.dart';
 
 /// What a call's screens do while they are open and nothing on them changes: counted, never timed, so the numbers are
 /// the same on every machine. Each is printed as `PERF|<finding>|<what was counted>|<number>|<unit>`.
@@ -309,8 +310,10 @@ Future<({HangoutRoom room, List<HangoutRoom> here, List<HangoutRoom> elsewhere, 
   });
   final sheet = await loadSheet(tester);
   await pumpScreen(tester, sheet, const AppShell(), app, size: const Size(1400, 900), platform: 'desktop');
-  final room = Voice.instance.hangoutFor(_space('Lounge'))!, other = Voice.instance.hangoutFor(_space('General'))!;
+  late final HangoutRoom room, other;
   await tester.runAsync(() async {
+    room = Voice.instance.hangoutFor(_space('Lounge'))!;
+    other = Voice.instance.hangoutFor(_space('General'))!;
     await room.open();
     await other.open();
     for (final p in [...here, ...elsewhere]) {
@@ -322,6 +325,9 @@ Future<({HangoutRoom room, List<HangoutRoom> here, List<HangoutRoom> elsewhere, 
       await Future<void>.delayed(const Duration(milliseconds: 2));
     }
     await Future<void>.delayed(const Duration(milliseconds: 400));
+    for (var i = 0; i < 200 && (room.receivingHistory || other.receivingHistory); i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+    }
   });
   AppShellState.live!.openCircle(_circle);
   await settle(tester);
@@ -330,6 +336,8 @@ Future<({HangoutRoom room, List<HangoutRoom> here, List<HangoutRoom> elsewhere, 
     await settle(tester);
   }
   final session = _joined(_space('Lounge'), [for (final k in keys.skip(1)) k.id]);
+  // The circle's third space is read from what is kept.
+  await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 60)));
   await settle(tester);
   await settle(tester);
   expect(find.byType(SpaceCallPage), findsOneWidget);
@@ -655,8 +663,8 @@ void main() {
       final me = NetKeys.generate();
       Voice.instance.testRoute = _Route(hub, me.id);
       final c = VoiceChannel.make('Friday hang');
-      final people = [for (var i = 0; i < 3; i++) (k: NetKeys.generate(), n: crowdNames[i])].map((p) => HangoutRoom(channel: c, route: _Route(hub, p.k.id), name: p.n, signer: KeysSigner(p.k), store: MemoryHangoutStore())).toList();
-      final room = Voice.instance.hangoutFor(c)!;
+      late final List<HangoutRoom> people;
+      late final HangoutRoom room;
       addTearDown(() async {
         for (final p in [...people, room]) {
           await p.close();
@@ -666,6 +674,8 @@ void main() {
           ..testRoute = null;
       });
       await tester.runAsync(() async {
+        people = [for (var i = 0; i < 3; i++) (k: NetKeys.generate(), n: crowdNames[i])].map((p) => HangoutRoom(channel: c, route: _Route(hub, p.k.id), name: p.n, signer: KeysSigner(p.k), store: MemoryHangoutStore())).toList();
+        room = Voice.instance.hangoutFor(c)!;
         await room.open();
         for (final p in people) {
           await p.open();
@@ -745,7 +755,8 @@ void main() {
         ..testRoute = _Route(hub, keys[2].id)
         ..testApp = app;
       HangoutRoom theirs(int i) => HangoutRoom(channel: c, route: _Route(hub, keys[i].id), name: crowdNames[i], signer: KeysSigner(keys[i]), store: MemoryHangoutStore());
-      final owner = theirs(0), other = theirs(1), room = v.hangoutFor(c)!;
+      final owner = theirs(0), other = theirs(1);
+      late final HangoutRoom room;
       addTearDown(() async {
         v
           ..session = null
@@ -763,6 +774,7 @@ void main() {
         await Circles.instance.clear();
       });
       await tester.runAsync(() async {
+        room = v.hangoutFor(c)!;
         // Held as the lists of spaces hold them: a page that goes does not close it.
         await v.hold(c);
         for (final r in [owner, other]) {

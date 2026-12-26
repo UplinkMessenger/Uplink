@@ -40,7 +40,8 @@ import 'package:ghost_messaging/ui/shell/shell.dart';
 import 'package:ghost_messaging/ui/workspace/discord_voice_rows.dart' show DiscordVoiceTile;
 import 'package:ghost_messaging/ui/workspace/workspace_screen.dart';
 import 'package:ghost_messaging/chat/typing.dart' show TypingQuill;
-import 'package:ghost_messaging/voice/channels.dart' show AppHangoutStore, Voice;
+import 'package:ghost_messaging/voice/channels.dart' show Voice;
+import 'package:ghost_messaging/voice/hangout_store.dart' show AppHangoutStore;
 import 'package:ghost_messaging/voice/hangout.dart' show HangoutMessage;
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart' show GlacierPressable;
@@ -54,6 +55,7 @@ import 'inbox_signal_test.dart' as sig;
 import 'inbox_telegram_test.dart' show FakeTd;
 import 'inbox_whatsapp_test.dart' as wa;
 import '../support/list_harness.dart';
+import '../support/space_store.dart';
 
 /// The sixth performance audit, batch "sources": what the search (the command palette) goes through again, and what
 /// becomes of the row chosen in it, for news it shows nothing of; and what a server's list of channels makes anew for
@@ -885,6 +887,10 @@ void main() {
       AppHangoutStore(app).keepMessages(circle.channels.single.chatRoom, [
         for (final who in const ['cleo', 'dan']) HangoutMessage(id: who, from: who, name: who, text: 'A lantern, says $who', at: now.millisecondsSinceEpoch),
       ]);
+      await t.runAsync(() async {
+        Voice.instance.messagesIn(circle.channels.single);
+        await pumpEventQueue();
+      });
       // Followed by this test, and no other before it.
       await Circles.instance.clear();
       await Circles.instance.join(circle);

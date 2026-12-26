@@ -53,7 +53,7 @@ void main() {
     await took('Maya, let in free, is handed the key', () => until(() => maya.epoch(c) == 1, () => 'Maya holds ${maya.epoch(c)}', within: across));
     // Sam asks too (his chat can't open what comes): he isn't handed it.
     final atSam = sam.count(s.hubRoom, owner.id);
-    expect(o.send('for those who may read'), isTrue);
+    expect(await o.send('for those who may read'), isTrue);
     await heard(m, 'for those who may read');
     await until(() => atSam.n >= 1, () => 'nothing reached Sam\'s device', within: across);
     await grace(const Duration(seconds: 5));
