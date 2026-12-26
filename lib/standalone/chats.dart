@@ -28,7 +28,7 @@ export 'chat_row.dart' show ChatRow;
 /// as it does for a phone-number friend, and keeps it here (`netTextOut`, `netTextIn`). Ids are made from [base] up,
 /// so a phone's own conversations and rows, numbered from 1, never meet them.
 class UsernameChats {
-  UsernameChats({this.base = 0, required this.save, required this.buddies, this.onRead, this.photos = false, this.notes});
+  UsernameChats({this.base = 0, required this.save, this.saveDraft, required this.buddies, this.onRead, this.photos = false, this.notes});
 
   /// The app's own store, once its conversations are read: what the account's devices are told of is in this one.
   static UsernameChats? app;
@@ -45,6 +45,10 @@ class UsernameChats {
 
   /// Called after every change: the owner writes [toJson] where it keeps things.
   final void Function() save;
+
+  /// Called in its place where all that changed is what is half written in [thread], by an owner that needn't write
+  /// everything for that.
+  final void Function(int thread)? saveDraft;
 
   /// The friends by username, as they are kept now.
   final List<Buddy> Function() buddies;
@@ -1080,7 +1084,8 @@ class UsernameChats {
     final t = threads[thread], next = text.isEmpty ? null : text;
     if (t == null || t.draft == next) return;
     t.draft = next;
-    save();
+    final only = saveDraft;
+    only == null ? save() : only(thread);
   }
 
   /// Friends by username whose name or username has [query] in it, as the phone's contacts are searched.

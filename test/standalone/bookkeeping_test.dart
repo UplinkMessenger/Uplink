@@ -330,7 +330,7 @@ void main() {
   });
 
   group('a computer of its own', () {
-    const marksFile = 'secret-record_marks.key', listsFile = 'secret-record_activity.key';
+    const marksFile = 'secret-record_marks.key', listsFile = 'secret-record_activity.key', draftsFile = 'secret-record_drafts.key';
 
     Future<StandaloneCalls> open() async {
       final calls = StandaloneCalls(dir, keychain: false);
@@ -454,7 +454,6 @@ void main() {
         'a setting': () => choose(calls, {'theme': 'light'}),
         'a friend': () => calls.invokeMethod<void>('buddiesKeep', {'json': '[{"u":"cee"}]'}),
         'a message': () => calls.chats.textIn('@bee', 'again', 2000),
-        'a draft': () => calls.invokeMethod<void>('setDraft', {'thread': calls.chats.threadWith('@bee').id, 'text': 'half a tho'}),
       };
       var n = 0;
       for (final MapEntry(key: what, value: change) in changes.entries) {
@@ -473,6 +472,57 @@ void main() {
         }
         expect(found, [was, now, now, now], reason: '$what: from the moment the record is in place, no older mark or list counts');
       }
+    });
+
+    test('what is half written is kept beside the record, a few hundred bytes for sixty letters', () async {
+      final calls = await started();
+      final bee = calls.chats.threadWith('@bee').id, cee = calls.chats.threadWith('@cee').id;
+      Future<void> type(int thread, String text) async {
+        await calls.invokeMethod<void>('setDraft', {'thread': thread, 'text': text});
+        await calls.flushed();
+      }
+
+      Future<List<String?>> drafts() async {
+        final again = await open();
+        return [again.chats.draft(bee), again.chats.draft(cee)];
+      }
+
+      // Into the record with what else changes, and so for the version before.
+      await type(bee, 'half');
+      await choose(calls, {'theme': 'light'});
+      expect(names(), isNot(contains(draftsFile)));
+      final was = file('standalone.json').readAsBytesSync();
+      expect(jsonEncode(record()['threads']), contains('"d":"half"'));
+
+      StandaloneFiles.written.clear();
+      final words = 'x' * 60;
+      for (var n = 1; n <= words.length; n++) {
+        await type(cee, words.substring(0, n));
+      }
+      expect(StandaloneFiles.written.keys, [draftsFile]);
+      expect(StandaloneFiles.written[draftsFile]!.bytes, lessThan(60 * 200));
+      expect(file('standalone.json').readAsBytesSync(), was);
+      expect(mode(draftsFile), mode('standalone.json'));
+      expect(await drafts(), ['half', words]);
+
+      // One emptied stays empty, and the next start goes on with both.
+      await type(bee, '');
+      expect(await drafts(), [null, words]);
+      final next = await open();
+      next.chats.setDraft(cee, 'other words');
+      await next.flushed();
+      expect(await drafts(), [null, 'other words']);
+      await next.invokeMethod<void>('setPref', {'key': 'theme', 'value': 'dark'});
+      await next.flushed();
+      expect(names(), isNot(contains(draftsFile)));
+      expect(await drafts(), [null, 'other words']);
+
+      // Sent, it is nothing half written any more.
+      next.chats.setDraft(cee, 'sent now');
+      await next.flushed();
+      next.chats.textOut('@cee', 'sent now', at: 3000);
+      await next.flushed();
+      expect(await drafts(), [null, null]);
     });
 
     test('where it can\'t be written what was kept stands, it is said so, and the first save after keeps everything', () async {
@@ -543,7 +593,7 @@ void main() {
       final random = Random(6), calls = await started();
       for (var i = 0; i < 200; i++) {
         Directory? block;
-        if (random.nextInt(10) == 0) block = Directory('${dir.path}/${['$marksFile.new', '$listsFile.new', 'standalone.json.new'][random.nextInt(3)]}')..createSync();
+        if (random.nextInt(10) == 0) block = Directory('${dir.path}/${['$marksFile.new', '$listsFile.new', '$draftsFile.new', 'standalone.json.new'][random.nextInt(4)]}')..createSync();
         for (var k = 0; k <= random.nextInt(3); k++) {
           switch (random.nextInt(8)) {
             case 0:
@@ -567,7 +617,9 @@ void main() {
         expect(await all(await open()), await all(calls), reason: 'step $i');
         final old = record();
         expect(_ofPerson(old['prefs'] as Map), _ofPerson(await prefs(calls)), reason: 'step $i');
-        expect([old['buddies'], jsonEncode({'next': old['next'], 'threads': old['threads']})], (await all(calls) as List).skip(1), reason: 'step $i');
+        // What is half written may be an older try, and nothing else is.
+        List<Object?> said(Map history) => [history['next'], for (final t in history['threads'] as List) {...t as Map, 'd': null}];
+        expect([old['buddies'], said(old)], [await calls.invokeMethod<String>('buddiesKept'), said(jsonDecode(jsonEncode(calls.chats.toJson())) as Map)], reason: 'step $i');
       }
     });
 

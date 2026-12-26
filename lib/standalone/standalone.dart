@@ -47,7 +47,7 @@ class StandaloneCalls implements SmsCalls {
 
   /// Kept wherever [store] keeps things: a browser's own store (lib/web), which has no folder.
   StandaloneCalls.on(this.store, {SmsCalls? updates}) : _updates = updates {
-    chats = UsernameChats(save: _save, buddies: () => _buddyList, onRead: (address, at) => Friends.ifStarted?.noteRead(address, at), photos: true, notes: () => Me.instance.username != null);
+    chats = UsernameChats(save: _save, saveDraft: _saveDraft, buddies: () => _buddyList, onRead: (address, at) => Friends.ifStarted?.noteRead(address, at), photos: true, notes: () => Me.instance.username != null);
   }
 
   /// Where the JSON, the identity's key and the secrets are kept (store.dart).
@@ -114,11 +114,11 @@ class StandaloneCalls implements SmsCalls {
 
   Future<void> _load() async {
     await store.open();
-    _historyFields = null;
-    _historyVersion++;
+    _forgetFields();
     _held = const {};
     _whole = true;
     _revised = false;
+    _drafted.clear();
     var split = false;
     final files = store;
     final path = files is StandaloneFiles && !kIsWeb ? files.largeStatePath(_long) : null;
@@ -231,6 +231,11 @@ class StandaloneCalls implements SmsCalls {
   /// something to keep there, so that a store that needs none is written as it always was.
   bool _revised = false;
 
+  /// The conversations whose draft has changed since the record was written, and whether one has since the file of them
+  /// beside it was ([Bookkeeping.drafts]).
+  final _drafted = <int>{};
+  bool _redrafted = false;
+
   FolderStore? get _folder {
     final s = store;
     return s is FolderStore ? s : null;
@@ -246,16 +251,27 @@ class StandaloneCalls implements SmsCalls {
       if (text != null) _prefs.addAll(Bookkeeping.read(text, revision, of) ?? const {});
     }
     record.kept = Map.of(_prefs);
+    final drafts = await folder.readBeside(Bookkeeping.drafts);
+    if (drafts == null) return;
+    for (final MapEntry(:key, :value) in (Bookkeeping.read(drafts, revision) ?? const <String, String>{}).entries) {
+      final thread = chats.threads[int.tryParse(key)];
+      if (thread == null) continue;
+      thread.draft = value.isEmpty ? null : value;
+      _drafted.add(thread.id);
+    }
   }
 
-  /// What is written beside the record for [prefs] and [buddies], by name, where nothing but bookkeeping has changed
-  /// since it was written ([Bookkeeping.beside]); null where the record is to be written.
+  /// What is written beside the record for [prefs] and [buddies], by name, where nothing but bookkeeping and drafts has
+  /// changed since it was written ([Bookkeeping.beside]); null where the record is to be written.
   Map<String, String>? _beside(Map<String, String> prefs, String buddies) {
     final record = _record;
     if (_whole || record == null || record.buddies != buddies || _folder == null) return null;
     final changes = Bookkeeping.beside(base: record.prefs, kept: record.kept, now: prefs);
     final texts = changes?.map((name, changes) => MapEntry(name, Bookkeeping.write(record.revision ?? '', changes)));
     if (texts == null || Bookkeeping.tooLong(texts['marks']?.length ?? 0, record.length)) return null;
+    if (_redrafted) {
+      texts[Bookkeeping.drafts] = Bookkeeping.write(record.revision ?? '', {for (final id in _drafted) '$id': chats.draft(id) ?? ''});
+    }
     if (texts.isEmpty || record.revision != null) return texts;
     _revised = true;
     return null;
@@ -275,11 +291,23 @@ class StandaloneCalls implements SmsCalls {
     return fields;
   }
 
+  void _forgetFields() {
+    _historyFields = null;
+    _historyVersion++;
+  }
+
+  void _saveDraft(int thread) {
+    if (_closed) return;
+    _forgetFields();
+    _drafted.add(thread);
+    _redrafted = true;
+    if (!_queued) _queueWrite();
+  }
+
   void _save({bool history = true}) {
     if (_closed) return;
     if (history) {
-      _historyFields = null;
-      _historyVersion++;
+      _forgetFields();
       _whole = true;
     }
     if (_queued) return;
@@ -391,7 +419,8 @@ class StandaloneCalls implements SmsCalls {
       _queued = false;
       final prefs = Map.of(_prefs), buddies = _buddies;
       final beside = _beside(prefs, buddies);
-      _whole = false;
+      _whole = _redrafted = false;
+      if (beside == null) _drafted.clear();
       try {
         if (beside != null) {
           for (final MapEntry(key: name, value: text) in beside.entries) {
@@ -459,8 +488,7 @@ class StandaloneCalls implements SmsCalls {
     _closed = true;
     _preferences?.cancel();
     _preferences = null;
-    _historyFields = null;
-    _historyVersion++;
+    _forgetFields();
     _held = const {};
     store.close();
   }
@@ -475,8 +503,7 @@ class StandaloneCalls implements SmsCalls {
     _preferences?.cancel();
     _preferences = null;
     await _last.catchError((_) {});
-    _historyFields = null;
-    _historyVersion++;
+    _forgetFields();
     _held = const {};
     await store.wipe();
     endNote = note;

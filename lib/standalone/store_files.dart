@@ -13,8 +13,8 @@ import 'store.dart';
 /// [StandaloneStore] on a computer and an iPhone: a folder of this app's, and the Keychain where the build has it.
 ///
 /// - `standalone.json` holds settings, friends and conversations, replaced atomically.
-/// - `secret-record_marks.key` and `secret-record_activity.key` hold what of the app's own bookkeeping has changed
-///   since that was written ([FolderStore]).
+/// - `secret-record_marks.key`, `secret-record_activity.key` and `secret-record_drafts.key` hold what of the app's own
+///   bookkeeping, and of what is half written, has changed since that was written ([FolderStore]).
 /// - The identity's key is in the Keychain ([keychain]: a build for a device), or in `identity.key` (a test, a build
 ///   signed to run on one Mac alone).
 /// - A secret is in the Keychain as `standalone-secret-<name>`, or in `secret-<name>.key`. The names of the secrets
@@ -155,7 +155,7 @@ class StandaloneFiles implements FolderStore, SplitHistory {
 
   @override
   Future<void> removeBeside() async {
-    for (final name in Bookkeeping.files.keys) {
+    for (final name in [...Bookkeeping.files.keys, Bookkeeping.drafts]) {
       final file = _besideFile(name);
       if (file.existsSync()) await file.delete();
     }

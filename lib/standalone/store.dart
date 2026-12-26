@@ -62,8 +62,8 @@ class StoreLost implements Exception {
 
 /// A store that is a folder, a computer's or an iPhone's: it can keep small files beside the record, and takes the
 /// record as bytes from a worker. What moves with nearly every message and is only the app's own bookkeeping
-/// (bookkeeping.dart) is kept beside the record, which is left as it is; everything of the person's stays in the one
-/// record. A browser has the record alone, and no workers.
+/// (bookkeeping.dart), and what is half written in a conversation, is kept beside the record, which is left as it is;
+/// everything else of the person's stays in the one record. A browser has the record alone, and no workers.
 abstract interface class FolderStore implements StandaloneStore {
   /// [writeState] for a record already in UTF-8.
   Future<void> writeStateBytes(Uint8List record);

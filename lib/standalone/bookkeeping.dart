@@ -14,6 +14,9 @@ import 'dart:convert';
 /// A version of the app from before the files does not read them: what it sees is the record alone, as it was when it was
 /// last written whole. So a choice may be kept beside the record only where being told an older value costs a second
 /// asking or a mark, never a message, a friend, a key or a setting.
+///
+/// What is half written in a conversation ([drafts]) is kept there too, on a device of its own: it is said every half a
+/// second while someone writes, and the version before finds what was half written when the record was last whole.
 abstract final class Bookkeeping {
   static const _marks = {
     // What was read, here and on the account's other devices, and what they are still to be told of it.
@@ -55,6 +58,10 @@ abstract final class Bookkeeping {
   /// never kept as seen before what it said was read or held.
   static const files = {'marks': mark, 'activity': activity};
 
+  /// The file of what is half written, by the conversation's id; empty where nothing is any more. Not one of the
+  /// choices, so not in [files]: a computer beside a paired phone has none.
+  static const drafts = 'drafts';
+
   /// What is written for the choices [now], where the record holds [base] and the record with the files beside it
   /// [kept]: for each file that no longer says what it should, all it has to say over the record. Null for the record
   /// itself, whole: something else changed, a choice is gone, or a mark went back ([_wentBack]).
@@ -91,14 +98,15 @@ abstract final class Bookkeeping {
   }
 
   /// What a file beside the record says over it: [text], where it names the record's [revision], and of that only what
-  /// is kept there ([of]). Null where it goes with another record or makes no sense: the record stands without it.
-  static Map<String, String>? read(String text, String revision, bool Function(String key) of) {
+  /// is kept there ([of]; all of it where that is not said). Null where it goes with another record or makes no sense:
+  /// the record stands without it.
+  static Map<String, String>? read(String text, String revision, [bool Function(String key)? of]) {
     try {
       final file = jsonDecode(text) as Map;
       if (file['base'] != revision) return null;
       return {
         for (final MapEntry(:key, :value) in (file['changes'] as Map).entries)
-          if (key is String && value is String && of(key)) key: value,
+          if (key is String && value is String && (of == null || of(key))) key: value,
       };
     } catch (_) {
       return null;
