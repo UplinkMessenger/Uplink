@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/circles/circle.dart';
 import 'package:ghost_messaging/files/files_model.dart';
 import 'package:ghost_messaging/voice/voice.dart';
+import '../support/circle_records.dart';
 
 /// A circle's banner at full size: the circle names the full picture, kept on the relay, beside its small stand-in.
 void main() {
@@ -10,7 +11,7 @@ void main() {
     final m = CircleManifest(owner: '02${'ab' * 32}', name: 'Book Club', version: 2);
     final set = m.next(extra: {...m.extra, 'bn': 'c21hbGw=', 'bf': full.toJson()});
     expect(set.banner, 'c21hbGw=');
-    final again = CircleManifest.fromJson(set.toJson())!;
+    final again = recordOf(set.toJson())!;
     final f = SpaceFile.fromJson(again.bannerFile, by: '');
     expect(f!.name, 'banner.jpg');
     expect(f.size, 4200000, reason: 'the picture as it was chosen, not the stand-in');
@@ -18,7 +19,7 @@ void main() {
   });
 
   test('the circle\'s own files are kept under its own seed, apart from its spaces', () {
-    final c = Circle(seed: '7' * 64, owner: '', manifest: CircleManifest.placeholder(owner: '', name: 'Book Club'));
+    final c = Circle(seed: '7' * 64, owner: '', manifest: CircleManifest(owner: '', name: 'Book Club'));
     expect(c.bannerChannel.seed, c.seed);
     expect(c.bannerChannel.kind, SpaceKind.files);
     expect(c.bannerChannel.room, isNot(c.room));

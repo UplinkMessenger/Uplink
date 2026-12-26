@@ -45,6 +45,7 @@ import 'package:ghost_messaging/voice/hangout.dart' show HangoutMessage;
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart' show GlacierPressable;
 
+import '../support/circle_records.dart';
 import 'inbox_account_helper_test.dart' show FakeHelper;
 import 'inbox_account_helper_test.dart' as helper show settle;
 import 'inbox_matrix_test.dart' as mx;
@@ -884,7 +885,9 @@ void main() {
       AppHangoutStore(app).keepMessages(circle.channels.single.chatRoom, [
         for (final who in const ['cleo', 'dan']) HangoutMessage(id: who, from: who, name: who, text: 'A lantern, says $who', at: now.millisecondsSinceEpoch),
       ]);
-      Circles.instance.join(circle);
+      // Followed by this test, and no other before it.
+      await Circles.instance.clear();
+      await Circles.instance.join(circle);
       addTearDown(() async {
         Buddies.instance = null;
         await Circles.instance.clear();
@@ -984,7 +987,7 @@ void main() {
       await still(t);
       await still(t);
       expect(who(), all);
-      unawaited(Circles.instance.leave(circle));
+      await Circles.instance.leave(circle);
       chats.removeLast();
       network.notifyListeners();
       await t.pump(const Duration(milliseconds: 301));

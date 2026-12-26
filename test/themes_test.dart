@@ -61,6 +61,7 @@ import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart';
 
+import 'support/circle_records.dart';
 import 'ui/account/account_shots.dart';
 import 'support/circle_sample.dart';
 import 'files/files_shots.dart';
@@ -419,7 +420,7 @@ class ThemeScreen {
   final String name;
   final Widget Function() build;
   final Size size;
-  final void Function()? before;
+  final FutureOr<void> Function()? before;
 
   /// Made ready inside the look's own test, after [before], with the tester for work on the real event loop: a
   /// plugin's package checked by the Marketplace, a pack loaded on the device.
@@ -618,9 +619,9 @@ class _StillBuddies implements BuddiesPort {
   Stream<({String from, Envelope envelope})> get greetings => const Stream.empty();
 }
 
-void _joinOwnCircle() {
+Future<void> _joinOwnCircle() async {
   Circles.instance.signerOverride = KeysSigner(_ownKeys);
-  Circles.instance.join(_ownCircle);
+  await Circles.instance.join(_ownCircle);
 }
 
 Future<void> _leaveOwnCircle() {
@@ -628,8 +629,8 @@ Future<void> _leaveOwnCircle() {
   return Circles.instance.clear();
 }
 
-void _joinCircle() {
-  Circles.instance.join(_circle);
+Future<void> _joinCircle() async {
+  await Circles.instance.join(_circle);
   // Its General space with a few messages, so a wide window shows a conversation beside the list, not a bare title.
   Voice.instance.putHangout(_circleGeneral());
 }
@@ -651,11 +652,11 @@ HangoutRoom? _general;
 Future<void> _leaveCircle() => Circles.instance.clear();
 
 /// Night Owls held, Film Night offered by a friend just now, and Climbing's link opened before and put off.
-void _inviteToCircles() {
-  Circles.instance.join(_circle);
-  Circles.instance.offerLink(_climbing.link);
-  Circles.instance.laterInvite(_climbing.seed);
-  Circles.instance.offer(_filmNight, from: 'Maya Chen');
+Future<void> _inviteToCircles() async {
+  await Circles.instance.join(_circle);
+  await Circles.instance.offerLink(_climbing.link);
+  await Circles.instance.laterInvite(_climbing.seed);
+  await Circles.instance.offer(_filmNight, from: 'Maya Chen');
 }
 
 /// A friend's circle to be invited to: its manifest came with the invite, so its spaces are counted.
@@ -671,11 +672,11 @@ final _filmNight = Circle(
 );
 
 /// A circle known only by its link: its name, nothing more, until it is joined.
-final _climbing = Circle(seed: '4' * 64, owner: '', manifest: CircleManifest.placeholder(owner: '', name: 'Climbing', hue: 'green'));
+final _climbing = Circle(seed: '4' * 64, owner: '', manifest: CircleManifest(owner: '', name: 'Climbing', hue: 'green'));
 
-void _joinBothCircles() {
-  _joinOwnCircle();
-  Circles.instance.join(_circle);
+Future<void> _joinBothCircles() async {
+  await _joinOwnCircle();
+  await Circles.instance.join(_circle);
 }
 
 /// The Circles tab chosen once the list is up, as a finger would: a tap on its icon among the tabs. The picture is
@@ -878,7 +879,7 @@ Future<Widget> _lookPage(WidgetTester tester, TokenSheet sheet, Look look, Strin
   tester.view.physicalSize = screen.size * 2.0;
   tester.view.devicePixelRatio = 2.0;
   tester.view.padding = const FakeViewPadding(top: 48, bottom: 32);
-  screen.before?.call();
+  await screen.before?.call();
   await screen.ready?.call(tester);
   // Sms keeps a part's future, made in the test that first asked for it: in a later test its callbacks wait on that
   // test's fake zone, which has gone, so the group's sticker was blank in every look but the first. Each screen is

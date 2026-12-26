@@ -1185,7 +1185,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     // On another relay than this app's: said, not joined (GMFB-25).
     final away = circleLinkElsewhere(link);
     if (away != null) return toast(context, away, tone: GlacierToastTone.danger);
-    final c = Circles.instance.joinLink(link);
+    final c = await Circles.instance.joinLink(link);
     if (c == null || !mounted) return;
     openCircle(c, land: true);
     toast(context, 'You joined ${c.name}');
@@ -1877,7 +1877,8 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
         // On another relay than this app's (the link says which, GMFB-25): said, in place of joining rooms nobody is in.
         final away = circleLinkElsewhere(link);
         if (away != null) return toast(context, away, tone: GlacierToastTone.danger);
-        final c = Circles.instance.joinLink(link);
+        final c = await Circles.instance.joinLink(link);
+        if (!mounted) return;
         if (c == null) {
           toast(context, 'That isn\'t a circle\'s invite link.', tone: GlacierToastTone.danger);
           return;

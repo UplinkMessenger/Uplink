@@ -18,6 +18,7 @@ import 'package:ghost_messaging/ui/shell/shell.dart';
 import 'package:ghost_messaging/ui/chat/thread.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
+import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 
 // The window keeps the places it has shown (lib/ui/shell/nav_history.dart); the title strip's arrows, the
@@ -108,7 +109,7 @@ void main() {
         ListPhone.conversation(1, '+15550100', 'Call me when you land', name: 'Dad'),
         ListPhone.conversation(2, '+15550101', 'See you at eight', name: 'Mina'),
       ]).install();
-      Circles.instance.join(_one);
+      await Circles.instance.join(_one);
       final sheet = await loadSheet(tester);
       final nav = GlobalKey<NavigatorState>();
       await pumpScreen(

@@ -94,17 +94,15 @@ void main() {
       }
     });
     final c = (await owner.circles.make(name: 'Perf circle ${DateTime.now().millisecondsSinceEpoch.toRadixString(36)}'))!;
-    await until(() => owner.circles.roomOf(c) != null, () => 'the owner has no room');
-    await owner.circles.roomOf(c)!.joined;
+    await until(() => owner.circles.bySeed(c.seed)!.line.open, () => 'the owner is not in its room');
     final chats = [await owner.chat(c)];
     final link = owner.circles.bySeed(c.seed)!.link;
     for (var i = 1; i < members; i++) {
       final p = await _Person.up(url, 'Perf ${String.fromCharCode(65 + i % 26)}$i');
       people.add(p);
-      p.circles.joinLink(link);
+      await p.circles.joinLink(link);
       await until(() => p.circles.bySeed(c.seed)?.manifest.isSigned ?? false, () => '${p.name} has no signed manifest');
-      await until(() => p.circles.roomOf(c) != null, () => '${p.name} has no room');
-      await p.circles.roomOf(c)!.joined;
+      await until(() => p.circles.bySeed(c.seed)!.line.open, () => '${p.name} is not in its room');
       chats.add(await p.chat(c));
     }
     stdout.writeln('PERF-PEER circle ${c.name} with ${people.length} people');

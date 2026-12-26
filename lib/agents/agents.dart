@@ -408,10 +408,10 @@ class AgentsManager extends ChangeNotifier {
     final out = <({Circle circle, CircleSpace space})>[];
     for (final c in circles.all) {
       if (circles.isOut(c, principal) || circles.isOut(c, agent.id)) continue;
-      if (c.manifest.extra['pay'] != null) continue;
+      if (c.manifest.asksPay) continue;
       for (final s in c.spaces) {
         if (s.kind == SpaceKind.files || !s.agentMode.allowsAgents) continue;
-        if (readOnlyOf(s) || s.isBlend) continue;
+        if (s.readOnly || s.isBlend) continue;
         if (!agent.delegation.covers(circleSeed: c.seed, spaceSeed: s.seed)) continue;
         final perms = c.manifest.permsIn(principal, s.seed);
         if (!perms.contains(CirclePerm.write) || !perms.contains(CirclePerm.delegate)) continue;

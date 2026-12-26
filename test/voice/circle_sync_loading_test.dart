@@ -25,6 +25,7 @@ import 'package:ghost_messaging/voice/initial_replay.dart';
 import 'package:ghost_messaging/voice/roles.dart' show Roster;
 import 'package:ghost_messaging/voice/voice.dart';
 
+import '../support/circle_records.dart';
 import '../support/list_harness.dart';
 import '../support/open_space_fakes.dart';
 
@@ -79,7 +80,7 @@ void main() {
     'an invite holds space for the list, chat and members until the manifest arrives',
     (tester) async {
       final circle = await signedCircle();
-      final link = circles.join(Circle.fromLink(circle.link)!);
+      final link = await circles.join(Circle.fromLink(circle.link)!);
       final sheet = await loadSheet(tester);
       await pumpScreen(
         tester,
@@ -112,7 +113,7 @@ void main() {
         );
       }
 
-      circles.join(circle);
+      await circles.join(circle);
       await settle(tester);
       expect(tester.getRect(banner), before);
       expect(bones('Loading spaces…'), findsNothing);
@@ -128,7 +129,7 @@ void main() {
 
   testWidgets('historical greetings arrive together and never reveal a partial roster', (tester) async {
     final sheet = await loadSheet(tester);
-    final circle = circles.join(await signedCircle());
+    final circle = await circles.join(await signedCircle());
     voice.testRoute = FakeRoute(FakeHub(), 'reader');
     final channel = circle.channels.first;
     final room = (await voice.hold(channel))!;
@@ -137,12 +138,12 @@ void main() {
     void count() => updates++;
     circles.addListener(count);
     addTearDown(() => circles.removeListener(count));
-    circles.heardJoined(circle, 'author', 'Jo', 1);
-    circles.heardJoined(circle, 'reader2', 'Ada', 2);
-    expect(circles.seenIn(circle)['author'], 'Jo');
+    await circles.heardJoined(circle, 'author', 'Jo', 1);
+    await circles.heardJoined(circle, 'reader2', 'Ada', 2);
     expect(updates, 0);
     await pumpScreen(tester, sheet, CircleMembersList(seed: circle.seed), AppState());
     expect(updates, 1);
+    expect(circles.seenIn(circle)['author'], 'Jo');
     expect(bones('Loading members…'), findsOneWidget);
     await tester.pump(InitialReplay.firstReply);
     await tester.pump();
@@ -154,7 +155,7 @@ void main() {
 
   testWidgets('space previews stay grouped while the second room is receiving history', (tester) async {
     final sheet = await loadSheet(tester);
-    final circle = circles.join(await signedCircle(twoRooms: true));
+    final circle = await circles.join(await signedCircle(twoRooms: true));
     voice.testRoute = FakeRoute(FakeHub(), 'reader');
     final channels = circle.channels.toList();
     final first = (await voice.hold(channels.first))!;
@@ -180,7 +181,7 @@ void main() {
     await pumpScreen(tester, sheet, const AppShell(), AppState(), size: const Size(1440, 820), platform: 'desktop');
     final slot = find.byKey(const ValueKey('rail-circle-loading'));
     final before = tester.getRect(slot);
-    final circle = circles.join(await signedCircle());
+    final circle = await circles.join(await signedCircle());
     reply.complete();
     await read;
     await settle(tester);
@@ -206,7 +207,7 @@ void main() {
   });
 
   testWidgets('a signed empty circle is really empty', (tester) async {
-    final circle = circles.join(await signedCircle(empty: true));
+    final circle = await circles.join(await signedCircle(empty: true));
     final sheet = await loadSheet(tester);
     await pumpScreen(tester, sheet, const AppShell(), AppState());
     AppShellState.live!.openCircle(circle, land: true);

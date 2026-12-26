@@ -22,11 +22,11 @@ void main() {
     final [owner, ana, bo] = await Person.all([('fra', 'Owner'), ('nrt', 'Ana'), ('jnb', 'Bo')]);
     final c = (await owner.circles.make(name: fresh('e2e admins circle')))!;
     await owner.inRoom(c);
-    ana.acceptInvite(owner.held(c), by: 'Owner');
-    bo.acceptInvite(owner.held(c), by: 'Owner');
+    await ana.acceptInvite(owner.held(c), by: 'Owner');
+    await bo.acceptInvite(owner.held(c), by: 'Owner');
     await ana.inRoom(c);
     await bo.inRoom(c);
-    await until(() => owner.circles.roomOf(c)!.inboxes.length >= 2, () => 'owner heard inboxes ${owner.circles.roomOf(c)!.inboxes.keys}', within: across);
+    await until(() => owner.circles.presentIn(c).length >= 2, () => 'here: ${owner.circles.presentIn(c)}', within: across);
 
     expect(await owner.circles.grantAdmin(owner.held(c), ana.id), isTrue);
     await took('Ana (nrt) and Bo (jnb) take the grant', () async {
@@ -59,7 +59,6 @@ void main() {
     expect(bo.circles.removedFrom.value, renamed);
     expect(ana.epoch(c), 1);
     await until(() => owner.epoch(c) == 1, () => 'the owner holds key ${owner.epoch(c)}', within: across);
-    expect(owner.circles.keys!.current(c.seed)!.by, ana.id);
 
     // Unmade: she may change nothing, and the others know it.
     expect(await owner.circles.grantAdmin(owner.held(c), ana.id, on: false), isTrue);
@@ -72,8 +71,8 @@ void main() {
     final [owner, maya, sam] = await Person.all([('ams', 'Owner'), ('sao', 'Maya'), ('bom', 'Sam')]);
     final c = (await owner.circles.make(name: fresh('e2e roles circle')))!;
     await owner.inRoom(c);
-    maya.acceptInvite(owner.held(c), by: 'Owner');
-    sam.acceptInvite(owner.held(c), by: 'Owner');
+    await maya.acceptInvite(owner.held(c), by: 'Owner');
+    await sam.acceptInvite(owner.held(c), by: 'Owner');
     await maya.inRoom(c);
     await sam.inRoom(c);
 
@@ -112,8 +111,8 @@ void main() {
     final [owner, maya, sam] = await Person.all([('lhr', 'Owner'), ('sgp', 'Maya'), ('mex', 'Sam')]);
     final c = (await owner.circles.make(name: fresh('e2e denied circle')))!;
     await owner.inRoom(c);
-    maya.acceptInvite(owner.held(c), by: 'Owner');
-    sam.acceptInvite(owner.held(c), by: 'Owner');
+    await maya.acceptInvite(owner.held(c), by: 'Owner');
+    await sam.acceptInvite(owner.held(c), by: 'Owner');
     final general = owner.held(c).spaces.firstWhere((s) => s.name == 'General').seed;
     expect(await owner.circles.setOverride(owner.held(c), general, CircleManifest.everyoneId, CirclePerm.write, PermOverride.deny), isTrue);
     for (final p in [maya, sam]) {
@@ -141,7 +140,7 @@ void main() {
     expect(await owner.circles.setReadOnly(owner.held(c), space!.seed, true), isTrue);
     expect(await owner.circles.grantAdmin(owner.held(c), ana.id), isTrue);
     for (final p in [ana, bo, cy, dee]) {
-      p.acceptInvite(owner.held(c), by: 'Owner');
+      await p.acceptInvite(owner.held(c), by: 'Owner');
     }
     final ch = owner.held(c).channelOf(owner.space(c, 'Announcements'));
     expect(owner.circles.isReadOnly(ch), isTrue);
@@ -196,7 +195,7 @@ void main() {
 
     // Someone who comes later is handed the posts and nothing else.
     final eli = await Person.up('nrt', 'Eli');
-    eli.acceptInvite(owner.held(c), by: 'Owner');
+    await eli.acceptInvite(owner.held(c), by: 'Owner');
     final e = await eli.chat(c, space: 'Announcements', wired: false, ro: eli.circles.readOnlyRoomFor(eli.held(c).channelOf(eli.space(c, 'Announcements'))));
     await until(() => words(e).toSet().containsAll({'from the owner', 'from an admin', 'the owner, after'}), () => 'Eli has ${words(e)}', within: across);
     await grace();
@@ -214,8 +213,8 @@ void main() {
     final [owner, maya, sam] = await Person.all([('cdg', 'Owner'), ('waw', 'Maya'), ('tlv', 'Sam')]);
     final c = (await owner.circles.make(name: fresh('e2e feed circle')))!;
     await owner.inRoom(c);
-    maya.acceptInvite(owner.held(c), by: 'Owner');
-    sam.acceptInvite(owner.held(c), by: 'Owner');
+    await maya.acceptInvite(owner.held(c), by: 'Owner');
+    await sam.acceptInvite(owner.held(c), by: 'Owner');
     final o = await owner.chat(c), m = await maya.chat(c), s = await sam.chat(c);
     // Leaders post, members comment: Send messages taken off members, Comment given (the space's roster, signed by the
     // circle's owner, who owns its spaces).
@@ -245,11 +244,11 @@ void main() {
     final [owner, maya, sam] = await Person.all([('fra', 'Owner'), ('syd', 'Maya'), ('ewr', 'Sam')]);
     final c = (await owner.circles.make(name: fresh('e2e kick circle')))!;
     await owner.inRoom(c);
-    maya.acceptInvite(owner.held(c), by: 'Owner');
-    sam.acceptInvite(owner.held(c), by: 'Owner');
+    await maya.acceptInvite(owner.held(c), by: 'Owner');
+    await sam.acceptInvite(owner.held(c), by: 'Owner');
     await maya.inRoom(c);
     await sam.inRoom(c);
-    await until(() => owner.circles.roomOf(c)!.inboxes.length >= 2, () => 'inboxes ${owner.circles.roomOf(c)!.inboxes.keys}', within: across);
+    await until(() => owner.circles.presentIn(c).length >= 2, () => 'here: ${owner.circles.presentIn(c)}', within: across);
     final o = await owner.chat(c), m = await maya.chat(c), s = await sam.chat(c);
     expect(o.send('before the kick'), isTrue);
     await heard(m, 'before the kick');
@@ -275,7 +274,7 @@ void main() {
 
     // Back by the link: he came after the kick, so he stays, and is handed a key made after he came.
     sam.circles.removedFrom.value = null;
-    sam.joinLink(owner.held(c).link);
+    await sam.joinLink(owner.held(c).link);
     await sam.hasCircle(c, spaces: 2);
     await took('Sam, back, is handed a newer key', () => until(() => sam.epoch(c) >= 2, () => 'Sam holds ${sam.epoch(c)}, the owner ${owner.epoch(c)}', within: const Duration(seconds: 75)));
     expect(sam.holds(c), isNotNull, reason: 'kicked before he came back: he stays');
@@ -290,11 +289,11 @@ void main() {
     final [owner, maya, sam] = await Person.all([('cdg', 'Owner'), ('sao', 'Maya'), ('bom', 'Sam')]);
     final c = (await owner.circles.make(name: fresh('e2e ban circle')))!;
     await owner.inRoom(c);
-    maya.acceptInvite(owner.held(c), by: 'Owner');
-    sam.acceptInvite(owner.held(c), by: 'Owner');
+    await maya.acceptInvite(owner.held(c), by: 'Owner');
+    await sam.acceptInvite(owner.held(c), by: 'Owner');
     await maya.inRoom(c);
     await sam.inRoom(c);
-    await until(() => owner.circles.roomOf(c)!.inboxes.length >= 2, () => 'inboxes ${owner.circles.roomOf(c)!.inboxes.keys}', within: across);
+    await until(() => owner.circles.presentIn(c).length >= 2, () => 'here: ${owner.circles.presentIn(c)}', within: across);
     final o = await owner.chat(c), m = await maya.chat(c), s = await sam.chat(c);
 
     expect(await owner.circles.removeMember(owner.held(c), sam.id), isTrue);
@@ -311,7 +310,7 @@ void main() {
 
     // Back by the link: told he is banned, and out again.
     sam.circles.removedFrom.value = null;
-    sam.joinLink(owner.held(c).link);
+    await sam.joinLink(owner.held(c).link);
     await took('banned, his app leaves again', () => until(() => sam.holds(c) == null && sam.circles.removedFrom.value != null, () => 'Sam holds ${sam.holds(c)?.name}', within: across));
     expect(sam.epoch(c), 0);
 
@@ -328,7 +327,7 @@ void main() {
     sam.circles.removedFrom.value = null;
     sam.circles.removedFrom.addListener(note);
     addTearDown(() => sam.circles.removedFrom.removeListener(note));
-    sam.joinLink(owner.held(c).link);
+    await sam.joinLink(owner.held(c).link);
     await until(() => putOut.isNotEmpty || (sam.holds(c)?.manifest.isSigned ?? false), () => 'Sam holds ${sam.holds(c)?.manifest.version}', within: across);
     expect(putOut, isEmpty, reason: 'let back, his app was put out again (read the manifest that banned him)');
     await sam.hasCircle(c, spaces: 2);
@@ -343,8 +342,8 @@ void main() {
     final [owner, maya, sam] = await Person.all([('lhr', 'Owner'), ('nrt', 'Maya'), ('mex', 'Sam')]);
     final c = (await owner.circles.make(name: fresh('e2e let back circle')))!;
     await owner.inRoom(c);
-    maya.acceptInvite(owner.held(c), by: 'Owner');
-    sam.acceptInvite(owner.held(c), by: 'Owner');
+    await maya.acceptInvite(owner.held(c), by: 'Owner');
+    await sam.acceptInvite(owner.held(c), by: 'Owner');
     await maya.inRoom(c);
     await sam.inRoom(c);
     expect(await owner.circles.removeMember(owner.held(c), sam.id), isTrue);
@@ -364,7 +363,7 @@ void main() {
     sam.circles.removedFrom.value = null;
     sam.circles.removedFrom.addListener(note);
     addTearDown(() => sam.circles.removedFrom.removeListener(note));
-    sam.joinLink(owner.held(c).link);
+    await sam.joinLink(owner.held(c).link);
     await took('Sam takes the newest manifest from the room\'s history', () => until(() => (sam.holds(c)?.manifest.version ?? 0) >= newest || putOut.isNotEmpty, () => 'Sam holds v${sam.holds(c)?.manifest.version}, newest v$newest', within: across));
     expect(putOut, isEmpty, reason: 'let back, his app read the old manifest that banned him and left');
     expect(sam.holds(c)?.manifest.removed, isNot(contains(sam.id)));

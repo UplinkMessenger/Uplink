@@ -25,8 +25,8 @@ void main() {
     final [owner, maya, sam] = await Person.all([('fra', 'Owner'), ('syd', 'Maya'), ('sea', 'Sam')]);
     final c = (await owner.circles.make(name: fresh('e2e automod circle')))!;
     await owner.inRoom(c);
-    maya.acceptInvite(owner.held(c), by: 'Owner');
-    sam.acceptInvite(owner.held(c), by: 'Owner');
+    await maya.acceptInvite(owner.held(c), by: 'Owner');
+    await sam.acceptInvite(owner.held(c), by: 'Owner');
     final o = await owner.chat(c), m = await maya.chat(c), s = await sam.chat(c);
     expect(m.automod.level, AutomodLevel.standard, reason: 'on unless the owner says otherwise');
 
@@ -72,7 +72,7 @@ void main() {
 
     // Someone named with hate is shown as a stand-in to everyone.
     final troll = await Person.up('ams', 'SiegHeil88');
-    troll.acceptInvite(owner.held(c), by: 'Owner');
+    await troll.acceptInvite(owner.held(c), by: 'Owner');
     final t = await troll.chat(c);
     expect(t.send('hello all'), isTrue);
     final hi = await heard(s, 'hello all');
@@ -84,8 +84,8 @@ void main() {
     final [owner, maya, sam] = await Person.all([('ewr', 'Owner'), ('nrt', 'Maya'), ('jnb', 'Sam')]);
     final c = (await owner.circles.make(name: fresh('e2e automod kinds circle')))!;
     await owner.inRoom(c);
-    maya.acceptInvite(owner.held(c), by: 'Owner');
-    sam.acceptInvite(owner.held(c), by: 'Owner');
+    await maya.acceptInvite(owner.held(c), by: 'Owner');
+    await sam.acceptInvite(owner.held(c), by: 'Owner');
     final o = await owner.chat(c), m = await maya.chat(c), s = await sam.chat(c);
 
     // A family circle: swearing blocked, threats blocked, abuse let through (the owner's choice), its own word held.

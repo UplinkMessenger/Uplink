@@ -18,6 +18,7 @@ import 'package:uplink_crypto/forward_secrecy.dart' show MemoryFsStore;
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
+import '../support/circle_records.dart';
 
 /// Claude in a circle (lib/circles/claude.dart).
 
@@ -87,7 +88,7 @@ void main() {
     m = await _sign(m, owner);
     Circles.instance.signerOverride = KeysSigner(as ?? owner);
     final c = Circle(seed: 'c7' * 32, owner: m.owner, manifest: m);
-    Circles.instance.join(c);
+    await Circles.instance.join(c);
     return Circles.instance.bySeed(c.seed)!;
   }
 
@@ -344,8 +345,7 @@ void main() {
   });
 
   test('Ask Claude is everyone\'s by default, a role\'s to give, and a space\'s to take away', () async {
-    expect(CirclePerm.everyoneDefault, contains(CirclePerm.claude));
-    expect(CirclePerm.of('a'), CirclePerm.claude);
+    expect(CircleManifest(owner: '', name: 'Book club').everyone, contains(CirclePerm.claude));
     expect(CirclePerm.inSpace(SpaceKind.text), contains(CirclePerm.claude));
   });
   test('Claude answers in a thread: one started on a question asked in the chat, the thread a question was asked in', () async {

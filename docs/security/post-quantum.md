@@ -78,8 +78,8 @@ covers both directions (below), Standard saves data only with friends who chose 
 
 ## Circles
 
-Matt, 2026-12-06: "enable post quantum encryption on circles and spaces". Code: `lib/circles/circle_keys.dart`.
-Tests: `test/circles/circle_keys_test.dart`, its "post-quantum" group.
+Matt, 2026-12-06: "enable post quantum encryption on circles and spaces". Code: `native/core/src/circles/keys.rs`.
+Tests: `native/core/src/circles/keys/tests.rs`.
 
 Everything in a circle is sealed under symmetric keys: its room under a key from its seed, and since circle keys
 (docs/security/forward-secrecy.md) its room, its spaces' chat and call setup, and its Files spaces' entries under the newest
@@ -112,9 +112,9 @@ them. So that is what changes:
 - **Mixed circles:** an inbox from a build from before, or from a device set to Standard, gets a P-256 box in the same
   change, so nobody loses access. Its key is then open to someone who recorded that box and later breaks P-256: one
   such device in a circle is enough for that epoch's key, as one build from before is for a friend's messages.
-- **Large circles:** past 2,000 member devices (`CircleKeys.pqBoxesMost`) every box is P-256 alone. At 10,000 the
+- **Large circles:** past 2,000 member devices (`MOST_KEM_BOXES`) every box is P-256 alone. At 10,000 the
   post-quantum boxes would be some 17 MB in 350 messages, half of what the relay keeps of a room (32 MB), for one key.
-  Below it, a new key each week now stops at 1,000 devices, not 2,000 (`renewEveryFor`;
+  Below it, a new key each week now stops at 1,000 devices, not 2,000 (`renew_every`;
   docs/security/forward-secrecy.md, "A new key each week").
 
 **What else in "spaces" was looked at:**

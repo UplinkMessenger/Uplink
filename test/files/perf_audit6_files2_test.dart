@@ -11,7 +11,6 @@ import 'dart:typed_data';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/files/files_http.dart';
 import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/files/kept_log.dart';
@@ -25,6 +24,8 @@ import 'package:ghost_messaging/ui/spaces/space_chat_files.dart' show autoFetchM
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:image/image.dart' as img;
 
+import '../support/circle_devices.dart';
+import '../support/circle_records.dart';
 import '../support/list_harness.dart';
 import '../support/open_space_fakes.dart';
 
@@ -685,34 +686,41 @@ void main() {
 
     // D10, as files_space_test.dart has it of a computer.
     test('under a circle\'s keys, a page reads as far as a computer does while one is not here yet, and on once it is', () async {
-      final circles = Circles.forTest(signer: _maya, route: FakeRoute(FakeHub(), _maya.id)), mayas = CircleKeys.fresh(), sams = CircleKeys.fresh();
-      addTearDown(circles.clear);
-      final c = (await circles.make(name: 'Book club'))!, space = VoiceChannel(seed: _space.seed, name: 'Photos', kind: SpaceKind.files, circle: c.seed), key = FileSeal.filesKey(_space.seed);
-      Future<Map<String, Object?>> handed() async => (await mayas.rotate(c, _maya, [CircleKeys.inboxOf(c.seed, _sam.id, await sams.inboxSaid(c.seed, _sam))!]))!.single;
+      final town = FakeHub(), mayas = deviceOf(_maya, town), sams = deviceOf(_sam, town);
+      final c = (await mayas.make(name: 'Book club'))!, space = VoiceChannel(seed: _space.seed, name: 'Photos', kind: SpaceKind.files, circle: c.seed), key = FileSeal.filesKey(_space.seed);
+      await sams.join(copyOf(mayas, c.seed));
+      while (mayas.presentIn(c).isEmpty) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
       Uint8List entry(int n) => utf8.encode(jsonEncode(FileOp.add(_picture(n))));
-      void under(int n) => relay.put(_maya.id, mayas.seal(c.seed, key, 'files', entry(n))!);
+      void under(int n) => relay.put(_maya.id, mayas.keys.seal(c.seed, key, 'files', entry(n))!);
+      Future<void> renewed() async => expect(await mayas.renewKeyNow(mayas.bySeed(c.seed)!), isTrue);
 
       relay.put(_maya.id, NetCrypto.seal(key, entry(1))); // the old way
-      final first = await handed();
+      await renewed();
+      while (sams.keyOf(c) != 1) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      final kept = sams.keptKeys;
       under(2);
-      final second = await handed();
+      await renewed();
       under(3);
       relay.put(_maya.id, NetCrypto.seal(key, entry(4)));
       under(5);
-      expect(sams.take(c, _sam.id, first), isTrue);
-      expect(sams.hint(c.seed, 2), isTrue, reason: 'told of the second key, not handed it yet');
 
-      final page = (device(browser: true)..circleKeys = sams).of(space), computer = (store..circleKeys = sams).of(space);
+      // Sam's device has the first key, and is told of the second, not handed it yet.
+      final behind = await deviceBehind(_sam, owner: mayas, seed: c.seed, kept: kept), keys = behind.circles.keys;
+      final page = (device(browser: true)..circleKeys = keys).of(space), computer = (store..circleKeys = keys).of(space);
       List<String> names(FilesSpace s) => [for (final f in s.files.values) f.name]..sort();
       final opened = NetCrypto.openings;
       await page.refresh();
-      expect(NetCrypto.openings - opened, 1, reason: 'the first that waits for its key, asked of in Dart');
+      expect(NetCrypto.openings - opened, 0);
       await computer.refresh();
       for (final s in [page, computer]) {
         expect((s.seq, s.waitingForKey, names(s).join(' ')), (2, true, 'Photo 1.jpg Photo 2.jpg'));
       }
       // The key comes: both read on by themselves.
-      expect(sams.take(c, _sam.id, second), isTrue);
+      await behind.handed();
       for (var i = 0; i < 500 && (page.seq < 5 || computer.seq < 5); i++) {
         await Future<void>.delayed(const Duration(milliseconds: 10));
       }

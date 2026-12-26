@@ -9,6 +9,7 @@ import 'package:uplink_core/uplink_core.dart';
 import 'package:uplink_crypto/packet.dart';
 
 import 'app_state.dart';
+import 'circles/circles.dart' show CirclesHost;
 import 'friends/buddies.dart';
 import 'friends/friends_host.dart';
 import 'net/net.dart';
@@ -16,7 +17,7 @@ import 'net/own_room.dart';
 import 'sms.dart';
 import 'standalone/chats.dart';
 
-class AppCore with PeopleHost, FriendsHost {
+class AppCore with PeopleHost, FriendsHost, CirclesHost {
   /// A test may give it a clock and timers of its own.
   AppCore({Net? network, DateTime Function()? now, Timer Function(Duration, void Function())? timer}) : _given = network, _now = now, _timer = timer;
 

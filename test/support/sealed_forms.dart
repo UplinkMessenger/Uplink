@@ -3,9 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/api/seal.dart';
-import 'package:ghost_messaging/circles/blend.dart';
 import 'package:ghost_messaging/circles/circles.dart';
-import 'package:ghost_messaging/circles/invite_word.dart';
 import 'package:ghost_messaging/desktop/link/crypto.dart';
 import 'package:ghost_messaging/files/deal_link.dart';
 import 'package:ghost_messaging/files/drive.dart';
@@ -23,6 +21,8 @@ import 'package:uplink_crypto/forward_secrecy.dart';
 import 'package:uplink_crypto/signer.dart';
 
 import 'chunk_seal.dart';
+import 'circle_records.dart';
+import 'relay_words.dart';
 
 /// Everything the app seals, signs or works a key out for, made once from the same keys ([recordForms]), and read back
 /// ([checkForms]). What one version of the app made another has to open, so native/core/vectors/seals_v1.json keeps what
@@ -99,7 +99,7 @@ Future<Map<String, Object?>> _same() async {
 final _stores = <String, MemoryFsStore>{};
 ForwardSecrecy _secrecy(String device, Map<String, Object?> kept) => ForwardSecrecy(device: device, secrets: _stores[device] = MemoryFsStore()..kept[ForwardSecrecy.secretsName] = kept[device] as String, plain: MemoryFsStore(), now: () => _at);
 
-Circle _circle(Map<String, Object?> j) => Circle.fromJson(j['circle'] as Map<String, dynamic>)!;
+Circle _circle(Map<String, Object?> j) => circleOf(j['circle'] as Map<String, dynamic>)!;
 
 /// Everything, made now.
 Future<Map<String, Object?>> recordForms() async {
@@ -118,16 +118,6 @@ Future<Map<String, Object?>> recordForms() async {
 
   final circles = Circles.forTest(signer: KeysSigner(_me));
   final circle = (await circles.make(name: 'Book club'))!;
-  final mine = CircleKeys.fresh(device: _device), kept = MemoryFsStore();
-  final theirs = CircleKeys(secrets: kept, device: _other);
-  await theirs.load();
-  Future<List<Map<String, Object?>>?> newKey({required bool pq}) async {
-    CircleKeys.postQuantum = pq;
-    final inbox = CircleKeys.inboxOf(circle.seed, _them.id, await theirs.inboxSaid(circle.seed, KeysSigner(_them)))!;
-    return mine.rotate(circle, KeysSigner(_me), [inbox]);
-  }
-
-  final circleKeys = [await newKey(pq: false), await newKey(pq: true)];
   final seed = AccountCrypto.seedOf(_words.split(' '));
   final backup = AccountBackup(words: _words.split(' '), identity: NetCrypto.hex(_me.scalar), username: 'maya', displayName: 'Maya 🌙', at: _at);
   final password = PasswordKey(await AccountCrypto.passwordKey('correct horse', _key('salt').sublist(0, 16), memoryKiB: 256, passes: 2), _key('salt').sublist(0, 16), memoryKiB: 256, passes: 2);
@@ -145,9 +135,6 @@ Future<Map<String, Object?>> recordForms() async {
       'post-quantum, bound': NetCrypto.hex(packet(3, pq: true, bound: true)),
     },
     'circle': jsonDecode(jsonEncode(circle.toJson())),
-    'circle inbox': kept.kept.values.single,
-    'circle keys': circleKeys,
-    'circle words': base64Encode(mine.seal(circle.seed, circle.key, 'circle', _utf8(_clear))!),
     'blend box': BlendRoster.box(_seed, 4, NetCrypto.hex(_key('guest')), _key('blend')),
     'backup by password': AccountCrypto.sealWithPasswordKey(backup, password, '0xAbC0000000000000000000000000000000000001'),
     'backup by words': AccountCrypto.sealWithSeed(backup, seed, '0xAbC0000000000000000000000000000000000001'),
@@ -195,14 +182,6 @@ Future<void> checkForms(Map<String, Object?> made) async {
   }
 
   final circle = _circle(made);
-  final keys = CircleKeys(secrets: MemoryFsStore()..kept[CircleKeys.secretsName] = made['circle inbox'] as String, device: _other);
-  await keys.load();
-  for (final said in made['circle keys'] as List) {
-    for (final m in said as List) {
-      expect(keys.take(circle, _them.id, m as Map), isTrue, reason: 'a circle\'s key');
-    }
-  }
-  opens('circle words', keys.open(circle.seed, circle.key, 'circle', base64Decode(made['circle words'] as String)).clear);
   expect(BlendRoster.unbox(_seed, 4, NetCrypto.hex(_key('guest')), made['blend box'] as String), _key('blend'));
 
   const address = '0xAbC0000000000000000000000000000000000001';

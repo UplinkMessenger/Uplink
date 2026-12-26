@@ -450,7 +450,7 @@ class _CirclePaidSectionState extends State<CirclePaidSection> {
         if (pay != null) ...[
           SettingsCallout(child: Text('Now: {terms}'.tf({'terms': payWords(pay)}))),
           SizedBox(height: t.space(4)),
-        ] else if (c.manifest.extra['pay'] != null) ...[
+        ] else if (c.manifest.asksPay) ...[
           SettingsCallout(child: const Tr('Access terms could not be verified.')),
           SizedBox(height: t.space(4)),
         ],

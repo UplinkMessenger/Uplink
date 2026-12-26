@@ -21,6 +21,7 @@ import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/initial_replay.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
+import '../support/circle_records.dart';
 import '../support/list_harness.dart';
 
 /// What a message in a circle's space draws again, in the app's own window (docs/reports/performance-audit-2.md, finding 2).
@@ -115,9 +116,9 @@ Future<({HangoutRoom room, List<HangoutRoom> people, Circle busy})> _window(Widg
   ListPhone([for (var i = 1; i < 9; i++) ListPhone.conversation(i, '+1555123000$i', 'See you at $i', name: 'Friend $i')]).install();
   final hub = _Hub();
   final busy = _circle('7', 'Night Owls', ['General', 'Lounge', 'Games', 'Music', 'Pets']);
-  Circles.instance.join(busy);
-  Circles.instance.join(_circle('8', 'Book Club', ['General', 'Reads']));
-  Circles.instance.join(_circle('9', 'Runners', ['General']));
+  await Circles.instance.join(busy);
+  await Circles.instance.join(_circle('8', 'Book Club', ['General', 'Reads']));
+  await Circles.instance.join(_circle('9', 'Runners', ['General']));
   final me = NetKeys.generate();
   Voice.instance.testRoute = _Route(hub, me.id);
   final general = busy.channels.first;

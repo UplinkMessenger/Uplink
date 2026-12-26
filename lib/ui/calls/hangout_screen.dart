@@ -2,7 +2,7 @@ import '../../topics/chat_map_data.dart';
 import '../../vault/host.dart' show vaultPlugin;
 import '../../vault/vault_screen.dart' show openVault;
 import '../../chat/composer_handoff.dart';
-import '../../circles/circles.dart' show Circles, CirclePerm, CircleSystemNote, CircleWelcome, SystemNoteKind, slowModeLabel, slowModeLeft, spaceMayAttach, spaceMayWrite;
+import '../../circles/circles.dart' show Circles, CirclePerm, CircleSystemNote, SystemNoteKind, slowModeLabel, slowModeLeft, spaceMayAttach, spaceMayWrite;
 import 'package:flutter/foundation.dart' show listEquals, setEquals;
 import 'dart:async';
 import '../assistant/mcp_image_panel.dart';
@@ -393,7 +393,7 @@ class _HangoutScreenState extends State<HangoutScreen> with HoldsSpace<HangoutSc
         final circle = Circles.instance.circleOf(widget.channel);
         Widget chatOver(double bottom) => room == null
             ? _NoRoomYet(channel: widget.channel, bottom: bottom)
-            : room.waitingForKey && (room.channel.blend || circle == null || circle.manifest.extra['pay'] == null ||
+            : room.waitingForKey && (room.channel.blend || circle == null || !circle.manifest.asksPay ||
                 Circles.instance.paidMay(circle.manifest, Circles.instance.signer?.id ?? ''))
                 // The circle's key changed and this device hasn't got the new one yet (GMFB-26): what is written waits.
                 ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -4071,7 +4071,7 @@ class SpaceComposerState extends State<SpaceComposer> {
       // wait.
       listenable: Listenable.merge([room.shape, room.ownSaid, Circles.instance, if (widget.circles != null) widget.circles!]),
       builder: (context, _) {
-        if (!room.channel.blend && circles.circleOf(room.channel)?.manifest.extra['pay'] != null) {
+        if (!room.channel.blend && (circles.circleOf(room.channel)?.manifest.asksPay ?? false)) {
           return CircleChatAccess(circles: circles, channel: room.channel, composer: _compose);
         }
         return _compose(context);

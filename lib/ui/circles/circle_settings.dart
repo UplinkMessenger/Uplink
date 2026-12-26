@@ -812,11 +812,11 @@ class _SectionBody extends StatelessWidget {
                 spaceKindTitle(s.kind),
                 // Shared with another circle, or only opened to it so far (lib/circles/blend.dart isBlended).
                 if (s.isBlended) 'Blend'.t else if (s.isBlend) 'Open to blend'.t,
-                if (s.adminsOnly) 'Admins only'.t else if (readOnlyOf(s)) 'Read only'.t,
+                if (s.adminsOnly) 'Admins only'.t else if (s.readOnly) 'Read only'.t,
                 if (s.agentMode != SpaceAgentMode.mixed) s.agentMode.label,
                 if (m.overrides[s.seed] case final per?) _count(per.length, 'role changed', 'roles changed'),
               ].join(' · ')),
-              value: s.adminsOnly || readOnlyOf(s) ? const AppIcon(Lucide.lock, size: 15) : null,
+              value: s.adminsOnly || s.readOnly ? const AppIcon(Lucide.lock, size: 15) : null,
               onPress: edit ? () => onOpen((kind: 'space', id: s.seed)) : null,
             ),
         ]),
@@ -1237,11 +1237,11 @@ class SpaceSettingsPage extends StatelessWidget implements UsagePage {
           icon: AppIcon(Lucide.hourglass, size: 18),
           label: 'Slow mode',
           hint: const Tr('How long each person waits between messages here. Those who manage spaces don\'t wait.'),
-          value: Text(slowModeLabel(slowModeOf(s))),
+          value: Text(slowModeLabel(s.slow)),
           onPress: edit
               ? () => showChoices(context, title: 'Slow mode in ${s.name}', choices: [
                     for (final secs in slowModeChoices)
-                      Choice(secs == 0 ? 'Off' : 'One message every ${slowModeLabel(secs)}', secs == slowModeOf(s) ? Lucide.check : Lucide.hourglass, () => circles.setSlowMode(circles.bySeed(c.seed) ?? c, s.seed, secs)),
+                      Choice(secs == 0 ? 'Off' : 'One message every ${slowModeLabel(secs)}', secs == s.slow ? Lucide.check : Lucide.hourglass, () => circles.setSlowMode(circles.bySeed(c.seed) ?? c, s.seed, secs)),
                   ])
               : null,
         ),
@@ -1279,7 +1279,7 @@ class SpaceSettingsPage extends StatelessWidget implements UsagePage {
             label: 'Read-only',
             hint: Text(m.systemSpace == s.seed ? 'The circle\'s system messages are written here. Only the owner and admins can post.' : 'Only the owner and admins can post here: announcements, rules. Everyone else reads.'),
             control: GlacierSwitch(
-              checked: readOnlyOf(s),
+              checked: s.readOnly,
               disabled: !edit,
               ariaLabel: 'Read-only',
               onCheckedChange: (on) async {
@@ -1765,7 +1765,7 @@ Future<void> chooseCircleInviteWord(BuildContext context, Circle c, String? raw,
 /// "Renew this circle's key", for its owner and admins (B6, Matt, 2026-12-06, of "Keys heal after a device is broken
 /// into"): a new key made now and handed to every member's device that may have it (Circles.renewKeyNow), so whoever
 /// holds a copy of an old one (a device that was taken, someone removed) can't read what is said after. Pressed, it
-/// always makes one, whether or not the schedule does (Circles.lookRenewKeys).
+/// always makes one, whether or not the schedule does.
 class CircleRenewKeySection extends StatelessWidget {
   const CircleRenewKeySection({super.key, required this.circle});
 

@@ -96,7 +96,7 @@ void main() {
     expect(WaitingInvite.fromJson({'v': 1, 'k': 'circle', 'l': 'https://example.com/join/#c.$seed', 'n': 'x', 'by': 'y'}), isNull);
     expect(WaitingInvite.fromJson({'v': 1, 'k': 'circle', 'l': 'https://ghost-sms.com/join/#c.$seed', 'n': 'x', 'by': 'y'}), isNull, reason: 'never read before, and not now');
     expect(dealHost(Uri.parse('https://relay.example.com/share')), 'relay.example.com');
-    expect(reservedInviteWords, contains('satellite'));
+    expect(inviteWordProblem('satellite'), contains('kept'));
   });
 
   test('the phone app: Uplink\'s relay and updates, and its links under both names open the app', () {

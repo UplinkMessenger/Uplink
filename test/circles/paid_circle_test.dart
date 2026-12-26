@@ -5,8 +5,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:uplink_crypto/account_crypto.dart';
 import 'package:ghost_messaging/circles/paid_circle.dart';
 import 'package:uplink_crypto/crypto.dart';
-import 'package:ghost_messaging/net/hub_carrier.dart';
-import 'package:ghost_messaging/wallet/chains.dart';
 import 'package:ghost_messaging/stardust/stardust_chain.dart';
 import 'package:ghost_messaging/ui/circles/circle_paid.dart' show payWords;
 
@@ -61,26 +59,6 @@ void main() {
     expect(CirclePay.fromJson({...p.toJson(), 'o': 'nobody'}), isNull);
     expect(CirclePay.fromJson('pay'), isNull);
     expect(p.sellsAccess && !p.forever && p.billsPosts, isTrue);
-  });
-
-  // Review M-3: only the owner's own terms, on the CirclePass this build knows, are acted on.
-  test('terms are the owner\'s only where their identity signed them, and here only on the known contract', () async {
-    final owner = KeysSigner(NetKeys.generate()), admin = KeysSigner(NetKeys.generate());
-    final p = pay(price: one);
-    final signed = p.signedWith(NetCrypto.hex(await owner.sign(p.signedText)));
-    final ownerKey = NetCrypto.hex(owner.publicKey);
-    expect(CirclePay.fromJson(signed.toJson())!.signedBy(ownerKey), isTrue);
-    expect(p.signedBy(ownerKey), isFalse, reason: 'not signed');
-    expect(p.signedWith(NetCrypto.hex(await admin.sign(p.signedText))).signedBy(ownerKey), isFalse, reason: 'an admin\'s');
-    final moved = CirclePay.fromJson({...signed.toJson(), 'a': '0x${'99' * 20}'})!;
-    expect(moved.signedBy(ownerKey), isFalse, reason: 'the payee\'s contract changed after signing');
-    final was = OwnChain.circlePass;
-    addTearDown(() => OwnChain.circlePass = was);
-    OwnChain.circlePass = null;
-    expect(p.here, isFalse, reason: 'no CirclePass in this build');
-    OwnChain.circlePass = p.contract;
-    expect(p.here, isTrue);
-    expect(CirclePay.fromJson({...p.toJson(), 'a': '0x${'99' * 20}'})!.here, isFalse, reason: 'another contract');
   });
 
   test('a member on the chain is their id hashed with the tag, not their id', () {

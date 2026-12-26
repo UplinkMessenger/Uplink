@@ -29,6 +29,7 @@ import 'package:glacier/glacier.dart' show GlacierPressable, GlacierSwitch, Glac
 
 import '../../inbox/inbox_account_helper_test.dart' show FakeHelper;
 import '../../inbox/inbox_account_helper_test.dart' as helper show settle;
+import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 import '../../support/open_space_fakes.dart' show FakeHub, FakeMedia, FakeRoute;
 
@@ -210,7 +211,7 @@ void main() {
   Future<AppShellState> window(WidgetTester tester, List<Circle> circles, {Size size = const Size(1400, 900), String platform = 'desktop', int each = _each, bool dragged = false, Widget shell = const AppShell()}) async {
     Voice.instance.testRoute = FakeRoute(FakeHub(), NetKeys.generate().id);
     for (final c in circles) {
-      Circles.instance.join(c);
+      await Circles.instance.join(c);
       for (final (i, s) in c.channels.indexed) {
         Voice.instance.hangoutFor(s)!.messages = _said('${c.name} $i', each);
       }

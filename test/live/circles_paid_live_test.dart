@@ -24,11 +24,11 @@ void main() {
     final [owner, maya, sam] = await Person.all([('ams', 'Owner'), ('yto', 'Maya'), ('sgp', 'Sam')]);
     final c = (await owner.circles.make(name: fresh('e2e paid circle')))!;
     await owner.inRoom(c);
-    maya.acceptInvite(owner.held(c), by: 'Owner');
-    sam.acceptInvite(owner.held(c), by: 'Owner');
+    await maya.acceptInvite(owner.held(c), by: 'Owner');
+    await sam.acceptInvite(owner.held(c), by: 'Owner');
     await maya.inRoom(c);
     await sam.inRoom(c);
-    await until(() => owner.circles.roomOf(c)!.inboxes.length >= 2, () => 'inboxes ${owner.circles.roomOf(c)!.inboxes.keys}', within: across);
+    await until(() => owner.circles.presentIn(c).length >= 2, () => 'here: ${owner.circles.presentIn(c)}', within: across);
     final o = await owner.chat(c), m = await maya.chat(c), s = await sam.chat(c);
 
     // Terms on the CirclePass this build pays through, for a tag nobody has paid on: nothing written to the chain.

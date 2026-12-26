@@ -9,6 +9,7 @@ import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/move_statement.dart';
 import 'package:ghost_messaging/net/moves.dart';
 import 'package:ghost_messaging/voice/voice.dart';
+import '../support/circle_records.dart';
 
 /// Circles when someone starts over with new keys (docs/security/compromise-recovery.md, section 6; stage 1, the read side):
 /// a member's old id banned and the new one let in, a moved admin asked of the owner, an owner's move taken first seen
@@ -87,7 +88,7 @@ Future<void> _until(bool Function() ok, {int seconds = 5}) async {
 
 Future<void> _settle([int ms = 60]) => Future<void>.delayed(Duration(milliseconds: ms));
 
-Circle _copy(Circle c) => Circle.fromJson(jsonDecode(jsonEncode(c.toJson())))!;
+Circle _copy(Circle c) => circleOf(jsonDecode(jsonEncode(c.toJson())))!;
 
 /// [what] said in [c]'s room by [route], sealed with the seed's key as the room's own business is.
 void _sayIn(_Route route, Circle c, Map<String, Object?> what) => route.send(c.room, NetCrypto.seal(c.key, utf8.encode(jsonEncode(what))));
@@ -100,14 +101,13 @@ List<Map<String, dynamic>> _heardIn(_Route route, Circle c) => [
 
 /// The manifest of [from]'s circle under [next], the owner [old] started over as: `om` the move and [old]'s signature
 /// handing the circle to [next], the admin list re-signed by [next] one generation up (the write side's, made by hand
-/// here). [chain] puts earlier hops before this one.
-Future<CircleManifest> _ownerMoved(String seed, CircleManifest from, KeysSigner old, KeysSigner next, {String? name, List<Map<String, Object>> chain = const []}) async {
+/// here).
+Future<CircleManifest> _ownerMoved(String seed, CircleManifest from, KeysSigner old, KeysSigner next, {String? name}) async {
   final mv = await MoveStatement.make(old, next);
-  final sig = await old.sign(CircleManifest.ownerMoveMessage(seed, next.publicKey));
+  final sig = await old.sign([...utf8.encode('ghost-circle-owner v1\n'), ...NetCrypto.unhex(seed), ...next.publicKey]);
   final owner = NetCrypto.hex(next.publicKey);
   final gv = from.grantsVersion + 1;
-  final gs = NetCrypto.hex(await next.sign(CircleManifest.grantsMessage(owner, gv, const {})));
-  final hop = CircleManifest.ownerMoveHop(mv, sig);
+  final gs = NetCrypto.hex(await next.sign(grantsMessage(owner, gv, const {})));
   final m = CircleManifest(
     owner: owner,
     version: 1,
@@ -117,7 +117,7 @@ Future<CircleManifest> _ownerMoved(String seed, CircleManifest from, KeysSigner 
     spaces: from.spaces,
     grantsVersion: gv,
     grantsSig: gs,
-    extra: {...from.extra, CircleManifest.ownerMoveField: chain.isEmpty ? hop : [...chain, hop]},
+    extra: {...from.extra, 'om': {'mv': mv.toJson(), 's': NetCrypto.hex(sig)}},
   );
   return m.signedBy(next.id, next.publicKey, next.sign);
 }
@@ -152,11 +152,11 @@ void main() {
     // Maya's old identity, on the device someone copied: it stays in the circle, as a thief's copy would.
     copy = device(maya);
     his = device(sam);
-    copy.join(_copy(mine.bySeed(c.seed)!));
-    his.join(_copy(mine.bySeed(c.seed)!));
+    await copy.join(_copy(mine.bySeed(c.seed)!));
+    await his.join(_copy(mine.bySeed(c.seed)!));
     ear = _Route(hub, 'ear');
     await ear.join(c.room, c.token);
-    await _until(() => mine.roomOf(c)!.inboxes.length == 2);
+    await _until(() => mine.presentIn(c).length == 3);
     mine.noteSeen(mine.bySeed(c.seed)!, {maya.id: 'Maya Chen', sam.id: 'Sam'});
     his.noteSeen(his.bySeed(c.seed)!, {maya.id: 'Maya Chen'});
   });
@@ -170,13 +170,12 @@ void main() {
   });
 
   /// Maya's new identity comes into the circle (by its link, as the write side will) and says her move there.
-  Future<MoveStatement> mayaMoves({bool withWas = true}) async {
+  Future<MoveStatement> mayaMoves() async {
     hers = device(mayaNew);
-    hers.join(_copy(mine.bySeed(c.seed)!));
-    await _until(() => mine.roomOf(c)!.inboxes.keys.any((k) => k.startsWith(mayaNew.id)));
+    await hers.join(_copy(mine.bySeed(c.seed)!));
+    await _until(() => mine.presentIn(c).contains(mayaNew.id));
     final mv = await MoveStatement.make(maya, mayaNew);
-    final sig = withWas ? await maya.sign(CircleRoom.wasMessage(c.seed, mayaNew.id)) : null;
-    hers.roomOf(hers.bySeed(c.seed)!)!.sayMove(mv, sig: sig);
+    await hers.sayMoved(maya, mv, {});
     return mv;
   }
 
@@ -196,7 +195,7 @@ void main() {
       final bad = (await MoveStatement.make(other, next)).toJson()..['t'] = 1;
       final r = _Route(hub, next.id);
       await r.join(c.room, c.token);
-      _sayIn(r, c, {'t': 'was', 'mv': bad, 'k': NetCrypto.hex(other.publicKey), 'sig': NetCrypto.hex(await other.sign(CircleRoom.wasMessage(c.seed, next.id)))});
+      _sayIn(r, c, {'t': 'was', 'mv': bad, 'k': NetCrypto.hex(other.publicKey), 'sig': NetCrypto.hex(await other.sign(wasMessage(c.seed, next.id)))});
       await _until(() => his.sameAs(other.id) == next.id);
       expect(his.sameAs(other.id), next.id);
       expect(Moves.instance.retired(other.id), isFalse);
@@ -215,13 +214,10 @@ void main() {
       expect(m.removed, isNot(contains(mayaNew.id)));
       expect(m.rolesOf(mayaNew.id).map((r) => r.id), [reader.id], reason: 'her roles go with her');
       expect(mine.sameAs(maya.id), mayaNew.id);
-      expect(mine.mayHaveKey(c.seed, mayaNew.id), isTrue);
-      expect(mine.mayHaveKey(c.seed, maya.id), isFalse);
 
-      await _until(() => hers.keys!.current(c.seed) != null);
-      expect(hers.keys!.current(c.seed)!.epoch, 1, reason: 'her new inbox was handed the new key');
+      await _until(() => hers.keyOf(c) > 0);
+      expect(hers.keyOf(c), 1, reason: 'her new inbox was handed the new key');
       await _until(() => copy.bySeed(c.seed) == null);
-      expect(copy.keys!.current(c.seed), isNull, reason: 'the copied device gets no box');
       final boxes = [
         for (final x in _heardIn(ear, c).skip(before))
           if (x['t'] == 'rk' || x['t'] == 'kb')
@@ -233,7 +229,7 @@ void main() {
       // Once: told of the move again, nothing more is done.
       final v = mine.bySeed(c.seed)!.manifest.version;
       expect(Moves.instance.take(await MoveStatement.make(maya, mayaNew)), MoveTake.repeat);
-      expect(await mine.foldMoves(), 0);
+      await _settle();
       expect(mine.bySeed(c.seed)!.manifest.version, v);
     });
 
@@ -247,7 +243,7 @@ void main() {
       expect(m.granted(mayaNew.id), isFalse, reason: 'the grant is the owner\'s to sign, asked, not done');
       final asks = mine.adminAsksIn(mine.bySeed(c.seed)!);
       expect(asks.map((a) => (a.old, a.now)), [(maya.id, mayaNew.id)]);
-      expect(mine.adminAskName(asks.single), 'Maya Chen');
+      expect(asks.single.name, 'Maya Chen');
       expect(his.adminAsksIn(his.bySeed(c.seed)!), isEmpty, reason: 'only the owner is asked');
       expect(await mine.giveAdminRole(asks.single), isTrue);
       m = mine.bySeed(c.seed)!.manifest;
@@ -261,31 +257,28 @@ void main() {
       final first = await MoveStatement.make(maya, mayaNew), second = await MoveStatement.make(maya, thief);
       expect(Moves.instance.take(first), MoveTake.first);
       expect(Moves.instance.take(second), MoveTake.contested);
-      await mine.foldMoves();
       await _settle();
       final m = mine.bySeed(c.seed)!.manifest;
       expect(m.removed, isEmpty);
       expect(mine.sameAs(maya.id), maya.id);
       expect(mine.seenIn(mine.bySeed(c.seed)!).containsKey(mayaNew.id), isFalse);
       expect(mine.seenIn(mine.bySeed(c.seed)!).containsKey(thief.id), isFalse);
-      expect(mine.mayHaveKey(c.seed, mayaNew.id), isFalse);
-      expect(mine.mayHaveKey(c.seed, thief.id), isFalse);
-      expect(mine.mayHaveKey(c.seed, maya.id), isFalse, reason: 'a move is final: the old id is no one, contested or not');
-      expect(mine.adminAsks.value, isEmpty);
+      expect(mine.adminAsks, isEmpty);
     });
   });
 
   group('the write side (Circles.sayMoved)', () {
     test('a member who starts over says it in every room once, and the owner bans the old id and lets the new one in', () async {
       hers = device(mayaNew);
-      hers.join(_copy(mine.bySeed(c.seed)!));
-      await _until(() => mine.roomOf(c)!.inboxes.keys.any((k) => k.startsWith(mayaNew.id)));
+      await hers.join(_copy(mine.bySeed(c.seed)!));
+      await _until(() => mine.presentIn(c).contains(mayaNew.id));
       final mv = await MoveStatement.make(maya, mayaNew);
       final done = <String>{};
       expect(await hers.sayMoved(maya, mv, done), (told: 1, of: 1));
       expect(done, {c.seed});
       await _until(() => mine.bySeed(c.seed)!.manifest.removed.contains(maya.id));
-      expect(mine.mayHaveKey(c.seed, mayaNew.id), isTrue);
+      await _until(() => hers.keyOf(c) > 0);
+      expect(hers.keyOf(c), greaterThan(0));
       await _until(() => his.sameAs(maya.id) == mayaNew.id);
       final said = _heardIn(ear, c).where((x) => x['t'] == 'was').length;
       expect(said, 1);
@@ -299,8 +292,8 @@ void main() {
       expect(await mine.grantAdmin(mine.bySeed(c.seed)!, sam.id), isTrue);
       await _until(() => his.bySeed(c.seed)!.manifest.granted(sam.id));
       final theirs = device(ownerNew);
-      theirs.join(_copy(mine.bySeed(c.seed)!));
-      await _until(() => mine.roomOf(c)!.inboxes.keys.any((k) => k.startsWith(ownerNew.id)));
+      await theirs.join(_copy(mine.bySeed(c.seed)!));
+      await _until(() => mine.presentIn(c).contains(ownerNew.id));
       final before = _heardIn(ear, c).length;
       final mv = await MoveStatement.make(owner, ownerNew);
       Moves.instance.take(mv);
@@ -312,7 +305,7 @@ void main() {
       expect(m.ownerId, ownerNew.id);
       expect(m.granted(sam.id), isTrue, reason: 'granted again by the new owner');
       expect(m.removed, contains(owner.id));
-      await _until(() => theirs.keys!.current(c.seed) != null);
+      await _until(() => theirs.keyOf(c) > 0);
       final boxes = [
         for (final x in _heardIn(ear, c).skip(before))
           if (x['t'] == 'rk' || x['t'] == 'kb')
@@ -320,10 +313,10 @@ void main() {
       ];
       expect(boxes, isNot(contains(owner.id)), reason: 'the copier holding the old key gets no box');
       // Sam's device, not heard by the new owner's before, has the new key as it asks for it.
-      final epoch = theirs.keys!.current(c.seed)!.epoch;
-      await _until(() => his.keys!.current(c.seed)?.epoch == epoch);
-      expect(his.keys!.current(c.seed)!.epoch, epoch);
-      expect(mine.keys!.current(c.seed)?.epoch, isNot(epoch), reason: 'nor does the old owner\'s device');
+      final epoch = theirs.keyOf(c);
+      await _until(() => his.keyOf(c) == epoch);
+      expect(his.keyOf(c), epoch);
+      expect(mine.keyOf(c), isNot(epoch), reason: 'nor does the old owner\'s device');
     });
   });
 
@@ -341,22 +334,22 @@ void main() {
       expect(held.name, 'Book club, moved');
       expect(held.manifest.ownerId, ownerNew.id);
       expect(Moves.instance.current(owner.id), ownerNew.id, reason: 'the statement goes to Moves too');
-      expect(Circle.fromJson(jsonDecode(jsonEncode(held.toJson())))?.owner, held.owner, reason: 'kept as the new owner\'s');
+      expect(circleOf(jsonDecode(jsonEncode(held.toJson())))?.owner, held.owner, reason: 'kept as the new owner\'s');
 
       // The old key, at a version and an admin generation far past the new owner's: refused.
       final o = c.manifest.owner;
       const gv = 1000;
-      final late = await c.manifest.next(name: 'Taken back', grantsVersion: gv, grantsSig: NetCrypto.hex(await owner.sign(CircleManifest.grantsMessage(o, gv, const {}))), restart: true).signedBy(owner.id, owner.publicKey, owner.sign);
+      final late = await c.manifest.next(name: 'Taken back', grantsVersion: gv, grantsSig: NetCrypto.hex(await owner.sign(grantsMessage(o, gv, const {}))), restart: true).signedBy(owner.id, owner.publicKey, owner.sign);
       _sayIn(ear, c, {'t': 'circle', 'm': late.toJson()});
       await _settle();
       expect(his.bySeed(c.seed)!.name, 'Book club, moved');
       expect(his.bySeed(c.seed)!.owner, NetCrypto.hex(ownerNew.publicKey));
-      expect(his.join(Circle(seed: c.seed, owner: o, manifest: late)).name, 'Book club, moved', reason: 'nor by any other way in');
+      expect((await his.join(Circle(seed: c.seed, owner: o, manifest: late))).name, 'Book club, moved', reason: 'nor by any other way in');
 
       // A device joining by the link from before, which names the old owner, takes the new owner's manifest.
       final dan = KeysSigner(NetKeys.generate());
       final hisNew = device(dan);
-      final joined = hisNew.joinLink(link)!;
+      final joined = (await hisNew.joinLink(link))!;
       expect(joined.owner, o);
       await _until(() => hisNew.bySeed(c.seed)?.owner == NetCrypto.hex(ownerNew.publicKey));
       expect(hisNew.bySeed(c.seed)!.name, 'Book club, moved');
@@ -368,25 +361,6 @@ void main() {
       expect(his.bySeed(c.seed)!.name, 'Book club again');
     });
 
-    test('a hop that doesn\'t check is no owner-move: a signature for another circle, or a chain that doesn\'t start at the circle\'s owner', () async {
-      final other = NetCrypto.hex(NetCrypto.randomBytes(32));
-      final wrongCircle = await _ownerMoved(other, c.manifest, owner, ownerNew);
-      expect(wrongCircle.ownerMoves(c.seed), isNull);
-      expect(c.merged(wrongCircle), isNull);
-      final stranger = KeysSigner(NetKeys.generate());
-      final notFromOwner = await _ownerMoved(c.seed, c.manifest, stranger, ownerNew);
-      expect(notFromOwner.ownerMoves(c.seed), isNotNull);
-      expect(notFromOwner.ownerChainFrom(c.owner, c.seed), isNull);
-      expect(c.merged(notFromOwner), isNull);
-      final good = await _ownerMoved(c.seed, c.manifest, owner, ownerNew);
-      expect(c.merged(good)?.owner, NetCrypto.hex(ownerNew.publicKey));
-      // Moved twice: a link naming the first owner follows both hops.
-      final third = KeysSigner(NetKeys.generate());
-      final twice = await _ownerMoved(c.seed, good, ownerNew, third, chain: [(good.extra[CircleManifest.ownerMoveField] as Map).cast<String, Object>()]);
-      expect(twice.ownerChainFrom(c.owner, c.seed)?.length, 2);
-      expect(c.merged(twice)?.owner, NetCrypto.hex(third.publicKey));
-    });
-
     test('a competing owner-move freezes the circle: no manifest change from either until its person picks', () async {
       final moved = await _ownerMoved(c.seed, his.bySeed(c.seed)!.manifest, owner, ownerNew);
       _sayIn(ear, c, {'t': 'circle', 'm': moved.toJson()});
@@ -395,8 +369,8 @@ void main() {
       // The copier of the old key makes a move of its own, to a key of theirs.
       final theirs = await _ownerMoved(c.seed, c.manifest, owner, thief, name: 'Thief\'s club');
       _sayIn(ear, c, {'t': 'circle', 'm': theirs.toJson()});
-      await _until(() => his.ownerContested(c.seed));
-      expect(his.ownerContested(c.seed), isTrue);
+      await _until(() => his.ownerClaims(c.seed).isNotEmpty);
+      expect(his.ownerClaims(c.seed).isNotEmpty, isTrue);
       expect(his.ownerClaims(c.seed), [NetCrypto.hex(ownerNew.publicKey), NetCrypto.hex(thief.publicKey)]);
       expect(his.bySeed(c.seed)!.owner, NetCrypto.hex(ownerNew.publicKey), reason: 'nothing switches silently');
 
@@ -409,8 +383,8 @@ void main() {
       expect(his.bySeed(c.seed)!.name, 'Book club');
 
       // Picked, after comparing a safety number: the new owner's changes are taken again, the thief's never.
-      expect(his.chooseOwner(c.seed, NetCrypto.hex(ownerNew.publicKey)), isTrue);
-      expect(his.ownerContested(c.seed), isFalse);
+      expect(await his.chooseOwner(c.seed, NetCrypto.hex(ownerNew.publicKey)), isTrue);
+      expect(his.ownerClaims(c.seed).isNotEmpty, isFalse);
       final later = await fromNew.next(name: 'Settled').signedBy(ownerNew.id, ownerNew.publicKey, ownerNew.sign);
       _sayIn(ear, c, {'t': 'circle', 'm': later.toJson()});
       await _until(() => his.bySeed(c.seed)!.name == 'Settled');
@@ -418,7 +392,7 @@ void main() {
       final thiefLater = await fromThief.next(name: 'Thief again').signedBy(thief.id, thief.publicKey, thief.sign);
       _sayIn(ear, c, {'t': 'circle', 'm': thiefLater.toJson()});
       await _settle();
-      expect(his.ownerContested(c.seed), isFalse);
+      expect(his.ownerClaims(c.seed).isNotEmpty, isFalse);
       expect(his.bySeed(c.seed)!.name, 'Settled');
     });
 
@@ -428,14 +402,14 @@ void main() {
       await _until(() => his.bySeed(c.seed)!.owner == NetCrypto.hex(ownerNew.publicKey));
       final other = await _ownerMoved(c.seed, c.manifest, owner, thief, name: 'The real one');
       _sayIn(ear, c, {'t': 'circle', 'm': other.toJson()});
-      await _until(() => his.ownerContested(c.seed));
-      expect(his.chooseOwner(c.seed, NetCrypto.hex(thief.publicKey)), isTrue);
+      await _until(() => his.ownerClaims(c.seed).isNotEmpty);
+      expect(await his.chooseOwner(c.seed, NetCrypto.hex(thief.publicKey)), isTrue);
       expect(his.bySeed(c.seed)!.owner, NetCrypto.hex(thief.publicKey));
       expect(his.bySeed(c.seed)!.name, 'The real one');
       final fromNew = await moved.next(name: 'Not taken').signedBy(ownerNew.id, ownerNew.publicKey, ownerNew.sign);
       _sayIn(ear, c, {'t': 'circle', 'm': fromNew.toJson()});
       await _settle();
-      expect(his.ownerContested(c.seed), isFalse);
+      expect(his.ownerClaims(c.seed).isNotEmpty, isFalse);
       expect(his.bySeed(c.seed)!.name, 'The real one');
     });
   });

@@ -1122,7 +1122,7 @@ class Account extends ChangeNotifier {
       await Net.instance.board?.seen?.wipe();
     } catch (_) {}
     try {
-      await Circles.instance.keys?.wipe();
+      await Circles.instance.keys.wipe();
     } catch (_) {}
     // And its place on the direct network (lib/net/p2p): the node is stopped, and its key, the cards it holds and
     // what it told whom are deleted, here too where the routes were never set up. A node id is never carried from one
@@ -1685,7 +1685,7 @@ class AppAccountProfiles implements AccountProfiles, AccountTakesIn, AccountLeav
     store.set('me_bio', b.bio);
     if (b.keptKey.length == 64) store.set('kept_key', b.keptKey);
     // A list heard a moment ago is written before these, not over them after.
-    Circles.instance.writeLate();
+    await Circles.instance.stop();
     store.set('circles', jsonEncode(b.circles));
     store.set('circles_gone', '[]');
     store.set('circles_left_at', '{}');
@@ -1699,36 +1699,23 @@ class AppAccountProfiles implements AccountProfiles, AccountTakesIn, AccountLeav
   Future<void> takeIn(AccountBackup kept) async {
     if (_store == null) return;
     final friends = await Buddies.instance.join(jsonEncode(kept.friends));
-    Circles.instance.fromAccount(kept.circles);
+    await Circles.instance.fromAccount(kept.circles);
     // What a friend new here said was passed over until now: asked for again, from the start.
     if (friends > 0) Friends.instance.catchUpAgain();
   }
 
-  /// What this install keeps of its circles besides the list itself, much of it by each circle's seed (its key), and
-  /// each as it reads when empty: it goes with the circles at sign-out, and comes back with them at sign-in. Read where
-  /// each is written, in lib/circles/circles.dart; and the spaces' read marks (lib/voice/channels.dart), by each space's
-  /// seed. (Each is read as JSON beside others in one go: an empty text would lose those with it.)
-  static const circleLeftovers = {
-    'circles_gone': '[]',
-    'circles_seen': '{}',
-    'circles_was': '{}',
-    'circles_last_join': '{}',
-    'circles_joined_at': '{}',
-    'circles_joins': '{}',
-    'circles_announce': '[]',
-    'circles_system': '{}',
-    'circle_invites': '[]',
-    'circles_joined': '{}',
-    'voice_read': '{}',
-  };
+  /// What this install keeps of its circles, much of it by each circle's seed (its key), and each as it reads when
+  /// empty: it goes with the circles at sign-out, and comes back with them at sign-in. The blends'
+  /// (lib/circles/blends.dart) and the spaces' read marks (lib/voice/channels.dart) are by each space's seed. (Older
+  /// versions read them as JSON, several in one go: an empty text would lose the others with it.)
+  static const circleLeftovers = {...Circles.emptyTexts, 'circles_blends': '{}', 'voice_read': '{}'};
 
   @override
   Future<void> forget() async {
     final store = _store;
     if (store == null) return;
-    // Who was heard in the circles a moment ago is written first: a phone keeps that past this, and its routes, which run
-    // on until they are stopped, may yet remember the relay's place after it. A list isn't: it would be back after this.
-    Circles.instance.writeLate(lists: false);
+    // Who was heard in the circles a moment ago is written first: a phone keeps that past this. Nothing is after it.
+    await Circles.instance.stop();
     for (final k in ['me_username', 'me_display', 'me_bio', 'kept_key']) {
       store.set(k, '');
     }
@@ -1776,7 +1763,7 @@ class AppAccountProfiles implements AccountProfiles, AccountTakesIn, AccountLeav
       await Net.instance.shutdown();
     } catch (_) {}
     // Nothing more is heard, and what was isn't written after this: the relay hands it over again.
-    Circles.instance.dropLate();
+    await Circles.instance.stop(late: false);
   }
 
   /// The other networks' folders under the app's own (lib/inbox: each network's `_dir`; Google Messages' helper on a

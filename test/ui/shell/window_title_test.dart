@@ -11,6 +11,7 @@ import 'package:ghost_messaging/ui/shell/shell.dart';
 import 'package:ghost_messaging/ui/shell/window_title.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
+import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 
 // Matt, 2026-11-24: "also show the active circle or conversation name in the titlebar where the "ghost messaging"
@@ -89,7 +90,7 @@ void main() {
         ListPhone.conversation(1, '+15550100', 'Call me when you land', name: 'Dad'),
         ListPhone.conversation(2, '+15550101', 'Sounds good, see you at 7!', name: 'Maya Chen', minutes: 4),
       ]).install();
-      Circles.instance.join(_circle);
+      await Circles.instance.join(_circle);
       final sheet = await loadSheet(tester);
       final nav = GlobalKey<NavigatorState>();
       // The window as a Mac draws it: the title strip above the app.

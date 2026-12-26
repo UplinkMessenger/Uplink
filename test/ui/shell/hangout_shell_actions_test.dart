@@ -28,6 +28,7 @@ import 'package:uplink_voice/rtc.dart' show RtcMedia;
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart' show TokenSheet;
 
+import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 import '../../support/open_space_fakes.dart';
 import '../../support/space_call_harness.dart';
@@ -144,6 +145,8 @@ void main() {
     final at = room.timeline.last.at;
     final joined = CircleSystemNote(kind: SystemNoteKind.blendIn, id: 'guest', name: 'Rockets', at: at - 1000);
     final left = CircleSystemNote(kind: SystemNoteKind.blendOut, id: 'guest', name: 'Rockets', at: at + 1000);
+    final host = CircleManifest(owner: '', version: 1, name: 'Host', spaces: [CircleSpace(seed: ch.seed, name: ch.name).withBlendHost(newBlend())]);
+    app.set('circles', jsonEncode([Circle(seed: 'a' * 64, owner: '', manifest: host).toJson()]));
     app.set(
       'circles_blends',
       jsonEncode({
@@ -270,7 +273,7 @@ void main() {
       owner: '',
       manifest: CircleManifest(owner: '', name: 'QA lounge', version: 1, spaces: [CircleSpace.make('Studio')]),
     );
-    Circles.instance.join(circle);
+    await Circles.instance.join(circle);
     voice.testRoute = FakeRoute(FakeHub(), room.me);
     addTearDown(() async {
       voice.testRoute = null;

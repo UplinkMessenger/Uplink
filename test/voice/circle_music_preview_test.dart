@@ -13,6 +13,7 @@ import 'package:ghost_messaging/voice/spotify.dart';
 import 'package:ghost_messaging/voice/spotify_queue.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
+import '../support/circle_records.dart';
 import '../support/list_harness.dart';
 import '../support/space_call_harness.dart';
 import '../support/spotify_stand_ins.dart' show FakeHub, FakeMedia, FakeRoute;
@@ -25,7 +26,7 @@ void main() {
   late VoiceChannel lounge, general;
   late HangoutRoom local, remote;
 
-  setUp(() {
+  setUp(() async {
     final manifest = CircleManifest(
       owner: '',
       name: 'Community',
@@ -40,7 +41,7 @@ void main() {
       owner: '',
       manifest: manifest.next(extra: manifest.withPlugin('spotify', on: true)),
     );
-    circles.join(circle);
+    await circles.join(circle);
     lounge = circle.channelOf(circle.spaces.first);
     general = circle.channelOf(circle.spaces.last);
     final route = FakeRoute(FakeHub(), 'me');

@@ -14,6 +14,7 @@ import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:ghost_messaging/voice/open_space.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
+import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 import '../../support/open_space_fakes.dart';
 
@@ -75,7 +76,7 @@ void main() {
   for (final (name, size, wide) in [('a phone', const Size(412, 892), false), ('a wide window', const Size(1100, 832), true)]) {
     {
       testWidgets('on $name, an open space\'s call is its floor on every way in', (tester) async {
-        Circles.instance.join(_circle);
+        await Circles.instance.join(_circle);
         final sheet = await loadSheet(tester);
         final app = AppState();
         await pumpScreen(tester, sheet, const AppShell(), app, size: size, platform: wide ? 'desktop' : 'mobile');
@@ -127,7 +128,7 @@ void main() {
   }
 
   testWidgets('the floor is on the screen the moment a call is begun, saying it is connecting, before the relay answers', (tester) async {
-    Circles.instance.join(_circle);
+    await Circles.instance.join(_circle);
     final sheet = await loadSheet(tester);
     await pumpScreen(tester, sheet, const AppShell(), AppState());
     AppShellState.live!.openCircle(_circle);
@@ -152,7 +153,7 @@ void main() {
   });
 
   testWidgets('should a frame come before the floor, it says the space is coming, never a normal call', (tester) async {
-    Circles.instance.join(_circle);
+    await Circles.instance.join(_circle);
     final sheet = await loadSheet(tester);
     await pumpScreen(tester, sheet, const AppShell(), AppState());
     AppShellState.live!.openCircle(_circle);
@@ -172,7 +173,7 @@ void main() {
   if (autoUpdateGoldenFiles) {
     for (final (name, size, wide) in [('phone', const Size(412, 892), false), ('desktop', const Size(1280, 800), true)]) {
       testWidgets('picture: an open space\'s call on a $name, dark', (tester) async {
-        Circles.instance.join(_circle);
+        await Circles.instance.join(_circle);
         final sheet = await loadSheet(tester);
         final app = AppState()..set('theme', 'dark');
         await pumpScreen(tester, sheet, const AppShell(), app, size: size, platform: wide ? 'desktop' : 'mobile');
@@ -203,7 +204,7 @@ void main() {
     expect(VoiceChannel.fromLink(VoiceChannel.make('Plaza', kind: SpaceKind.open).link)?.kind, SpaceKind.open);
     expect(VoiceChannel.fromJson(c.toJson())?.kind, SpaceKind.open);
     final space = CircleSpace.make('Plaza', kind: SpaceKind.open, order: 0);
-    expect(CircleSpace.fromJson(space.toJson())?.kind, SpaceKind.open);
+    expect(spaceOf(space.toJson()).kind, SpaceKind.open);
     expect(_circle.channelOf(_circle.manifest.spaces.first).kind, SpaceKind.open);
     // What a computer paired with the phone sends it of a space it made (Voice._deskAdd) carries `k`, as the phone
     // reads it back (VoiceChannel.fromJson).

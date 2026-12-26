@@ -23,6 +23,7 @@ import 'package:ghost_messaging/ui/people/invite_people.dart' show InvitePeopleS
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart';
 
+import '../support/circle_records.dart';
 import '../support/list_harness.dart';
 
 /// The circle screens (lib/ui/circles): making one, renaming it, a new space of
@@ -97,7 +98,7 @@ void main() {
     final keys = NetKeys.generate();
     final c = (await tester.runAsync(() => _ownCircle(keys)))!;
     Circles.instance.signerOverride = KeysSigner(keys);
-    Circles.instance.join(c);
+    await Circles.instance.join(c);
     addTearDown(() async {
       Circles.instance.signerOverride = null;
       await Circles.instance.clear();
@@ -143,7 +144,7 @@ void main() {
         buddies: buddies,
         make: ({required String name, String? hue, String icon = 'users', String? picture, List<CircleSpace>? spaces}) async {
           made = (name: name, hue: hue, icon: icon, spaces: spaces);
-          return result = Circle(seed: 'a' * 64, owner: '', manifest: CircleManifest.placeholder(owner: '', name: name, hue: hue ?? 'blue'));
+          return result = Circle(seed: 'a' * 64, owner: '', manifest: CircleManifest(owner: '', name: name, hue: hue ?? 'blue'));
         },
         share: (c, friends) async {
           shared = friends;

@@ -62,5 +62,6 @@ A fifth, `uplink-core`, is in the [SDK's repository](https://github.com/UplinkMe
 | The rules of the network, spaces and circles | Done, with what moderates a space by itself. Each was held to recordings of what the Dart answered |
 | The app switched to them: people, that is friends by username, their requests, blocks, vouches, introductions, new devices and the watch on usernames | Done. `Buddies` only shows what the core says |
 | The same for how friends' messages travel: sending again, receipts, read marks, the account's own devices catching up, and groups | Done. `Friends` and `Groups` only show what the core says |
-| The same for the network, a space's room and circles | Being done, each part in a copy of its own |
+| The same for circles, that is what a circle is, who is in it and may do what, its room, its keys, its relays and its invite words | Done. `Circles` only shows what the core says |
+| The same for the network and a space's room | Being done, each part in a copy of its own |
 | The rules of what comes after them: files, calls, the record an account's devices share, other apps' chats and signing in to them, the list of chats, one open chat, search, the app's lock, the vault, agents, money, summaries and topics, the assistant, plugin packs, the account itself, and the programs that speak to Signal, WhatsApp, Matrix and Telegram | Done, each held to recordings of the Dart. The app doesn't ask for them yet |

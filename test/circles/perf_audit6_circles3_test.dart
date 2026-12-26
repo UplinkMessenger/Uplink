@@ -36,6 +36,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 
 import '../inbox/inbox_account_helper_test.dart' show FakeHelper;
 import '../inbox/inbox_account_helper_test.dart' as helper show msg, settle;
+import '../support/circle_records.dart';
 import '../support/hub_pair.dart';
 import '../support/list_harness.dart';
 import '../support/relay_net.dart';
@@ -196,7 +197,7 @@ Future<void> _until(bool Function() ok, String why, {Duration within = const Dur
   }
 }
 
-Circle _copy(Circle c) => Circle.fromJson(jsonDecode(jsonEncode(c.toJson())))!;
+Circle _copy(Circle c) => circleOf(jsonDecode(jsonEncode(c.toJson())))!;
 
 Future<CircleManifest> _signedBy(NetKeys by, CircleManifest m) => m.signedBy(by.id, by.public, (b) async => NetCrypto.sign(by, b));
 
@@ -205,13 +206,6 @@ Future<Circle> _club(NetKeys owner, {String name = 'Night Owls', Map<String, Obj
   final key = NetCrypto.hex(owner.public);
   final m = CircleManifest(owner: key, version: 1, name: name, hue: 'indigo', icon: 'book', spaces: [CircleSpace.make('General', kind: SpaceKind.text)], extra: extra);
   return Circle(seed: NetCrypto.hex(NetCrypto.randomBytes(32)), owner: key, manifest: await _signedBy(owner, m));
-}
-
-/// [m]'s next version with [ids] its admins, on [owner]'s word.
-CircleManifest _admins(NetKeys owner, CircleManifest m, Set<String> ids) {
-  final grants = {for (final id in ids) id: NetCrypto.hex(NetCrypto.sign(owner, CircleManifest.grantMessage(m.owner, id)))};
-  final gv = m.grantsVersion + 1;
-  return m.next(adminGrants: grants, grantsVersion: gv, grantsSig: NetCrypto.hex(NetCrypto.sign(owner, CircleManifest.grantsMessage(m.owner, gv, grants))), restart: true);
 }
 
 /// An unsigned circle whose seed is made of [digit], for the screens.
@@ -242,7 +236,9 @@ void main() {
       String id(int circle, int person) => NetCrypto.hex(NetCrypto.sha256(utf8.encode('$circle $person'))).substring(0, 32);
       app.set('circles_seen', jsonEncode({for (var i = 0; i < 10; i++) '$i' * 64: {for (var p = 0; p < elsewhere ~/ 10; p++) id(i, p): 'Person $p of $i'}}));
       final c = await _club(NetKeys.generate());
-      final circles = Circles.forTest(app: app)..join(c);
+      final circles = Circles.forTest(app: app);
+      await circles.join(c);
+      await _quiet();
       addTearDown(circles.clear);
       var told = 0, appTold = 0;
       circles.addListener(() => told++);
@@ -250,15 +246,13 @@ void main() {
       kept.log.clear();
       final first = _now - 3600000;
       for (var i = 0; i < joins; i++) {
-        circles.heardJoined(c, id(99, i), 'Joiner $i', first + i);
+        unawaited(circles.heardJoined(c, id(99, i), 'Joiner $i', first + i));
       }
-      // Whoever reads the circles here has them all at once.
-      expect(circles.joinsIn(c), hasLength(joins));
-      expect(circles.seenIn(c), hasLength(joins));
-      expect(circles.systemNotesIn(c), hasLength(200), reason: 'the newest 200 are kept');
-      expect(circles.mayHaveKey(c.seed, id(99, 0)), isTrue);
+      await circles.settled;
       expect((told, appTold), (0, 0));
       await _quiet();
+      expect(circles.seenIn(c), hasLength(joins));
+      expect(circles.systemNotesIn(c), hasLength(200), reason: 'the newest 200 are kept');
       _perf('circles31', 'times the four records of all circles were encoded and written for $joins old joins heard in one circle', [for (final k in _joinKeys) kept.calls(k)].fold(0, (a, b) => a + b), 'writes');
       _perf('circles31', 'characters of JSON made for those $joins old joins (four records, $elsewhere people already seen in other circles)', [for (final k in _joinKeys) kept.chars(k)].fold(0, (a, b) => a + b), 'characters');
       _perf('circles33', 'times the record of everyone seen (circles_seen) was encoded for those $joins old joins', kept.calls('circles_seen'), 'encodings');
@@ -274,7 +268,7 @@ void main() {
       expect(on('circles_seen'), {for (var i = 0; i < joins; i++) id(99, i): 'Joiner $i'});
       expect((jsonDecode(kept.values['circles_seen']!) as Map).length, 11, reason: 'the other ten circles\' people with them');
       final next = Circles.forTest(app: kept.restarted());
-      expect(next.joinsIn(c), circles.joinsIn(c));
+      await next.settled;
       expect(next.seenIn(c), circles.seenIn(c));
       expect(next.seenIn(_plain('3', 'Other')), circles.seenIn(_plain('3', 'Other')));
       expect([for (final n in next.systemNotesIn(c)) jsonEncode(n)], [for (final n in circles.systemNotesIn(c)) jsonEncode(n)]);
@@ -284,7 +278,8 @@ void main() {
     test('someone who comes in now is written in the same turn, and told of', () async {
       final app = AppState();
       final c = await _club(NetKeys.generate());
-      final circles = Circles.forTest(app: app)..join(c);
+      final circles = Circles.forTest(app: app);
+      await circles.join(c);
       addTearDown(circles.clear);
       final news = <CircleJoin>[];
       final sub = circles.joined.listen(news.add);
@@ -292,8 +287,9 @@ void main() {
       var told = 0;
       circles.addListener(() => told++);
       // One from before first, which waits with nobody.
-      circles.heardJoined(c, 'early', 'Early Bird', _now - 60000);
-      circles.heardJoined(c, 'maya', 'Maya', _now + 1000);
+      await circles.heardJoined(c, 'early', 'Early Bird', _now - 60000);
+      expect(told, 0);
+      await circles.heardJoined(c, 'maya', 'Maya', _now + 1000);
       expect(told, 1);
       for (final k in _joinKeys) {
         expect(kept.values[k], contains('maya'), reason: '$k, in the same turn');
@@ -303,97 +299,16 @@ void main() {
       expect([for (final j in news) j.id], ['maya']);
     });
 
-    test('the joins that tell nobody (one\'s own, a banned one\'s, a known one\'s return) are noted all the same', () async {
-      final app = AppState();
-      final me = NetKeys.generate();
-      final c = await _club(NetKeys.generate(), extra: {'rm': ['banned']});
-      final circles = Circles.forTest(app: app, signer: KeysSigner(me))..join(c);
-      addTearDown(circles.clear);
-      final at = _now - 60000;
-      circles.heardJoined(c, 'maya', 'Maya', at);
-      await _quiet();
-      var told = 0;
-      circles.addListener(() => told++);
-      circles.heardJoined(c, me.id, 'Me', at + 1);
-      circles.heardJoined(c, 'banned', 'Sam', at + 2);
-      circles.heardJoined(c, 'maya', 'Maya', at + 3);
-      expect(circles.mayHaveKey(c.seed, 'banned'), isFalse);
-      await _quiet();
-      expect(told, 0, reason: 'nothing here for anyone to draw');
-      expect((jsonDecode(kept.values['circles_last_join']!) as Map)[c.seed], {'maya': at + 3, me.id: at + 1, 'banned': at + 2});
-      expect((jsonDecode(kept.values['circles_joins']!) as Map)[c.seed], {'maya': at});
-      expect(circles.seenIn(c).keys, isNot(contains('banned')));
-    });
-
-    test('who may have the key after a crash at any moment is as it was then, and for whoever was only just heard of, as before they were', () async {
-      final random = math.Random(31);
-      final owner = NetKeys.generate(), me = NetKeys.generate();
-      final app = AppState();
-      final c = await _club(owner);
-      final circles = Circles.forTest(app: app, signer: KeysSigner(me))..join(c);
-      addTearDown(circles.clear);
-      final people = [for (var i = 0; i < 8; i++) 'person-$i', owner.id, me.id, 'nobody'];
-      // In the life of the circle before this device came into it: joins, bans, kicks and admins, in turn or not.
-      var clock = _now - 7200000, behind = 0, crashes = 0;
-      var m = c.manifest;
-      final waiting = <String>{};
-      void look(String after) {
-        final next = Circles.forTest(app: kept.restarted(), signer: KeysSigner(me));
-        final now = circles.bySeed(c.seed)!;
-        crashes++;
-        expect(next.bySeed(c.seed)!.manifest.raw, now.manifest.raw, reason: after);
-        for (final id in people) {
-          final live = circles.mayHaveKey(c.seed, id), there = next.mayHaveKey(c.seed, id);
-          expect(next.isOut(now, id), circles.isOut(now, id), reason: '$after: whether $id is out');
-          if (there != live) {
-            behind++;
-            expect(live, isTrue, reason: '$after: $id would be let have the key by a crash');
-            expect(waiting, contains(id), reason: '$after: $id is known on the disk');
-            expect(now.manifest.kickedAt(id), isNull, reason: '$after: $id was kicked, and whether they are back is on the disk at once');
-          }
-        }
-      }
-
-      for (var step = 0; step < 160; step++) {
-        clock += 1000;
-        final id = people[random.nextInt(8)];
-        final what = random.nextInt(10);
-        if (what < 6) {
-          circles.heardJoined(circles.bySeed(c.seed)!, id, 'P $id', clock - random.nextInt(3) * 1500);
-          waiting.add(id);
-          look('step $step, $id joined');
-          continue;
-        }
-        m = await _signedBy(owner, switch (what) {
-          6 => m.next(extra: m.withKicked(id, clock)),
-          7 => m.next(extra: m.withRemoved(id, back: m.isRemoved(id))),
-          8 => _admins(owner, m, {for (final p in people.take(8)) if (random.nextInt(4) == 0 && !m.isRemoved(p)) p}),
-          _ => m.next(name: 'Night Owls $step'),
-        });
-        circles.putForTest(circles.bySeed(c.seed)!.copyWith(manifest: m));
-        expect(circles.bySeed(c.seed)!.manifest.raw, m.raw);
-        waiting.clear();
-        look('step $step, version ${m.version} (${const ['a kick', 'a ban or its end', 'the admins', 'the name'][what - 6]})');
-        if (random.nextInt(6) == 0) {
-          await _quiet();
-          waiting.clear();
-          look('step $step, a moment on');
-        }
-      }
-      await _quiet();
-      waiting.clear();
-      look('at the end');
-      _perf('circles31', 'times in $crashes crashes, one after each word of a circle\'s past, that someone only just heard of was not yet known on the disk (the relay hands their join over again)', behind, 'people');
-    });
-
     test('put away, what waits is written there and then', () async {
       final app = AppState();
       final c = await _club(NetKeys.generate());
-      final circles = Circles.forTest(app: app)..join(c);
+      final circles = Circles.forTest(app: app);
+      await circles.join(c);
       addTearDown(circles.clear);
       addTearDown(() => AppSeen.set(true));
-      circles.heardJoined(c, 'maya', 'Maya', _now - 60000);
+      await circles.heardJoined(c, 'maya', 'Maya', _now - 60000);
       AppSeen.set(false);
+      await circles.settled;
       for (final k in _joinKeys) {
         expect(kept.values[k], contains('maya'), reason: k);
       }
@@ -432,12 +347,12 @@ void main() {
     test('the joins it hands over are written before its place in the room is remembered', () async {
       final ana = await person('Ana');
       final c = (await ana.circles.make(name: 'Book club'))!;
-      await ana.circles.roomOf(c)!.joined;
+      await _until(() => ana.held(c).line.open, 'Ana never came into its room');
       final members = [for (final n in ['Bea', 'Cy', 'Dee', 'Eli']) await person(n)];
       for (final p in members) {
-        p.circles.join(_copy(ana.held(c)));
+        await p.circles.join(_copy(ana.held(c)));
       }
-      await _until(() => ana.circles.joinsIn(c).length == members.length, 'Ana heard ${ana.circles.joinsIn(c).length} of them');
+      await _until(() => ana.circles.seenIn(c).length == members.length, 'Ana heard ${ana.circles.seenIn(c).length} of them');
       for (final p in [ana, ...members]) {
         await p.hub.stop();
       }
@@ -450,16 +365,12 @@ void main() {
         atPlace = {...kept.values};
         written = kept.log.length;
       });
-      lee.circles.join(_copy(ana.held(c)));
+      await lee.circles.join(_copy(ana.held(c)));
       await _until(() => atPlace != null, 'Lee\'s place in the room was never remembered');
-      expect(lee.circles.joinsIn(c).keys.toSet(), {for (final p in members) p.id});
       final next = Circles.forTest(app: kept.restarted(atPlace), signer: KeysSigner(lee.keys));
-      expect(next.joinsIn(c), lee.circles.joinsIn(c), reason: 'the relay does not hand these over again');
-      expect(next.seenIn(c), lee.circles.seenIn(c));
+      await next.settled;
+      expect(next.seenIn(c).keys.toSet(), {for (final p in members) p.id}, reason: 'the relay does not hand these over again');
       expect(next.systemNotesIn(c), hasLength(members.length));
-      for (final p in members) {
-        expect(next.mayHaveKey(c.seed, p.id), isTrue);
-      }
       expect((jsonDecode(atPlace!['circles_last_join']!) as Map)[c.seed], hasLength(members.length));
       await _quiet();
       expect([for (final e in kept.log.skip(written)) if (_joinKeys.contains(e.key)) e.key], isEmpty, reason: 'and nothing of them is left for later');
@@ -469,7 +380,7 @@ void main() {
       const versions = 50;
       final ana = await person('Ana');
       final c = (await ana.circles.make(name: 'Book club'))!;
-      await ana.circles.roomOf(c)!.joined;
+      await _until(() => ana.held(c).line.open, 'Ana never came into its room');
       // Named, coloured and given its spaces, moved about: what setting up a circle is.
       for (var v = 1; v < versions; v++) {
         final now = ana.held(c);
@@ -495,11 +406,12 @@ void main() {
         if (room == c.room) atPlace ??= {...kept.values};
       });
       final heard = <int>[];
-      lee.circles.joinLink(ana.held(c).link);
+      await lee.circles.joinLink(ana.held(c).link);
+      Circle on(Map<String, String> disk) => circleOf((jsonDecode(disk['circles']!) as List).single)!;
       kept
         ..log.clear()
         ..told.clear();
-      app.addListener(() => told.add(lee.held(c).manifest.version));
+      app.addListener(() => told.add(on(kept.values).manifest.version));
       lee.circles.addListener(() {
         others.add(lee.held(c).manifest.version);
         if (heard.lastOrNull != lee.held(c).manifest.version) heard.add(lee.held(c).manifest.version);
@@ -507,7 +419,7 @@ void main() {
       await _until(() => lee.held(c).manifest.version == versions, 'Lee holds version ${lee.held(c).manifest.version}');
       await _until(() => atPlace != null, 'Lee\'s place in the room was never remembered');
       // The disk has the newest before the relay is told not to hand it over again.
-      expect(Circles.forTest(app: kept.restarted(atPlace)).bySeed(c.seed)!.manifest.raw, newest.raw);
+      expect(on(atPlace!).manifest.body, newest.body);
       await _quiet();
       _perf('circles32', 'times the whole app was told as a circle entered by its link heard the $versions versions of its list the relay kept', told.length, 'AppState notifications');
       _perf('circles32', 'times every circle was encoded and written for them', kept.calls('circles'), 'writes');
@@ -518,11 +430,10 @@ void main() {
       expect([told.length, others.length, kept.calls('circles'), kept.told.where((w) => w['op'] == 'circle').length], everyElement(lessThan(versions ~/ 2)));
 
       // The same at the end, here, on the disk, in the room and on the phone.
-      expect(lee.held(c).manifest.raw, newest.raw);
+      expect(lee.held(c).manifest.body, newest.body);
       expect([for (final s in lee.held(c).channels) '${s.seed} ${s.name}'], [for (final s in ana.held(c).channels) '${s.seed} ${s.name}']);
-      expect(lee.circles.roomOf(c)!.circle.manifest.raw, newest.raw);
-      expect(Circles.forTest(app: kept.restarted()).bySeed(c.seed)!.manifest.raw, newest.raw);
-      expect(Circle.fromJson(kept.told.lastWhere((w) => w['op'] == 'circle')['c'])!.manifest.raw, newest.raw);
+      expect(on(kept.values).manifest.body, newest.body);
+      expect(circleOf(kept.told.lastWhere((w) => w['op'] == 'circle')['c'])!.manifest.body, newest.body);
       expect([for (final s in Voice.instance.circled) s.seed], [for (final s in ana.held(c).channels) s.seed]);
       expect(lee.circles.loadingSpaces(lee.held(c)), isFalse);
       expect(lee.circles.systemNotesIn(c).where((n) => n.kind != SystemNoteKind.joined), isEmpty);
@@ -534,146 +445,12 @@ void main() {
     setUp(() => Sms.calls = _Paired(kept = _Kept()));
 
     /// Whoever holds the list, in the circle's room, to say its versions there.
-    Future<CircleRoom> speaker(_Hub hub, NetKeys owner, Circle c) async {
-      final r = CircleRoom(circle: c, route: _Route(hub, owner.id), onManifest: (_, _) {});
+    Future<RoomByHand> speaker(_Hub hub, NetKeys owner, Circle c) async {
+      final r = RoomByHand(c, _Route(hub, owner.id));
       await r.open();
       addTearDown(r.close);
       return r;
     }
-
-    test('after each version, who may have the key, who is out and which key is newest are as when each is taken alone, and after a crash there too', () async {
-      final random = math.Random(32);
-      final owner = NetKeys.generate(), me = NetKeys.generate();
-      final hub = _Hub();
-      final c = await _club(owner);
-      final room = await speaker(hub, owner, c);
-      final app = AppState();
-      final circles = Circles.forTest(app: app, signer: KeysSigner(me), route: _Route(hub, me.id));
-      addTearDown(circles.clear);
-      // Each version taken alone, with the whole bookkeeping, as it was for every one.
-      final one = Circles.forTest(signer: KeysSigner(me));
-      circles.joinLink(c.link);
-      one.join(Circle.fromLink(c.link)!);
-      await _until(() => circles.roomOf(c)?.inAt != null, 'never got into the room');
-      final people = [for (var i = 0; i < 6; i++) 'person-$i', owner.id, me.id, 'nobody'];
-      for (final (i, p) in people.take(4).indexed) {
-        circles.heardJoined(circles.bySeed(c.seed)!, p, 'P $i', _now - 9000000 + i * 1000);
-        one.heardJoined(one.bySeed(c.seed)!, p, 'P $i', _now - 9000000 + i * 1000);
-      }
-      kept.log.clear();
-      var m = c.manifest, epoch = 0, heard = 0;
-      final clock = _now - 7200000;
-      for (var step = 0; step < 90; step++) {
-        final id = people[random.nextInt(6)];
-        final what = random.nextInt(14);
-        if (step > 0) {
-          m = await _signedBy(owner, switch (what) {
-            0 => m.next(extra: m.withKicked(id, clock + step * 1000)),
-            1 => m.next(extra: m.withRemoved(id, back: m.isRemoved(id))),
-            2 => _admins(owner, m, {for (final p in people.take(6)) if (random.nextInt(4) == 0 && !m.isRemoved(p)) p}),
-            3 => m.next(extra: {...m.extra, 'ke': ++epoch}),
-            4 => m.next(extra: m.withRoles(roles: [CircleRole(id: 'r$step', name: 'Leads', hue: 'rose')], assignments: {id: ['r$step']})),
-            5 => m.next(spaces: [...m.spaces, CircleSpace.make('Staff $step', extra: const {'adm': true})]),
-            6 => m.next(spaces: [...m.spaces, CircleSpace.make('Room $step', kind: SpaceKind.text)]),
-            7 => m.next(spaces: m.spaces.length > 1 ? m.spaces.sublist(0, m.spaces.length - 1) : m.spaces),
-            8 => m.next(extra: {...m.extra, 'iw': 'word$step'}),
-            _ => m.next(name: 'Night Owls $step', hue: circleHues[step % circleHues.length]),
-          });
-        }
-        room.say(m);
-        one.join(c.copyWith(manifest: m));
-        await _until(() => circles.bySeed(c.seed)?.manifest.raw == m.raw, 'step $step: version ${m.version} was not taken');
-        heard++;
-        final now = circles.bySeed(c.seed)!, alone = one.bySeed(c.seed)!;
-        expect(circles.roomOf(c)!.circle.manifest.raw, m.raw, reason: 'step $step: the room goes by it');
-        expect(circles.keys!.known(c.seed), one.keys!.known(c.seed), reason: 'step $step: the newest key');
-        expect(circles.keys!.known(c.seed), epoch, reason: 'step $step');
-        final next = Circles.forTest(app: kept.restarted(), signer: KeysSigner(me));
-        final there = next.bySeed(c.seed)!;
-        for (final id in people) {
-          expect(circles.mayHaveKey(c.seed, id), one.mayHaveKey(c.seed, id), reason: 'step $step: whether $id may have the key');
-          expect(circles.isOut(now, id), one.isOut(alone, id), reason: 'step $step: whether $id is out');
-          expect(next.isOut(there, id), circles.isOut(now, id), reason: 'step $step: whether $id is out after a crash');
-          expect(there.manifest.canSign(id), now.manifest.canSign(id), reason: 'step $step: whether $id may change the circle after a crash');
-          expect(there.manifest.permsOf(id), now.manifest.permsOf(id), reason: 'step $step: what $id may do after a crash');
-          if (next.mayHaveKey(c.seed, id)) expect(circles.mayHaveKey(c.seed, id), isTrue, reason: 'step $step: $id would be let have the key by a crash');
-        }
-        expect(there.manifest.version, lessThanOrEqualTo(there.manifest.grantsVersion == m.grantsVersion ? m.version : 1 << 30));
-      }
-      _perf('circles32', 'times every circle was encoded and written for $heard versions of one list, changes of every kind among them, heard as it was entered by its link', kept.calls('circles'), 'writes');
-      await _quiet();
-      expect(Circles.forTest(app: kept.restarted()).bySeed(c.seed)!.manifest.raw, m.raw);
-      expect([for (final n in circles.systemNotesIn(c)) if (n.kind != SystemNoteKind.joined) '${n.kind} ${n.id}'], [for (final n in one.systemNotesIn(c)) if (n.kind != SystemNoteKind.joined) '${n.kind} ${n.id}']);
-    });
-
-    test('banned as it comes in, it goes once nothing newer says otherwise; let back it stays; kicked, it goes at once', () async {
-      final settles = Circles.outSettles;
-      Circles.outSettles = const Duration(seconds: 1);
-      addTearDown(() => Circles.outSettles = settles);
-      final owner = NetKeys.generate(), me = NetKeys.generate();
-
-      /// A circle just entered by its link, and the versions of its list to come: the first, and each of [changes] made
-      /// to the one before. Signed beforehand, so that how long that takes is not time since it came in.
-      Future<(Circles, CircleRoom, Circle, List<CircleManifest>)> entering(List<CircleManifest Function(CircleManifest m)> changes) async {
-        final hub = _Hub();
-        final c = await _club(owner);
-        final versions = [c.manifest];
-        for (final change in changes) {
-          versions.add(await _signedBy(owner, change(versions.last)));
-        }
-        final room = await speaker(hub, owner, c);
-        final circles = Circles.forTest(app: AppState(), signer: KeysSigner(me), route: _Route(hub, me.id))..joinLink(c.link);
-        addTearDown(circles.clear);
-        await _until(() => circles.roomOf(c)?.inAt != null, 'never got into the room');
-        return (circles, room, c, versions);
-      }
-
-      Future<void> say(CircleRoom room, Iterable<CircleManifest> versions) async {
-        for (final m in versions) {
-          room.say(m);
-          await _heard();
-        }
-      }
-
-      Map<String, Object?>? onDisk(Circle c) => (jsonDecode(kept.values['circles']!) as List).cast<Map<String, Object?>>().where((x) => x['s'] == c.seed).firstOrNull;
-      CircleManifest named(CircleManifest m, int v) => m.next(name: 'Night Owls $v');
-
-      // Banned, and nothing after it: gone a moment on, here and on the disk, and the phone told so last.
-      {
-        final (circles, room, c, said) = await entering([(m) => named(m, 2), (m) => named(m, 3), (m) => m.next(extra: m.withRemoved(me.id)), (m) => named(m, 5)]);
-        await say(room, said.take(4));
-        expect(circles.bySeed(c.seed), isNotNull);
-        expect(CircleManifest.fromJson(onDisk(c)!['m'])!.isRemoved(me.id), isTrue, reason: 'on the disk in the same turn');
-        await say(room, said.skip(4));
-        expect(circles.bySeed(c.seed)!.name, 'Night Owls 5');
-        await _until(() => circles.bySeed(c.seed) == null, 'still held');
-        expect(circles.removedFrom.value, 'Night Owls 5');
-        expect(circles.removed(c.seed), isTrue);
-        await _quiet();
-        expect(onDisk(c), isNull);
-        expect(kept.told.last['op'], 'circle-forget');
-      }
-      // Banned and let back: it stays.
-      {
-        final (circles, room, c, said) = await entering([(m) => named(m, 2), (m) => m.next(extra: m.withRemoved(me.id)), (m) => m.next(extra: m.withRemoved(me.id, back: true)), (m) => named(m, 5)]);
-        await say(room, said);
-        await Future<void>.delayed(Circles.outSettles + const Duration(milliseconds: 200));
-        expect(circles.bySeed(c.seed)!.name, 'Night Owls 5');
-        expect(circles.removedFrom.value, isNull);
-        expect(CircleManifest.fromJson(onDisk(c)!['m'])!.name, 'Night Owls 5');
-      }
-      // Kicked since it came in: at once, whatever waited.
-      {
-        final (circles, room, c, said) = await entering([(m) => named(m, 2), (m) => named(m, 3), (m) => m.next(extra: m.withKicked(me.id, _now + 3600000))]);
-        await say(room, said);
-        expect(circles.bySeed(c.seed), isNull);
-        expect(circles.removedFrom.value, 'Night Owls 3');
-        await _until(() => onDisk(c) == null, 'still on the disk');
-        await _quiet();
-        expect(onDisk(c), isNull);
-        expect(kept.told.last['op'], 'circle-forget');
-      }
-    });
 
     test('what is newest of a list is everywhere once anything else of the circles changes, the app is put away, or the first of it is in', () async {
       final owner = NetKeys.generate(), me = NetKeys.generate();
@@ -682,26 +459,28 @@ void main() {
         final hub = _Hub();
         final c = await _club(owner);
         final room = await speaker(hub, owner, c);
-        final circles = Circles.forTest(app: AppState(), signer: KeysSigner(me), route: _Route(hub, me.id))..joinLink(c.link);
+        final circles = Circles.forTest(app: AppState(), signer: KeysSigner(me), route: _Route(hub, me.id));
         addTearDown(circles.clear);
-        await _until(() => circles.roomOf(c)?.inAt != null, 'never got into the room');
-        room.say(c.manifest);
-        room.say(await _signedBy(owner, c.manifest.next(name: 'Night Owls 2', spaces: [...c.manifest.spaces, CircleSpace.make('Late room', kind: SpaceKind.text)])));
+        await circles.joinLink(c.link);
+        await _until(() => circles.bySeed(c.seed)!.line.open, 'never got into the room');
+        room.sayRecord(c.manifest);
+        room.sayRecord(await _signedBy(owner, c.manifest.next(name: 'Night Owls 2', spaces: [...c.manifest.spaces, CircleSpace.make('Late room', kind: SpaceKind.text)])));
         await _heard();
-        expect(circles.bySeed(c.seed)!.name, 'Night Owls 2');
         expect(circles.loadingSpaces(circles.bySeed(c.seed)!), isTrue);
         final told = <String>[];
         circles.addListener(() => told.add(circles.bySeed(c.seed)!.name));
         switch (how) {
           case 'another circle joined':
-            circles.join(_plain('6', 'Other'));
+            await circles.join(_plain('6', 'Other'));
           case 'put away':
             AppSeen.set(false);
+            await circles.settled;
           default:
             await _until(() => !circles.loadingSpaces(circles.bySeed(c.seed)!), 'still loading');
             expect(told, isNotEmpty);
         }
-        Circle on(Object? j) => Circle.fromJson(j)!;
+        await _until(() => circles.bySeed(c.seed)!.name == 'Night Owls 2', '$how: never shown');
+        Circle on(Object? j) => circleOf(j)!;
         expect([for (final x in jsonDecode(kept.values['circles']!) as List) on(x).name], contains('Night Owls 2'), reason: how);
         expect([for (final s in Voice.instance.circled) s.name], contains('Late room'), reason: how);
         expect(on(kept.told.lastWhere((w) => w['op'] == 'circle' && on(w['c']).seed == c.seed)['c']).name, 'Night Owls 2', reason: how);
@@ -719,12 +498,14 @@ void main() {
       final c = had.copyWith(manifest: await _signedBy(owner, had.manifest.next(extra: had.manifest.withRemoved(me.id))));
       final room = await speaker(hub, owner, c);
       // As it was kept where the app ended before it had left.
-      final circles = Circles.forTest(app: AppState(), signer: KeysSigner(me), route: _Route(hub, me.id))..join(c);
+      final circles = Circles.forTest(app: AppState(), signer: KeysSigner(me), route: _Route(hub, me.id));
+      await circles.join(c);
       addTearDown(circles.clear);
-      await _until(() => circles.roomOf(c)?.inAt != null, 'never got into the room');
+      await _until(() => circles.bySeed(c.seed)!.line.open, 'never got into the room');
       final read = circles.resyncManifest(c);
+      await circles.settled;
       expect(circles.loadingSpaces(c), isTrue);
-      room.say(await _signedBy(owner, c.manifest.next(name: 'Night Owls 2')));
+      room.sayRecord(await _signedBy(owner, c.manifest.next(name: 'Night Owls 2')));
       await _heard();
       expect(circles.bySeed(c.seed), isNull);
       expect(circles.removedFrom.value, 'Night Owls 2');
@@ -736,16 +517,16 @@ void main() {
       final hub = _Hub();
       final c = await _club(owner);
       final room = await speaker(hub, owner, c);
-      final circles = Circles.forTest(app: AppState(), signer: KeysSigner(me), route: _Route(hub, me.id))..joinLink(c.link);
+      final circles = Circles.forTest(app: AppState(), signer: KeysSigner(me), route: _Route(hub, me.id));
       addTearDown(circles.clear);
-      await _until(() => circles.roomOf(c)?.inAt != null, 'never got into the room');
+      await circles.joinLink(c.link);
+      await _until(() => circles.bySeed(c.seed)!.line.open, 'never got into the room');
       var m = c.manifest;
       for (var v = 0; v < 3; v++) {
-        room.say(m);
+        room.sayRecord(m);
         m = await _signedBy(owner, m.next(name: 'Night Owls $v'));
       }
       await _heard();
-      expect(circles.bySeed(c.seed)!.name, 'Night Owls 1');
       await circles.leave(circles.bySeed(c.seed)!);
       expect(jsonDecode(kept.values['circles']!), isEmpty);
       await _quiet();
@@ -760,16 +541,17 @@ void main() {
       final c = await _club(owner);
       final room = await speaker(hub, owner, c);
       final app = AppState();
-      final circles = Circles.forTest(app: app, signer: KeysSigner(me), route: _Route(hub, me.id))..join(c);
+      final circles = Circles.forTest(app: app, signer: KeysSigner(me), route: _Route(hub, me.id));
+      await circles.join(c);
       addTearDown(circles.clear);
-      await _until(() => circles.roomOf(c)?.inAt != null, 'never got into the room');
+      await _until(() => circles.bySeed(c.seed)!.line.open, 'never got into the room');
       final told = <String>[], others = <String>[];
       app.addListener(() => told.add((jsonDecode(app.choice('circles', '[]')) as List).single['m']['b'] as String));
       circles.addListener(() => others.add(circles.bySeed(c.seed)!.name));
       kept.told.clear();
       var m = c.manifest;
       for (var v = 1; v < 4; v++) {
-        room.say(m = await _signedBy(owner, m.next(name: 'Night Owls $v')));
+        room.sayRecord(m = await _signedBy(owner, m.next(name: 'Night Owls $v')));
         await _heard();
         expect(told, hasLength(v));
         expect(told.last, contains('Night Owls $v'));
@@ -789,8 +571,8 @@ void main() {
     });
 
     /// A circle's spaces, one for each list of what was said there.
-    (Circle, List<HangoutRoom>) club(List<List<HangoutMessage>> said) {
-      final c = Circles.instance.join(_plain('5', 'Night Owls', spaces: said.length));
+    Future<(Circle, List<HangoutRoom>)> club(List<List<HangoutMessage>> said) async {
+      final c = await Circles.instance.join(_plain('5', 'Night Owls', spaces: said.length));
       return (
         c,
         [
@@ -807,8 +589,8 @@ void main() {
     String? named(Circle c, String id) => circlePeople(c).where((p) => p.id == id).firstOrNull?.name;
     const answer = PluginChatNote('claude', 'answer', {'q': '1'});
 
-    test('someone who wrote as Ann and then as Anna', () {
-      final (c, _) = club([[_said('1', 'ann1', 'Ann', 1), _said('2', 'ann1', 'Anna', 2)]]);
+    test('someone who wrote as Ann and then as Anna', () async {
+      final (c, _) = await club([[_said('1', 'ann1', 'Ann', 1), _said('2', 'ann1', 'Anna', 2)]]);
       final name = named(c, 'ann1');
       _perf('circles34', 'a member away who wrote as Ann and then as Anna is listed as Ann', name == 'Ann' ? 1 : 0, 'wrong name');
       expect(name, 'Anna');
@@ -820,15 +602,15 @@ void main() {
         ([_said('1', 'ann1', 'Anna', 9)], [_said('2', 'ann1', 'Ann', 1), _said('3', 'ann1', 'Annie', 5)], 'Anna'),
         ([_said('1', 'ann1', 'Anna', 9), _said('2', 'ann1', '', 10)], [_said('3', 'ann1', 'Ann', 1)], 'Anna'),
       ]) {
-        final (c, _) = club([first, second]);
+        final (c, _) = await club([first, second]);
         expect(named(c, 'ann1'), newest);
         Voice.instance.clearHangouts();
         await Circles.instance.clear();
       }
     });
 
-    test('an assistant\'s answers name nobody but the assistant', () {
-      final (c, _) = club([
+    test('an assistant\'s answers name nobody but the assistant', () async {
+      final (c, _) = await club([
         // Ann hosts the assistant on her own identity: its answers go under its name with her id.
         [_said('1', 'ann1', 'Ann', 1), _said('2', 'ann1', 'Anna', 2), _said('3', 'ann1', 'Claude', 3, note: answer), _said('4', 'claude-id', 'Claude', 4, note: answer)],
         [_said('5', 'ann1', 'Claude', 5, note: answer), _said('6', 'ben1', 'Claude', 6, note: answer), _said('7', 'ben1', 'Ben', 7), _said('8', 'cy1', 'Claude', 8, note: answer)],
@@ -840,8 +622,8 @@ void main() {
       expect(named(c, 'cy1'), 'Cy', reason: 'his own words, in another space, from before the answer');
     });
 
-    test('someone here goes by the name they say, whatever they wrote', () {
-      final (c, rooms) = club([
+    test('someone here goes by the name they say, whatever they wrote', () async {
+      final (c, rooms) = await club([
         [_said('1', 'ann1', 'Ann', 1)],
         [_said('2', 'ann1', 'Annie', 2)],
       ]);
@@ -888,7 +670,7 @@ void main() {
       File(store.cachedPath(file))
         ..createSync(recursive: true)
         ..writeAsBytesSync(png);
-      final circle = Circles.instance.join(_plain('7', 'OnlyGhosts', spaces: 2, extra: {'bf': file.toJson()}));
+      final circle = await Circles.instance.join(_plain('7', 'OnlyGhosts', spaces: 2, extra: {'bf': file.toJson()}));
       imageCache.clear();
       imageCache.clearLiveImages();
 
@@ -1022,7 +804,7 @@ void main() {
       });
       final hub = _Hub();
       final me = NetKeys.generate(), maya = NetKeys.generate();
-      final all = [for (var d = 0; d < circles; d++) Circles.instance.join(_plain(d.toRadixString(16), 'Circle $d', spaces: spaces))];
+      final all = [for (var d = 0; d < circles; d++) await Circles.instance.join(_plain(d.toRadixString(16), 'Circle $d', spaces: spaces))];
       Voice.instance.testRoute = _Route(hub, me.id);
       for (final c in all) {
         for (final ch in c.channels) {
@@ -1111,11 +893,11 @@ void main() {
       });
     });
 
-    test('the counts are as going through every message gives them, whatever changes', () {
+    test('the counts are as going through every message gives them, whatever changes', () async {
       final random = math.Random(36);
       final voice = Voice.instance;
       final route = _NoRoute('me-1');
-      final c = Circles.instance.join(_plain('4', 'Night Owls', spaces: 4));
+      final c = await Circles.instance.join(_plain('4', 'Night Owls', spaces: 4));
       final rooms = [for (final ch in c.channels) HangoutRoom(channel: ch, route: route, name: 'Me', store: MemoryHangoutStore())];
       rooms.forEach(voice.putHangout);
       var at = 1000, id = 0;
@@ -1224,7 +1006,7 @@ void main() {
 
     test('circles34: a member who changed their name comes and goes', () async {
       final me = NetKeys.generate();
-      final c = Circles.instance.join(_plain('5', 'Night Owls'));
+      final c = await Circles.instance.join(_plain('5', 'Night Owls'));
       final ch = c.channels.single;
       final room = HangoutRoom(channel: ch, route: _NoRoute(me.id), name: 'Me', signer: KeysSigner(me), store: MemoryHangoutStore()..keepMessages(ch.chatRoom, [_said('1', 'ann1', 'Ann', 1), _said('2', 'ann1', 'Anna', 2)]));
       Voice.instance.putHangout(room);
@@ -1246,7 +1028,7 @@ void main() {
       final owner = NetKeys.generate(), me = NetKeys.generate();
       final hub = _Hub();
       final c = await _club(owner);
-      final room = CircleRoom(circle: c, route: _Route(hub, owner.id), onManifest: (_, _) {});
+      final room = RoomByHand(c, _Route(hub, owner.id));
       await room.open();
       addTearDown(room.close);
       Circles.instance.signerOverride = KeysSigner(me);
@@ -1254,18 +1036,17 @@ void main() {
       Voice.instance.testRoute = _Route(hub, me.id);
       addTearDown(() => Voice.instance.testRoute = null);
       Voice.instance.view(null);
-      Circles.instance.joinLink(c.link);
-      await _until(() => Circles.instance.roomOf(c)?.inAt != null, 'never got into the room');
+      await Circles.instance.joinLink(c.link);
+      await _until(() => Circles.instance.bySeed(c.seed)!.line.open, 'never got into the room');
       var m = c.manifest;
       for (var v = 0; v < 3; v++) {
-        room.say(m);
+        room.sayRecord(m);
         m = await _signedBy(owner, m.next(name: 'Night Owls $v'));
       }
       await _heard();
       for (var i = 0; i < 3; i++) {
-        Circles.instance.heardJoined(c, 'person-$i', 'P $i', _now - 60000);
+        await Circles.instance.heardJoined(c, 'person-$i', 'P $i', _now - 60000);
       }
-      expect(Circles.instance.bySeed(c.seed)!.name, 'Night Owls 1');
       return c;
     }
 
@@ -1299,7 +1080,7 @@ void main() {
 
       // And one heard after, before the relay is let go of.
       final c = Circles.instance.all.single;
-      Circles.instance.heardJoined(c, 'person-9', 'P 9', _now - 60000);
+      await Circles.instance.heardJoined(c, 'person-9', 'P 9', _now - 60000);
       await AppAccountProfiles().stopAll();
       kept.log.clear();
       await _quiet();

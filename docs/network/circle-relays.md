@@ -228,9 +228,9 @@ by the signer's hub key (`NetKeys`), base64.
   `{"month":"YYYY-MM","up":…,"down":…,"byRoom":{"<roomHash>":{"up":…,"down":…,"disk":…}}}`.
 - **Signer key** (added 2026-12-06, from stage 2): offer, grant and withdraw each carry `"key"`, the signer's P-256
   public key (33 bytes, hex); `idOf(key)` must equal `by`.
-- **Grant `roster`** (from stage 2): a circle's admins live in its manifest (`CircleManifest.adminGrants`, `gv`, `gs`),
+- **Grant `roster`** (from stage 2): a circle's admins live in its manifest (`native/core/src/circles/record.rs`: `g`, `gv`, `gs`),
   so `roster` is base64 of the canonical JSON `{"o":<owner key hex>,"gv":<generation>,"g":{<admin id>:<owner sig hex
-  of 'ghost-circle admin|o|id'>},"gs":<owner sig hex of the generation, CircleManifest.grantsMessage>}`, or `""` when
+  of 'ghost-circle admin|o|id'>},"gs":<owner sig hex of the generation>}`, or `""` when
   `by` is the owner. A verifier checks `idOf(o) == owner`, `gs` (or each single grant at `gv` 0), and that `by` is in
   `g`; a relay keeps the highest `gv` seen for each room and refuses an older one, as `files_roster.dart` does.
 - **`addr`** (from stage 2): offer and grant carry the relay's `ghost-relay://<name>?via=<official relay>` address,

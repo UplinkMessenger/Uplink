@@ -771,7 +771,7 @@ class _DesktopAppState extends State<DesktopApp> {
       final saved = await review.savedMemberships(account, device);
       if (!mounted || app.choice('acct_address', '') != account || app.choice('acct_device', '') != device) return;
       if (circles.all.isNotEmpty || app.choice('acct_taken', '').isNotEmpty) return;
-      if (circles.fromAccount(saved) > 0) {
+      if (await circles.fromAccount(saved) > 0) {
         setState(() {
           review.watching = true;
           _savedMemberships = true;

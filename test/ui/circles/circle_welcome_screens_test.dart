@@ -22,6 +22,7 @@ import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart';
 
+import '../../support/circle_records.dart';
 import '../../support/list_harness.dart' show settle;
 import '../../support/space_call_harness.dart';
 
@@ -76,13 +77,13 @@ void main() {
   /// The circle, joined here as [as]: its owner, Maya an admin, and Sam (a member).
   Future<Circle> join(WidgetTester tester, NetKeys as) async {
     final ownerKey = NetCrypto.hex(owner.public);
-    final grants = {admin.id: NetCrypto.hex(NetCrypto.sign(owner, CircleManifest.grantMessage(ownerKey, admin.id)))};
-    final gs = NetCrypto.hex(NetCrypto.sign(owner, CircleManifest.grantsMessage(ownerKey, 1, grants)));
+    final grants = {admin.id: NetCrypto.hex(NetCrypto.sign(owner, grantMessage(ownerKey, admin.id)))};
+    final gs = NetCrypto.hex(NetCrypto.sign(owner, grantsMessage(ownerKey, 1, grants)));
     final base = CircleManifest(owner: ownerKey, version: 1, name: 'Night Owls', hue: 'indigo', spaces: [news, log, welcome, general], adminGrants: grants, grantsVersion: 1, grantsSig: gs);
     final m = (await tester.runAsync(() => _sign(base.next(extra: base.withWelcome(text: words, space: welcome.seed)..addAll(base.next().withSystemSpace(log.seed))), owner)))!;
     final c = Circle(seed: 'c3' * 32, owner: ownerKey, manifest: m);
     Circles.instance.signerOverride = KeysSigner(as);
-    Circles.instance.join(c);
+    await Circles.instance.join(c);
     Circles.instance.noteSeen(c, {admin.id: 'Maya Chen', member.id: 'Sam Rivera'});
     return Circles.instance.bySeed(c.seed)!;
   }
@@ -161,14 +162,21 @@ void main() {
     member = NetKeys.generate();
     final h = await SpaceHarness.load(tester);
     final c = await join(tester, member);
-    final riley = NetKeys.generate().id;
-    Circles.instance.noteForTest(c, [
-      CircleSystemNote(kind: SystemNoteKind.joined, id: member.id, name: 'Sam Rivera', at: at),
-      CircleSystemNote(kind: SystemNoteKind.joined, id: riley, name: 'Riley', at: at + 5 * 60000),
-      CircleSystemNote(kind: SystemNoteKind.admin, id: admin.id, name: 'Maya Chen', at: at + 20 * 60000),
-      CircleSystemNote(kind: SystemNoteKind.removed, id: riley, name: 'Riley', at: at + 50 * 60000),
-    ]);
-    final room = await roomOf(c, log, member, 'Sam Rivera', [said('s1', admin, 'Maya Chen', 'Riley was removed for spam. Report anything odd to an admin.', 52)]);
+    final sam = NetKeys.generate().id, riley = NetKeys.generate().id;
+    final circles = Circles.instance, now = DateTime.now().millisecondsSinceEpoch;
+    await circles.heardJoined(c, admin.id, 'Maya Chen', now - 3 * 60000);
+    await circles.heardJoined(c, sam, 'Sam Rivera', now - 2 * 60000);
+    await circles.heardJoined(c, riley, 'Riley', now - 60000);
+    // The owner makes Maya an admin again, and bans Riley.
+    Future<void> grants(int number, Map<String, String> all, List<String> banned) async {
+      final m = circles.bySeed(c.seed)!.manifest;
+      final next = m.next(adminGrants: all, grantsVersion: number, grantsSig: NetCrypto.hex(NetCrypto.sign(owner, grantsMessage(m.owner, number, all))), extra: {...m.extra, 'rm': banned});
+      await circles.heard(c, owner.id, {'t': 'circle', 'm': (await _sign(next, owner)).toJson()});
+    }
+
+    await grants(2, const {}, const []);
+    await grants(3, c.manifest.adminGrants, [riley]);
+    final room = await roomOf(c, log, member, 'Jo Park', [said('s1', admin, 'Maya Chen', 'Riley was removed for spam. Report anything odd to an admin.', 52)]);
     for (final (size, label) in [(SpaceHarness.phone, 'phone'), (SpaceHarness.computer, 'computer')]) {
       for (final dark in [false, true]) {
         await h.shoot(tester, GhostPage(title: '# system', body: HangoutChat(room: room)), 'circle-welcome-system-$label', size: size, dark: dark);
@@ -204,7 +212,7 @@ void main() {
     final h = await SpaceHarness.load(tester);
     var c = await join(tester, member);
     final m = (await tester.runAsync(() => _sign(c.manifest.next(extra: c.manifest.withGreetSpace(general.seed)), owner)))!;
-    Circles.instance.join(Circle(seed: c.seed, owner: c.owner, manifest: m));
+    await Circles.instance.join(Circle(seed: c.seed, owner: c.owner, manifest: m));
     c = Circles.instance.bySeed(c.seed)!;
     expect(c.manifest.greetSpace, general.seed);
     final riley = NetKeys.generate().id;
@@ -325,7 +333,7 @@ void main() {
         await setSpace('circle-greet-space', '# welcome', () => current().greetSpace, welcome.seed);
         await setSpace('circle-greet-space', 'None', () => current().greetSpace, null);
         await setSpace('circle-system-space', '# general', () => current().systemSpace, general.seed);
-        expect(readOnlyOf(cs.bySeed(c.seed)!.space(general.seed)!), isTrue);
+        expect(cs.bySeed(c.seed)!.space(general.seed)!.readOnly, isTrue);
         await setSpace('circle-system-space', 'None', () => current().systemSpace, null);
         await tap(tester, key('circle-readonly-${news.seed}'));
         expect(key('space-read-only'), findsOneWidget);
@@ -462,8 +470,8 @@ void main() {
       expect(find.byKey(const ValueKey('space-read-only')), findsOneWidget);
       if (autoUpdateGoldenFiles) await expectLater(find.byType(WidgetsApp), matchesGoldenFile('shots/circle-welcome-space-read-only-wide-light.png'));
       await tap(tester, find.descendant(of: find.byKey(const ValueKey('space-read-only')), matching: find.byType(GlacierSwitch)));
-      await until(tester, () => readOnlyOf(Circles.instance.bySeed(c.seed)!.space(general.seed)!));
-      expect(readOnlyOf(Circles.instance.bySeed(c.seed)!.space(general.seed)!), isTrue);
+      await until(tester, () => Circles.instance.bySeed(c.seed)!.space(general.seed)!.readOnly);
+      expect(Circles.instance.bySeed(c.seed)!.space(general.seed)!.readOnly, isTrue);
       expect(tester.takeException(), isNull);
     });
 

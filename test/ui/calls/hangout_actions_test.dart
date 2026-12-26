@@ -40,6 +40,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart' show TokenSheet;
 
 import '../../plugins/translate_test.dart' show FakeHost;
+import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 import '../../support/open_space_fakes.dart';
 import '../../support/space_call_harness.dart';
@@ -217,13 +218,13 @@ void main() {
   testWidgets('the composer counts down until the last post ages out of slow mode', (t) async {
     await prepare(t);
     final space = CircleSpace(seed: '7b' * 32, name: 'General', kind: SpaceKind.text, extra: const {'slow': 30});
-    final admin = NetKeys.generate().id;
+    final admin = NetCrypto.hex(NetKeys.generate().public);
     final circle = Circle(
       seed: '7' * 64,
       owner: admin,
       manifest: CircleManifest(owner: admin, version: 1, name: 'Club', spaces: [space]),
     );
-    cs.join(circle);
+    await cs.join(circle);
     room.channel = circle.channelOf(space);
     room.messages.clear();
     room.messages.add(HangoutMessage(id: 'latest', from: room.me, name: 'Me', text: 'A recent post', at: DateTime.now().millisecondsSinceEpoch));
@@ -239,15 +240,15 @@ void main() {
   testWidgets('unverified paid terms keep the composer locked for members', (t) async {
     await prepare(t);
     final space = CircleSpace.make('General', kind: SpaceKind.text);
-    final admin = NetKeys.generate().id;
+    final owner = NetKeys.generate(), admin = NetCrypto.hex(owner.public);
     final circle = Circle(
       seed: '7' * 64,
       owner: admin,
-      manifest: CircleManifest(owner: admin, version: 1, name: 'Club', spaces: [space], extra: const {'pay': {}}),
+      manifest: await CircleManifest(owner: admin, version: 1, name: 'Club', spaces: [space], extra: const {'pay': {}, 'ke': 2}).signedBy(owner.id, owner.public, (b) async => NetCrypto.sign(owner, b)),
     );
-    cs.join(circle);
+    await cs.join(circle);
     room.channel = circle.channelOf(space);
-    room.circleKeys = CircleKeys.fresh()..hint(circle.seed, 2);
+    room.circleKeys = cs.keys;
     expect(room.waitingForKey, isTrue);
     v.putHangout(room);
     await show(t, HangoutScreen(channel: room.channel));

@@ -734,7 +734,7 @@ List<CirclePerson> circlePeople(Circle c, {bool includeVoice = false}) {
   final me = Circles.instance.signer?.id ?? voice.me;
   final m = c.manifest;
   final ownerNow = m.ownerId;
-  final ids = <String>{if (ownerNow.isNotEmpty) ownerNow, for (final id in m.adminGrants.keys) if (m.granted(id)) id};
+  final ids = <String>{if (ownerNow.isNotEmpty) ownerNow, ...m.admins};
   final here = <String>{...Circles.instance.presentIn(c)};
   final names = <String, String>{};
   // Those of the names that are from what someone wrote, not from someone here saying theirs.

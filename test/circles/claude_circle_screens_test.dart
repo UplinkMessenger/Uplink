@@ -18,6 +18,7 @@ import 'package:ghost_messaging/ui/calls/hangout_screen.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
+import '../support/circle_records.dart';
 import '../support/space_call_harness.dart';
 
 /// Claude in a circle, on the screen (lib/ui/assistant/claude_ui.dart): its answer in a chat, with its face and AI tag, and its
@@ -76,7 +77,7 @@ void main() {
       return m.signedBy(owner.id, owner.public, (b) async => NetCrypto.sign(owner, b));
     }))!;
     Circles.instance.signerOverride = KeysSigner(as);
-    Circles.instance.join(Circle(seed: 'c8' * 32, owner: m.owner, manifest: m));
+    await Circles.instance.join(Circle(seed: 'c8' * 32, owner: m.owner, manifest: m));
     return Circles.instance.bySeed('c8' * 32)!;
   }
 

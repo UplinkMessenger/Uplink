@@ -24,6 +24,7 @@ import 'package:ghost_messaging/standalone/welcome.dart';
 import 'package:ghost_messaging/ui/account/account_screens.dart';
 import 'package:ghost_messaging/ui/shell/shell.dart';
 import 'package:ghost_messaging/voice/channels.dart';
+import 'package:ghost_messaging/voice/space_history.dart';
 import 'package:ghost_messaging/voice/voice.dart' show SpaceKind;
 import 'package:glacier/glacier.dart';
 
@@ -71,6 +72,8 @@ class _Review extends ReviewSync {
 void main() {
   late Directory dir;
   setUp(() {
+    // Made here, for what it writes to be waited for in any test.
+    SpaceHistory.instance;
     dir = Directory.systemTemp.createTempSync('ghost-desk-alone');
   });
   tearDown(() {
@@ -170,8 +173,12 @@ void main() {
       await tester.tap(button);
       await settle(tester);
       await tester.tap(find.text('Replay circles and spaces only'));
-      await settle(tester);
+      // The space's history goes to the disk first.
+      for (var i = 0; i < 5 && review.restarts.isEmpty; i++) {
+        await settle(tester);
+      }
       expect(review.restarts, [true]);
+      await tester.pump(const Duration(milliseconds: 60));
       expect(find.text('Could not restart Review. Try again.'), findsOneWidget);
       await tester.tap(button);
       await settle(tester);

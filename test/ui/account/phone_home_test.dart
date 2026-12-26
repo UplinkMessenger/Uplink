@@ -26,6 +26,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 
 import '../../inbox/inbox_screens_test.dart' show FakeNetwork;
 
+import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 import '../../support/profile_actions.dart';
 
@@ -428,7 +429,7 @@ void main() {
   });
 
   testWidgets('circle joins, space mentions, legacy seeds and snoozes route to the matching room', (tester) async {
-    final group = Circles.instance.join(
+    final group = await Circles.instance.join(
       Circle(
         seed: '2' * 64,
         owner: '',

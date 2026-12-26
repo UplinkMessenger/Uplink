@@ -20,6 +20,7 @@ import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart' show VoiceMember, VoiceSession;
 import 'package:glacier/glacier.dart';
 
+import '../support/circle_records.dart';
 import '../support/list_harness.dart' show pumpScreen, settle;
 import '../support/open_space_fakes.dart' show FakeHub, FakeMedia, FakeRoute;
 import '../support/space_call_harness.dart';
@@ -99,7 +100,7 @@ void main() {
     final h = await SpaceHarness.load(tester);
     final owner = NetKeys.generate(), me = NetKeys.generate();
     final key = NetCrypto.hex(owner.public);
-    final base = CircleManifest(owner: key, name: 'Night Owls', adminGrants: {'kevin': NetCrypto.hex(NetCrypto.sign(owner, CircleManifest.grantMessage(key, 'kevin')))});
+    final base = CircleManifest(owner: key, name: 'Night Owls', adminGrants: {'kevin': NetCrypto.hex(NetCrypto.sign(owner, grantMessage(key, 'kevin')))});
     const leads = CircleRole(id: 'leads', name: 'Leads', hue: 'rose'), testers = CircleRole(id: 'testers', name: 'Testers', hue: 'amber');
     final manifest = base.next(extra: base.withRoles(roles: [leads, testers], assignments: {
       'kevin': [testers.id],
@@ -113,7 +114,7 @@ void main() {
       circles.signerOverride = null;
       await circles.clear();
     });
-    final c = circles.join(Circle(seed: 'af' * 32, owner: key, manifest: manifest));
+    final c = await circles.join(Circle(seed: 'af' * 32, owner: key, manifest: manifest));
     circles.noteSeen(c, {'kevin': 'Kevin', owner.id: 'Jordan', 'sam': 'Sam', 'zoe': 'Zoe', 'alex': 'Alex', 'nina': 'Nina'});
     await h.shoot(tester, CircleMembersList(seed: c.seed), 'circle-members-highest-role');
     final t = tester.element(find.byType(CircleMembersList)).tokens;
@@ -139,7 +140,7 @@ void main() {
       name: 'Night Owls',
       spaces: [CircleSpace.make('Lounge')],
       adminGrants: {
-        for (final id in ['maya', 'ella']) id: NetCrypto.hex(NetCrypto.sign(owner, CircleManifest.grantMessage(key, id))),
+        for (final id in ['maya', 'ella']) id: NetCrypto.hex(NetCrypto.sign(owner, grantMessage(key, id))),
       },
     );
     const designers = CircleRole(id: 'design', name: 'Designers', hue: 'rose');
@@ -147,7 +148,7 @@ void main() {
       for (final id in ['sam', 'zoe', 'alex']) id: [designers.id],
     }));
     final circles = Circles.instance..signerOverride = KeysSigner(me);
-    final c = circles.join(Circle(seed: 'ae' * 32, owner: key, manifest: manifest));
+    final c = await circles.join(Circle(seed: 'ae' * 32, owner: key, manifest: manifest));
     final channel = c.channels.single;
     final media = FakeMedia()..levels.value = {'maya': .5, 'sam': .8};
     final route = FakeRoute(FakeHub(), me.id);

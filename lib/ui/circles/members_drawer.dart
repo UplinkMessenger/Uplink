@@ -503,7 +503,7 @@ class _AdminAsk extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final circles = Circles.instance;
-    final name = circles.adminAskName(ask);
+    final name = ask.name;
     Widget action(String key, String words, VoidCallback onPressed, {bool strong = false}) => GlacierPressable(
           key: ValueKey(key),
           onPressed: onPressed,

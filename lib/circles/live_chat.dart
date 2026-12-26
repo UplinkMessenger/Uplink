@@ -59,12 +59,12 @@ class LiveChat {
         c.blend ||
         circle.channelOf(space).blend ||
         space.kind != c.kind ||
-        space.kindWire != null ||
+        space.isOdd ||
         c.kind == SpaceKind.files ||
         space.webOpen ||
         c.webOpen ||
         space.extra['sms'] != null ||
-        circle.manifest.extra['pay'] != null ||
+        circle.manifest.asksPay ||
         manager.isReadOnly(c) ||
         room.putOut != null ||
         room.waitingForKey ||

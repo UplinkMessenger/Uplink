@@ -27,6 +27,7 @@ import 'package:ghost_messaging/ui/calls/soundboard_screen.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart' show GlacierSwitch, GlacierContext;
 
+import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 import '../../support/space_call_harness.dart';
 
@@ -81,7 +82,7 @@ void main() {
     final signed = await customized.signedBy(owner.id, owner.public, (b) async => NetCrypto.sign(owner, b));
     circle = Circle(seed: NetCrypto.hex(NetCrypto.randomBytes(32)), owner: pub, manifest: signed, mine: true);
     cs.signerOverride = KeysSigner(owner);
-    cs.join(circle);
+    await cs.join(circle);
     cs.noteSeen(circle, {sam.id: sam.name, 'rowan-1': 'Rowan'});
   });
   tearDown(() async {
@@ -251,7 +252,7 @@ void main() {
     final snapshot = circle.copyWith(
       manifest: circle.manifest.next(extra: circle.manifest.withRoles(roles: [...roles, other])),
     );
-    manager.join(snapshot);
+    await manager.join(snapshot);
     manager.noteSeen(snapshot, {sam.id: sam.name});
     final filled = <String>[];
     List<CommandItem> items(String text) => accessCommands(host.currentContext!, manager, snapshot, text, filled.add, () {});
@@ -307,6 +308,8 @@ void main() {
   Finder toggle(String name) => find.descendant(of: key(name), matching: find.byType(GlacierSwitch));
 
   Future<void> denied(WidgetTester tester, String message) async {
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+    await settle(tester);
     expect(find.textContaining(message), findsOneWidget);
     await tester.pump(const Duration(seconds: 7));
   }
@@ -367,10 +370,8 @@ void main() {
       expect(find.textContaining("Couldn't change where recordings are saved"), findsOneWidget);
       expect(destination().folder, RecordCallPlugin.defaultFolder);
       await tester.pump(const Duration(seconds: 7));
-      await tap(tester, toggle('circle-plugin-recordcall'));
-      expect(find.textContaining("Couldn't change Record call"), findsOneWidget);
+      expect(toggle('circle-plugin-recordcall'), findsNothing);
       expect(getCircle().manifest.pluginOn('recordcall'), isNot(true));
-      await tester.pump(const Duration(seconds: 7));
     });
 
     testWidgets('cancelled picture and banner changes preserve the overview and pricing remains reachable', (tester) async {
@@ -622,9 +623,7 @@ void main() {
       await tap(tester, key('words-save'));
       await denied(tester, "Couldn't change the role");
       expect(getCircle().manifest.roles[1].name, members.name);
-      await tap(tester, key('role-delete'));
-      await tap(tester, find.text('Delete role').last);
-      await denied(tester, "Couldn't delete Writers");
+      expect(key('role-delete'), findsNothing);
       expect(getCircle().manifest.roles[1].id, members.id);
     });
 
@@ -675,12 +674,14 @@ void main() {
     testWidgets('a space-specific override cannot be signed after losing management rights', (tester) async {
       await show(tester, section: CircleSettingsSection.spaces);
       await tap(tester, key('circle-settings-space-${general.seed}'));
+      final deny = find.descendant(of: key('space-perm-toggle-w'), matching: key('perm-deny'));
+      expect(deny, findsOneWidget);
       cs.signerOverride = KeysSigner(NetKeys.generate());
-      await tap(tester, find.descendant(of: key('space-perm-toggle-w'), matching: key('perm-deny')));
-      await denied(tester, "Couldn't change write here");
+      await cs.settled;
+      await settle(tester);
+      expect(deny, findsNothing);
       expect(getCircle().manifest.version, circle.manifest.version);
-      await tap(tester, key('space-perm-role-${guests.id}'));
-      expect(find.text("Your roles don't let you manage spaces."), findsOneWidget);
+      expect(key('space-perm-role-${guests.id}'), findsNothing);
     });
   });
 }

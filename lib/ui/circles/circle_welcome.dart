@@ -31,8 +31,8 @@ List<Widget> circleWelcomeSection(BuildContext context, Circle c, {required Valu
   final greet = m.greetSpace;
   final gap = SizedBox(height: t.space(6));
   String spaceName(String? seed) => seed == null ? 'None' : '# ${c.space(seed)?.name ?? ''}';
-  final chats = [for (final s in c.manifest.ordered) if (s.kind != SpaceKind.files) s];
-  final readOnly = [for (final s in c.manifest.ordered) if (readOnlyOf(s)) s];
+  final chats = [for (final s in c.spaces) if (s.kind != SpaceKind.files) s];
+  final readOnly = [for (final s in c.spaces) if (s.readOnly) s];
   void failed() => toast(context, 'Couldn\'t change the circle', tone: GlacierToastTone.danger);
 
   Future<void> setLanding(String? seed) async {
@@ -105,7 +105,7 @@ List<Widget> circleWelcomeSection(BuildContext context, Circle c, {required Valu
                     Choice('None', system == null ? Lucide.check : Lucide.x, () => circles.setSystemSpace(circles.bySeed(c.seed) ?? c, null)),
                     for (final s in chats)
                       if (s.agentMode.allowsHumans)
-                        Choice('# ${s.name}', s.seed == system ? Lucide.check : Lucide.scrollText, () => circles.setSystemSpace(circles.bySeed(c.seed) ?? c, s.seed), hint: readOnlyOf(s) ? null : 'It becomes read-only'),
+                        Choice('# ${s.name}', s.seed == system ? Lucide.check : Lucide.scrollText, () => circles.setSystemSpace(circles.bySeed(c.seed) ?? c, s.seed), hint: s.readOnly ? null : 'It becomes read-only'),
                   ])
               : null,
         ),

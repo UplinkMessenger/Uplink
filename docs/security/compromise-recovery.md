@@ -10,7 +10,7 @@ built; `Recovery.on` turned on for everyone 2026-12-07 (stage 4); see "What stag
 
 Code it touches: `lib/account/account.dart` (words, identity, the account's list), `lib/account/handover.dart` (a new
 device signed in by QR), `lib/friends/handover.dart` and `lib/desktop/link/` (the paired computer),
-`lib/friends/buddies.dart` (friends by id and key), `lib/circles/circles.dart` and `lib/circles/circle_keys.dart`
+`lib/friends/buddies.dart` (friends by id and key), `lib/circles/circles.dart` and `native/core/src/circles/keys.rs`
 (`carryOver`, `sameAs`, epochs and inboxes), `packages/crypto/lib/forward_secrecy.dart` (prekeys), `lib/files/drive.dart` and
 `lib/me/me.dart` (`mineKey`), `lib/account/strangers.dart` and `native/core/src/people/new_devices.rs` (A1, A2),
 `services/relay/lib/hub.dart` (the hello), `services/relay/lib/accounts.dart` (accounts), `services/relay/lib/handles.dart` (usernames),
@@ -227,7 +227,7 @@ new one and offers to send it again to each number it was sent to.
 
 A circle knows people by identity: its owner by the key in its link (`Circle.fromLink`, `c.owner`), its admins by
 grants the owner signs (`adminGrants`), its members by who it has seen (`_seen`), and its keys go to inboxes signed by
-an identity (`CircleKeys.inboxOf`). Today's `carryOver` already moves a paired computer's old key to its identity:
+an identity (`native/core/src/circles/inboxes.rs`). Today's `carryOver` already moves a paired computer's old key to its identity:
 signed `was` statements in each room, folded by `sameAs`, admin granted by the old key as owner. Recovery extends it,
 with one difference that matters: **the old key must lose its powers**, not only share them.
 
@@ -237,7 +237,7 @@ know only `was` read its old/new pair). Each circle's devices then fold the old 
 **A circle where the person is a member.** Any owner or admin device that takes the move, sees the old id as a member
 not banned, and isn't contested:
 
-1. bans the old id (`Circles.removeMember`), which makes a new epoch (`rotateKey`) boxed to everyone's inboxes but the old id's.
+1. bans the old id (`Circles.removeMember`), which makes a new epoch boxed to everyone's inboxes but the old id's.
    The thief's copied inbox is the old id's, so they get no box. This is automatic: the person can't do it, and an
    admin who waits leaves the thief reading;
 2. lets the new id in as the same member: its inbox (signed by the new id, which the move ties to the old) is handed
@@ -458,7 +458,7 @@ Every build reads moves and nothing makes one; the relay doesn't say them until 
   one (a `moved` envelope aside), and sends nothing once this device's own identity has moved.
 - **This device's own identity moved**: a notification once, and Settings › Me says to sign in again with the new
   words (`lib/ui/account/account_screens.dart`). Signing in again, and "This wasn't me", come with stages 2 and 3.
-- **Circles**: see `lib/circles/` and `test/circles/circles_move_test.dart`.
+- **Circles**: see `native/core/src/circles/owner.rs`, `people.rs` there, and `test/circles/circles_move_test.dart`.
 
 Tests: `test/net/move_statement_test.dart`, `test/friends/friends_move_test.dart`, `test/net/own_move_test.dart`,
 `test/circles/circles_move_test.dart`.
@@ -519,7 +519,7 @@ Matt, 2026-12-07, relayed by Crypto Plugin: "start it now". Nothing is offered u
 - **Friends** (`Buddies.tellMoved`): a `moved` envelope to each friend, **in the clear**, not sealed as section 2 had it:
   a friend can open nothing sealed by the new identity until they know its key, and the statement is what carries it.
 - **Circles** (`Circles.sayMoved`): the statement said in each room as a `was`, signed by the old key. A circle the old
-  key owns is first handed over (`_handOver`): a manifest under the new owner carrying `om` (after any earlier hops),
+  key owns is first handed over (`native/core/src/circles/owner.rs`): a manifest under the new owner carrying `om` (after any earlier hops),
   every admin's grant signed again by the new owner a generation up, then the old id banned, which makes a new key boxed
   to everyone but the copier's inbox.
 - **Computers** (`AppRecoveryWorld.forgetComputers`): every pairing on an Android phone forgotten.

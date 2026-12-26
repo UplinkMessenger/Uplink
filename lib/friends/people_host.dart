@@ -18,9 +18,9 @@ mixin PeopleHost implements core.Host {
 
   /// Only as the account that the friends are of: it may have been left meanwhile.
   @override
-  Future<Uint8List> sign(Uint8List words) async {
-    final port = _port, me = _people._me;
-    if (port is! BuddiesSigner || await port.me() != me) throw const _Nobody();
+  Future<Uint8List> sign(String by, Uint8List words) async {
+    final port = _port;
+    if (port is! BuddiesSigner || (await port.me()).id != by) throw const _Nobody();
     return (port as BuddiesSigner).sign(words);
   }
 
@@ -103,10 +103,18 @@ mixin PeopleHost implements core.Host {
   void ownHome(String record) => _homes?.fromOwnDevice(jsonDecode(record));
 
   @override
-  void moveHeard(String moved) => Moves.instance.take(jsonDecode(moved));
+  Future<List<String>> takeMove(String statement) async {
+    final moves = Moves.instance, move = MoveStatement.check(jsonDecode(statement), now: DateTime.utc(9999));
+    if (move == null) return const [];
+    moves.take(move);
+    return [if (moves.contested(move.o)) for (final other in moves.claims(move.o)) if (other.n != move.n) other.newKeyHex];
+  }
 
   @override
-  void chooseMove(String old, String to) => Moves.instance.choose(old, to);
+  void chooseMove(String old, String to) {
+    final moves = Moves.instance;
+    if (moves.contested(old) && moves.claims(old).any((move) => move.n == to)) moves.choose(old, to);
+  }
 
   @override
   void friendNews({required String id, required core.FriendNews news, required String what}) {

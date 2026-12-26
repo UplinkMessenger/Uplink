@@ -91,6 +91,8 @@ class _Trip extends ChangeNotifier {
     // A row that is just being taken out is told so when it is already loose: it no longer stands anywhere.
     RenderObject? at = mark;
     while (at != null && !identical(at, under)) {
+      // Nor does one that a list has just moved, until it is laid out again.
+      if (at.parentData case SliverMultiBoxAdaptorParentData(layoutOffset: null)) return null;
       at = at.parent;
     }
     if (at == null) return null;

@@ -154,7 +154,7 @@ class CircleRelayOfferCard extends StatelessWidget {
             SizedBox(height: t.space(1)),
             Wrap(children: [
               action('circle-relay-accept', 'Accept'.t, () => relays.accept(circle, offer.relay), strong: true),
-              action('circle-relay-decline', 'Decline'.t, () => relays.decline(circle, offer.relay)),
+              action('circle-relay-decline', 'Decline'.t, () => relays.withdraw(circle, offer.relay)),
             ]),
           ]),
         ),

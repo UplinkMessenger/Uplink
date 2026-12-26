@@ -148,7 +148,7 @@ void main() {
     expect(added.name, 'Build reports');
     expect(added.agentMode, SpaceAgentMode.agents);
     expect(added.extra.containsKey('sms'), isFalse);
-    expect(readOnlyOf(added), isFalse);
+    expect(added.readOnly, isFalse);
     await finish(t);
   });
 
@@ -191,7 +191,7 @@ void main() {
     await choose(t, 'space-agent-mode', SpaceAgentMode.agents);
     await changed(t, (c) => c.space(space.seed)!.agentMode == SpaceAgentMode.agents);
     final restricted = current().space(space.seed)!;
-    expect(readOnlyOf(restricted), isFalse);
+    expect(restricted.readOnly, isFalse);
     expect(restricted.web, 0);
     expect(key('space-read-only'), findsNothing);
     expect(key('space-web'), findsNothing);
@@ -199,9 +199,9 @@ void main() {
     // can reinstate read-only after this editor chose agents only.
     final saved = current().manifest;
     expect(await circles.setReadOnly(before, space.seed, true), isFalse);
-    expect(current().manifest.raw, saved.raw);
+    expect(current().manifest.body, saved.body);
     expect(await circles.setSystemSpace(before, space.seed), isFalse);
-    expect(current().manifest.raw, saved.raw);
+    expect(current().manifest.body, saved.body);
     await choose(t, 'space-agent-mode', SpaceAgentMode.human);
     await changed(t, (c) => c.space(space.seed)!.agentMode == SpaceAgentMode.human);
     expect(current().space(space.seed)!.webOpen, isFalse);
@@ -224,7 +224,7 @@ void main() {
     ))!;
     final saved = current();
     expect(await circles.setAgentMode(saved, sms.seed, SpaceAgentMode.agents), isFalse);
-    expect(current().manifest.raw, saved.manifest.raw);
+    expect(current().manifest.body, saved.manifest.body);
     expect(current().space(sms.seed)!.agentMode, SpaceAgentMode.mixed);
     await show(t, SpaceSettingsPage(seed: circle.seed, spaceSeed: sms.seed));
     await tap(t, key('space-agent-mode'));
@@ -251,7 +251,7 @@ void main() {
     // The owner could still have the previous manifest open in another view.
     final saved = current().manifest;
     expect(await circles.setAgentMode(circle, workshop.seed, SpaceAgentMode.agents), isFalse);
-    expect(current().manifest.raw, saved.raw);
+    expect(current().manifest.body, saved.body);
     await tap(t, key('circle-readonly-${workshop.seed}'));
     expect(t.widget<GlacierSwitch>(toggle('space-read-only')).checked, isTrue);
     await tap(t, key('space-agent-mode'));
@@ -259,7 +259,7 @@ void main() {
     await tap(t, find.text(SpaceAgentMode.human.label).last);
     await changed(t, (c) => c.space(workshop.seed)!.agentMode == SpaceAgentMode.human);
     expect(current().manifest.systemSpace, workshop.seed);
-    expect(readOnlyOf(current().space(workshop.seed)!), isTrue);
+    expect(current().space(workshop.seed)!.readOnly, isTrue);
     await finish(t);
   });
 

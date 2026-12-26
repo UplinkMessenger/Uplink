@@ -77,6 +77,7 @@ class CircleBlends {
   }
 
   void _keep() {
+    if (!_c._keeps) return;
     _c._app?.set(
       'circles_blends',
       jsonEncode({
@@ -211,7 +212,7 @@ class CircleBlends {
   }
 
   /// The ids that may moderate a circle: its owner and the admins the owner granted.
-  static List<String> _modsOf(CircleManifest m) => [if (m.ownerId.isNotEmpty) m.ownerId, for (final id in m.adminGrants.keys.toList()..sort()) if (m.granted(id)) id];
+  static List<String> _modsOf(CircleManifest m) => [if (m.ownerId.isNotEmpty) m.ownerId, ...m.admins];
 
   /// Whether [by] may moderate [target] in the blend [space] (delete what they wrote, mute them, put them out of the
   /// call): the host circle's owner and admins anyone; a guest circle's owner and admins their own circle's people, by
@@ -231,32 +232,21 @@ class CircleBlends {
 
   // --- changing a blend ---------------------------------------------------------------------------------------------
 
-  /// [c]'s next manifest with the space [seed] changed by [change].
-  Future<bool> _setSpace(Circle c, String seed, CircleSpace Function(CircleSpace s) change) {
-    if (c.space(seed) == null) return Future.value(false);
-    return _c._publish(c, (m) => m.next(spaces: [for (final s in m.spaces) s.seed == seed ? change(s) : s]));
-  }
-
   /// Makes [seed], a space of [c], a blend: its first key, said in its room. Whoever may manage [c]'s spaces.
   /// Exclusive `human` or `agents` spaces must be changed to `mixed` before becoming a multi-circle blend.
   Future<bool> enable(Circle c, String seed) async {
-    final s = c.space(seed);
-    if (s == null || s.isBlend || s.agentMode != SpaceAgentMode.mixed || !_c.can(c, CirclePerm.spaces)) return false;
-    if (!await _setSpace(c, seed, (s) => s.withBlendHost(BlendHost.fresh()))) return false;
+    if (c.space(seed)?.isBlend ?? true) return false;
+    final ok = await _c._change((it, work) => it.circleBlend(work: work, seed: c.seed, space: seed, on: true));
     await _queued();
-    return true;
+    return ok;
   }
 
   /// Ends the blend [seed] of [c]: every guest circle taken out (a last list with no box for any), then the space is
   /// [c]'s alone again, sealed as its other spaces are.
   Future<bool> disable(Circle c, String seed) async {
-    final h = hostOf(seed);
-    if (h == null || h.circle.seed != c.seed || !_c.can(c, CirclePerm.spaces)) return false;
-    if (h.host.circles.isNotEmpty) {
-      if (!await _setSpace(c, seed, (s) => s.withBlendHost(h.host.rotated(circles: const [])))) return false;
-      await _queued();
-    }
-    final ok = await _setSpace(_c.bySeed(c.seed) ?? c, seed, (s) => s.withBlendHost(null));
+    if (hostOf(seed)?.circle.seed != c.seed) return false;
+    final ok = await _c._change((it, work) => it.circleBlend(work: work, seed: c.seed, space: seed, on: false));
+    await _queued();
     if (ok && guestsOf(seed).isEmpty) _forget(seed);
     return ok;
   }
@@ -268,13 +258,9 @@ class CircleBlends {
   /// [to] says who it is for, as the host's admins will see it among the invites waiting: a friend's name, a circle's,
   /// or nothing for a link.
   Future<BlendInvite?> invite(Circle c, String seed, {String to = ''}) async {
-    final h = hostOf(seed);
-    if (h == null || h.circle.seed != c.seed || !h.host.roomForMore || !_c.can(c, CirclePerm.spaces)) return null;
-    final fresh = BlendCircle.invite(to: to);
-    if (!await _setHost(c, seed, (host) => host.roomForMore ? host.withCircles([...host.circles, fresh]) : null)) return null;
+    final (did: _, :said) = await _c._do((it, work) => it.circleBlendInvite(work: work, seed: c.seed, space: seed, to: to));
     await _queued();
-    final now = _c.bySeed(c.seed) ?? c;
-    return BlendInvite(seed: seed, secret: fresh.secret, hostOwner: now.owner, hostName: now.name, hostHue: now.hue, name: h.space.name, kind: h.space.kind, made: fresh.made);
+    return BlendInvite.parse(said);
   }
 
   /// The invite already made for the circle [id] of the blend [seed], to give again; null where there is none.
@@ -285,28 +271,13 @@ class CircleBlends {
     return BlendInvite(seed: seed, secret: g.secret, hostOwner: h.circle.owner, hostName: h.circle.name, hostHue: h.circle.hue, name: h.space.name, kind: h.space.kind, made: g.made);
   }
 
-  /// [c]'s next manifest with the host's record of the blend [seed] changed by [change], which is given the record as
-  /// the manifest then has it (not as it was when the change was asked for) and gives null to leave it be.
-  Future<bool> _setHost(Circle c, String seed, BlendHost? Function(BlendHost host) change) async {
-    final have = _c.bySeed(c.seed) ?? c;
-    final now = have.space(seed)?.blendHost;
-    // Nothing to change: no manifest is made for it.
-    if (now == null || change(now) == null) return false;
-    var changed = false;
-    final ok = await _setSpace(have, seed, (s) {
-      final host = s.blendHost;
-      final next = host == null ? null : change(host);
-      if (next == null) return s;
-      changed = true;
-      return s.withBlendHost(next);
-    });
-    return ok && changed;
-  }
-
-  /// Takes back the invite [id] of the blend [seed] where nobody took it up, with no new key: for one that never left
-  /// this device (the friend it was for could not be reached).
-  Future<void> _dropInvite(Circle c, String seed, String id) async {
-    if (await _setHost(c, seed, (host) => host.byId(id)?.pending == true ? host.withCircles([for (final g in host.circles) if (g.id != id) g]) : null)) await _queued();
+  /// Takes the circle [id] out of the blend [seed], or its invite back. [unsent]: nobody was ever given that, so it needs
+  /// no new key.
+  Future<bool> removeCircle(Circle c, String seed, String id, {bool unsent = false}) async {
+    if (hostOf(seed)?.host.byId(id) == null) return false;
+    final ok = await _c._change((it, work) => it.circleBlendRemove(work: work, seed: c.seed, space: seed, id: id, unsent: unsent));
+    await _queued();
+    return ok;
   }
 
   /// Sends [friend] an invite of their own into the blend [seed] of [c], in the app: it reaches their device as an offer
@@ -314,11 +285,11 @@ class CircleBlends {
   /// call it back by its id; null where they could not be reached, or there was no room left.
   Future<BlendInvite?> sendInvite(Circle c, String seed, Buddy friend) async {
     if (sendOverride == null && Net.instance.byId(friend.id) == null) return null;
-    final inv = await invite(_c.bySeed(c.seed) ?? c, seed, to: friend.shown);
+    final inv = await invite(c, seed, to: friend.shown);
     if (inv == null) return null;
     final by = Me.instance.shownName.isEmpty ? 'Someone' : Me.instance.shownName;
     if (await _sendTo(friend, {'t': 'blend-invite', 'l': inv.link, 'by': by})) return inv;
-    await _dropInvite(_c.bySeed(c.seed) ?? c, seed, inv.id);
+    await removeCircle(c, seed, inv.id, unsent: true);
     return null;
   }
 
@@ -339,10 +310,10 @@ class CircleBlends {
   /// from here, or there is no room.
   Future<bool> bringIn(Circle c, String seed, Circle guest) async {
     if (guest.seed == c.seed || guest.space(seed) != null || !_c.can(guest, CirclePerm.spaces)) return false;
-    final inv = await invite(_c.bySeed(c.seed) ?? c, seed, to: guest.name);
+    final inv = await invite(c, seed, to: guest.name);
     if (inv == null) return false;
-    if (!await accept(_c.bySeed(guest.seed) ?? guest, inv)) {
-      await _dropInvite(_c.bySeed(c.seed) ?? c, seed, inv.id);
+    if (!await accept(_c._now(guest), inv)) {
+      await removeCircle(c, seed, inv.id, unsent: true);
       return false;
     }
     return true;
@@ -353,17 +324,13 @@ class CircleBlends {
   ///
   /// [only]: the one blend to look at. A blend's room has to have been heard first (a circle saying it came in, kept by
   /// the hub, makes its invite no longer one), so the sweep that follows a room opening is of that room's blend alone.
-  Future<void> sweepLapsed({int? now, String? only}) async {
-    final at = now ?? DateTime.now().millisecondsSinceEpoch;
-    for (final c in [..._c.all]) {
-      if (!_c.can(c, CirclePerm.spaces)) continue;
-      for (final s in c.manifest.spaces) {
-        if (only != null && s.seed != only) continue;
-        if (!(s.blendHost?.circles.any((g) => g.lapsed(at)) ?? false)) continue;
-        final ok = await _setHost(_c.bySeed(c.seed) ?? c, s.seed, (host) => host.circles.any((g) => g.lapsed(at)) ? host.rotated(circles: [for (final g in host.circles) if (!g.lapsed(at)) g]) : null);
-        if (ok) await _queued();
+  Future<void> sweepLapsed({String? only}) async {
+    for (final c in _c.all) {
+      for (final s in c.spaces) {
+        if (s.blendHost != null && (only ?? s.seed) == s.seed) await _c._core.circleBlendSweep(c.seed, s.seed).catchError(Circles._missed);
       }
     }
+    await _queued();
   }
 
   // --- invites offered to this device ----------------------------------------------------------------------------------
@@ -423,15 +390,6 @@ class CircleBlends {
     offer(link, from: friend?.shown ?? '${r.envelope.body['by'] ?? 'A friend'}');
   }
 
-  /// Takes the circle [id] out of the blend [seed] (or calls back its invite): a new key, said to the circles still in.
-  Future<bool> removeCircle(Circle c, String seed, String id) async {
-    final h = hostOf(seed);
-    if (h == null || h.circle.seed != c.seed || h.host.byId(id) == null || !_c.can(c, CirclePerm.spaces)) return false;
-    final ok = await _setSpace(c, seed, (s) => s.withBlendHost(h.host.rotated(circles: [for (final g in h.host.circles) if (g.id != id) g])));
-    if (ok) await _queued();
-    return ok;
-  }
-
   /// Why [guest] can't take [inv] up, in words; null where it can.
   String? whyNot(Circle guest, BlendInvite inv) {
     if (inv.lapsed(DateTime.now().millisecondsSinceEpoch)) return 'This invite has lapsed. Ask ${inv.hostName} for a new one.';
@@ -447,10 +405,7 @@ class CircleBlends {
   Future<bool> accept(Circle guest, BlendInvite inv, {String? section}) async {
     if (whyNot(guest, inv) != null) return false;
     Analytics.instance.capture(UsageEvent.circleJoined, {'via': 'blend'});
-    final last = guest.manifest.spaces.fold(-1, (n, s) => s.order > n ? s.order : n);
-    final space = CircleSpace(seed: inv.seed, name: inv.name, kind: inv.kind, order: last + 1, section: section)
-        .withBlendGuest(BlendGuest(secret: inv.secret, hostOwner: inv.hostOwner, hostName: inv.hostName, hostHue: inv.hostHue));
-    final ok = await _c._publish(guest, (m) => m.next(spaces: [...m.spaces, space]));
+    final ok = await _c._change((it, work) => it.circleBlendJoin(work: work, seed: guest.seed, link: inv.link, grouping: section));
     if (ok) {
       // Its offer here is answered.
       if (offerOf(inv.id) != null) _setOffers([for (final o in offers) if (o.id != inv.id) o]);
@@ -484,46 +439,19 @@ class CircleBlends {
   static String _sealFor(String secret, String seed, String what, Map<String, Object?> clear) =>
       NetCrypto.hex(NetCrypto.sealBound(_wordsKey(secret, seed, what), utf8.encode(seed), utf8.encode(jsonEncode(clear))));
 
-  static Map<String, dynamic>? _openFor(String secret, String seed, String what, Object? sealed) {
-    if (sealed is! String || sealed.length < 60 || sealed.length > 20000 || !RegExp(r'^[0-9a-f]+$').hasMatch(sealed)) return null;
-    try {
-      final clear = NetCrypto.openBound(_wordsKey(secret, seed, what), utf8.encode(seed), NetCrypto.unhex(sealed));
-      if (clear == null) return null;
-      final j = jsonDecode(utf8.decode(clear));
-      return j is Map ? j.cast<String, dynamic>() : null;
-    } catch (_) {
-      return null;
-    }
-  }
-
   /// What a guest's owner or admin signs, saying [what] of its circle [id] in [seed].
   static List<int> _wordsMessage(String what, String seed, String id, Map<String, Object?> body) => utf8.encode('ghost-blend $what v1|$seed|$id|${jsonEncode(body)}');
+
+  /// The owner's word that [id] is an admin, as the record carries it.
+  static String? _grantOf(CircleManifest m, String id) => switch (jsonDecode(m.body)) {
+    {'g': final Map<Object?, Object?> grants} => grants[id] as String?,
+    _ => null,
+  };
 
   /// [body] signed by [s] for the guest circle whose manifest is [m]: with the owner's grant where [s] is an admin.
   static Future<Map<String, Object?>> _signedWords(CircleManifest m, NetSigner s, String what, String seed, String id, Map<String, Object?> body) async {
     final sig = await s.sign(_wordsMessage(what, seed, id, body));
-    return {'w': body, 'by': s.id, 'k': NetCrypto.hex(s.publicKey), 'o': m.owner, if (s.id != m.ownerId) 'g': ?m.adminGrants[s.id], 's': NetCrypto.hex(sig)};
-  }
-
-  /// The body of [said] where it is signed by the owner of the guest circle (whose key is [owner], or the one it names
-  /// where none is known yet) or an admin the owner granted; null where it isn't.
-  static ({Map<String, dynamic> body, String owner})? _checked(Map<String, dynamic> said, String what, String seed, String id, String owner) {
-    final body = said['w'], by = said['by'], k = said['k'], sig = said['s'], o = said['o'];
-    if (body is! Map || by is! String || k is! String || sig is! String || o is! String || !RegExp(r'^0[23][0-9a-f]{64}$').hasMatch(o)) return null;
-    final theOwner = owner.isEmpty ? o : owner;
-    if (theOwner != o) return null;
-    try {
-      final key = NetCrypto.unhex(k);
-      if (NetCrypto.idOf(key) != by || !NetCrypto.verify(key, _wordsMessage(what, seed, id, body.cast<String, Object?>()), NetCrypto.unhex(sig))) return null;
-      final ownerId = NetCrypto.idOf(NetCrypto.unhex(theOwner));
-      if (by != ownerId) {
-        final g = said['g'];
-        if (g is! String || !NetCrypto.verifyOnce(NetCrypto.unhex(theOwner), CircleManifest.grantMessage(theOwner, by), NetCrypto.unhex(g))) return null;
-      }
-    } catch (_) {
-      return null;
-    }
-    return (body: body.cast<String, dynamic>(), owner: theOwner);
+    return {'w': body, 'by': s.id, 'k': NetCrypto.hex(s.publicKey), 'o': m.owner, if (s.id != m.ownerId) 'g': ?_grantOf(m, s.id), 's': NetCrypto.hex(sig)};
   }
 
   /// One of the blend's words heard in [room] (HangoutRoom.onBlend).
@@ -537,10 +465,11 @@ class CircleBlends {
         // Said again by a host device, to the one asking: it is signed, so whoever says it changes nothing.
         final r = _rosters[seed];
         if (r != null && hostOf(seed) != null) room.sayPlain({'t': 'blend', 'to': from, 'r': r.toJson()});
-      case 'blend-hi':
-        unawaited(_heardHi(seed, m));
-      case 'blend-bye':
-        unawaited(_heardBye(seed, m));
+      case 'blend-hi' || 'blend-bye':
+        // A guest circle that came in, or changed, or went: its place in the host's record.
+        if (m case {'i': final String id, 'b': final String sealed} when hostOf(seed) != null) {
+          _c._ask((it) => it.circleBlendHeard(space: seed, id: id, what: '${m['t']}'.substring(6), sealed: sealed));
+        }
     }
   }
 
@@ -601,42 +530,6 @@ class CircleBlends {
     }
   }
 
-  /// A guest circle saying it came in, or changed: its place in the host's record filled in, where this device may.
-  Future<void> _heardHi(String seed, Map<String, dynamic> m) async {
-    final h = hostOf(seed);
-    final id = m['i'];
-    if (h == null || id is! String || !_c.can(h.circle, CirclePerm.spaces)) return;
-    final g = h.host.byId(id);
-    if (g == null) return;
-    final said = _openFor(g.secret, seed, 'hi', m['b']);
-    if (said == null) return;
-    final ok = _checked(said, 'hi', seed, id, g.owner);
-    if (ok == null) return;
-    final b = ok.body;
-    final name = b['n'] is String ? (b['n'] as String).trim() : '';
-    final next = g.copyWith(
-      name: name.isEmpty ? null : (name.length > 100 ? name.substring(0, 100) : name),
-      hue: b['h'] is String && circleHues.contains(b['h']) ? b['h'] as String : null,
-      owner: ok.owner,
-      joined: g.joined == 0 ? DateTime.now().millisecondsSinceEpoch : null,
-      mods: [for (final x in (b['m'] is List ? b['m'] as List : const []).take(40)) if (x is String && x.length <= 64) x],
-    );
-    if (next == g) return;
-    if (await _setSpace(h.circle, seed, (s) => s.withBlendHost(h.host.withCircles([for (final x in h.host.circles) x.id == id ? next : x])))) await _queued();
-  }
-
-  /// A guest circle saying it left: taken out, and a new key made.
-  Future<void> _heardBye(String seed, Map<String, dynamic> m) async {
-    final h = hostOf(seed);
-    final id = m['i'];
-    if (h == null || id is! String || !_c.can(h.circle, CirclePerm.spaces)) return;
-    final g = h.host.byId(id);
-    if (g == null) return;
-    final said = _openFor(g.secret, seed, 'bye', m['b']);
-    if (said == null || _checked(said, 'bye', seed, id, g.owner) == null) return;
-    await removeCircle(h.circle, seed, id);
-  }
-
   /// Asks in [room] for the blend's list (a key this device lacks): at most once in a while.
   void askFor(HangoutRoom room) {
     final seed = room.channel.seed;
@@ -651,42 +544,22 @@ class CircleBlends {
   /// After any change to this device's circles: a host's key taken from its record; a host admin's device says a new
   /// list where its record has changed since the last said; a guest admin's device says its circle's name, colour and
   /// moderators where they changed; and keys of blends no circle here is in any more are let go.
-  Future<void> _sync() async {
-    final seeds = <String>{};
-    for (final c in _c.all) {
-      for (final s in c.manifest.spaces) {
-        final host = s.blendHost, guest = s.blendGuest;
-        if (host == null && guest == null) continue;
-        seeds.add(s.seed);
-        if (host != null) {
+  Future<void> _sync(List<Circle> all) async {
+    for (final c in all) {
+      for (final s in c.spaces) {
+        if (!s.isBlend) continue;
+        if (s.blendHost case final host?) {
           keys.take(s.seed, host.epoch, NetCrypto.unhex(host.key), settle: true);
           await _sayRoster(c, s, host);
-        } else if (guest != null) {
+        } else if (s.blendGuest case final guest?) {
           await _sayHi(c, s, guest);
-          await _fillOwn(c, s, guest);
         }
       }
     }
+    final here = {for (final c in _c.all) for (final s in c.spaces) if (s.isBlend) s.seed};
     for (final seed in {..._rosters.keys, ..._notes.keys, ..._as.keys}) {
-      if (!seeds.contains(seed)) _forget(seed);
+      if (!here.contains(seed)) _forget(seed);
     }
-  }
-
-  /// Where this device is in the blend's host circle too and may manage its spaces: [c]'s place in the host's record is
-  /// filled in here, as a `blend-hi` heard would fill it (a device does not hear what it says itself, so a circle
-  /// brought in from the host's own device, [bringIn], would wait for another admin's).
-  Future<void> _fillOwn(Circle c, CircleSpace s, BlendGuest g) async {
-    final h = hostOf(s.seed);
-    final signer = _c.signer;
-    if (h == null || signer == null || !_c.can(h.circle, CirclePerm.spaces) || !c.manifest.isSigned || !c.manifest.canSign(signer.id)) return;
-    final mods = _modsOf(c.manifest);
-    final ok = await _setHost(h.circle, s.seed, (host) {
-      final had = host.byId(g.id);
-      if (had == null) return null;
-      final next = had.copyWith(name: c.name, hue: c.hue, owner: c.owner, joined: had.joined == 0 ? DateTime.now().millisecondsSinceEpoch : null, mods: mods);
-      return next == had ? null : host.withCircles([for (final x in host.circles) x.id == g.id ? next : x]);
-    });
-    if (ok) unawaited(_queued());
   }
 
   /// The list for [c]'s blend [s], said where this device may sign [c]'s manifest and it differs from the last said.
@@ -712,7 +585,7 @@ class CircleBlends {
       signerId: signer.id,
       publicKey: signer.publicKey,
       sign: signer.sign,
-      grant: signer.id == c.manifest.ownerId ? null : c.manifest.adminGrants[signer.id],
+      grant: signer.id == c.manifest.ownerId ? null : _grantOf(c.manifest, signer.id),
       version: c.manifest.version,
     );
     _hold(r);
@@ -784,8 +657,18 @@ class CircleBlends {
 
   static const _sweepAfter = Duration(seconds: 12);
 
-  /// [_sync] after whatever is keeping the blends in step already, never beside it.
-  Future<void> _queued() => _c._blendSync = _c._blendSync.then((_) => _sync()).catchError((_) {});
+  /// [_sync] after whatever is keeping the blends in step already, never beside it: each state of the circles in turn, so
+  /// that those who were taken out of a blend hear of it before it ends.
+  Future<void> _queued() async {
+    final all = _c.all, before = _syncing;
+    if (_rosters.isEmpty && _notes.isEmpty && _as.isEmpty && !all.any((c) => c.spaces.any((s) => s.isBlend))) return;
+    return _syncing = Future.sync(() async {
+      await before;
+      await _sync(all);
+    }).catchError((_) {});
+  }
+
+  Future<void>? _syncing;
 
   /// For a test: everything forgotten.
   void _clear() {
@@ -794,6 +677,7 @@ class CircleBlends {
     _asked.clear();
     _notes.clear();
     _as.clear();
+    _syncing = null;
     offers = [];
     keys.clear();
   }

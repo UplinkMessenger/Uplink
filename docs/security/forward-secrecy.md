@@ -18,10 +18,10 @@ works with one account on several devices and with builds from before it.
 Post-quantum (ML-KEM-768 beside P-256) is in docs/security/post-quantum.md: for friends since 0.13.18, and for handing out
 circles' keys since 2026-12-06.
 
-Code: `packages/crypto/lib/forward_secrecy.dart` (friends and an account's own devices), `lib/circles/circle_keys.dart` (circles),
-with the switchboard (`lib/net/switchboard.dart`), the circle's room (`CircleRoom` in `lib/circles/circles.dart`) and a
+Code: `packages/crypto/lib/forward_secrecy.dart` (friends and an account's own devices), `native/core/src/circles/keys.rs` (circles),
+with the switchboard (`lib/net/switchboard.dart`), the circle's room (`native/core/src/circles/room.rs`) and a
 space's chat (`HangoutRoom` in `lib/voice/hangout.dart`) using them. Tests: `test/friends/forward_secrecy_test.dart`,
-`test/circles/circle_keys_test.dart`.
+`native/core/src/circles/keys/tests.rs` and `test/circles/circle_keys_test.dart`.
 
 Post-quantum (ML-KEM-768 beside P-256 in each friends' packet, a choice in Settings › Security › Encryption method since
 0.13.17 and the default from 0.13.18) is designed in docs/security/post-quantum.md.
@@ -204,7 +204,7 @@ step.
 
 ## Circles: a new key when someone is put out
 
-Every device takes part, and the owner's and the admins' devices make a new key (`Circles.rotateKey`).
+Every device takes part, and the owner's and the admins' devices make a new key (`new_key` in `native/core/src/circles/doing.rs`).
 
 ### How it came on
 
@@ -215,9 +215,9 @@ undone for a circle. So it came on in steps:
    inboxes and could take and read a key the day one was made. Nothing changed for anyone meanwhile.
 2. **Close the gaps for chat and calls** (2026-11-28, done):
    - *A brand-new device sealing with the seed's key.* Every new key is named in the manifest too (`ke`, signed by the
-     owner or an admin, published right after the boxes; `CircleManifest.keyEpoch`). A device can't see a circle's
+     owner or an admin, published right after the boxes). A device can't see a circle's
      spaces without its manifest, so one that has heard no header yet (no kept `rk`, nobody to answer a sync) still
-     knows a key exists that it lacks (`CircleKeys.hint`), seals nothing, and asks. A key made on a device that knows
+     knows a key exists that it lacks (`hint` in `native/core/src/circles/keys.rs`), seals nothing, and asks. A key made on a device that knows
      only the manifest's number goes past it.
    - *Call setup.* A circle voice space's call signalling (`VoiceSession`: who is in the call, offers, answers, ways to
      connect) is sealed like its chat, under the newest key with the purpose `call`. While this device lacks the key it
@@ -225,7 +225,7 @@ undone for a circle. So it came on in steps:
      connection, as on coming back to the room.
    - *Packets under an old key taken forever.* See "Nothing under an older key is taken" below.
 
-   Tested in `test/circles/circle_keys_test.dart` (the tests after "GMFB-26, step 2").
+   Tested in `test/circles/circle_keys_test.dart` and `native/core/src/circles/keys/tests.rs`.
 3. **A ban or kick makes a new key**, once nearly every device had updated past step 1 (Matt's call: it is the moment
    older builds stop reading a circle that bans someone). Done in 0.13.13 (2026-12-04; Matt: "switch on next release").
 4. **Files spaces** under epochs (D10, 2026-12-06; Matt: "Turn them on"). See "Files spaces" below.
@@ -237,7 +237,7 @@ When the owner or an admin **bans** (`removeMember`) or **kicks** (`kickMember`)
 1. Publishes the manifest saying so, sealed under the current key, so the person's own app still sees it and leaves.
 2. Makes a random 32-byte key for epoch `e + 1` and signs a header:
    `"ghost-circle epoch v1|seed|epoch|commit|by|byKey|at"`, where `commit = HMAC(key, "ghost-circle commit v1|seed|epoch")`.
-   Members believe a header only if it is signed by the owner or an admin of the circle (`CircleManifest.canSign`).
+   Members believe a header only if it is signed by the owner or an admin of the circle (`Circle.canSign`).
 3. Seals the key separately to each eligible member's devices (see "Inboxes" below):
    `HKDF(salt = Circle.key, ikm = ECDH(one-off, inbox), info = "ghost-circle box v1|seed|epoch|commit|id|device")`, then AES-GCM.
    Since 2026-12-06, to an inbox that says an ML-KEM key, an ML-KEM secret joins the ECDH one ("ghost-circle box
@@ -266,12 +266,12 @@ epoch key they've held, so earlier messages still open.
   seed's. It keeps what it would have said, at most 100 items, saved with the space so a restart doesn't lose them,
   and asks for the key. Reactions wait as reactions. Everything goes as soon as nothing newer is lacking, whatever
   caused that. Meanwhile the space shows "Waiting for the circle's new key".
-- **Nothing under an older key is taken** (`CircleKeys.stale`). Once a device knows of an epoch, what comes under the
+- **Nothing under an older key is taken** (`stale`). Once a device knows of an epoch, what comes under the
   seed's key or an older epoch's is dropped in a space's chat and a call, and in the circle's room for what the newest
   key covers (`was`). Whoever was put out holds the seed and every key before the change, and could otherwise go on
   writing into the circle's spaces and setting up its calls with a changed app. The room still takes what it keeps
   under the seed's key on purpose (its manifest, inboxes, boxes, asking, joins, `out`), each signed or saying nothing
-  secret. For **2 minutes** after a device learns of a newer epoch (`graceAfterChange`, on its own clock, in memory only)
+  secret. For **2 minutes** after a device learns of a newer epoch (`GRACE`, on its own clock, in memory only)
   older packets are still taken: what members said before they heard of the change was on its way. The relay doesn't
   stamp room packets with a time, so "said before the change" can't be told from the packet itself; what members said
   before it comes back under the newest key when a device asks for what it missed.
@@ -293,7 +293,7 @@ epoch key they've held, so earlier messages still open.
 - Every member's device has a random inbox key pair for circle keys. It is kept in the secret store and isn't made
   from the recovery words. The device announces it in each circle's room as `ik`, signed by its identity, with
   `idOf(key) == from`.
-- **A new inbox every week** (`CircleKeys.renewInbox`, `inboxRenewEvery`; Matt, 2026-12-05, "Yes, B4 next"). Whoever
+- **A new inbox every week** (`renew_inbox`, `INBOX_EVERY`; Matt, 2026-12-05, "Yes, B4 next"). Whoever
   copies a device holds its inbox, so every key a circle makes afterwards would be boxed to them too, for as long as
   the device keeps that inbox. Until 2026-12-05 that meant until it signed out. Now a device makes a new inbox once
   the one it holds is 7 days old. It checks as circles start (before any room is joined) and every 6 hours, and says
@@ -319,7 +319,7 @@ epoch key they've held, so earlier messages still open.
   for them. Their return is visible to everyone, and a `joined` prompts a header hint, so they know to ask.
 - `sync?` now carries `ke`, the newest epoch the asker holds. A device holding a newer one replies with just the
   signed header. That tells the asker to ask, even after the relay's kept messages have expired.
-- **Who may be given the key** (`Circles.mayHaveKey`): the owner, admins, the identity's own devices, and anyone the
+- **Who may be given the key** (`may_have_key` in `native/core/src/circles/people.rs`): the owner, admins, the identity's own devices, and anyone the
   circle has seen openly: anyone noted in its members list, or whose join was heard. They must also not be banned,
   and not kicked since they last said they came in. When each member last came in is kept on the device
   (`circles_last_join`), so this survives a restart. Someone who slips into the room with its token and is never
@@ -338,8 +338,8 @@ epoch key they've held, so earlier messages still open.
 
 Matt, 2026-12-05, of the gap "Keys heal after a device is broken into": "Yes, B5 next". On since 2026-12-06 (Matt:
 "Turn on B5"). It needs an owner's or admin's device online with the circle's room open: a circle whose owner and admins
-are all away gets its new key when one of them next comes. Code: `CircleKeys.renewDue`, `CircleKeys.noteSaid`,
-`Circles.lookRenewKeys`, with HangoutRoom noting messages. Tests: `test/circles/circle_keys_test.dart`, "a new key each week".
+are all away gets its new key when one of them next comes. Code: `renew_keys` in
+`native/core/src/circles/doing.rs`, with HangoutRoom noting messages (`CircleKeys.noteSaid`). Tests: `native/core/src/circles/keys/tests.rs` and `test/circles/circle_keys_test.dart`.
 
 Every 30 minutes, the device of a circle's owner or an admin, with the circle's room open, looks whether the circle is
 due a new key:
@@ -349,16 +349,15 @@ due a new key:
   up, presence, typing) or a message read again from what the relay kept. Nobody gains from a new key in a quiet
   circle, and without this every circle would cost a new key a week. When a message was last said is kept with the
   keys, written at most once an hour.
-- **The newest key is old enough** (`renewEveryFor`, by the number of member devices whose inboxes it has heard):
+- **The newest key is old enough** (`renew_every`, by the number of member devices whose inboxes it has heard):
   7 days up to 1,000 devices, 14 days up to 10,000, and 30 days past that (until post-quantum boxes, 2026-12-06, it
   was 7 days up to 2,000). A circle that has never had a key of its own gets its first once something is said.
 - **It is this device's turn.** The owner and admins in the room are taken in order of their ids, an hour apart
-  (`renewTurn`). Each device of one identity is a further part of half an hour behind, by its device name. So
+  (`turn`). Each device of one identity is a further part of half an hour behind, by its device name. So
   usually one makes the key and the others hear it before their turn. Two who make one at once settle it as any two
-  do: the lower commitment wins, and the device that made the other changes it again (`shouldChangeAgain`,
-  `onSplit`). Nothing is made while two keys of one epoch are being settled.
+  do: the lower commitment wins, and the device that made the other changes it again (`should_change_again`). Nothing is made while two keys of one epoch are being settled.
 
-The new key goes out exactly as a ban's does (`Circles.rotateKey`): boxes for every member device it may hand the key
+The new key goes out exactly as a ban's does: boxes for every member device it may hand the key
 to, in `rk` and `kb` messages the relay keeps, and the new epoch named in the manifest (`ke`). So everything about
 coming in later applies unchanged:
 
@@ -392,9 +391,9 @@ is from before the schedule came on (0.13.x) takes the new keys like any other a
 Matt, 2026-12-06, of the gap "Keys heal after a device is broken into" (B6, "Start any remaining work now"). A circle's
 owner and its admins have **Renew this circle's key** on the circle's Overview (`CircleRenewKeySection`,
 lib/ui/circles/circle_settings.dart; an admin whose roles don't let them change the circle sees the Overview for it).
-Pressed, it makes a new key at once with the schedule's own machinery (`Circles.renewKeyNow`, which runs `rotateKey`):
-handed sealed to each member's device that may have it (`mayHaveKey`), named in the manifest, and one at a time per
-circle, shared with the schedule (`renewingKey`). A press always makes one, whatever the schedule says. Use it after a member's device was lost or taken, or whenever the
+Pressed, it makes a new key at once with the schedule's own machinery (`Circles.renewKeyNow`):
+handed sealed to each member's device that may have it, named in the manifest, and one at a time per
+circle, shared with the schedule. A press always makes one, whatever the schedule says. Use it after a member's device was lost or taken, or whenever the
 owner wants a copy of an old key to stop reading. Messages from before stay readable to members, who keep every epoch
 key they held. Builds from before taking part (2026-11-26) stop reading the circle until they update, as at a ban. Tests:
 `test/circles/circle_keys_test.dart` ("the owner renews the key with a press"), `test/ui/circles/circle_settings_test.dart` ("renew this

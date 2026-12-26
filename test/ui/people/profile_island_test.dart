@@ -22,6 +22,7 @@ import 'package:ghost_messaging/ui/calls/voice_screen.dart' show CallBanner;
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:ghost_messaging/voice/voice.dart';
 
+import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 import '../../support/profile_art.dart';
 
@@ -95,7 +96,7 @@ void main() {
     }
     await tester.runAsync(() => Me.instance.start(store, ValueNotifier(0), () => null));
     addTearDown(() => tester.runAsync(() => Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null)));
-    Circles.instance.join(_circle);
+    await Circles.instance.join(_circle);
     // Pin the light island and the dark compact rail independently of the host theme.
     state.set('look', dark ? 'orbit' : 'ghost');
     state.set(NavStyle.pref, NavStyle.rail.name);

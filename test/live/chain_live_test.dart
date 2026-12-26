@@ -657,7 +657,7 @@ void main() {
     test('the app\'s CirclePass calls decode on the real contract, its reads through the relay, a receipt it signs', () async {
       final circleOwner = await freshWallet(), member = await freshWallet();
       final p = CirclePay(owner: circleOwner.wallet.address, tag: CirclePay.newTag(), chain: Testnet.chainId, contract: OwnChain.circlePass!, price: StardustUnits.of(10), periodDays: 30, postPrice: StardustUnits.of(1));
-      expect(p.here, isTrue);
+      expect(p.chain, OwnChain.chain.id);
       final id = NetKeys.generate().id;
       // Read as the app reads: PaidAccess through the relay's /chain.
       final access = PaidAccess();

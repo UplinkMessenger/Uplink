@@ -46,16 +46,19 @@ String circleInviteLine(CircleInvite i) {
 }
 
 /// Joins [i]'s circle and opens it in the list's place, as a press on its row would.
-void joinCircleInvite(BuildContext context, CircleInvite i) {
+Future<void> joinCircleInvite(BuildContext context, CircleInvite i) async {
   final shell = AppShell.maybeOf(context) ?? AppShellState.live;
-  final c = Circles.instance.acceptInvite(i.seed);
+  final c = await Circles.instance.acceptInvite(i.seed);
   if (c == null) return;
   // Seen to go: from its invite to its place on the rail, or on a phone to the head of its own page.
-  sendOver(context, from: Places.invite(i.seed), to: Places.circle(c.seed), hue: c.hue, child: CircleFace.of(c, size: 64, selected: true, ringed: false));
-  if (shell != null) {
+  if (context.mounted) {
+    sendOver(context, from: Places.invite(i.seed), to: Places.circle(c.seed), hue: c.hue, child: CircleFace.of(c, size: 64, selected: true, ringed: false));
+  }
+  // The circle opens too where its invite's card is gone by now.
+  if (shell != null && shell.mounted) {
     // On its welcome space, where it has one (lib/circles/welcome.dart).
     shell.openCircle(c, land: true);
-  } else {
+  } else if (context.mounted) {
     push<void>(context, (_) => CircleScreen(seed: c.seed));
   }
 }
@@ -90,14 +93,19 @@ bool openCircleLink(AppShellState shell, String text, {InviteWords? words}) {
     toast(shell.context, away, tone: GlacierToastTone.danger);
     return true;
   }
-  final got = Circles.instance.offerLink(link);
-  if (got == null) return false;
+  if (Circle.fromLink(link) == null) return false;
+  unawaited(_offer(shell, link));
+  return true;
+}
+
+Future<void> _offer(AppShellState shell, String link) async {
+  final got = await Circles.instance.offerLink(link);
+  if (got == null || !shell.mounted) return;
   if (got.held != null) {
     shell.openCircle(got.held!);
   } else {
     showCirclesTab(shell);
   }
-  return true;
 }
 
 /// Asks the relay which circle's link the invite word [word] stands for and opens it as a link; says so where the

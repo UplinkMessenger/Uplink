@@ -22,6 +22,7 @@ import 'package:ghost_messaging/ui/calls/hangout_screen.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
+import '../support/circle_records.dart';
 import '../support/list_harness.dart' show loadSheet, pumpScreen;
 
 /// In-memory multi-peer relay bus so [HangoutRoom]s (agents and human peers)

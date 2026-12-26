@@ -6,6 +6,7 @@ import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/ui/inbox/sms_space_ui.dart';
 import 'package:ghost_messaging/voice/voice.dart' show SpaceKind;
 
+import '../support/circle_records.dart';
 import '../support/space_call_harness.dart';
 
 /// An SMS space's members, you first.
@@ -26,7 +27,7 @@ void main() {
         owner: NetCrypto.hex(owner.public),
         manifest: CircleManifest(owner: NetCrypto.hex(owner.public), version: 1, name: 'Family', spaces: [space]),
       );
-      Circles.instance.join(c);
+      await Circles.instance.join(c);
       final h = await SpaceHarness.load(tester);
       await h.shoot(tester, TextedPeopleScreen(space: Circles.instance.bySeed(c.seed)!.channelOf(space)), 'sms-members-$texter');
       expect(find.text('MEMBERS'), findsOneWidget, reason: 'section headings are drawn in capitals');

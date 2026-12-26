@@ -20,6 +20,7 @@ import 'package:ghost_relay/files.dart' show Files;
 import 'package:ghost_relay/ws_door.dart' show dialGuarded;
 
 import '../support/chunk_seal.dart';
+import '../support/circle_records.dart';
 import '../support/host_support.dart';
 
 // The actual relay executable, isolated from the developer's accounts and
@@ -80,8 +81,8 @@ class _Client {
   }
 
   Future<void> join(Circle c) async {
-    circles.join(Circle.fromJson(jsonDecode(jsonEncode(c.toJson())))!);
-    expect(await circles.roomOf(c)!.joined, isTrue);
+    await circles.join(circleOf(jsonDecode(jsonEncode(c.toJson())))!);
+    await waitFor(() => circles.bySeed(c.seed)!.line.open, '$name never came into the circle');
   }
 
   Future<HangoutRoom> chat(Circle c) async {
@@ -171,7 +172,7 @@ void main() {
     final spaces = <({Circle c, HangoutRoom sender, HangoutRoom reader, FilesApi write, FilesApi read})>[];
     for (final (owner, member) in [(ana, ben), (ben, ana)]) {
       final c = (await owner.circles.make(name: '${owner.name} club'))!;
-      await owner.circles.roomOf(c)!.joined;
+      await waitFor(() => owner.circles.bySeed(c.seed)!.line.open, '${owner.name} never came into it');
       await member.join(c);
       await hal.join(c);
       final write = owner.files(c);

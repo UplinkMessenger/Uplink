@@ -18,6 +18,7 @@ import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
+import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 
 /// A voice space's call on a computer is the space's own page in the pane, beside the circle's list: the call on top,
@@ -68,7 +69,7 @@ void _join(VoiceChannel c, {bool others = true, bool video = false}) {
 /// The circle open beside its list at [size], the Lounge in the pane. [layout]: how this device chose a call's
 /// people to be laid out (lib/ui/calls/call_layouts.dart); null, a device that never chose.
 Future<AppShellState> _open(WidgetTester tester, Size size, {bool dark = false, String platform = 'desktop', CallLayout? layout}) async {
-  Circles.instance.join(_circle);
+  await Circles.instance.join(_circle);
   _room();
   final sheet = await loadSheet(tester);
   final app = AppState();

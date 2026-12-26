@@ -73,6 +73,7 @@ import 'package:ghost_messaging/wallet/wallet.dart';
 import 'package:ghost_messaging/web/app.dart' show WebApp;
 import 'package:glacier/glacier.dart';
 
+import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 import '../../support/open_space_fakes.dart';
 import '../../support/space_call_harness.dart';
@@ -273,7 +274,7 @@ Future<({AppState app, HangoutRoom room, _Net net})> _window(WidgetTester tester
   final net = _Net(chats: [InboxChat(network: 'telegram', id: '42', title: 'Jo Park', date: DateTime.now(), snippet: 'See you there')]);
   Inbox.instance = Inbox.of([net]);
   final circle = _circle('7', 'Night Owls', [('General', SpaceKind.text), ('Lounge', SpaceKind.text)]);
-  Circles.instance.join(circle);
+  await Circles.instance.join(circle);
   Circles.instance.noteSeen(circle, {for (var i = 0; i < 12; i++) 'person-$i': 'Person $i'});
   Voice.instance.testRoute = FakeRoute(FakeHub(), NetKeys.generate().id);
   addTearDown(() async {

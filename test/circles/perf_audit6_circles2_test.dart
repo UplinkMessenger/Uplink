@@ -39,6 +39,7 @@ import 'package:ghost_messaging/wallet/chains.dart';
 import 'package:ghost_messaging/wallet/own_wallet.dart';
 import 'package:ghost_messaging/wallet/wallet.dart';
 
+import '../support/circle_records.dart';
 import '../support/list_harness.dart';
 import '../support/open_space_fakes.dart';
 
@@ -245,8 +246,8 @@ void _paidTerms() {
     });
 
     /// Terms for reading the circle, [price] Stardust a month, signed [by] its owner unless told otherwise.
-    CirclePay terms({NetKeys? by, int price = 2, bool signed = true}) {
-      final t = CirclePay(owner: wallet.account.address, tag: '0x${'5a' * 32}', chain: OwnChain.chain.id, contract: OwnChain.circlePass!, price: unit * BigInt.from(price), periodDays: 30, postPrice: BigInt.zero);
+    CirclePay terms({NetKeys? by, int price = 2, bool signed = true, String? contract}) {
+      final t = CirclePay(owner: wallet.account.address, tag: '0x${'5a' * 32}', chain: OwnChain.chain.id, contract: contract ?? OwnChain.circlePass!, price: unit * BigInt.from(price), periodDays: 30, postPrice: BigInt.zero);
       return signed ? t.signedWith(NetCrypto.hex(NetCrypto.sign(by ?? owner, t.signedText))) : t;
     }
 
@@ -270,7 +271,7 @@ void _paidTerms() {
     testWidgets('a member reads a space of it, and the terms\' signature is asked for again only where it is another', (tester) async {
       ListPhone(const []).install();
       final circle = await paid(terms());
-      circles.join(circle);
+      await circles.join(circle);
       PaidAccess.instance.hold(circle.manifest.pay!, member.id, until: now + 30 * 86400);
       final hub = _Hub();
       Voice.instance.testRoute = _Route(hub, member.id);
@@ -335,7 +336,7 @@ void _paidTerms() {
     });
 
     test('a history of a hundred messages, and 225 members a new key may go to', () async {
-      final circle = circles.join(await paid(terms()));
+      final circle = await circles.join(await paid(terms()));
       Voice.instance.testRoute = _Route(_Hub(), member.id);
       addTearDown(() async {
         await Voice.instance.heldHangout(circle.channels.first)?.close();
@@ -355,13 +356,13 @@ void _paidTerms() {
       final people = {for (var i = 0; i < 225; i++) i.toRadixString(16).padLeft(32, '0'): 'Member $i'};
       circles.noteSeen(circle, people);
       for (final id in people.keys) {
-        circles.mayHaveKey(circle.seed, id);
+        circles.paidMay(circle.manifest, id);
       }
       // Asked of the chain, which says yes.
       await _turns();
       final keyed = await checked(() {
         for (final id in people.keys) {
-          expect(circles.mayHaveKey(circle.seed, id), isTrue);
+          expect(circles.paidMay(circle.manifest, id), isTrue);
         }
       });
       _perf('circles21', 'signature checks as a paid circle\'s new key is handed to 225 members', keyed, 'checks');
@@ -371,32 +372,17 @@ void _paidTerms() {
     });
 
     test('whose terms they are, and whether this build pays through them, come out as they did', () async {
-      final contract = OwnChain.circlePass;
-      addTearDown(() => OwnChain.circlePass = contract);
       final good = terms();
       final m = manifest(good.toJson());
       expect(m.pay, good);
-      expect(m.payClaimed, good);
       expect(m.payBroken, isFalse);
 
-      // Where this build has no contract, or another one, they are terms nobody can pay; and theirs again after.
-      OwnChain.circlePass = null;
-      expect(m.pay, isNull);
-      expect(m.payBroken, isTrue);
-      expect(m.payClaimed, good);
-      OwnChain.circlePass = '0x${'11' * 20}';
-      expect(m.pay, isNull);
-      expect(m.payBroken, isTrue);
-      OwnChain.circlePass = contract;
-      expect(m.pay, good);
-      expect(m.payBroken, isFalse);
-
-      // An admin's signature, none, and the owner's over other terms: none of them the owner's word.
-      final others = {'an admin signed': terms(by: admin), 'nobody signed': terms(signed: false), 'the owner signed another price of': terms(price: 9).signedWith(good.sig!)};
+      // An admin's signature, none, and the owner's over other terms, are not the owner's word; and a contract that this
+      // app does not pay through is nobody's.
+      final others = {'the owner signed for another contract': terms(contract: '0x${'11' * 20}'), 'an admin signed': terms(by: admin), 'nobody signed': terms(signed: false), 'the owner signed another price of': terms(price: 9).signedWith(good.sig!)};
       for (final o in others.entries) {
         final b = manifest(o.value.toJson());
         expect(b.pay, isNull, reason: 'terms ${o.key}');
-        expect(b.payClaimed, o.value, reason: 'terms ${o.key}');
         expect(b.payBroken, isTrue, reason: 'terms ${o.key}');
         // Paid with no way to pay: only who reads it free does.
         expect(circles.paidMay(b, owner.id), isTrue);
@@ -405,11 +391,9 @@ void _paidTerms() {
       expect(manifest(good.toJson()).pay, good, reason: 'and a wrong one asked between spoils nothing for the right one');
 
       // Not terms at all, and none.
-      expect(manifest('free').payClaimed, isNull);
       expect(manifest('free').pay, isNull);
       expect(manifest('free').payBroken, isTrue);
       expect(manifest(null).pay, isNull);
-      expect(manifest(null).payClaimed, isNull);
       expect(manifest(null).payBroken, isFalse);
       expect(circles.paidMay(manifest(null), member.id), isTrue);
 
@@ -596,7 +580,7 @@ void _standingStill() {
 
     testWidgets('who may write in its chat has the box on the floor, and who no longer may has not', (tester) async {
       final circles = Circles.instance;
-      final space = circles.join(Circle(seed: 'e6' * 32, owner: '', manifest: CircleManifest(owner: '', version: 1, name: 'Night Owls', spaces: [CircleSpace(seed: 'e5' * 32, name: 'Plaza', kind: SpaceKind.open)]))).channels.first;
+      final space = (await circles.join(Circle(seed: 'e6' * 32, owner: '', manifest: CircleManifest(owner: '', version: 1, name: 'Night Owls', spaces: [CircleSpace(seed: 'e5' * 32, name: 'Plaza', kind: SpaceKind.open)])))).channels.first;
       final f = await scene(tester, others: 2, space: space);
       var may = true;
       f.room.mayPost = (_) => may;
@@ -607,7 +591,7 @@ void _standingStill() {
       Future<void> says(bool on) async {
         may = on;
         // Any change of any circle is told to whoever listens to them.
-        circles.join(Circle(seed: (on ? 'e7' : 'e8') * 32, owner: '', manifest: CircleManifest(owner: '', version: 1, name: 'Another')));
+        await circles.join(Circle(seed: (on ? 'e7' : 'e8') * 32, owner: '', manifest: CircleManifest(owner: '', version: 1, name: 'Another')));
         await tester.pump(const Duration(milliseconds: 50));
         await tester.pump(const Duration(milliseconds: 50));
       }
@@ -640,7 +624,7 @@ void _standingStill() {
       final terms = CirclePay(owner: wallet.account.address, tag: '0x${'5b' * 32}', chain: OwnChain.chain.id, contract: OwnChain.circlePass!, price: BigInt.zero, periodDays: 0, postPrice: unit);
       final pay = terms.signedWith(NetCrypto.hex(NetCrypto.sign(owner, terms.signedText))), ownerKey = NetCrypto.hex(owner.public);
       final list = CircleManifest(owner: ownerKey, version: 1, name: 'Studio', spaces: [CircleSpace(seed: 'e5' * 32, name: 'Plaza', kind: SpaceKind.open)], extra: {'pay': pay.toJson()});
-      final circle = circles.join(Circle(seed: 'e9' * 32, owner: ownerKey, manifest: await list.signedBy(owner.id, owner.public, (b) async => NetCrypto.sign(owner, b))));
+      final circle = await circles.join(Circle(seed: 'e9' * 32, owner: ownerKey, manifest: await list.signedBy(owner.id, owner.public, (b) async => NetCrypto.sign(owner, b))));
       final f = await scene(tester, others: 2, space: circle.channels.single);
       circles.wirePaidPosts(f.room);
       final box = find.byKey(const ValueKey('open-say'));
@@ -1399,7 +1383,7 @@ void _names() {
       });
       final key = NetCrypto.hex(owner.public);
       const first = AutomodRules(level: AutomodLevel.strict, block: ['mixtape']), second = AutomodRules(level: AutomodLevel.relaxed, hold: ['cassette']);
-      final c = circles.join(Circle(seed: '5a' * 32, owner: key, manifest: await CircleManifest(owner: key, version: 1, name: 'Studio', extra: {'am': first.toJson()}).signedBy(owner.id, owner.public, (b) async => NetCrypto.sign(owner, b))));
+      final c = await circles.join(Circle(seed: '5a' * 32, owner: key, manifest: await CircleManifest(owner: key, version: 1, name: 'Studio', extra: {'am': first.toJson()}).signedBy(owner.id, owner.public, (b) async => NetCrypto.sign(owner, b))));
       final read = Set<AutomodRules>.identity();
       for (var i = 0; i < 100; i++) {
         read.add(circles.automodOf(c));
@@ -1475,7 +1459,7 @@ void _spacesLeft() {
       void tell() => told++;
       circles.addListener(tell);
       final other = await circle(0), before = HangoutRoom.rulesLookedAt;
-      circles.join(other);
+      await circles.join(other);
       await _turns();
       circles.removeListener(tell);
       expect(told, greaterThan(0));
@@ -1485,7 +1469,7 @@ void _spacesLeft() {
     test('left, and what of them is still gone through at each change of any circle', () async {
       // Those of the circles that the tests before were in, which were looked at for good: none now.
       final others = await looks();
-      final here = circles.join(await circle(1)), left = circles.join(await circle(5));
+      final here = await circles.join(await circle(1)), left = await circles.join(await circle(5));
       await _turns();
       final rooms = [for (final c in left.channels) voice.heldHangout(c)!];
       expect(rooms.where((r) => r.opened), hasLength(5));
@@ -1501,13 +1485,13 @@ void _spacesLeft() {
 
     test('joined again, their chats are there as they were left', () async {
       final c = await circle(2);
-      circles.join(c);
+      await circles.join(c);
       await _turns();
       expect(voice.heldHangout(c.channels.first)!.send('Before I go'), isTrue);
       await circles.leave(c);
       await _turns();
       expect(voice.lastMessage(c.channels.first)?.text, 'Before I go', reason: 'kept with the device');
-      circles.join(c);
+      await circles.join(c);
       await _turns();
       final room = voice.heldHangout(c.channels.first)!;
       expect(room.opened, isTrue);
@@ -1516,11 +1500,11 @@ void _spacesLeft() {
       expect(voice.lastMessage(c.channels.first)?.text, 'Back again');
       // And left as soon as joined, or joined as soon as left, the last said is what counts.
       unawaited(circles.leave(c));
-      circles.join(c);
+      await circles.join(c);
       await _turns();
       expect(voice.heldHangout(c.channels.first)!.opened, isTrue);
       expect([for (final m in voice.heldHangout(c.channels.first)!.messages) m.text], ['Before I go', 'Back again']);
-      circles.join(c);
+      await circles.join(c);
       unawaited(circles.leave(c));
       await _turns();
       expect(voice.heldHangout(c.channels.first)?.opened ?? false, isFalse);
@@ -1530,7 +1514,7 @@ void _spacesLeft() {
       final up = _Uploads(), file = File('${Directory.systemTemp.createTempSync('circles26').path}/notes.txt')..writeAsBytesSync([1, 2, 3]);
       addTearDown(() => file.parent.deleteSync(recursive: true));
       final c = await circle(1), space = c.channels.single;
-      circles.join(c);
+      await circles.join(c);
       await _turns();
       final room = voice.heldHangout(space)!;
       for (final words in ['One', 'Two']) {
@@ -1541,7 +1525,7 @@ void _spacesLeft() {
       await circles.leave(c);
       await _turns();
       expect((room.opened, voice.heldHangout(space)), (false, null));
-      circles.join(c);
+      await circles.join(c);
       await _turns();
       final now = voice.heldHangout(space)!;
       expect(now, same(room), reason: 'two rooms over one store would each write over what the other kept');
@@ -1559,7 +1543,7 @@ void _spacesLeft() {
 
     test('a page still open on one keeps it until it is closed', () async {
       final c = await circle(2), space = c.channels.first;
-      circles.join(c);
+      await circles.join(c);
       await _turns();
       final room = await voice.hold(space);
       await circles.leave(c);
@@ -1570,7 +1554,7 @@ void _spacesLeft() {
       expect(room.opened, isFalse);
       expect(voice.heldHangout(space), isNull);
       // A page opened and closed on a space this device is still in lets go of nothing.
-      final d = circles.join(await circle(1));
+      final d = await circles.join(await circle(1));
       await _turns();
       final kept = await voice.hold(d.channels.single);
       await voice.release(d.channels.single);
@@ -1586,12 +1570,12 @@ void _spacesLeft() {
 
     test('left while a page is open and joined again, it is held as any space is', () async {
       final c = await circle(1), space = c.channels.single;
-      circles.join(c);
+      await circles.join(c);
       await _turns();
       final room = await voice.hold(space);
       await circles.leave(c);
       await _turns();
-      circles.join(c);
+      await circles.join(c);
       await _turns();
       await voice.release(space);
       expect(voice.heldHangout(space), same(room));
@@ -1602,8 +1586,8 @@ void _spacesLeft() {
       final a = await circle(1);
       final m = CircleManifest(owner: ownerKey, version: 1, name: 'The other', spaces: a.manifest.spaces);
       final b = Circle(seed: '7b' * 32, owner: ownerKey, manifest: await m.signedBy(owner.id, owner.public, (x) async => NetCrypto.sign(owner, x)));
-      circles.join(a);
-      circles.join(b);
+      await circles.join(a);
+      await circles.join(b);
       await _turns();
       final space = a.channels.single, room = voice.heldHangout(space);
       expect(room!.opened, isTrue);
@@ -1620,8 +1604,8 @@ void _spacesLeft() {
     test('a change of a circle\'s rules reaches each of its spaces, and what they held back is shown', () async {
       // Moderated by nobody here: what is held stays so until the rules let it through.
       circles.signerOverride = KeysSigner(owner);
-      final c = circles.join(await circle(3, rules: const AutomodRules(hold: ['mixtape'])));
-      final other = circles.join(await circle(1, rules: const AutomodRules(hold: ['mixtape'])));
+      final c = await circles.join(await circle(3, rules: const AutomodRules(hold: ['mixtape'])));
+      final other = await circles.join(await circle(1, rules: const AutomodRules(hold: ['mixtape'])));
       await _turns();
       final rooms = [for (final x in [...c.channels, ...other.channels]) voice.heldHangout(x)!];
       for (final (i, r) in rooms.indexed) {

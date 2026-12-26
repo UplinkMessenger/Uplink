@@ -39,6 +39,7 @@ import 'package:ghost_messaging/wallet/own_wallet.dart';
 import 'package:ghost_messaging/wallet/wallet.dart';
 import 'package:glacier/glacier.dart' show GlacierPressable;
 
+import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 import '../../support/open_space_fakes.dart';
 
@@ -121,8 +122,10 @@ Future<void> _caughtUp(WidgetTester tester, List<HangoutRoom> rooms) async {
 }
 
 /// This device on [hub], holding [circles]; everything put back after the test.
-FakeRoute _device(FakeHub hub, List<Circle> circles) {
-  circles.forEach(Circles.instance.join);
+Future<FakeRoute> _device(FakeHub hub, List<Circle> circles) async {
+  for (final c in circles) {
+    await Circles.instance.join(c);
+  }
   final route = FakeRoute(hub, NetKeys.generate().id);
   Voice.instance.testRoute = route;
   addTearDown(() async {
@@ -157,7 +160,7 @@ void main() {
       final hub = FakeHub();
       final busy = _circle('7', 'Night Owls', [for (final (i, n) in ['General', 'Lounge', 'Games', 'Music'].indexed) _space('7', i, n)]);
       final other = _circle('8', 'Runners', [_space('8', 0, 'Routes')]);
-      _device(hub, [busy, other]);
+      await _device(hub, [busy, other]);
       _numbers(VerifiedNumbers(ask: (_, _) async => (ids: const <String>{}, names: const <String>{})));
       Circles.instance.noteSeen(busy, {for (var i = 0; i < 200; i++) 'person-$i': 'Person $i'});
       await pumpScreen(tester, await loadSheet(tester), const AppShell(), AppState(), size: const Size(1400, 900), platform: 'desktop');
@@ -283,7 +286,7 @@ void main() {
 
     testWidgets('whoever mutes, deafens or leaves the call this device is in is marked so', (tester) async {
       final circle = _circle('6', 'Night Owls', [_space('6', 0, 'Lounge', kind: SpaceKind.voice)]);
-      final route = _device(FakeHub(), [circle]);
+      final route = await _device(FakeHub(), [circle]);
       final channel = circle.channels.single;
       final me = Voice.instance.me!;
       Circles.instance.noteSeen(circle, {'sam': 'Sam'});
@@ -332,7 +335,7 @@ void main() {
 
     testWidgets('a picture someone says they have, and whether they verified a number, are asked for again until they come', (tester) async {
       final circle = _circle('5', 'Night Owls', [_space('5', 0, 'General')]);
-      final route = _device(FakeHub(), [circle]);
+      final route = await _device(FakeHub(), [circle]);
       final room = _Asked(channel: circle.channels.single, route: route);
       room.present['sam'] = const HangoutPerson('sam', name: 'Sam', pictureHash: 'abcdef');
       Voice.instance.putHangout(room);
@@ -360,7 +363,7 @@ void main() {
 
     testWidgets('this person\'s own mark comes as they verify their number, and goes with it', (tester) async {
       final circle = _circle('5', 'Night Owls', [_space('5', 0, 'General')]);
-      _device(FakeHub(), [circle]);
+      await _device(FakeHub(), [circle]);
       final had = Me.instance.links;
       addTearDown(() => Me.instance.links = had);
       await pumpScreen(tester, await loadSheet(tester), CircleMembersList(seed: circle.seed), AppState());
@@ -390,14 +393,14 @@ void main() {
       for (var round = 0; round < 120; round++) {
         final spaces = [
           for (var i = 0; i < 1 + random.nextInt(4); i++)
-            if (_space('a', i, 'Space $i', kind: any(const [SpaceKind.text, SpaceKind.voice])) case final s) random.nextInt(3) == 0 ? s.withBlendHost(BlendHost.fresh()) : s,
+            if (_space('a', i, 'Space $i', kind: any(const [SpaceKind.text, SpaceKind.voice])) case final s) random.nextInt(3) == 0 ? s.withBlendHost(newBlend()) : s,
         ];
         final base = CircleManifest(
           owner: key,
           version: 1,
           name: 'Night Owls',
           spaces: spaces,
-          adminGrants: {if (random.nextBool()) 'person-1': NetCrypto.hex(NetCrypto.sign(owner, CircleManifest.grantMessage(key, 'person-1')))},
+          adminGrants: {if (random.nextBool()) 'person-1': NetCrypto.hex(NetCrypto.sign(owner, grantMessage(key, 'person-1')))},
         );
         const roles = [CircleRole(id: 'r1', name: 'Leads', hue: 'rose'), CircleRole(id: 'r2', name: 'Testers', hue: 'amber')];
         final roled = base.next(extra: base.withRoles(roles: roles, assignments: {for (final p in people) if (random.nextInt(4) == 0) p: [any(roles).id, if (random.nextBool()) any(roles).id]}));
@@ -452,12 +455,13 @@ void main() {
         room.messages.add(const HangoutMessage(id: 'y', from: 'another-new', name: 'Omar', text: 'Hi', at: 9001));
         expect(circlePeople(circle).map((p) => p.id), contains('another-new'));
         circles.forgetSeen(circle, ['another-new', 'someone-new']);
+        await circles.settled;
         room.messages = room.messages.sublist(0, room.messages.length - 1);
         expect(circlePeople(circle).map((p) => p.id), isNot(contains('another-new')));
       }
       expect([guests, kicked, alike], everyElement(greaterThan(20)), reason: 'blends, kicks and namesakes were among them');
       for (final (i, kind) in const [SpaceKind.text, SpaceKind.voice, SpaceKind.text, SpaceKind.text].indexed) {
-        Voice.instance.putLook(_circle('a', '', [_space('a', i, '', kind: kind)]).channels.single.room, const []);
+        Voice.instance.putLook(_circle('a', 'Night Owls', [_space('a', i, 'Space $i', kind: kind)]).channels.single.room, const []);
       }
       Voice.instance.clearHangouts();
       circles.signerOverride = null;
@@ -471,13 +475,13 @@ void main() {
     Buddy friend(String id, String name) => Buddy(username: id, id: '$id-id', key: 'k', name: name);
 
     /// A circle whose Lounge Bea, a friend, and somebody not known here are in.
-    (_Friends, Circle) lounge(WidgetTester tester) {
+    Future<(_Friends, Circle)> lounge(WidgetTester tester) async {
       final friends = _Friends([friend('sam', 'Sam'), friend('bea', 'Bea')]);
       Buddies.instance = friends;
       addTearDown(() => Buddies.instance = null);
       _files(tester);
       final circle = _circle('7', 'Night Owls', [_space('7', 0, 'General'), _space('7', 1, 'Lounge', kind: SpaceKind.voice)]);
-      _device(FakeHub(), [circle]);
+      await _device(FakeHub(), [circle]);
       Voice.instance.putLook(circle.channels.last.room, const ['bea-id', 'kai-id']);
       return (friends, circle);
     }
@@ -488,7 +492,7 @@ void main() {
     }
 
     testWidgets('on the circle\'s page: another name, and one just known', (tester) async {
-      final (friends, circle) = lounge(tester);
+      final (friends, circle) = await lounge(tester);
       await pumpScreen(tester, await loadSheet(tester), CircleScreen(seed: circle.seed), AppState());
       expect(find.text('Bea'), findsOneWidget);
       expect(find.text('Someone'), findsOneWidget);
@@ -508,7 +512,7 @@ void main() {
     });
 
     testWidgets('in the circle\'s row of the Circles tab', (tester) async {
-      final (friends, circle) = lounge(tester);
+      final (friends, circle) = await lounge(tester);
       ListPhone(const []).install();
       ConversationsScreen.wantTab.value = ConversationsScreen.circlesTab;
       await pumpScreen(tester, await loadSheet(tester), const ConversationsScreen(), classicListState());
@@ -530,7 +534,7 @@ void main() {
       final hub = FakeHub();
       final circle = _circle('7', 'Night Owls', [for (var i = 0; i < 10; i++) _space('7', i, 'Space $i'), _space('7', 10, 'Shelf', kind: SpaceKind.files)]);
       final other = _circle('8', 'Runners', [_space('8', 0, 'Routes')]);
-      _device(hub, [circle, other]);
+      await _device(hub, [circle, other]);
       _files(tester).put(circle.channels.last, [for (var i = 0; i < 3; i++) _file(i)]);
       for (final (i, ch) in circle.channels.take(10).indexed) {
         Voice.instance.hangoutFor(ch)!.messages = _talk('s$i', n: 2000, writers: 40);
@@ -655,7 +659,7 @@ void main() {
       final circle = _circle('7', 'Night Owls', [_space('7', 0, 'General')]);
       final m = circle.manifest;
       final bannered = circle.copyWith(manifest: m.next(extra: {...m.extra, 'bf': file.toJson()}));
-      _device(FakeHub(), [bannered]);
+      await _device(FakeHub(), [bannered]);
       final sheet = await loadSheet(tester);
       var errors = 0;
       final told = FlutterError.onError;
@@ -696,7 +700,7 @@ void main() {
       const whole = 'iVBORw0KGgoAAAANSUhEUgAAAAMAAAADCAIAAADZSiLoAAAAEElEQVR42mM4oaEBQQxYWACZZgnZXI/qHgAAAABJRU5ErkJggg==';
       final circle = _circle('7', 'Night Owls', [_space('7', 0, 'General')]);
       final m = circle.manifest;
-      _device(FakeHub(), [circle.copyWith(manifest: m.next(picture: standIn, extra: {...m.extra, 'pf': {...file.toJson(), 'of': CircleManifest.pictureMark(standIn)}}))]);
+      await _device(FakeHub(), [circle.copyWith(manifest: m.next(picture: standIn, extra: {...m.extra, 'pf': {...file.toJson(), 'of': markOf(standIn)}}))]);
       bool shown() => tester.widgetList<RawImage>(find.descendant(of: find.byType(CircleFace), matching: find.byType(RawImage))).any((r) => r.image?.width == 3);
 
       /// Frames until [so], or until nothing has been on its way for [quiet] of them.
@@ -765,7 +769,7 @@ void main() {
       final given = _Counted((extra['ra'] as Map).cast());
       final circle = Circle(seed: '7' * 64, owner: key, manifest: base.next(extra: {...extra, 'ra': given}), mine: true);
       final other = _circle('8', 'Runners', [_space('8', 0, 'Routes')]);
-      _device(hub, [circle, other]);
+      await _device(hub, [circle, other]);
       Circles.instance.signerOverride = KeysSigner(owner);
       Circles.instance.noteSeen(circle, {for (var i = 0; i < people; i++) 'person-$i': 'Person $i'});
       final elsewhere = Voice.instance.hangoutFor(other.channels.single)!;
@@ -945,7 +949,7 @@ void main() {
         mine: true,
       );
       final hub = FakeHub();
-      _device(hub, [circle]);
+      await _device(hub, [circle]);
       Circles.instance.signerOverride = KeysSigner(owner);
       Circles.instance.noteSeen(circle, {member.id: 'Kai'});
       final general = Voice.instance.hangoutFor(circle.channels.single)!..pays = null;

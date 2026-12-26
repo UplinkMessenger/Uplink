@@ -42,6 +42,7 @@ import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart' show SpaceKind, VoiceChannel, VoiceRoute;
 import 'package:glacier/glacier.dart';
 
+import '../../support/circle_records.dart';
 import '../../support/drawn_ink.dart';
 import '../../support/hover.dart';
 import '../../support/list_harness.dart';
@@ -254,8 +255,8 @@ void _hold(VoiceChannel c, List<HangoutMessage> messages) {
 
 /// The circle's #general with two unread from Maya a minute or two ago, its #music quiet since last week; a space of
 /// the person's own where they and Sam talked this morning, all of it read.
-VoiceChannel _seedSpaces() {
-  Circles.instance.join(_circle);
+Future<VoiceChannel> _seedSpaces() async {
+  await Circles.instance.join(_circle);
   final general = _circle.channels.first, music = _circle.channels.last;
   _hold(general, [
     HangoutMessage(id: 'g1', from: 'a', name: 'Maya Chen', text: 'Anyone up for the meteor shower?', at: _ago(const Duration(minutes: 2))),
@@ -342,7 +343,7 @@ void main() {
       Qwen.instance.debugReset();
       final asked = <String>[];
       final retry = Completer<String?>();
-      _seedSpaces();
+      await _seedSpaces();
       LocalAi.debugCalls = (method, args) async {
         if (method == 'status') return 'available';
         if (method != 'summarize') return null;
@@ -611,7 +612,7 @@ void main() {
   });
 
   testWidgets('picking sources on a phone filters a long list and stores only public room identifiers', (tester) async {
-    _seedSpaces();
+    await _seedSpaces();
     for (var i = 0; i < 32; i++) {
       phone.conversations.add(ListPhone.conversation(100 + i, '+123456789$i', 'quiet', name: 'Quiet $i ${'very long name ' * 10}'));
     }
@@ -660,7 +661,7 @@ void main() {
   });
 
   testWidgets('compact media, favorites and draft contents stay usable through a populated resize sweep', (tester) async {
-    _seedSpaces();
+    await _seedSpaces();
     phone.conversations.first['draft'] = 'Still writing';
     phone.conversations.first['pinned'] = true;
     phone.messages[1]!.first['parts'] = [
@@ -699,7 +700,7 @@ void main() {
   });
 
   testWidgets('new widgets respect sender, exclusions, time, sources and linked accounts independently', (tester) async {
-    _seedSpaces();
+    await _seedSpaces();
     await extras(
       tester,
       '[["feed",0,0,6,6,{"title":"Trip","people":"Jo","exclude":"driving","sources":["text:2"]}],'
@@ -805,7 +806,7 @@ void main() {
   });
 
   testWidgets('media filters, trending drill-down and pulse grouping work with populated sources', (tester) async {
-    _seedSpaces();
+    await _seedSpaces();
     phone.conversations.first['pinned'] = true;
     phone.messages[1]!.insert(0, _text(14, '+15551230001', 'See #night https://example.org/night', const Duration(minutes: 1)));
     phone.messages[2]!.insert(0, _text(26, '+15551230002', 'Details for #night', const Duration(minutes: 3)));
@@ -956,7 +957,7 @@ void main() {
   });
 
   testWidgets('Mentions shows the unread ping, opens its space and can switch to all threads', (tester) async {
-    _seedSpaces();
+    await _seedSpaces();
     final general = _circle.channels.first;
     _hold(general, [
       HangoutMessage(id: 'p1', from: 'a', name: 'Maya', text: '@Me bring a tripod?', at: _ago(const Duration(minutes: 3)),
@@ -982,7 +983,7 @@ void main() {
   });
 
   testWidgets('Graphite uses a subtle selection wash and unread badges without changing the row size', (tester) async {
-    _seedSpaces();
+    await _seedSpaces();
     final state = AppState()..setTheme('dark')..set(NavStyle.pref, NavStyle.rail.name);
     await pumpScreen(tester, await loadSheet(tester), const AppShell(), state,
         size: const Size(1280, 860), platform: 'desktop', theme: 'dark');
@@ -1003,7 +1004,7 @@ void main() {
   });
 
   testWidgets('the spotlight leads with the first unread and the inbox groups missed threads before read ones', (tester) async {
-    _seedSpaces();
+    await _seedSpaces();
     await open(tester, choices: {'theme': 'dark'});
     expect(_dashboard, findsOneWidget);
     expect(find.byKey(const ValueKey('tldr-reading')), findsNothing);
@@ -1042,7 +1043,7 @@ void main() {
   });
 
   testWidgets('arrows wrap within the current queue, rows preview, and filters never mark anything read', (tester) async {
-    _seedSpaces();
+    await _seedSpaces();
     await open(tester);
     await tester.tap(find.byKey(const ValueKey('tldr-previous')));
     await settle(tester);
@@ -1085,7 +1086,7 @@ void main() {
   });
 
   testWidgets('read actions advance the preview, and mark all only covers the selected source', (tester) async {
-    _seedSpaces();
+    await _seedSpaces();
     await open(tester);
     await tester.tap(_card('text:1'));
     await settle(tester);
@@ -1118,7 +1119,7 @@ void main() {
 
   for (final (theme, size) in [('dark', const Size(900, 700)), ('light', const Size(320, 780))]) {
     testWidgets('the caught-up card needs no image and can reopen a read thread ($theme)', (tester) async {
-      _seedSpaces();
+      await _seedSpaces();
       await pumpScreen(tester, await loadSheet(tester), const TldrDashboard(), AppState()..setTheme(theme),
           size: size, platform: size.width > 600 ? 'desktop' : 'mobile', theme: theme);
       await settle(tester);
@@ -1141,7 +1142,7 @@ void main() {
   }
 
   testWidgets('a circle draft and its suggested replies belong to the space the spotlight opens', (tester) async {
-    _seedSpaces();
+    await _seedSpaces();
     final music = _circle.channels.last;
     _hold(music, [HangoutMessage(id: 'm2', from: 'b', name: 'Sam Rivera', text: 'New playlist', at: _ago(Duration.zero))]);
     Voice.instance.markRead(music);
@@ -1170,7 +1171,7 @@ void main() {
   });
 
   testWidgets('a local summary adds context below the original quote and makes suggestions editable', (tester) async {
-    _seedSpaces();
+    await _seedSpaces();
     LocalAi.debugCalls = (method, args) async {
       if (method == 'status') return 'available';
       if (method == 'summarize' && (args['text'] as String).contains('meteor shower')) {
@@ -1210,7 +1211,7 @@ void main() {
 
   for (final direction in TextDirection.values) {
     testWidgets('a narrow pane stacks the spotlight above the inbox ($direction)', (tester) async {
-      _seedSpaces();
+      await _seedSpaces();
       await pumpScreen(tester, await loadSheet(tester), const TldrDashboard(), AppState(), size: const Size(320, 780), direction: direction);
       await settle(tester);
       final circle = 'circle:${_circle.seed}';
@@ -1242,7 +1243,7 @@ void main() {
   }
 
   testWidgets('a thread reveals a brief moved below the fold, and without a brief opens directly', (tester) async {
-    _seedSpaces();
+    await _seedSpaces();
     const layout = TldrLayout.daily;
     final moved = layout.move(layout.slots.first, 0, 4, stacked: true);
     final state = AppState()..set(TldrLayout.preference, moved.encode());
@@ -1263,7 +1264,7 @@ void main() {
   });
 
   testWidgets('populated minimum-width widgets keep their controls usable with large type', (tester) async {
-    _seedSpaces();
+    await _seedSpaces();
     var layout = TldrLayout.daily;
     for (final id in TldrWidget.values) {
       layout = layout.add(id);
@@ -1290,7 +1291,7 @@ void main() {
   for (final direction in TextDirection.values) {
     testWidgets('a row\'s wash, selected, hovered or pressed, holds the mark at its end ($direction)', (tester) async {
       final semantics = tester.ensureSemantics();
-      _seedSpaces();
+      await _seedSpaces();
       final state = AppState()..setTheme('dark')..set(NavStyle.pref, NavStyle.rail.name);
       await pumpScreen(tester, await loadSheet(tester), const AppShell(), state,
           size: const Size(1280, 860), platform: 'desktop', theme: 'dark', direction: direction);
@@ -1367,7 +1368,7 @@ void main() {
 
   for (final direction in TextDirection.values) {
     testWidgets('the quiet buttons have equal room at both ends, the foot\'s inside the card ($direction)', (tester) async {
-      _seedSpaces();
+      await _seedSpaces();
       final state = AppState()..setTheme('dark')..set(NavStyle.pref, NavStyle.rail.name);
       await pumpScreen(tester, await loadSheet(tester), const AppShell(), state,
           size: const Size(1280, 860), platform: 'desktop', theme: 'dark', direction: direction);
@@ -1417,7 +1418,7 @@ void main() {
   }
 
   testWidgets('in the light look, and nothing in the dashboard reads a card as read', (tester) async {
-    _seedSpaces();
+    await _seedSpaces();
     await open(tester, choices: {tldrChoice: 'on', 'theme': 'light'});
     final drawn = await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single);
     drawn.keep('build/tldr/dashboard-light.png');
@@ -1429,7 +1430,7 @@ void main() {
   });
 
   testWidgets('Open thread from a preview opens its conversation, its chat, or its circle\'s space', (tester) async {
-    _seedSpaces();
+    await _seedSpaces();
     await open(tester, choices: {tldrChoice: 'on'});
     await tester.tap(_card('text:1'));
     await settle(tester);
@@ -2080,7 +2081,7 @@ void main() {
     final buddies = Buddies(_NoPort());
     Buddies.instance = buddies;
     addTearDown(() => Buddies.instance = null);
-    _seedSpaces();
+    await _seedSpaces();
     phone.conversations.add(_conversation(6, [ListPhone.person('@kit', 'Kit')], 'Let me back in', const Duration(minutes: 6), unread: true));
     phone.messages[6] = [_text(61, '@kit', 'Let me back in', const Duration(minutes: 6), read: false)];
     final discord = _Discord()..listStore = AppState();

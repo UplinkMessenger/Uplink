@@ -14,6 +14,7 @@ import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart';
 
+import '../support/circle_records.dart';
 import '../support/space_call_harness.dart';
 
 /// Names in a circle's space take the colour of their highest coloured role in the circle: the chat had coloured them
@@ -67,7 +68,7 @@ void main() {
     final base = CircleManifest(owner: NetCrypto.hex(owner.public), version: 1, name: 'Book club', spaces: [general]);
     final first = base.next(extra: base.withRoles(roles: [leads, readers], assignments: {_maya: [leads.id, readers.id], _theo: [readers.id]}));
     final c = Circle(seed: '7' * 64, owner: NetCrypto.hex(owner.public), manifest: first);
-    Circles.instance.join(c);
+    await Circles.instance.join(c);
     final channel = Circles.instance.bySeed(c.seed)!.channelOf(general);
     final at = DateTime(2026, 11, 19, 9).millisecondsSinceEpoch;
     final store = MemoryHangoutStore()
@@ -86,9 +87,9 @@ void main() {
     expect(_inkOf(tester, 'Sam Rivera'), isNot(circleHueInk(t, 'amber')), reason: 'no role, no colour');
 
     // Sam is made a Lead in the circle: his name changes, without the chat being opened again.
-    final now = Circles.instance.bySeed(c.seed)!;
-    final next = now.manifest.next(extra: now.manifest.withRoles(roles: [leads, readers], assignments: {_maya: [leads.id, readers.id], _theo: [readers.id], _sam: [leads.id]}));
-    Circles.instance.putForTest(Circle(seed: c.seed, owner: c.owner, manifest: next));
+    final next = first.next(extra: first.withRoles(roles: [leads, readers], assignments: {_maya: [leads.id, readers.id], _theo: [readers.id], _sam: [leads.id]}));
+    final said = await next.signedBy(owner.id, owner.public, (words) async => NetCrypto.sign(owner, words));
+    await Circles.instance.heard(c, owner.id, {'t': 'circle', 'm': said.toJson()});
     await tester.pump();
     expect(_inkOf(tester, 'Sam Rivera'), circleHueInk(t, 'rose'));
     await tester.pump(const Duration(seconds: 1));
@@ -101,7 +102,7 @@ void main() {
     Circles.instance.signerOverride = KeysSigner(me);
     final leads = CircleRole.make('Leads', hue: 'rose'), readers = CircleRole.make('Readers', hue: 'amber');
     final general = CircleSpace(seed: '7c' * 32, name: 'General', kind: SpaceKind.text);
-    final base = CircleManifest(owner: ownerHex, version: 1, name: 'Book club', spaces: [general], adminGrants: {_maya: NetCrypto.hex(NetCrypto.sign(owner, CircleManifest.grantMessage(ownerHex, _maya)))});
+    final base = CircleManifest(owner: ownerHex, version: 1, name: 'Book club', spaces: [general], adminGrants: {_maya: NetCrypto.hex(NetCrypto.sign(owner, grantMessage(ownerHex, _maya)))});
     final manifest = base.next(extra: base.withRoles(roles: [leads, readers], assignments: {
       _maya: [readers.id],
       owner.id: [readers.id],
@@ -109,7 +110,7 @@ void main() {
       _theo: [readers.id, leads.id],
       _sam: [readers.id],
     }));
-    Circles.instance.join(Circle(seed: '8' * 64, owner: ownerHex, manifest: manifest));
+    await Circles.instance.join(Circle(seed: '8' * 64, owner: ownerHex, manifest: manifest));
     final channel = Circles.instance.bySeed('8' * 64)!.channelOf(general);
     final at = DateTime(2026, 12, 18, 9).millisecondsSinceEpoch;
     final names = {_maya: 'Maya Chen', owner.id: 'Jordan Lee', _theo: 'Theo Park', _sam: 'Sam Rivera'};

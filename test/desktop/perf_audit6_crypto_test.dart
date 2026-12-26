@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_relay/automod/automod.dart';
 import 'package:ghost_messaging/automod/automod_signed.dart';
-import 'package:ghost_messaging/circles/circles.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/voice/hangout.dart';
@@ -101,71 +100,6 @@ void main() {
       for (final r in rooms) {
         await r.close();
       }
-    });
-
-    test('40 devices\' inboxes heard by a member, who is then made an admin and changes the circle\'s key', () async {
-      const devices = 40;
-      final hub = FakeHub();
-      final owner = NetKeys.generate(), maya = NetKeys.generate();
-      final mine = Circles.forTest(signer: KeysSigner(owner), route: FakeRoute(hub, owner.id));
-      final hers = Circles.forTest(signer: KeysSigner(maya), route: FakeRoute(hub, maya.id));
-      addTearDown(() async {
-        await mine.clear();
-        await hers.clear();
-      });
-      final c = (await mine.make(name: 'Book club'))!;
-      hers.join(Circle.fromJson(jsonDecode(jsonEncode(mine.bySeed(c.seed)!.toJson())))!);
-      await _until(() => hers.roomOf(c)?.present.contains(owner.id) ?? false, 'Maya in the room');
-      await _until(() => mine.roomOf(c)!.inboxes.length == 1, 'the owner hearing Maya\'s inbox');
-
-      // Forty members' devices: each says it came, and its inbox. One more says an inbox whose signature is not its own.
-      final people = [for (var i = 0; i <= devices; i++) NetKeys.generate()];
-      final routes = [for (final p in people) FakeRoute(hub, p.id)];
-      final inboxes = [for (final p in people) await CircleKeys.fresh().inboxSaid(c.seed, KeysSigner(p))];
-      final bent = Map.of(inboxes.last);
-      bent['sig'] = '${(bent['sig'] as String).substring(0, 127)}${(bent['sig'] as String).endsWith('0') ? '1' : '0'}';
-      inboxes[devices] = bent;
-      void say(int i, Map<String, Object?> what) => routes[i].send(c.room, NetCrypto.seal(c.key, utf8.encode(jsonEncode(what))));
-      final heardBy = [hers.roomOf(c)!, mine.roomOf(c)!];
-      for (var i = 0; i <= devices; i++) {
-        say(i, {'t': 'joined', 'n': 'Person $i', 'at': DateTime.now().millisecondsSinceEpoch});
-      }
-      await _until(() => people.every((p) => hers.mayHaveKey(c.seed, p.id) && mine.mayHaveKey(c.seed, p.id)), 'everyone seen coming in');
-
-      // Heard by Maya's device alone: the owner's room is off the route meanwhile.
-      await heardBy.last.close();
-      final from = NetCrypto.verifications;
-      for (var i = 0; i <= devices; i++) {
-        say(i, inboxes[i]);
-      }
-      await Future<void>.delayed(const Duration(milliseconds: 200));
-      _perf('crypto3', 'signatures checked as a member hears 40 devices\' inboxes (and one bent one)', NetCrypto.verifications - from, 'signature checks');
-      expect(NetCrypto.verifications - from, 0, reason: 'she can\'t change the key, so seals to none of them');
-      // The owner's own may wait among them: it is said as the owner's room opens, which may be just before Maya comes in
-      // or just after.
-      final waiting = [for (final i in heardBy.first.unchecked.values) i.id], theirs = {for (final p in people) p.id};
-      expect(waiting.where(theirs.contains), hasLength(devices + 1));
-      expect(waiting.where((id) => !theirs.contains(id)), everyElement(owner.id));
-      expect(heardBy.first.inboxes, isEmpty);
-      await heardBy.last.open();
-
-      // Made an admin, she changes the key: a box for each of the forty, and none for the bent one.
-      final boxed = <String>{};
-      final ear = FakeRoute(hub, NetKeys.generate().id);
-      ear.packets.listen((p) {
-        final m = jsonDecode(utf8.decode(NetCrypto.open(c.key, p.bytes) ?? utf8.encode('{}'))) as Map;
-        if (p.from == maya.id && (m['t'] == 'rk' || m['t'] == 'kb')) boxed.addAll([for (final b in m['x'] as List) '${(b as Map)['i']}:${b['d']}']);
-      });
-      await ear.join(c.room, c.token);
-      expect(await mine.grantAdmin(mine.bySeed(c.seed)!, maya.id), isTrue);
-      await _until(() => hers.bySeed(c.seed)!.manifest.canSign(maya.id), 'Maya made an admin');
-      expect(await hers.rotateKey(hers.bySeed(c.seed)!), isTrue);
-      await _until(() => boxed.length >= devices, 'the boxes');
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-      for (var i = 0; i < devices; i++) {
-        expect(boxed, contains('${people[i].id}:${inboxes[i]['d']}'), reason: 'device $i is handed the key');
-      }
-      expect(boxed.any((b) => b.startsWith(people.last.id)), isFalse, reason: 'nothing is ever sealed to an inbox whose signature does not hold');
     });
   });
 }

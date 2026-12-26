@@ -280,7 +280,7 @@ void main() {
         Circle(
           seed: i.toRadixString(16).padLeft(64, '0'),
           owner: owner,
-          manifest: CircleManifest.placeholder(owner: owner, name: 'Workshop $i'),
+          manifest: CircleManifest(owner: owner, name: 'Workshop $i'),
         ),
     ];
     await pumpScreen(tester, await loadSheet(tester), NewAgentScreen(app: app), app, size: const Size(420, 310));

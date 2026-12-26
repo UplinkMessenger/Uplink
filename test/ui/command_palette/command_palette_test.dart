@@ -36,6 +36,7 @@ import 'package:ghost_messaging/voice/voice.dart' show SpaceKind, VoiceChannel;
 import 'package:ghost_messaging/vpn/vpn.dart';
 import 'package:glacier/glacier.dart';
 
+import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 import '../../support/space_call_harness.dart' show SpaceHarness;
 
@@ -183,7 +184,7 @@ void main() {
     ]));
     await tester.runAsync(buddies.start);
     Buddies.instance = buddies;
-    Circles.instance.join(_circle);
+    await Circles.instance.join(_circle);
     final state = AppState()..setTheme(graphite ? 'dark' : 'light');
     if (graphite) {
       state.set(NavStyle.pref, NavStyle.rail.name);
@@ -926,7 +927,7 @@ void main() {
     final h = await SpaceHarness.load(tester);
     Future<void> shot(String name, {String? typed, bool dark = false, TextDirection? direction}) async {
       phone = ListPhone(_phone())..install();
-      Circles.instance.join(_circle);
+      await Circles.instance.join(_circle);
       final app = AppState()..setTheme(dark ? 'dark' : 'light');
       await pumpScreen(tester, h.sheet, KeyedSubtree(key: ValueKey(name), child: const AppShell()), app, size: const Size(1280, 800), platform: 'desktop', direction: direction);
       await settle(tester);

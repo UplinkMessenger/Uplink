@@ -20,6 +20,9 @@ import 'package:ghost_relay/files.dart';
 import 'package:ghost_relay/relay.dart';
 
 import '../support/chunk_seal.dart';
+import '../support/circle_devices.dart';
+import '../support/circle_records.dart';
+import '../support/open_space_fakes.dart' as rooms;
 
 /// The hub's rooms between the test's devices: what one sends to a room the others in it get.
 class FakeHub {
@@ -629,28 +632,30 @@ void main() {
 
     // D10: a circle's Files space under its keys.
     group('in a circle, under its keys', () {
-      late Circles circles;
+      late rooms.FakeHub town;
+      late Circles mayas, sams;
       late Circle c;
       late VoiceChannel inCircle;
       setUp(() async {
-        circles = Circles.forTest(signer: maya, route: FakeRoute(hub, maya.id));
-        c = (await circles.make(name: 'Book club'))!;
+        town = rooms.FakeHub();
+        mayas = deviceOf(maya, town);
+        sams = deviceOf(sam, town);
+        c = (await mayas.make(name: 'Book club'))!;
+        await sams.join(copyOf(mayas, c.seed));
+        await until(() => mayas.presentIn(c).contains(sam.id));
         inCircle = VoiceChannel(seed: space.seed, name: 'Drop box', kind: SpaceKind.files, owner: space.owner, circle: c.seed);
       });
-      tearDown(() => circles.clear());
-
-      Future<CircleInbox> inboxOf(CircleKeys k, KeysSigner who) async => CircleKeys.inboxOf(c.seed, who.id, await k.inboxSaid(c.seed, who))!;
 
       test('files from before a new key and after it read by a member; someone put out, holding the seed, reads none after', () async {
-        final mayaKeys = CircleKeys.fresh(), samKeys = CircleKeys.fresh(), eveKeys = CircleKeys.fresh();
-        final eve = KeysSigner(NetKeys.generate());
-        // Epoch 1, Sam and Eve both handed it.
-        final one = (await mayaKeys.rotate(c, maya, [await inboxOf(samKeys, sam), await inboxOf(eveKeys, eve)]))!;
-        expect(samKeys.take(c, sam.id, one.single), isTrue);
-        expect(eveKeys.take(c, eve.id, one.single), isTrue);
-        final a = device(maya, 'Maya')..circleKeys = mayaKeys;
-        final b = device(sam, 'Sam')..circleKeys = samKeys;
-        final e = device(eve, 'Eve')..circleKeys = eveKeys;
+        final eve = KeysSigner(NetKeys.generate()), eves = deviceOf(eve, town);
+        await eves.join(copyOf(mayas, c.seed));
+        await until(() => mayas.presentIn(c).contains(eve.id));
+        // The first key, which Sam and Eve were both handed.
+        expect(await mayas.renewKeyNow(mayas.bySeed(c.seed)!), isTrue);
+        await until(() => sams.keyOf(c) == 1 && eves.keyOf(c) == 1);
+        final a = device(maya, 'Maya')..circleKeys = mayas.keys;
+        final b = device(sam, 'Sam')..circleKeys = sams.keys;
+        final e = device(eve, 'Eve')..circleKeys = eves.keys;
         // One written the old way first, as a build from before writes: still read.
         final old = FilesStore.forTest(base: base, signer: maya, data: Directory('${dir.path}/Old'), piece: 2);
         stores.add(old);
@@ -660,9 +665,11 @@ void main() {
         await until(() => a.of(inCircle).files.values.any((f) => f.name == 'before.txt'), reason: '${a.transfers.lastOrNull?.error}');
         await e.open(inCircle);
         expect(e.of(inCircle).files.values.map((f) => f.name).toSet(), {'old.txt', 'before.txt'}, reason: 'Eve is still in');
-        // Eve put out: epoch 2, handed to Sam only.
-        final two = (await mayaKeys.rotate(c, maya, [await inboxOf(samKeys, sam)]))!;
-        expect(samKeys.take(c, sam.id, two.single), isTrue);
+        // Eve put out, whose device hears nothing of it: the second key, handed to Sam only.
+        town.rooms[c.room]!.removeWhere((route) => route.me == eve.id);
+        expect(await mayas.removeMember(mayas.bySeed(c.seed)!, eve.id), isTrue);
+        await until(() => mayas.keyOf(c) == 2 && sams.keyOf(c) == 2);
+        expect(eves.keyOf(c), 1);
         a.upload(inCircle, [fileOf('after.txt', bytesOf(4000, 3)).path]);
         await until(() => a.of(inCircle).files.values.any((f) => f.name == 'after.txt'), reason: '${a.transfers.lastOrNull?.error}');
         await b.open(inCircle);
@@ -683,14 +690,13 @@ void main() {
       });
 
       test('a member told of a newer key reads no further until it comes, then reads on; nothing sealed under an old key meanwhile', () async {
-        final mayaKeys = CircleKeys.fresh(), samKeys = CircleKeys.fresh();
-        final a = device(maya, 'Maya')..circleKeys = mayaKeys;
-        final b = device(sam, 'Sam')..circleKeys = samKeys;
-        final one = (await mayaKeys.rotate(c, maya, [await inboxOf(samKeys, sam)]))!;
+        expect(await mayas.renewKeyNow(mayas.bySeed(c.seed)!), isTrue);
+        // Sam's computer knows that there is a key by what the circle's record says, but was not handed it yet.
+        final computer = await deviceBehind(sam, owner: mayas, seed: c.seed);
+        final a = device(maya, 'Maya')..circleKeys = mayas.keys;
+        final b = device(sam, 'Sam')..circleKeys = computer.circles.keys;
         a.upload(inCircle, [fileOf('first.txt', bytesOf(100, 5)).path]);
         await until(() => a.of(inCircle).files.values.any((f) => f.name == 'first.txt'), reason: '${a.transfers.lastOrNull?.error}');
-        // Sam has heard that epoch 1 exists (the manifest says so) but not been handed it yet.
-        expect(samKeys.hint(c.seed, 1), isTrue);
         await b.open(inCircle);
         expect(b.of(inCircle).waitingForKey, isTrue);
         expect(b.of(inCircle).files, isEmpty);
@@ -699,7 +705,7 @@ void main() {
         await until(() => b.transfers.single.state == TransferState.waiting);
         expect(b.transfers.single.error, 'Waiting for keys…');
         // The key comes: he reads on by himself.
-        expect(samKeys.take(c, sam.id, one.single), isTrue);
+        await computer.handed();
         await until(() => b.of(inCircle).files.isNotEmpty);
         expect(b.of(inCircle).files.values.single.name, 'first.txt');
         expect(b.of(inCircle).waitingForKey, isFalse);

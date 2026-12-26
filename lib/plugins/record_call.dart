@@ -70,7 +70,7 @@ class RecordCallPlugin extends UplinkPlugin {
     if (to == null || to.channel.blend || !canUpload(to.channel)) return null;
     final label = '${circle.name} › ${to.space.name} › ${to.folder}';
     if (label.length > 512) return null;
-    return (circle: circle.seed, space: to.space.seed, folder: to.folder, manifest: circle.manifest.raw, label: label);
+    return (circle: circle.seed, space: to.space.seed, folder: to.folder, manifest: circle.manifest.said, label: label);
   }
 
   static RecordDestination? destinationFor(VoiceChannel from) {

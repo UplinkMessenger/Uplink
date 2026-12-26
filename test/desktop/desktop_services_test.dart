@@ -1,6 +1,7 @@
 // What a computer brings up once its storage is read (startDesktopServices in lib/desktop/main.dart): a service that
 // fails must not stop the others, and optional work waits. Runs once for each kind of profile.
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -9,7 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/account/account.dart';
 import 'package:ghost_messaging/analytics/analytics.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/circles/circles.dart' show Circles;
+import 'package:ghost_messaging/circles/circles.dart' show Circle, CircleManifest, Circles;
 import 'package:ghost_messaging/desktop/link/link.dart';
 import 'package:ghost_messaging/desktop/main.dart';
 import 'package:ghost_messaging/desktop/notices.dart';
@@ -99,7 +100,7 @@ void _session(_Profile profile) {
     final local = profile == _Profile.localSpaces;
     final paired = profile == _Profile.paired || profile == _Profile.adopted || local;
     final returning = profile != _Profile.firstSync;
-    final events = <String>[];
+    final events = <String>[], seed = 'c' * 64;
     final dir = Directory.systemTemp.createTempSync('uplink-offline-session-');
     final store = DeskStore(dir, keychain: false);
     final link = _LocalLink(store, events);
@@ -128,7 +129,8 @@ void _session(_Profile profile) {
       ..setFlag(Analytics.shareKey, false)
       ..setFlag('chat_map_summaries', false)
       ..setFlag('push_to_talk', true)
-      ..set('circles_joined', '{"past":1740000000000}')
+      ..set('circles', jsonEncode([if (local) Circle(seed: seed, owner: '', manifest: CircleManifest(owner: '', version: 1, name: 'Past')).toJson()]))
+      ..set('circles_joined', '{"$seed":1740000000000}')
       ..set('space_groups', '{"groups":[{"id":"work","n":"Work"}]}');
     final step = ValueNotifier<SplashStep>((words: 'Starting Uplink', progress: null));
     for (final channel in ['ghost_desktop/links', 'ghost_desktop/system']) {
@@ -253,8 +255,8 @@ void _session(_Profile profile) {
       expect(callPresence.watches, 1);
       expect(Voice.instance.app, same(app));
       expect(Voice.instance.channels, isEmpty);
-      expect(Circles.instance.joinedAt('past'), 1740000000000);
-      expect(Circles.instance.all, isEmpty);
+      expect(Circles.instance.joinedAt(seed), 1740000000000);
+      expect(Circles.instance.all.single.name, 'Past');
     }
     for (final timer in periodic) {
       timer.cancel();

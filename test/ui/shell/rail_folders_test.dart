@@ -26,6 +26,7 @@ import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart' show SpaceKind, VoiceRoute;
 import 'package:uplink_core/uplink_core.dart' as core;
 
+import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 
 /// The rail in the person's own order, with folders.
@@ -46,7 +47,7 @@ Circle _circle(String n, String name, String hue) => Circle(
 );
 
 final _owls = _circle('1', 'Night Owls', 'indigo');
-final _alpha = _circle('2', 'Alpha Testers', 'teal');
+final _alpha = _circle('2', 'Alpha Testers', 'mint');
 final _book = _circle('3', 'Book Club', 'coral');
 
 String _k(Circle c) => RailOrder.circleKey(c.seed);
@@ -98,7 +99,7 @@ void main() {
 
   Future<void> frame(WidgetTester tester, {String platform = 'desktop', bool dark = false, TextDirection? direction}) async {
     for (final c in [_owls, _alpha, _book]) {
-      Circles.instance.join(c);
+      await Circles.instance.join(c);
     }
     state.set(NavStyle.pref, NavStyle.rail.name);
     state.setTheme(dark ? 'dark' : 'light');

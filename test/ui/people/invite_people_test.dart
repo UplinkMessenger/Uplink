@@ -303,7 +303,7 @@ void main() {
       final v = Voice.instance;
       final c = VoiceChannel(seed: 'c' * 64, name: 'Stranger\'s room', kind: SpaceKind.text);
       final invite = WaitingInvite(kind: 'space', link: c.link, name: c.name, by: 'Mom');
-      expect(const AppInviteOffers().offer(invite), isTrue, reason: 'held here, so the relay\'s copy can go');
+      expect(await const AppInviteOffers().offer(invite), isTrue, reason: 'held here, so the relay\'s copy can go');
       expect(v.own.any((o) => o.seed == c.seed), isFalse, reason: 'nothing joined, named or held before Join');
       expect(v.offers.map((o) => o.channel.seed), [c.seed]);
       expect((v.ringing?.offer, v.ringing?.from), (true, 'Someone (not a friend)'), reason: 'never the name written in it');

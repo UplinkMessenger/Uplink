@@ -467,7 +467,7 @@ class Voice extends ChangeNotifier {
             for (final c in channels)
               if (c.circle == null) {'s': c.seed, 'n': c.name, if (c.group != null) 'g': c.group, if (c.mine) 'm': 1, if (c.owner.isNotEmpty) 'o': c.owner, if (c.kind != SpaceKind.voice) 'k': c.kind.wire},
           ],
-          ...Circles.instance.forDesk(),
+          ...await Circles.instance.forDesk(),
           // What was removed, here or from a computer, for every computer to take away too.
           'gone': _gone,
           'name': me.shownName,
@@ -591,7 +591,7 @@ class Voice extends ChangeNotifier {
         if (!list.any((p) => p.seed == c.seed) && !removed(c.seed)) unawaited(Sms.instance.voiceSync(_deskAdd(c)).catchError((_) => <String, dynamic>{}));
       }
       // And the phone's circles, each kept at its newest list of spaces (lib/circles/circles.dart).
-      Circles.instance.fromPhone(got);
+      await Circles.instance.fromPhone(got);
       if (changed) _look();
     } catch (_) {
       // The phone is away or older: the computer keeps what it last heard, and asks again at the next turn.
@@ -783,7 +783,7 @@ class Voice extends ChangeNotifier {
   /// [carryOver] for one old key; true once it is done everywhere.
   Future<bool> _carry(NetSigner old, String now) async {
     // Each circle, and its members told the old id is this identity's (lib/circles/circles.dart).
-    var done = await Circles.instance.carryOver(old, now);
+    var done = await Circles.instance.carryOver(old);
     // And each space of its own (not a circle's) made under it: its chat held while its roster is signed and said.
     final oldKey = NetCrypto.hex(old.publicKey);
     for (final c in [...own]) {
@@ -1347,13 +1347,13 @@ class Voice extends ChangeNotifier {
     if (!room.channel.webOpen) return;
     final m = Circles.instance.circleOf(room.channel)?.manifest;
     if (m == null) return;
-    final admins = {for (final id in m.adminGrants.keys) if (m.granted(id) && !m.removed.contains(id)) id};
+    final admins = {...m.admins.where((id) => !m.removed.contains(id))};
     unawaited(room.mirrorToWeb(
       admins: {for (final id in admins) if (m.permsOf(id).contains(CirclePerm.circle)) id},
       moderators: {for (final id in admins) if (!m.permsOf(id).contains(CirclePerm.circle)) id},
       removed: m.removed,
       changedBy: m.by ?? '',
-      rules: AutomodRules.fromJson(m.extra['am']),
+      rules: AutomodRules.fromJson(m.automod),
     ));
   }
 

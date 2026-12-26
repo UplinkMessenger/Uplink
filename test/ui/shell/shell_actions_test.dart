@@ -42,7 +42,9 @@ import 'package:glacier/glacier.dart' show TokenSheet;
 
 import '../../inbox/inbox_account_helper_test.dart' as bridge show FakeHelper, settle;
 import '../../support/call_crowd.dart';
+import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
+import '../../support/relay_words.dart';
 import '../../support/vouch_world.dart';
 
 final _team = Circle(
@@ -188,7 +190,7 @@ void main() {
     final signed = await manifest.signedBy(owner.id, owner.public, (bytes) async => NetCrypto.sign(owner, bytes));
     Circles.instance.signerOverride = KeysSigner(owner);
     addTearDown(() => Circles.instance.signerOverride = null);
-    final group = Circles.instance.join(Circle(seed: '4d' * 32, owner: pub, manifest: signed, mine: true));
+    final group = await Circles.instance.join(Circle(seed: '4d' * 32, owner: pub, manifest: signed, mine: true));
     final shell = await open(tester);
     shell.openCircle(group);
     await settle(tester);
@@ -314,7 +316,7 @@ void main() {
   });
 
   testWidgets('circle notices can navigate to the destination, then report removal', (tester) async {
-    final group = Circles.instance.join(_team);
+    final group = await Circles.instance.join(_team);
     final shell = await open(tester);
     final now = DateTime.now().millisecondsSinceEpoch;
     Circles.instance.heardJoined(group, 'maya', 'Maya', now + 1);
@@ -422,7 +424,7 @@ void main() {
   for (final small in [false, true]) {
     testWidgets('Spaces restores the correct place on each circle dock (compact: $small)', (tester) async {
       state.set(NavStyle.pref, NavStyle.classic.name);
-      final group = Circles.instance.join(_team);
+      final group = await Circles.instance.join(_team);
       final shell = await open(tester, phoneSize: small);
       shell.openCircle(group);
       await settle(tester);
@@ -671,7 +673,7 @@ void main() {
   });
 
   testWidgets('wallet takes over the pane and leaves the circle, with no duplicate history', (tester) async {
-    final circle = Circles.instance.join(_team);
+    final circle = await Circles.instance.join(_team);
     final shell = await open(tester);
     shell.openCircle(circle);
     await settle(tester);
@@ -706,7 +708,7 @@ void main() {
   });
 
   testWidgets('a circle request arriving as the app starts uses the mounted sidebar', (tester) async {
-    final circle = Circles.instance.join(_team);
+    final circle = await Circles.instance.join(_team);
     final shell = await open(tester, onMount: (s) => s.openCircle(circle, bare: true));
     expect(shell.openCircleSeed, circle.seed);
     expect(find.byType(CircleScreen), findsOneWidget);
@@ -720,7 +722,7 @@ void main() {
 
   testWidgets('an empty circle can put a detail page away and return to Spaces', (tester) async {
     state.set(NavStyle.pref, NavStyle.classic.name);
-    final circle = Circles.instance.join(Circle(
+    final circle = await Circles.instance.join(Circle(
       seed: '5' * 64, owner: '', manifest: CircleManifest(owner: '', version: 1, name: 'Empty'),
     ));
     final shell = await open(tester);
@@ -735,7 +737,7 @@ void main() {
   });
 
   testWidgets('immediate Back after switching from Archive to a circle restores the archived list', (tester) async {
-    final circle = Circles.instance.join(_team);
+    final circle = await Circles.instance.join(_team);
     final shell = await open(tester);
     shell.go('archive');
     await settle(tester);
@@ -750,7 +752,7 @@ void main() {
   });
 
   testWidgets('history restores Archive from a circle and back again', (tester) async {
-    final circle = Circles.instance.join(_team);
+    final circle = await Circles.instance.join(_team);
     final shell = await open(tester);
     shell.go('archive');
     await settle(tester);
@@ -812,7 +814,7 @@ void main() {
 
   testWidgets('a circle dock press arriving while membership is removed safely closes the old sidebar', (tester) async {
     state.set(NavStyle.pref, NavStyle.classic.name);
-    final circle = Circles.instance.join(_team);
+    final circle = await Circles.instance.join(_team);
     final shell = await open(tester);
     shell.openCircle(circle, bare: true);
     await settle(tester);

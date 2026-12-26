@@ -89,7 +89,8 @@ List<CommandItem> accessCommands(
   }
 
   if (action != null) {
-    final roles = destinations(c, action).where((r) => circles.roleResult(c, target.id, action, r.id) != null).toList();
+    final steps = circles.roleSteps(c, [target.id]);
+    final roles = destinations(c, action).where((r) => steps.containsKey((action, r.id))).toList();
     final role = resolve(
       2,
       roles,
@@ -102,10 +103,11 @@ List<CommandItem> accessCommands(
       ready('${memberLabel(target)} → ${role.name}', () => reviewRoles(context, circles, c, [target], action, role, done: clear));
     }
   } else {
+    final may = verb == 'check' ? null : circles.spaceSteps(c, target.id);
     bool eligible(CircleSpace s, CirclePerm n) =>
         !s.isBlend &&
         CirclePerm.inSpace(s.kind).contains(n) &&
-        (verb == 'check' || circles.canChangeNode(c, target.id, s.seed, n, give: verb == 'grant'));
+        (may == null || ((verb == 'grant' ? may[s.seed]?.give : may[s.seed]?.take)?.contains(n) ?? false));
     final node = resolve(
       2,
       [

@@ -26,6 +26,7 @@ import 'package:ghost_messaging/ui/settings/settings.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart';
 
+import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 
 class _Local extends Ollama {
@@ -348,7 +349,7 @@ void main() {
       return m.signedBy(owner.id, owner.public, (b) async => NetCrypto.sign(owner, b));
     }))!;
     Circles.instance.signerOverride = KeysSigner(owner);
-    Circles.instance.join(Circle(seed: id ?? seed, owner: m.owner, manifest: m));
+    await Circles.instance.join(Circle(seed: id ?? seed, owner: m.owner, manifest: m));
     return Circles.instance.bySeed(id ?? seed)!;
   }
 

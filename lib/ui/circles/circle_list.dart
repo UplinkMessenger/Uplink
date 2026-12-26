@@ -420,7 +420,7 @@ class CircleSpaceList extends StatelessWidget {
     final sections = view.sections;
     final folded = {for (final g in sections) if (g.name != null && folding?.isFolded(g.name!) == true) g.name!};
     final rows = <Widget>[
-        if (!view.replaying && view.circle.manifest.extra['pay'] != null) MyAccessLink(circle: view.circle),
+        if (!view.replaying && view.circle.manifest.asksPay) MyAccessLink(circle: view.circle),
         CommunityDashboardRow(scope: TldrScope.circle(view.circle)),
         // The list's top, where a space dropped goes first under no grouping.
         CircleDropZone(

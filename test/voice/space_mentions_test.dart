@@ -17,6 +17,7 @@ import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart' show GlacierContext;
 
+import '../support/circle_records.dart';
 import '../support/list_harness.dart' show settle;
 import '../support/space_call_harness.dart';
 
@@ -97,7 +98,7 @@ void main() {
       roles: [CircleRole.make('Hosts'), CircleRole.make('Guests')], everyone: {CirclePerm.write},
     )).signedBy(keys.id, keys.public, KeysSigner(keys).sign));
     final c = Circle(seed: room.channel.circle!, owner: owner, manifest: m!, mine: true);
-    circles.join(c);
+    await circles.join(c);
     circles.noteSeen(c, {_maya: 'Maya', _kevin: 'Kevin'});
     await room.open();
     await h.shoot(tester, GhostPage(title: '# general', body: HangoutChat(room: room)), 'space-commands');

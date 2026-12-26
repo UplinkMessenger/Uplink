@@ -232,9 +232,10 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
 
   /// What is in each of [sealed], a page of [c]'s log, opened together. Only what opens under the keys held now;
   /// null for the rest, which [_openEntry] is asked of in its turn: it alone says that one waits for a key.
-  Future<List<Uint8List?>> _openPage(VoiceChannel c, Uint8List key, List<Uint8List> sealed) {
+  Future<List<Uint8List?>> _openPage(VoiceChannel c, Uint8List key, List<Uint8List> sealed) async {
     final circle = c.circle, k = circleKeys;
-    return core.unsealAll([for (final s in sealed) circle == null || k == null || c.blend ? NetCrypto.boxOf(key, s) : k.boxOf(circle, key, 'files', s)]);
+    if (circle != null && k != null && !c.blend) return k.openAll(circle, key, 'files', sealed);
+    return core.unsealAll([for (final s in sealed) NetCrypto.boxOf(key, s)]);
   }
   String? _meOf(VoiceChannel c) => Drive.signerOf(c)?.id ?? _me();
 

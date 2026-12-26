@@ -122,16 +122,16 @@ class _AlphaInviteBannerState extends State<AlphaInviteBanner> {
     if (mounted) setState(() => _circle = null);
   }
 
-  void _join() {
+  Future<void> _join() async {
     final link = _link;
     if (link == null) return;
     final shell = AppShell.maybeOf(context) ?? AppShellState.live;
-    final c = _circles.joinLink(link);
     _done();
+    final c = await _circles.joinLink(link);
     if (c == null) return;
     if (shell != null) {
       shell.openCircle(c, land: true);
-    } else {
+    } else if (mounted) {
       push<void>(context, (_) => CircleScreen(seed: c.seed));
     }
   }

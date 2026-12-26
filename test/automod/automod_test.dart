@@ -27,6 +27,7 @@ import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart';
 
+import '../support/circle_records.dart';
 import '../support/circle_sample.dart' show sampleCircle;
 import '../support/list_harness.dart' show settle;
 

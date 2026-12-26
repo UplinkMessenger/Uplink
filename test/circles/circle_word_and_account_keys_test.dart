@@ -15,7 +15,6 @@ import 'package:ghost_messaging/circles/invite_word.dart';
 import 'package:ghost_messaging/files/drive.dart';
 import 'package:ghost_messaging/invites/invite_relay.dart' show InviteRelayError;
 import 'package:ghost_messaging/me/me.dart';
-import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/sms.dart' show Sms;
@@ -23,6 +22,7 @@ import 'package:ghost_relay/accounts.dart';
 import 'package:ghost_relay/handles.dart';
 
 import '../account/account_flow_test.dart' show Device, FakeTexts;
+import '../support/relay_words.dart';
 
 // The account's keys, made of its words, and a circle's invite word: what happens meanwhile (a sign-out, another choice of
 // word) is tried here. A word is stretched in the core, apart from this isolate, so the app goes on while it is.
@@ -119,9 +119,15 @@ class _Slow implements Accounts {
 class _Words {
   final held = <String, String>{};
   final asked = <String>[];
+
+  /// The answers wait for this, where it is set; and it says no to the word [taken].
+  Completer<void>? answers;
+  String? taken;
   InviteWords get words => InviteWords(ask: (what) async {
         final h = what['h'] as String;
         asked.add('${what['dir']}');
+        await answers?.future;
+        if (taken != null && h == inviteWordHash(taken!)) throw const InviteRelayError('Taken');
         switch (what['dir']) {
           case 'word-set':
             held[h] = what['b'] as String;
@@ -255,9 +261,6 @@ void main() {
   });
 
   group('a circle\'s invite word', () {
-    setUp(() => core.debugCoreInline = false);
-    tearDown(() => core.debugCoreInline = true);
-
     // Sealed by Node's WebCrypto as the site's page opens them (PBKDF2-SHA256, 60,000 rounds, AES-256-GCM): not by this app.
     const link = 'https://uplinkmessenger.com/join/#c.7777777777777777777777777777777777777777777777777777777777777777.Qm9vayBDbHVi';
     const sealed = 'AAECAwQFBgcICQoLcKLV2OrJGqmcm5G3CdmiOIR/fZ/dGlU/wyEMu+cfabAqWmETjwRSZkAiJuFENxpEbCEcKLVCdTYD9JiT2JJ5msCkBqlMvnwgXQaf/oLYWOrYQmFgOHjRchblTfDFkhuyNPMK5KHi55YhNDnsGv2buAmbsADMaWo/4/jn49JH1WFj';
@@ -265,99 +268,40 @@ void main() {
     test('what is sealed aside opens as before, and nothing opens that did not', () async {
       expect(NetCrypto.hex(await inviteWordKey('bookclub')), '0aa7ae5eae49a2ae971ba68330212808612cd076acd7d8a8a9ea34f4153c5585');
       expect(await openInviteWord('bookclub', sealed), link);
-      final relay = _Words();
+      final relay = _Words(), circles = Circles.forTest();
+      Future<String?> resolve(String word) => relay.words.resolve(word, circles: circles);
       relay.held[inviteWordHash('bookclub')] = sealed;
-      expect(await relay.words.resolve('bookclub'), link);
-      // Claimed by this app: opened in place, and the other way about.
-      await relay.words.claim('book-club', link);
-      expect(await openInviteWord('book-club', relay.held[inviteWordHash('book-club')]!), link);
+      expect(await resolve('bookclub'), link);
       relay.held[inviteWordHash('book-club')] = await sealInviteWord('book-club', link);
-      expect(await relay.words.resolve('book-club'), link);
+      expect(await resolve('book-club'), link);
       // Another word's, one cut short, one that is no blob, no circle's link, and none at all.
       relay.held[inviteWordHash('other-club')] = sealed;
-      expect(await relay.words.resolve('other-club'), isNull);
+      expect(await resolve('other-club'), isNull);
       for (final bad in [sealed.substring(0, 60), 'not a blob!', await sealInviteWord('bookclub', 'https://example.com/')]) {
         relay.held[inviteWordHash('bookclub')] = bad;
-        expect(await relay.words.resolve('bookclub'), isNull, reason: bad);
+        expect(await resolve('bookclub'), isNull, reason: bad);
       }
       relay.held.clear();
-      expect(await relay.words.resolve('bookclub'), isNull);
+      expect(await resolve('bookclub'), isNull);
       // What the relay says no to is thrown as it was.
-      final refused = InviteWords(ask: (_) async => throw const InviteRelayError('Taken'));
-      await expectLater(refused.claim('bookclub', link), throwsA(isA<InviteRelayError>()));
-      await expectLater(refused.resolve('bookclub'), throwsA(isA<InviteRelayError>()));
+      relay.taken = 'bookclub';
+      await expectLater(resolve('bookclub'), throwsA(isA<InviteRelayError>()));
     });
 
-    // Its key is made aside, so the person goes on meanwhile.
-    test('a word taken away while it is being claimed again is not claimed after', () async {
+    test('a word taken away while it is being claimed again is let go of after, and one whose circle is left meanwhile not claimed', () async {
       final circles = Circles.forTest(signer: KeysSigner(NetKeys.generate()));
       final club = (await circles.make(name: 'Club', extra: {'iw': 'club'}))!, other = (await circles.make(name: 'Other', extra: {'iw': 'other'}))!;
-      final relay = _Words();
-      final renewing = circles.renewInviteWords(words: relay.words);
+      final relay = _Words()..answers = Completer();
+      await circles.renewInviteWords(words: relay.words);
       await _begun();
-      expect(relay.asked, isEmpty, reason: 'its key is still being made');
-      // The one under way is claimed, then dropped; the other, taken away before its turn, is never claimed.
-      await Future.wait([circles.setInviteWord(club, null, words: relay.words), circles.setInviteWord(other, null, words: relay.words)]);
-      await renewing;
-      expect(relay.asked, ['word-set', 'word-drop', 'word-drop']);
+      expect(relay.asked, ['word-set']);
+      final taking = circles.setInviteWord(club, null, words: relay.words);
+      await circles.leave(other);
+      relay.answers!.complete();
+      await taking;
+      expect(relay.asked, ['word-set', 'word-drop']);
       expect(relay.held, isEmpty);
       expect(circles.all.map((c) => c.inviteWord), everyElement(isNull));
-    });
-
-    // What comes from elsewhere does not wait its turn.
-    test('a word taken away on another device, or its circle left, while its key is being made is not claimed again', () async {
-      final signer = KeysSigner(NetKeys.generate()), circles = Circles.forTest(signer: signer);
-      final club = (await circles.make(name: 'Club', extra: {'iw': 'club'}))!, other = (await circles.make(name: 'Other', extra: {'iw': 'other'}))!;
-      final without = await club.manifest.next(extra: {...club.manifest.extra}..remove('iw')).signedBy(signer.id, signer.publicKey, signer.sign);
-      final relay = _Words();
-      var renewing = circles.renewInviteWords(words: relay.words);
-      await _begun();
-      expect(relay.asked, isEmpty, reason: 'its key is still being made');
-      circles.join(Circle(seed: club.seed, owner: club.owner, manifest: without));
-      await renewing;
-      expect(relay.asked, ['word-set']);
-      expect(relay.held.keys, [inviteWordHash('other')]);
-
-      relay.asked.clear();
-      renewing = circles.renewInviteWords(words: relay.words);
-      await _begun();
-      await circles.leave(other);
-      await renewing;
-      expect(relay.asked, isEmpty);
-    });
-
-    test('a word chosen for a circle that is left, or another\'s to change, while its key is being made: not claimed, and the one it had stays', () async {
-      final maya = KeysSigner(NetKeys.generate());
-      final circles = Circles.forTest(signer: maya), owner = Circles.forTest(signer: KeysSigner(NetKeys.generate()));
-      final mine = (await circles.make(name: 'Mine', extra: {'iw': 'mine'}))!, other = (await circles.make(name: 'Other', extra: {'iw': 'other'}))!;
-      final theirs = (await owner.make(name: 'Theirs', extra: {'iw': 'theirs'}))!;
-      Future<Circle> admin(bool on) async {
-        expect(await owner.grantAdmin(theirs, maya.id, on: on), isTrue);
-        return circles.join(Circle.fromJson(owner.bySeed(theirs.seed)!.toJson())!);
-      }
-
-      final asAdmin = await admin(true);
-      final relay = _Words();
-      await circles.renewInviteWords(words: relay.words);
-      expect(relay.held, hasLength(3));
-      relay.asked.clear();
-      var choosing = expectLater(circles.setInviteWord(mine, 'next', words: relay.words), throwsStateError);
-      // Taken away behind it, and that circle left too: it is let go all the same.
-      final taking = expectLater(circles.setInviteWord(other, null, words: relay.words), throwsStateError);
-      await _begun();
-      expect(relay.asked, isEmpty, reason: 'its key is still being made');
-      await circles.leave(mine);
-      await circles.leave(other);
-      await choosing;
-      await taking;
-      expect(relay.asked, ['word-drop']);
-
-      choosing = expectLater(circles.setInviteWord(asAdmin, 'next', words: relay.words), throwsStateError);
-      await _begun();
-      await admin(false);
-      await choosing;
-      expect(relay.asked, ['word-drop']);
-      expect(relay.held.keys, unorderedEquals([inviteWordHash('mine'), inviteWordHash('theirs')]));
     });
 
     test('of two words chosen one after the other the last stays, and the first is let go', () async {
@@ -374,9 +318,8 @@ void main() {
     test('a word that is refused holds nothing up after it', () async {
       final circles = Circles.forTest(signer: KeysSigner(NetKeys.generate()));
       final club = (await circles.make(name: 'Club'))!;
-      final relay = _Words();
-      final taken = InviteWords(ask: (_) async => throw const InviteRelayError('Taken'));
-      final refused = expectLater(circles.setInviteWord(club, 'taken', words: taken), throwsA(isA<InviteRelayError>()));
+      final relay = _Words()..taken = 'taken';
+      final refused = expectLater(circles.setInviteWord(club, 'taken', words: relay.words), throwsA(isA<InviteRelayError>()));
       await circles.setInviteWord(club, 'free', words: relay.words);
       await refused;
       expect(circles.bySeed(club.seed)!.inviteWord, 'free');

@@ -13,6 +13,7 @@ import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
+import '../support/circle_records.dart';
 import '../support/space_call_harness.dart';
 
 /// Slow mode in a circle's space on the screen: a member waits between
@@ -71,7 +72,7 @@ void main() {
       owner: NetCrypto.hex(owner.public),
       manifest: CircleManifest(owner: NetCrypto.hex(owner.public), version: 1, name: 'Book club', spaces: [space]),
     );
-    Circles.instance.join(c);
+    await Circles.instance.join(c);
     final channel = Circles.instance.bySeed(c.seed)!.channelOf(space);
     final store = MemoryHangoutStore()..keepRoster(channel.chatRoom, Roster.first(channel.owner));
     final route = _Route(me.id, channel.key);

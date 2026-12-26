@@ -19,6 +19,7 @@ import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
+import '../support/circle_records.dart';
 import '../support/list_harness.dart';
 
 /// Circles (lib/circles, lib/ui/circles).
@@ -160,19 +161,23 @@ void main() {
       expect(await circles.changeNode(current(), 'unknown', chat.seed, write, give: true), isFalse);
       expect(await circles.setOverride(current(), chat.seed, CircleManifest.everyoneId, write, PermOverride.deny), isTrue);
       expect(await circles.changeNode(current(), first.id, chat.seed, write, give: true), isTrue);
-      final m = CircleManifest.fromJson(current().manifest.toJson())!;
+      final m = recordOf(current().manifest.toJson())!;
       expect(m.isSigned, isTrue);
       expect(m.permsIn(first.id, chat.seed), contains(write));
       expect(m.permsIn(first.id, voice.seed), isNot(contains(write)));
       expect(m.permsIn(second.id, chat.seed), isNot(contains(write)));
-      expect(m.next(extra: m.withKicked(first.id, 1)).directAccess(first.id, chat), isEmpty);
-      expect(m.next(extra: m.withRemoved(first.id)).directAccess(first.id, chat), isEmpty);
       final locked = voice.copyWith(extra: {'adm': true});
       final forged = m.next(spaces: [locked], extra: {...m.extra, 'mg1': {voice.seed: {first.id: 'vrcs'}}});
       expect(forged.permsIn(first.id, voice.seed), isEmpty);
       expect(await circles.changeNode(current(), first.id, chat.seed, write, give: false), isTrue);
       expect(current().manifest.permsIn(first.id, chat.seed), isNot(contains(write)));
-      expect(await circles.changeNode(current(), first.id, chat.seed, write, give: true), isTrue);
+      for (final (id, putOut) in [(first.id, circles.kickMember), (second.id, circles.removeMember)]) {
+        expect(await circles.changeNode(current(), id, chat.seed, write, give: true), isTrue);
+        expect(await putOut(current(), id), isTrue);
+        expect(current().manifest.directAccess(id, chat), isEmpty);
+      }
+      circles.noteSeen(current(), {'9' * 16: 'Ada'});
+      expect(await circles.changeNode(current(), '9' * 16, chat.seed, write, give: true), isTrue);
       expect(await circles.removeSpace(current(), chat.seed), isTrue);
       expect(current().manifest.extra.containsKey('mg1'), isFalse);
     });
@@ -224,49 +229,8 @@ void main() {
   });
 
   group('manifest', () {
-    final owner = NetKeys.generate(), admin = NetKeys.generate(), stranger = NetKeys.generate();
+    final owner = NetKeys.generate();
     final ownerKey = NetCrypto.hex(owner.public);
-
-    test('signed by the owner, it checks out and goes round its JSON; changed, it does not', () async {
-      final m = await _sign(CircleManifest(owner: ownerKey, version: 1, name: 'Book club', hue: 'rose', icon: 'book', spaces: [CircleSpace.make('General', kind: SpaceKind.text), CircleSpace.make('Lounge', order: 1)]), owner);
-      expect(m.trustedFor(ownerKey), isTrue);
-      final back = CircleManifest.fromJson(jsonDecode(jsonEncode(m.toJson())))!;
-      expect(back.trustedFor(ownerKey), isTrue);
-      expect((back.name, back.hue, back.icon, back.spaces.length), ('Book club', 'rose', 'book', 2));
-      expect(back.ordered.first.kind, SpaceKind.text);
-      final forged = m.toJson()..['b'] = (m.toJson()['b'] as String).replaceAll('Book club', 'Spam club');
-      expect(CircleManifest.fromJson(forged)!.trustedFor(ownerKey), isFalse);
-      expect(m.trustedFor(NetCrypto.hex(stranger.public)), isFalse, reason: 'for another owner');
-    });
-
-    test('a newer build\'s fields still check out here', () async {
-      final body = jsonEncode({'o': ownerKey, 'v': 3, 'n': 'Future', 'h': 'mint', 'i': 'users', 'sp': [{'s': 'f' * 64, 'n': 'Board', 'k': 'board', 'o': 0, 'z': 1}], 'g': {}, 'theme': 'x'});
-      final unsigned = CircleManifest.fromJson({'b': body})!;
-      final signed = await _sign(unsigned, owner);
-      final back = CircleManifest.fromJson(jsonDecode(jsonEncode(signed.toJson())))!;
-      expect(back.trustedFor(ownerKey), isTrue);
-      expect(back.raw, body);
-    });
-
-    test('an admin the owner granted may sign; a stranger may not; an admin can\'t change who the admins are', () async {
-      final v1 = await _sign(CircleManifest(owner: ownerKey, version: 1, name: 'C'), owner);
-      final grant = NetCrypto.hex(NetCrypto.sign(owner, CircleManifest.grantMessage(ownerKey, admin.id)));
-      final v2 = await _sign(v1.next(adminGrants: {admin.id: grant}), owner);
-      expect(v2.follows(v1, ownerKey), isTrue);
-      final v3 = await _sign(v2.next(name: 'Renamed by admin'), admin);
-      expect(v3.trustedFor(ownerKey), isTrue);
-      expect(v3.follows(v2, ownerKey), isTrue);
-      final byStranger = await _sign(v2.next(name: 'Mine now'), stranger);
-      expect(byStranger.follows(v2, ownerKey), isFalse);
-      // An admin making another admin (the grant is real, but only the owner may add it).
-      final other = NetKeys.generate();
-      final otherGrant = NetCrypto.hex(NetCrypto.sign(owner, CircleManifest.grantMessage(ownerKey, other.id)));
-      final sneaky = await _sign(v3.next(adminGrants: {...v3.adminGrants, other.id: otherGrant}), admin);
-      expect(sneaky.follows(v3, ownerKey), isFalse);
-      // An older one never replaces a newer one.
-      expect(v2.follows(v3, ownerKey), isFalse);
-      expect(v3.follows(v3, ownerKey), isFalse);
-    });
 
     test('a circle\'s link and invite give back the circle; its spaces are spaces owned by its owner', () async {
       final m = await _sign(CircleManifest(owner: ownerKey, version: 1, name: 'Night Owls', spaces: [CircleSpace.make('Lounge'), CircleSpace.make('Drop', kind: SpaceKind.files, order: 1, section: 'Stuff')]), owner);
@@ -275,17 +239,18 @@ void main() {
       final fromLink = Circle.fromLink(c.link)!;
       expect((fromLink.seed, fromLink.owner, fromLink.name, fromLink.manifest.version), (c.seed, ownerKey, 'Night Owls', 0));
       expect(Circle.fromLink('#${'1' * 64}.TmlnaHQ'), isNull, reason: 'a space\'s link is not a circle\'s');
-      expect(fromLink.merged(m), isNotNull, reason: 'the real manifest replaces what the link said');
 
-      final invite = Circles.fromInvite(Circles.inviteBody(c, 'Maya'))!;
-      expect(invite.manifest.trustedFor(ownerKey), isTrue);
+      final circles = Circles.forTest();
+      addTearDown(circles.clear);
+      final invite = (await circles.offer(c, from: 'Maya'))!.circle;
+      expect(invite.manifest.isSigned, isTrue);
       expect(invite.spaces.map((s) => s.name), ['Lounge', 'Drop']);
       final drop = invite.channels.last;
       expect((drop.kind, drop.owner, drop.circle, drop.hangout), (SpaceKind.files, ownerKey, c.seed, true));
 
-      final kept = Circle.fromJson(jsonDecode(jsonEncode(c.toJson())))!;
-      expect((kept.seed, kept.mine, kept.manifest.trustedFor(ownerKey)), (c.seed, true, true));
-      expect(kept.manifest.sections, [null, 'Stuff']);
+      final kept = circleOf(jsonDecode(jsonEncode(c.toJson())))!;
+      expect((kept.seed, kept.mine, kept.manifest.isSigned), (c.seed, true, true));
+      expect(kept.groupings, ['Stuff']);
       expect(c.room, isNot(Circle(seed: '2' * 64, owner: ownerKey, manifest: m).room));
     });
   });
@@ -294,7 +259,7 @@ void main() {
     test('what each may do: the owner everything, an admin with no role everything, everyone the circle\'s default, a role its own', () async {
       final owner = NetKeys.generate(), admin = NetKeys.generate(), mod = NetKeys.generate(), member = NetKeys.generate();
       final ownerKey = NetCrypto.hex(owner.public);
-      String grant(NetKeys k) => NetCrypto.hex(NetCrypto.sign(owner, CircleManifest.grantMessage(ownerKey, k.id)));
+      String grant(NetKeys k) => NetCrypto.hex(NetCrypto.sign(owner, grantMessage(ownerKey, k.id)));
       final mods = CircleRole.make('Mods', hue: 'green', perms: {CirclePerm.spaces, CirclePerm.invite});
       final quiet = CircleRole.make('Quiet', perms: {});
       final base = CircleManifest(owner: ownerKey, version: 1, name: 'C', adminGrants: {admin.id: grant(admin), mod.id: grant(mod)});
@@ -305,8 +270,7 @@ void main() {
       expect(m.permsOf(member.id), {CirclePerm.write, CirclePerm.voice});
       expect(m.permsOf(NetKeys.generate().id), {CirclePerm.write, CirclePerm.voice}, reason: 'everyone else: the circle\'s default');
       // Round its JSON, and as a version from before roles keeps it (its own fields, signed with the rest).
-      final back = CircleManifest.fromJson(jsonDecode(jsonEncode(m.toJson())))!;
-      expect(back.trustedFor(ownerKey), isTrue);
+      final back = recordOf(jsonDecode(jsonEncode(m.toJson())))!;
       expect(back.roles, [mods, quiet]);
       expect(back.rolesOf(mod.id).single.name, 'Mods');
       // A role that changes things, held by someone without the owner's grant: not theirs.
@@ -352,7 +316,7 @@ void main() {
     test('roles in their order: who stands where, who may manage which, and a name in its highest coloured role\'s colour', () async {
       final owner = NetKeys.generate(), lead = NetKeys.generate(), mod = NetKeys.generate(), member = NetKeys.generate(), admin = NetKeys.generate();
       final ownerKey = NetCrypto.hex(owner.public);
-      String grant(NetKeys k) => NetCrypto.hex(NetCrypto.sign(owner, CircleManifest.grantMessage(ownerKey, k.id)));
+      String grant(NetKeys k) => NetCrypto.hex(NetCrypto.sign(owner, grantMessage(ownerKey, k.id)));
       final leads = CircleRole.make('Leads', hue: 'rose', perms: {CirclePerm.roles});
       final mods = CircleRole.make('Mods', hue: circleRoleNoHue, perms: {CirclePerm.roles});
       final helpers = CircleRole.make('Helpers', hue: 'green');
@@ -368,13 +332,6 @@ void main() {
       expect(m.mayManageRole(mod.id, helpers.id), isTrue);
       expect(m.mayManageRole(member.id, helpers.id), isFalse, reason: 'Helpers can\'t manage roles at all');
       expect(m.mayManageRole(mod.id, 'new-role'), isTrue, reason: 'a new role is made at the bottom');
-      // Ordering: only what is under one's own highest moves.
-      expect(m.mayOrder(mod.id, [leads.id, mods.id, helpers.id]), isTrue);
-      expect(m.mayOrder(mod.id, [leads.id, helpers.id, mods.id]), isFalse, reason: 'Helpers can\'t go above Mods for a Mod');
-      expect(m.mayOrder(lead.id, [leads.id, helpers.id, mods.id]), isTrue);
-      expect(m.mayOrder(lead.id, [mods.id, leads.id, helpers.id]), isFalse);
-      expect(m.mayOrder(owner.id, [helpers.id, mods.id, leads.id]), isTrue);
-      expect(m.mayOrder(owner.id, [helpers.id, mods.id]), isFalse, reason: 'every role, once');
       // A name takes the highest role's colour that has one: Mods have none, so Helpers' green.
       expect(m.nameHueOf(lead.id), 'rose');
       expect(m.nameHueOf(mod.id), 'green');
@@ -385,7 +342,7 @@ void main() {
     test('a space\'s overrides as Discord works them out: everyone\'s, then the roles\' (deny, then allow); the owner and admins never held back', () async {
       final owner = NetKeys.generate(), admin = NetKeys.generate(), quiet = NetKeys.generate(), both = NetKeys.generate(), plain = NetKeys.generate();
       final ownerKey = NetCrypto.hex(owner.public);
-      final grant = NetCrypto.hex(NetCrypto.sign(owner, CircleManifest.grantMessage(ownerKey, admin.id)));
+      final grant = NetCrypto.hex(NetCrypto.sign(owner, grantMessage(ownerKey, admin.id)));
       final general = CircleSpace.make('General', kind: SpaceKind.text), lounge = CircleSpace.make('Lounge', order: 1);
       final muted = CircleRole.make('Muted'), speakers = CircleRole.make('Speakers');
       final base = CircleManifest(owner: ownerKey, version: 1, name: 'C', spaces: [general, lounge], adminGrants: {admin.id: grant});
@@ -418,39 +375,10 @@ void main() {
       expect(m.permsIn(admin.id, general.seed), CirclePerm.values.toSet());
 
       // Round its JSON, signed; written compactly as allow/deny letters.
-      final back = CircleManifest.fromJson(jsonDecode(jsonEncode(m.toJson())))!;
-      expect(back.trustedFor(ownerKey), isTrue);
+      final back = recordOf(jsonDecode(jsonEncode(m.toJson())))!;
       expect(back.overrides, m.overrides);
-      expect((jsonDecode(m.raw) as Map)['po'][general.seed][muted.id], '/w');
-      expect((jsonDecode(m.raw) as Map)['po'][general.seed][CircleManifest.everyoneId], 'w/i');
-      expect(m.fitsAPacket, isTrue);
-    });
-
-    test('a manifest with overrides and order, as an older build passes it on: its fields kept and still signed', () async {
-      final owner = NetKeys.generate(), maya = NetKeys.generate();
-      final ownerKey = NetCrypto.hex(owner.public);
-      final s = CircleSpace.make('General', kind: SpaceKind.text);
-      final a = CircleRole.make('A'), b = CircleRole.make('B');
-      final base = CircleManifest(owner: ownerKey, version: 1, name: 'C', spaces: [s], extra: const {'zz': 'from a newer build'});
-      final roles = base.next(extra: base.withRoles(roles: [b, a], assignments: {maya.id: [a.id]}));
-      final m = await _sign(roles.next(extra: roles.withOverrides({s.seed: {a.id: const CircleOverride(deny: {CirclePerm.write})}})), owner);
-      // An older build reads the body as fields it knows and keeps the rest ('ro', 'ra', 'po' among them) as they came.
-      final raw = jsonDecode(m.raw) as Map;
-      expect(raw.keys, containsAll(['ro', 'ra', 'po', 'zz']));
-      final old = CircleManifest.fromJson(jsonDecode(jsonEncode(m.toJson())))!;
-      expect(old.extra['zz'], 'from a newer build');
-      // Changed there (its name), the next version still has them, in their order.
-      final renamed = await _sign(old.next(name: 'Renamed'), owner);
-      expect(renamed.roles.map((r) => r.name), ['B', 'A']);
-      expect(renamed.overrideOf(s.seed, a.id).of(CirclePerm.write), PermOverride.deny);
-      expect(renamed.extra['zz'], 'from a newer build');
-      // Clearing every override takes the field away altogether.
-      expect(renamed.withOverrides(const {}).containsKey('po'), isFalse);
-      // A role's hue as this build writes "no colour" reads as blue to a build that doesn't know it, never as an error.
-      expect(CircleRole.fromJson({'id': 'x', 'n': 'X', 'h': 'mauve'})!.hue, 'blue');
-      expect(CircleRole.fromJson({'id': 'x', 'n': 'X', 'h': circleRoleNoHue})!.hue, circleRoleNoHue);
-      expect(CircleOverride.fromWire('wv/w'), const CircleOverride(allow: {CirclePerm.voice}, deny: {CirclePerm.write}), reason: 'written both ways: denied');
-      expect(CircleOverride.fromWire(42), CircleOverride.none);
+      final written = (m.extra['po'] as Map)[general.seed] as Map;
+      expect((written[muted.id], written[CircleManifest.everyoneId]), ('/w', 'w/i'));
     });
 
     test('Circles holds everyone to the order: a member who manages roles changes only those under theirs', () async {
@@ -470,7 +398,7 @@ void main() {
       expect(await mine.setRolesOf(mine.bySeed(c.seed)!, lead.id, [leads.id]), isTrue);
       expect(mine.bySeed(c.seed)!.manifest.granted(lead.id), isTrue, reason: 'managing roles signs');
       await _settle();
-      hers.join(Circle.fromLink(c.link)!);
+      await hers.join(Circle.fromLink(c.link)!);
       await _until(() => hers.bySeed(c.seed)!.manifest.roles.length == 4 && hers.bySeed(c.seed)!.manifest.granted(lead.id));
       final h = hers.bySeed(c.seed)!;
       expect(hers.mayManageRole(h, top.id), isFalse);
@@ -499,7 +427,7 @@ void main() {
       });
       final c = (await mine.make(name: 'Book club'))!;
       await _settle();
-      hers.join(Circle.fromLink(c.link)!);
+      await hers.join(Circle.fromLink(c.link)!);
       await _until(() => hers.bySeed(c.seed)!.manifest.version >= 1);
       final general = c.spaces.firstWhere((s) => s.kind == SpaceKind.text);
       VoiceChannel ch(Circles who) => who.bySeed(c.seed)!.channelOf(general);
@@ -507,7 +435,7 @@ void main() {
       expect(await mine.setSlowMode(mine.bySeed(c.seed)!, general.seed, 42), isFalse, reason: 'not one of the waits offered');
       expect(await mine.setSlowMode(mine.bySeed(c.seed)!, general.seed, 30), isTrue);
       await _until(() => hers.slowModeFor(ch(hers)) == 30);
-      expect(slowModeOf(hers.bySeed(c.seed)!.space(general.seed)!), 30);
+      expect(hers.bySeed(c.seed)!.space(general.seed)!.slow, 30);
       expect(mine.slowModeFor(ch(mine)), 0, reason: 'the owner manages spaces and does not wait');
       expect(await hers.setSlowMode(hers.bySeed(c.seed)!, general.seed, 0), isFalse, reason: 'she does not manage spaces');
       expect(await mine.setSlowMode(mine.bySeed(c.seed)!, general.seed, 0), isTrue);
@@ -529,7 +457,7 @@ void main() {
       });
       final c = (await mine.make(name: 'Book club'))!;
       await _settle();
-      hers.join(Circle.fromLink(c.link)!);
+      await hers.join(Circle.fromLink(c.link)!);
       await _until(() => hers.bySeed(c.seed)!.manifest.version >= 1);
       final general = c.spaces.firstWhere((s) => s.kind == SpaceKind.text), lounge = c.spaces.firstWhere((s) => s.kind == SpaceKind.voice);
       VoiceChannel ch(CircleSpace s) => hers.bySeed(c.seed)!.channelOf(s);
@@ -569,7 +497,7 @@ void main() {
     });
     final c = (await mine.make(name: 'Book club'))!;
     await _settle();
-    hers.join(Circle.fromLink(c.link)!);
+    await hers.join(Circle.fromLink(c.link)!);
     await _until(() => hers.bySeed(c.seed)!.manifest.version >= 1);
     final general = hers.bySeed(c.seed)!.channels.first;
     expect(hers.allows(general, CirclePerm.write), isTrue, reason: 'everyone writes, to start');
@@ -598,7 +526,7 @@ void main() {
     });
     final c = (await mine.make(name: 'Book club'))!;
     await _settle();
-    hers.join(Circle.fromLink(c.link)!);
+    await hers.join(Circle.fromLink(c.link)!);
     await _until(() => hers.bySeed(c.seed)!.manifest.version >= 1);
     final general = hers.bySeed(c.seed)!.channels.first;
     final room = HangoutRoom(channel: general, route: _Route(hub, maya.id), name: 'Maya', store: MemoryHangoutStore());
@@ -631,7 +559,7 @@ void main() {
       await _settle();
 
       // Maya comes in by the link alone: the manifest comes from the room.
-      hers.join(Circle.fromLink(c.link)!);
+      await hers.join(Circle.fromLink(c.link)!);
       await _until(() => hers.bySeed(c.seed)!.manifest.version == 1);
       expect(hers.bySeed(c.seed)!.manifest.version, 1);
       expect(hers.bySeed(c.seed)!.spaces.length, 2);
@@ -650,9 +578,9 @@ void main() {
       expect(await hers.addSpace(seen, 'Mine'), isNull);
 
       // A forged manifest said in the room by someone with the seed is refused.
-      final forger = CircleRoom(circle: seen, route: _Route(hub, sam.id), onManifest: (_, _) {});
+      final forger = RoomByHand(seen, _Route(hub, sam.id));
       await forger.open();
-      forger.say(await _sign(seen.manifest.next(name: 'Taken over'), sam));
+      forger.sayRecord(await _sign(seen.manifest.next(name: 'Taken over'), sam));
       await _settle(50);
       expect(hers.bySeed(c.seed)!.name, 'Book club');
       expect(mine.bySeed(c.seed)!.name, 'Book club');
@@ -683,7 +611,7 @@ void main() {
       // Maya held version 1 from an invite.
       final hers = Circles.forTest(signer: KeysSigner(maya), route: _Route(hub, maya.id));
       addTearDown(hers.clear);
-      hers.join(Circle(seed: c.seed, owner: c.owner, manifest: old));
+      await hers.join(Circle(seed: c.seed, owner: c.owner, manifest: old));
       await _until(() => hers.bySeed(c.seed)!.manifest.version == 2);
       expect(hers.bySeed(c.seed)!.name, 'Night Owls Club');
       expect(hers.bySeed(c.seed)!.hue, 'mint');
@@ -710,7 +638,7 @@ void main() {
     // Under the rail the Messages toggle has no Circles tab: the rail lists the circles.
     testWidgets('the rail lists a circle, which takes the list\'s place with its spaces; back is the conversations', (tester) async {
       final c = (await tester.runAsync(aCircle))!;
-      Circles.instance.join(c);
+      await Circles.instance.join(c);
       addTearDown(Circles.instance.clear);
       final sheet = await loadSheet(tester);
       await pumpScreen(tester, sheet, const AppShell(), AppState(), size: const Size(412, 892));
@@ -730,7 +658,7 @@ void main() {
 
     testWidgets('on a wide window the circle\'s first space opens beside it', (tester) async {
       final c = (await tester.runAsync(aCircle))!;
-      Circles.instance.join(c);
+      await Circles.instance.join(c);
       addTearDown(() async {
         openCircleSpaceSeed.value = null;
         await Circles.instance.clear();
@@ -749,7 +677,7 @@ void main() {
 
     testWidgets('a circle is always its list: no layout to choose, whatever an older build kept', (tester) async {
       final c = (await tester.runAsync(aCircle))!;
-      Circles.instance.join(c);
+      await Circles.instance.join(c);
       addTearDown(Circles.instance.clear);
       final sheet = await loadSheet(tester);
       // An older build's choice of another layout is left alone and means nothing now.

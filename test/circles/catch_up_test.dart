@@ -15,6 +15,7 @@ import 'package:ghost_messaging/friends/friends.dart';
 import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
+import '../support/circle_records.dart';
 import '../support/fake_friends.dart';
 import '../support/given_time.dart';
 
@@ -143,14 +144,14 @@ void main() {
           manifest: CircleManifest(owner: '', version: version, name: name, hue: 'indigo', icon: 'sparkles', spaces: [CircleSpace(seed: '${d}a' * 32, name: 'General', kind: SpaceKind.text)]),
         );
 
-    test('are taken in, once, with nobody said to have joined; one held here is left as it is', () {
-      Circles.instance.join(circle('1'));
+    test('are taken in, once, with nobody said to have joined; one held here is left as it is', () async {
+      await Circles.instance.join(circle('1'));
       final both = jsonDecode(jsonEncode([circle('1').toJson(), circle('2', name: 'Book club').toJson()])) as List;
-      expect(Circles.instance.fromAccount(both), 1);
+      expect(await Circles.instance.fromAccount(both), 1);
       expect(Circles.instance.all.map((c) => c.name).toSet(), {'OnlyGhosts', 'Book club'});
-      expect(Circles.instance.fromAccount(both), 0, reason: 'nothing new the second time');
+      expect(await Circles.instance.fromAccount(both), 0, reason: 'nothing new the second time');
       expect(Circles.instance.all, hasLength(2));
-      expect(Circles.instance.fromAccount(['not a circle', 7, null]), 0);
+      expect(await Circles.instance.fromAccount(['not a circle', 7, null]), 0);
     });
   });
 }

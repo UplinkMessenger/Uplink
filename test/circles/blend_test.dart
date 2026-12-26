@@ -9,6 +9,7 @@ import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
+import '../support/circle_records.dart';
 
 /// Blends (lib/circles/blend.dart, lib/circles/blends.dart): one space shared by several circles, with a key of its
 /// own, a signed list of its circles, a circle tag on each message and moderation by circle.
@@ -106,26 +107,26 @@ void main() {
 
     test('the host\'s record of an invite says who it went to, and it lapses a week after it was made', () {
       const day = Duration.millisecondsPerDay;
-      final g = BlendCircle.invite(at: 1000, to: '  Maya Chen ');
+      final g = blendPlace(made: 1000, to: 'Maya Chen');
       expect([g.to, g.pending, g.lapsed(1000 + 7 * day + 1), g.lapsed(1000 + 6 * day)], ['Maya Chen', true, true, false]);
       expect(BlendCircle.fromJson(jsonDecode(jsonEncode(g.toJson()))), g);
-      expect(g.copyWith(joined: 5).lapsed(1000 + 99 * day), isFalse, reason: 'one taken up is no invite any more');
+      expect(blendPlace(made: 1000, joined: 5).lapsed(1000 + 99 * day), isFalse, reason: 'one taken up is no invite any more');
       expect([g.daysLeft(1000), g.daysLeft(1000 + 3 * day), g.daysLeft(1000 + 6 * day + (day * 0.7).round()), g.daysLeft(1000 + 30 * day)], [7, 4, 0, 0]);
-      final in1 = BlendCircle.invite().copyWith(name: 'Rockets', joined: 9);
-      final host = BlendHost.fresh().withCircles([g, in1]);
+      final in1 = blendPlace(name: 'Rockets', joined: 9);
+      final host = newBlend([g, in1]);
       expect([host.waiting, host.joined, host.room], [[g], [in1], blendCirclesMax - 3]);
 
       // Only a space another circle is in is drawn as a blend: one just opened to blend is still its kind.
       final s = CircleSpace.make('Lounge');
-      expect([s.withBlendHost(BlendHost.fresh().withCircles([g])).isBlended, s.withBlendHost(host).isBlended], [false, true]);
+      expect([s.withBlendHost(newBlend([g])).isBlended, s.withBlendHost(host).isBlended], [false, true]);
       expect(s.withBlendGuest(BlendGuest(secret: g.secret, hostOwner: NetCrypto.hex(NetKeys.generate().public))).isBlended, isTrue);
     });
 
     test('the list says when each circle came in', () async {
       final owner = NetKeys.generate();
       final seed = NetCrypto.hex(NetCrypto.randomBytes(32));
-      final a = BlendCircle.invite().copyWith(name: 'Rockets', joined: 1764400000123);
-      final r = await BlendRoster.make(seed: seed, host: BlendHost.fresh().withCircles([a]), hostTag: const BlendTag(id: blendHostId, name: 'Owls'), hostMods: [owner.id], signerId: owner.id, publicKey: owner.public, sign: (m) async => KeysSigner(owner).sign(m));
+      final a = blendPlace(name: 'Rockets', joined: 1764400000123);
+      final r = await BlendRoster.make(seed: seed, host: newBlend([a]), hostTag: const BlendTag(id: blendHostId, name: 'Owls'), hostMods: [owner.id], signerId: owner.id, publicKey: owner.public, sign: (m) async => KeysSigner(owner).sign(m));
       final back = BlendRoster.fromJson(jsonDecode(jsonEncode(r.toJson())))!;
       expect(back.trustedFor(NetCrypto.hex(owner.public)), isTrue);
       expect([back.members.first.joined, back.members.last.joined], [0, 1764400000123]);
@@ -133,24 +134,22 @@ void main() {
 
     test('a space\'s blend records live in its extra fields, kept by a build that doesn\'t know them', () {
       final s = CircleSpace.make('Lounge');
-      final host = BlendHost.fresh().withCircles([BlendCircle.invite()]);
+      final host = newBlend([blendPlace()]);
       final hosted = s.withBlendHost(host);
-      final back = CircleSpace.fromJson(jsonDecode(jsonEncode(hosted.toJson())))!;
+      final back = spaceOf(jsonDecode(jsonEncode(hosted.toJson())));
       expect(back.blendHost, host);
       expect(back.isBlend, isTrue);
       expect(back.withBlendHost(null).isBlend, isFalse);
       final guest = BlendGuest(secret: host.circles.first.secret, hostOwner: NetCrypto.hex(NetKeys.generate().public), hostName: 'Owls', hostHue: 'mint');
-      expect(CircleSpace.fromJson(jsonDecode(jsonEncode(s.withBlendGuest(guest).toJson())))!.blendGuest, guest);
-      expect(host.rotated().epoch, 2);
-      expect(host.rotated().key, isNot(host.key));
+      expect(spaceOf(jsonDecode(jsonEncode(s.withBlendGuest(guest).toJson()))).blendGuest, guest);
     });
 
     test('the list: believed signed by the host\'s owner or an admin with the owner\'s grant; each circle opens its own box only', () async {
       final owner = NetKeys.generate(), admin = NetKeys.generate(), stranger = NetKeys.generate();
       final ownerKey = NetCrypto.hex(owner.public);
       final seed = NetCrypto.hex(NetCrypto.randomBytes(32));
-      final a = BlendCircle.invite().copyWith(name: 'Rockets', hue: 'coral', joined: 1, mods: ['x']), b = BlendCircle.invite();
-      final host = BlendHost.fresh().withCircles([a, b]);
+      final a = blendPlace(name: 'Rockets', hue: 'coral', joined: 1, mods: ['x']), b = blendPlace();
+      final host = newBlend([a, b]);
       Future<BlendRoster> by(NetKeys k, {String? grant}) => BlendRoster.make(seed: seed, host: host, hostTag: const BlendTag(id: blendHostId, name: 'Owls', hue: 'mint'), hostMods: [owner.id], signerId: k.id, publicKey: k.public, sign: (m) async => KeysSigner(k).sign(m), grant: grant);
 
       final r = BlendRoster.fromJson(jsonDecode(jsonEncode((await by(owner)).toJson())))!;
@@ -162,7 +161,7 @@ void main() {
       expect(BlendRoster.unbox(seed, host.epoch, b.secret, r.boxes[a.id]!), isNull, reason: 'one circle can\'t open another\'s box');
 
       expect((await by(stranger)).trustedFor(ownerKey), isFalse);
-      final grant = NetCrypto.hex(await KeysSigner(owner).sign(CircleManifest.grantMessage(ownerKey, admin.id)));
+      final grant = NetCrypto.hex(await KeysSigner(owner).sign(grantMessage(ownerKey, admin.id)));
       expect((await by(admin, grant: grant)).trustedFor(ownerKey), isTrue);
       expect((await by(admin)).trustedFor(ownerKey), isFalse, reason: 'an admin without the owner\'s grant');
       final tampered = (await by(owner)).toJson()..['b'] = ((await by(owner)).toJson()['b'] as String).replaceAll('Rockets', 'Rocketz');
@@ -350,25 +349,8 @@ void main() {
       expect(await host.blends.bringIn(host.bySeed(owls.seed)!, seed, host.bySeed(owls.seed)!), isFalse, reason: 'it hosts it');
     });
 
-    test('an invite nobody took up in a week is taken back with a new key; a circle that came in stays', () async {
+    test('an invite that nobody took up in a week is said to have lapsed, and can\'t be taken up', () async {
       final seed = owls.spaces.first.seed;
-      await host.blends.enable(owls, seed);
-      final unused = (await host.blends.invite(host.bySeed(owls.seed)!, seed, to: 'Maya'))!;
-      final inv = (await host.blends.invite(host.bySeed(owls.seed)!, seed))!;
-      await guest.blends.accept(rockets, inv);
-      final gr = guest.bySeed(rockets.seed)!, hr = host.bySeed(owls.seed)!;
-      host.blends.heard(HangoutRoom(channel: hr.channelOf(hr.space(seed)!), route: _Route(_Hub(), ownerKeys.id), name: 'Ava'), guestKeys.id, jsonDecode(jsonEncode((await guest.blends.hiFor(gr, seed))!)) as Map<String, dynamic>);
-      await _settle();
-      final later = DateTime.now().millisecondsSinceEpoch + blendInviteLasts.inMilliseconds + 60000;
-      expect(unused.lapsed(later), isTrue);
-      await host.blends.sweepLapsed(now: later);
-      var h = host.bySeed(owls.seed)!.space(seed)!.blendHost!;
-      expect([h.circles.map((c) => c.id).toList(), h.epoch], [[inv.id], 2], reason: 'whoever holds the lapsed invite could have read the blend with it');
-      await host.blends.sweepLapsed(now: later);
-      h = host.bySeed(owls.seed)!.space(seed)!.blendHost!;
-      expect(h.epoch, 2, reason: 'nothing more lapsed: no key made for nothing');
-
-      // And on the other side, a lapsed invite is said to be, and not taken up.
       final stale = BlendInvite(seed: seed, secret: NetCrypto.hex(NetCrypto.randomBytes(32)), hostOwner: owls.owner, hostName: 'Night Owls', hostHue: 'purple', name: 'Den', kind: SpaceKind.voice, made: DateTime.now().millisecondsSinceEpoch - 8 * Duration.millisecondsPerDay);
       final comets = (await guest.make(name: 'Comets'))!;
       expect(guest.blends.whyNot(comets, stale), contains('lapsed'));
@@ -470,16 +452,12 @@ void main() {
       final seed = owls.spaces.first.seed;
       await host.blends.enable(owls, seed);
       final inv = (await host.blends.invite(host.bySeed(owls.seed)!, seed))!;
-      final was = guest.bySeed(rockets.seed)!.manifest;
       await guest.blends.accept(rockets, inv);
-      final now = guest.bySeed(rockets.seed)!.manifest;
-      final added = systemNotesBetween(was, now, nameOf: (_) => '', at: 5).single;
-      expect([added.kind, added.line], [SystemNoteKind.blendAdded, 'Lounge was added: a blend with Night Owls']);
-      expect(CircleSystemNote.fromJson(jsonDecode(jsonEncode(added.toJson())))!.line, added.line);
-      expect(guest.systemNotesIn(guest.bySeed(rockets.seed)!).map((n) => n.kind), contains(SystemNoteKind.blendAdded));
-      expect(systemNotesBetween(now, was, nameOf: (_) => '', at: 6).single.line, 'The circle left Lounge, the blend with Night Owls');
-      // The host's own space opened to blend is no blend added to it.
-      expect(systemNotesBetween(owls.manifest, host.bySeed(owls.seed)!.manifest, nameOf: (_) => '', at: 7), isEmpty);
+      List<String> lines(Circles circles, Circle c) => [for (final n in circles.systemNotesIn(c)) if (n.kind != SystemNoteKind.joined) n.line];
+      expect(lines(guest, rockets), ['Lounge was added: a blend with Night Owls']);
+      expect(lines(host, owls), isEmpty, reason: 'its own space opened to blend is no blend added to it');
+      await guest.blends.leave(guest.bySeed(rockets.seed)!, seed);
+      expect(lines(guest, rockets).last, 'The circle left Lounge, the blend with Night Owls');
     });
 
     test('moderation: the host\'s owner and admins anyone, a guest\'s owner its own people only', () async {

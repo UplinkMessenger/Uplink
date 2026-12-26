@@ -63,10 +63,6 @@ List<String> _ids(Object? j) => [for (final x in (j is List ? j : const [])) if 
 class BlendCircle {
   const BlendCircle({required this.secret, this.name = '', this.hue = 'indigo', this.owner = '', this.joined = 0, this.mods = const [], this.made = 0, this.to = ''});
 
-  /// An invite for a new circle, with a secret of its own; [to] says who it was sent to, where it was sent to someone.
-  factory BlendCircle.invite({int? at, String to = ''}) =>
-      BlendCircle(secret: NetCrypto.hex(NetCrypto.randomBytes(32)), made: at ?? DateTime.now().millisecondsSinceEpoch, to: to.trim().length > 60 ? to.trim().substring(0, 60) : to.trim());
-
   final String secret;
   final String name;
   final String hue;
@@ -92,9 +88,6 @@ class BlendCircle {
 
   /// The days left before it lapses, at [now], to the nearest: 7 as it is made, 0 on its last half day.
   int daysLeft(int now) => made <= 0 ? blendInviteLasts.inDays : ((made + blendInviteLasts.inMilliseconds - now) / Duration.millisecondsPerDay).round().clamp(0, blendInviteLasts.inDays);
-
-  BlendCircle copyWith({String? name, String? hue, String? owner, int? joined, List<String>? mods}) =>
-      BlendCircle(secret: secret, name: name ?? this.name, hue: hue ?? this.hue, owner: owner ?? this.owner, joined: joined ?? this.joined, mods: mods ?? this.mods, made: made, to: to);
 
   Map<String, Object> toJson() =>
       {'x': secret, if (name.isNotEmpty) 'n': name, 'h': hue, if (owner.isNotEmpty) 'o': owner, if (joined > 0) 'j': joined, if (mods.isNotEmpty) 'm': mods, if (made > 0) 't': made, if (to.isNotEmpty) 'to': to};
@@ -128,9 +121,6 @@ class BlendCircle {
 class BlendHost {
   const BlendHost({required this.epoch, required this.key, this.circles = const []});
 
-  /// A blend just made: its first key.
-  factory BlendHost.fresh() => BlendHost(epoch: 1, key: NetCrypto.hex(NetCrypto.randomBytes(32)));
-
   final int epoch;
 
   /// 32 bytes in hex.
@@ -150,11 +140,6 @@ class BlendHost {
   bool get roomForMore => circles.length + 1 < blendCirclesMax;
 
   BlendCircle? byId(String id) => circles.where((c) => c.id == id).firstOrNull;
-
-  /// The next key: what is said from now on is sealed under it.
-  BlendHost rotated({List<BlendCircle>? circles}) => BlendHost(epoch: epoch + 1, key: NetCrypto.hex(NetCrypto.randomBytes(32)), circles: circles ?? this.circles);
-
-  BlendHost withCircles(List<BlendCircle> circles) => BlendHost(epoch: epoch, key: key, circles: circles);
 
   Map<String, Object> toJson() => {'e': epoch, 'k': key, 'c': [for (final c in circles) c.toJson()]};
 
@@ -216,17 +201,11 @@ extension SpaceBlend on CircleSpace {
   /// The guest's record, where this circle is a guest in it.
   BlendGuest? get blendGuest => blendHost == null ? BlendGuest.fromJson(extra['bg']) : null;
 
-  bool get isBlend => blendHost != null || blendGuest != null;
+  bool get isBlend => said.blend;
 
   /// Whether another circle shares it yet: a guest's always, a host's once a circle has accepted. A space only opened
   /// to blend, with no other circle in it, is not drawn as one.
-  bool get isBlended => blendGuest != null || (blendHost?.joined.isNotEmpty ?? false);
-
-  /// This space with [host] as its host's record (none, with null).
-  CircleSpace withBlendHost(BlendHost? host) => copyWith(extra: {...extra, 'bl': ?host?.toJson()}..removeWhere((k, v) => k == 'bl' && host == null));
-
-  /// This space with [guest] as its guest's record (none, with null).
-  CircleSpace withBlendGuest(BlendGuest? guest) => copyWith(extra: {...extra, 'bg': ?guest?.toJson()}..removeWhere((k, v) => k == 'bg' && guest == null));
+  bool get isBlended => said.shared;
 }
 
 /// A circle's invite into a blend, as a link another circle's admin opens (or pastes): the space's seed, the secret
@@ -501,7 +480,7 @@ class BlendRoster {
       final ownerId = NetCrypto.idOf(NetCrypto.unhex(hostOwner));
       if (by == ownerId) return true;
       final g = grant;
-      return g != null && NetCrypto.verifyOnce(NetCrypto.unhex(hostOwner), CircleManifest.grantMessage(hostOwner, by), NetCrypto.unhex(g));
+      return g != null && NetCrypto.verifyOnce(NetCrypto.unhex(hostOwner), utf8.encode('ghost-circle admin|$hostOwner|$by'), NetCrypto.unhex(g));
     } catch (_) {
       return false;
     }

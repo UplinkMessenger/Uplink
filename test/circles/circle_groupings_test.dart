@@ -8,6 +8,7 @@ import 'package:ghost_messaging/ui/circles/circle_list.dart' show CircleSpaceLis
 import 'package:ghost_messaging/ui/circles/circle_view.dart';
 import 'package:ghost_messaging/voice/voice.dart' show SpaceKind;
 
+import '../support/circle_records.dart';
 import '../support/circle_sample.dart';
 import '../support/space_call_harness.dart';
 
@@ -84,7 +85,7 @@ void main() {
   group('in the list', () {
     // The sample circle with an empty grouping after its two.
     final m = sampleCircle.manifest;
-    final circle = sampleCircle.copyWith(manifest: m.next(extra: m.withGroupings([...m.groupings, 'Events'])));
+    final circle = sampleCircle.copyWith(manifest: m.next(extra: {...m.extra, 'gp': [...m.groupings, 'Events']}));
     String seedOf(String name) => circle.spaces.firstWhere((s) => s.name == name).seed;
 
     Future<List<String>> drawList(WidgetTester tester, {bool canEdit = true}) async {

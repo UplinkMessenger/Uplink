@@ -22,6 +22,7 @@ import 'package:ghost_messaging/files/chat_uploads.dart' show OutgoingFile;
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart' show GlacierSwitch, TokenSheet;
 
+import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 import '../../support/space_call_harness.dart';
 
@@ -109,7 +110,7 @@ void main() {
         return Circle(
           seed: 'ae' * 32,
           owner: '',
-          manifest: CircleManifest.placeholder(name: name, owner: ''),
+          manifest: CircleManifest(name: name, owner: ''),
         );
       },
     );
@@ -232,7 +233,6 @@ void main() {
     voice.putHangout(room);
     addTearDown(room.close);
     final previous = KeysSigner(NetKeys.generate()), now = NetKeys.generate().id;
-    await circles.carryOver(previous, now);
     final seed = 'bc' * 32;
     final space = CircleSpace(seed: room.channel.seed, name: room.channel.name, kind: SpaceKind.voice);
     final c = Circle(
@@ -240,7 +240,9 @@ void main() {
       owner: '',
       manifest: CircleManifest(name: 'Film', version: 1, owner: '', spaces: [space]),
     );
-    circles.noteSeen(c, {now: 'Maya'});
+    await circles.join(c);
+    circles.noteSeen(c, {previous.id: 'Maya', now: 'Maya'});
+    await circles.heardWas(c, previous, now);
     room.worn[previous.id] = const Cosmetics(nameplate: 'lavender');
     final people = circlePeople(c);
     expect(people.any((p) => p.id == previous.id), isFalse);

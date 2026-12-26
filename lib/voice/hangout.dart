@@ -233,7 +233,7 @@ class HangoutRoom extends ChangeNotifier {
   /// The circle keys a circle's space is sealed with (GMFB-26, lib/circles/circle_keys.dart): the app's own unless a
   /// test gives its own. A space of no circle, or none here, is sealed with its seed's key alone, as before.
   /// A message was said here (sent, or heard as it came): a circle's key is made anew on its schedule only where
-  /// something has been said under it (CircleKeys.noteSaid, CircleKeys.renewDue).
+  /// something has been said under it (CircleKeys.noteSaid).
   void _noteSaid() {
     final circle = channel.circle;
     if (circle != null && !channel.blend && !channel.webOpen) circleKeys?.noteSaid(circle);

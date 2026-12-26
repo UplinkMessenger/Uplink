@@ -30,6 +30,7 @@ import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:ghost_messaging/voice/voice.dart' show VoiceSession;
 
 import '../../inbox/inbox_screens_test.dart' show FakeNetwork;
+import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 import '../../support/open_space_fakes.dart' show FakeHub, FakeMedia, FakeRoute;
 
@@ -387,7 +388,7 @@ void main() {
         circles.signerOverride = null;
         await circles.clear();
       });
-      final circle = circles.join(Circle(
+      final circle = await circles.join(Circle(
         seed: 'cc' * 32,
         owner: key,
         manifest: CircleManifest(owner: key, name: 'Big Circle', spaces: [CircleSpace.make('General')]),

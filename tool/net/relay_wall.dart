@@ -27,6 +27,8 @@ import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart';
 
+import '../../test/support/circle_records.dart';
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final sheet = await loadTokenSheet(more: const ['assets/css/ink.css', 'assets/css/app.css']);
@@ -94,10 +96,10 @@ class Wall extends ChangeNotifier {
     final owner = seats.first;
     final c = (await owner.circles.make(name: 'Every relay'))!;
     for (final s in seats.skip(1)) {
-      s.circles.join(Circle.fromJson(jsonDecode(jsonEncode(owner.circles.bySeed(c.seed)!.toJson())))!);
+      await s.circles.join(circleOf(jsonDecode(jsonEncode(owner.circles.bySeed(c.seed)!.toJson())))!);
     }
     final t1 = DateTime.now();
-    while ((owner.circles.roomOf(c)?.inboxes.length ?? 0) < seats.length - 1) {
+    while (owner.circles.presentIn(c).length < seats.length - 1) {
       await Future<void>.delayed(const Duration(milliseconds: 100));
     }
     final text = owner.circles.bySeed(c.seed)!.spaces.firstWhere((s) => s.kind == SpaceKind.text);

@@ -516,13 +516,13 @@ class CirclesPart extends SharedStanding {
 
   @override
   Map<String, Object?> read() => {
-    for (final e in _circles.standings.said.entries) e.key: {'gone': e.value},
-    for (final c in _circles.all) c.seed: {'at': _circles.joinedAt(c.seed), 'l': '${c.seed}.${base64Url.encode(utf8.encode(c.name)).replaceAll('=', '')}${c.owner.isEmpty ? '' : '.${c.owner}'}', if (c.mine) 'mine': 1},
+    for (final e in _circles.left.entries) e.key: {'gone': e.value},
+    for (final c in _circles.all) c.seed: {'at': _circles.joinedAt(c.seed), 'l': c.line.link.split('#c.').last, if (c.mine) 'mine': 1},
   };
 
   @override
   void apply(Map<String, Object?> lines) {
-    final left = <String, int>{}, held = <({Circle circle, int at})>[];
+    final left = <String, int>{}, held = <CircleStands>[];
     for (final e in lines.entries) {
       final said = SharedStanding.standing(e.value);
       if (said == null) continue;
@@ -530,8 +530,8 @@ class CirclesPart extends SharedStanding {
         left[e.key] = said.at;
         continue;
       }
-      final v = e.value as Map, c = Circle.fromLink('c.${v['l']}');
-      if (c != null && c.seed == e.key) held.add((circle: v['mine'] == 1 ? c.copyWith(mine: true) : c, at: said.at));
+      final v = e.value as Map;
+      if ('${v['l']}'.split('.').first == e.key) held.add((link: 'c.${v['l']}', mine: v['mine'] == 1, at: said.at));
     }
     _circles.takeStandings(left: left, held: held);
   }

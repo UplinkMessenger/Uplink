@@ -21,6 +21,7 @@ import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
+import '../support/circle_records.dart';
 import 'live_kit.dart';
 
 /// How long something said on one relay may take to be heard on another, through the box: generous, since the relays
@@ -81,16 +82,14 @@ class Person {
   Circle held(Circle c) => circles.bySeed(c.seed)!;
   Circle? holds(Circle c) => circles.bySeed(c.seed);
 
-  /// [c] taken up as a friend's invite brings it: its manifest with it (Circles.inviteBody), offered, then Join pressed.
-  Circle acceptInvite(Circle c, {String by = 'A friend'}) {
-    final offered = Circles.fromInvite(Circles.inviteBody(c, by));
-    expect(offered, isNotNull, reason: 'an invite into ${c.name}');
-    expect(circles.offer(offered!, from: by), isNotNull);
-    return circles.acceptInvite(c.seed)!;
+  /// [c] taken up as a friend's invite brings it: its manifest with it, offered, then Join pressed.
+  Future<Circle> acceptInvite(Circle c, {String by = 'A friend'}) async {
+    expect(await circles.offer(c, from: by), isNotNull, reason: 'an invite into ${c.name}');
+    return (await circles.acceptInvite(c.seed))!;
   }
 
   /// [c]'s link pasted into the app (+ New › Join a circle by link): only its name until its manifest comes.
-  Circle joinLink(String link) => circles.joinLink(link)!;
+  Future<Circle> joinLink(String link) async => (await circles.joinLink(link))!;
 
   /// Waits until this person holds [c]'s signed manifest (from its room, or the invite) with [spaces] spaces at least.
   Future<void> hasCircle(Circle c, {int spaces = 1, Duration within = across}) =>
@@ -98,13 +97,11 @@ class Person {
 
   /// Waits until this person is in [c]'s own room on the relay.
   Future<void> inRoom(Circle c, {Duration within = across}) async {
-    await until(() => circles.roomOf(c) != null, () => '$name has no room for ${c.name}', within: within);
-    final ok = await circles.roomOf(c)!.joined.timeout(within, onTimeout: () => false);
-    expect(ok, isTrue, reason: '$name ($at) into ${c.name}\'s room');
+    await until(() => holds(c)?.line.open ?? false, () => '$name ($at) is not in ${c.name}\'s room', within: within);
   }
 
   /// The circle's key epoch this person holds (0: none, sealed with the seed's key).
-  int epoch(Circle c) => circles.keys?.current(c.seed)?.epoch ?? 0;
+  int epoch(Circle c) => circles.keyOf(c);
 
   /// The space of [c] named [space], as this person holds the circle.
   CircleSpace space(Circle c, String space) => (holds(c) ?? c).spaces.firstWhere((s) => s.name == space);
@@ -159,7 +156,7 @@ class Person {
   /// circle's newest key this device holds), past every check the app makes before sending.
   void forge(HangoutRoom chat, Map<String, Object?> what, {bool keep = true}) {
     final ch = chat.channel;
-    final sealed = circles.keys!.seal(ch.circle!, ch.key, 'space', utf8.encode(jsonEncode(what)));
+    final sealed = circles.keys.seal(ch.circle!, ch.key, 'space', utf8.encode(jsonEncode(what)));
     expect(sealed, isNotNull, reason: '$name holds the circle\'s newest key');
     hub.sendRoom(chat.hubRoom, Uint8List.fromList(sealed!), keep: keep);
   }

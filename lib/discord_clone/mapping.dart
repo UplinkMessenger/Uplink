@@ -330,12 +330,11 @@ class ClonePlan {
 
   /// The first manifest's fields beside the spaces (roles, everyone, overrides, groupings), with [more] (a plugin's
   /// choices) under them.
-  Map<String, Object?> extra({Map<String, Object?> more = const {}}) {
-    var m = CircleManifest(owner: '', name: name, spaces: spaces, extra: more);
-    m = CircleManifest(owner: '', name: name, spaces: spaces, extra: m.withRoles(roles: roles, everyone: everyone));
-    m = CircleManifest(owner: '', name: name, spaces: spaces, extra: m.withOverrides(overrides, spaces: spaces, roles: roles));
-    return m.withGroupings(groupings);
-  }
+  Map<String, Object?> extra({Map<String, Object?> more = const {}}) => {
+    ...more,
+    ...CircleManifest.roleWords(roles: roles, everyone: everyone, overrides: overrides),
+    'gp': groupings.take(50).toList(),
+  };
 }
 
 /// About what a signed manifest's other parts take beside its body (the signature, the signer's id and key, the room
@@ -380,7 +379,7 @@ ClonePlan mapLayout(DiscordLayout layout, {Set<String>? picked, bool threads = t
     }
   }
   // Everyone's: as @everyone's bits say, less what only a signer of the circle may do; Ask Claude as by default.
-  final everyone = everyoneRole == null ? {...CirclePerm.everyoneDefault} : {...circlePermsOf(everyoneRole.permissions), CirclePerm.claude, CirclePerm.codex}
+  final everyone = everyoneRole == null ? {...CircleManifest(owner: '', name: '').everyone} : {...circlePermsOf(everyoneRole.permissions), CirclePerm.claude, CirclePerm.codex}
     ..removeWhere((p) => p.signs);
 
   // Spaces, in Discord's order.
@@ -445,6 +444,6 @@ ClonePlan mapLayout(DiscordLayout layout, {Set<String>? picked, bool threads = t
 }
 
 bool _fits(ClonePlan p) {
-  final m = CircleManifest(owner: '0' * 66, name: p.name, version: 1, spaces: p.spaces, extra: p.extra());
-  return m.raw.length + _manifestRoom <= 60000 && utf8.encode(m.raw).length + _manifestRoom <= 60000;
+  final body = CircleManifest(owner: '0' * 66, name: p.name, version: 1, spaces: p.spaces, extra: p.extra()).body;
+  return utf8.encode(body).length + _manifestRoom <= 60000;
 }

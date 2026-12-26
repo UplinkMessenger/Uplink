@@ -12,6 +12,7 @@ import 'package:ghost_messaging/ui/inbox/discord_archive_view.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
 import '../support/archive_fake.dart';
+import '../support/circle_records.dart';
 import '../support/list_harness.dart';
 
 final _png = base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC');
@@ -92,7 +93,7 @@ void main() {
 
   testWidgets('a circle applies its own moderation to archives and invalid pictures fall back to text', (t) async {
     const rules = AutomodRules(block: ['opening']);
-    Circles.instance.join(
+    await Circles.instance.join(
       Circle(
         seed: 'c' * 64,
         owner: '',

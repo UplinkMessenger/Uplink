@@ -11,11 +11,13 @@ import 'package:ghost_messaging/account/shared_parts.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
+import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:uplink_crypto/packet.dart';
 
+import '../support/circle_records.dart';
 import '../support/shared_record.dart';
 
 /// One device's side of the account: its own list, and what it sent to whom.
@@ -203,38 +205,51 @@ void main() {
       spaces = SpacesPart(Voice.instance);
     });
 
-    test('a circle joined elsewhere is held here by its name and key', () {
-      Circles.instance.join(circle('a', 'Alpha'));
+    Future<void> apply(Map<String, Object?> lines) {
+      circles.apply(lines);
+      return Circles.instance.settled;
+    }
+
+    test('a circle joined elsewhere is held here by its name and key', () async {
+      await Circles.instance.join(circle('a', 'Alpha'));
       final lines = jsonDecode(jsonEncode(circles.read())) as Map<String, dynamic>;
       expect((lines['a' * 64] as Map)['at'], greaterThan(0));
       final other = {'b' * 64: {'at': 9000, 'l': '${'b' * 64}.QmV0YQ'}};
-      circles.apply({...lines, ...other});
+      await apply({...lines, ...other});
       expect({for (final c in Circles.instance.all) c.name}, {'Alpha', 'Beta'});
       expect(Circles.instance.joinedAt('b' * 64), 9000, reason: 'a kick from before the other device came back is none');
     });
 
     test('one left elsewhere is left here, unless it was joined again since', () async {
-      final c = Circles.instance.join(circle('a', 'Alpha'));
+      final c = await Circles.instance.join(circle('a', 'Alpha'));
       final at = Circles.instance.joinedAt(c.seed);
-      circles.apply({c.seed: {'gone': at - 1}});
+      await apply({c.seed: {'gone': at - 1}});
       expect(Circles.instance.all, hasLength(1), reason: 'left before it was joined here');
-      circles.apply({c.seed: {'gone': at + 1}});
+      await apply({c.seed: {'gone': at + 1}});
       expect(Circles.instance.all, isEmpty);
       // The account's kept copy still has it.
-      expect(Circles.instance.fromAccount([c.toJson()]), 0);
+      expect(await Circles.instance.fromAccount([c.toJson()]), 0);
       expect(circles.read(), {c.seed: {'gone': at + 1}}, reason: 'and this device says so too');
       // Joined again on the other: back here, for all that it was left here once.
-      circles.apply({c.seed: {'at': at + 2, 'l': '${c.seed}.QWxwaGE'}});
+      await apply({c.seed: {'at': at + 2, 'l': '${c.seed}.QWxwaGE'}});
       expect(Circles.instance.all.single.name, 'Alpha');
     });
 
     test('one left here is said, and one this device was put out of is not', () async {
-      final a = Circles.instance.join(circle('a', 'Alpha')), b = Circles.instance.join(circle('b', 'Beta'));
+      final me = KeysSigner(NetKeys.generate()), owner = KeysSigner(NetKeys.generate()), key = NetCrypto.hex(owner.publicKey);
+      Circles.instance.signerOverride = me;
+      addTearDown(() => Circles.instance.signerOverride = null);
+      Future<CircleManifest> beta(int version, Map<String, Object?> extra) =>
+          CircleManifest(owner: key, version: version, name: 'Beta', extra: extra).signedBy(owner.id, owner.publicKey, owner.sign);
+      final a = await Circles.instance.join(circle('a', 'Alpha'));
+      final b = await Circles.instance.join(Circle(seed: 'b' * 64, owner: key, manifest: await beta(1, const {})));
       await Circles.instance.leave(a);
       expect(SharedStanding.standing(circles.read()[a.seed])!.gone, isTrue);
       expect(circles.newer(a.seed, circles.read()[a.seed], {'at': Circles.instance.joinedAt(a.seed)}), greaterThan(0));
-      Circles.instance.standings.left(b.seed, mine: false);
-      expect(SharedStanding.standing(circles.read()[b.seed])!.gone, isFalse);
+      final out = await beta(2, {'rm': [me.id]});
+      await Circles.instance.heard(b, owner.id, {'t': 'circle', 'm': out.toJson()});
+      expect(Circles.instance.bySeed(b.seed), isNull);
+      expect(circles.read(), isNot(contains(b.seed)));
     });
 
     test('a space made elsewhere is here, and one removed goes', () async {

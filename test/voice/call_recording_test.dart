@@ -18,6 +18,7 @@ import 'package:ghost_messaging/voice/scribe.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent;
 import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/voice/voice.dart';
+import '../support/circle_records.dart';
 
 /// Recording a call (lib/voice/recorder.dart, packages/uplink_voice/lib/mp4_names.dart, lib/plugins/record_call.dart).
 
@@ -249,7 +250,7 @@ void main() {
       final on = m.next(extra: m.withPlugin('recordcall', on: true));
       expect(on.pluginOn('recordcall'), isTrue);
       // An older build reads the body, keeps 'pl' among what it doesn't know, and writes it back unchanged.
-      final again = CircleManifest.fromJson(on.toJson());
+      final again = recordOf(on.toJson());
       expect(again, isNotNull);
       expect(again!.extra['pl'], on.extra['pl']);
       expect(again.next(name: 'Table 2').pluginOn('recordcall'), isTrue, reason: 'an unrelated change keeps it');

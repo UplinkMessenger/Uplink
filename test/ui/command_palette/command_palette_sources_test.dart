@@ -37,6 +37,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../inbox/inbox_screens_test.dart' show FakeNetwork;
+import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 import '../../support/open_space_fakes.dart' show FakeHub, FakeMedia, FakeRoute;
 
@@ -168,7 +169,7 @@ void main() {
         : null,
   );
 
-  setUp(() {
+  setUp(() async {
     app = AppState()
       ..setTheme('dark')
       ..set(NavStyle.pref, NavStyle.rail.name);
@@ -236,7 +237,7 @@ void main() {
         ],
       ),
     );
-    Circles.instance.join(circle);
+    await Circles.instance.join(circle);
     Circles.instance.noteSeen(circle, {'robin': 'Robin Lane', 'sam': 'Sam Park'});
     chat = circle.channels.firstWhere((c) => c.kind == SpaceKind.text);
     files = circle.channels.firstWhere((c) => c.kind == SpaceKind.files);
@@ -821,7 +822,7 @@ void main() {
     final art = base64Encode(file(1, 'Garden.png').thumb!);
     final updated = circle.copyWith(manifest: circle.manifest.next(extra: {'bn': art}));
     await Circles.instance.clear();
-    Circles.instance.join(updated);
+    await Circles.instance.join(updated);
     await open(t);
     await type(t, 'Orchid');
     final banner = find.descendant(of: by('detail'), matching: find.byType(CircleBanner));
