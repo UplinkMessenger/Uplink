@@ -122,7 +122,7 @@ class StandaloneCalls implements SmsCalls {
     _buddies = '[]';
     final text = await store.readState();
     // An older version keeps the conversations in the record itself, and does again where it was put back since.
-    var within = false, ours = false;
+    var within = _within = false, ours = false;
     if (text != null) {
       try {
         final record = text.length < _long ? _withoutChats(text) : await _withoutChatsAside(text);
@@ -131,7 +131,7 @@ class StandaloneCalls implements SmsCalls {
         final revision = record['rev'] is String ? record['rev'] as String : null;
         _revised = revision != null;
         _record = _Record(revision, Map.of(_prefs), _buddies, text.length);
-        within = record.containsKey('threads');
+        within = _within = record.containsKey('threads');
         ours = record['core'] == 1;
         await _readBeside();
       } catch (error) {
@@ -140,6 +140,7 @@ class StandaloneCalls implements SmsCalls {
         _prefs = {};
         _buddies = '[]';
         _record = null;
+        within = _within = false;
         await store.unreadableState();
       }
     }
@@ -156,6 +157,7 @@ class StandaloneCalls implements SmsCalls {
           _save();
         },
         record: within ? utf8.encode(text!) : null,
+        recordFile: within ? store.stateFile : null,
         unreadable: store.unreadableState,
       );
     } on CoreRefusal {
@@ -164,7 +166,7 @@ class StandaloneCalls implements SmsCalls {
       rethrow;
     }
     if (!within) return;
-    // Written without them, now that they are kept twice over.
+    // Written without them, now that they are kept twice over (in a browser, once its blocks are written).
     _record = null;
     _save();
   }
@@ -192,6 +194,9 @@ class StandaloneCalls implements SmsCalls {
         rethrow;
       } on KeychainUnavailable {
         // A retry would ask for the same permission again.
+        rethrow;
+      } on NoRoom {
+        // There is no more a moment later.
         rethrow;
       } catch (_) {
         if (i >= tries) rethrow;
@@ -231,6 +236,10 @@ class StandaloneCalls implements SmsCalls {
   /// failed.
   bool _due = false;
   _Record? _record;
+
+  /// Whether the record still has the conversations in it, as an older version keeps them: it is not written without them
+  /// before every block that has them now is.
+  bool _within = false;
 
   /// Whether the record says its revision, for the files beside it to name ([FolderStore]): from the first time there is
   /// something to keep there, so that a store that needs none is written as it always was.
@@ -364,7 +373,7 @@ class StandaloneCalls implements SmsCalls {
           if (identical(_blocks[name], bytes)) _blocks.remove(name);
         }
       } finally {
-        if (_due) await _writeRecord();
+        if (_due && !(_within && _blocks.isNotEmpty)) await _writeRecord();
       }
     }).catchError((_) {}));
   }
@@ -390,6 +399,7 @@ class StandaloneCalls implements SmsCalls {
         await store.writeState(_compose(prefs, buddies, revision));
       }
       _record = _Record(revision, prefs, buddies, length);
+      _within = false;
     } catch (_) {
       // The next save has everything of this one.
       _record = null;

@@ -111,7 +111,7 @@ Every question has a deadline and one of three answers: done, refused, or not no
 
 `open(folder)` gives a core. Asked again in the same process it gives the same one, because Android has a second Flutter engine for a chat bubble and Kotlin that runs with no engine. **A second process is refused** by a lock that the system releases when a process dies. A command line beside a running app talks to that app. A test can open twenty cores in folders of their own, and `close()` ends one.
 
-Between `open()` and ready the core says which it is: waiting for its key, importing, unreadable, or in use elsewhere. An import never starts in a wake with no screen, which has seconds. It shows the notice, leaves the message with the relay and waits for a person.
+Between `open()` and ready the core says which it is: waiting for its key, importing, unreadable, or in use elsewhere. An import of conversations never starts in a wake with no screen, which has seconds. Android shows its notice, the message stays with the relay, and the import waits for a person.
 
 ## Order and threads
 
@@ -161,7 +161,9 @@ Kept without waiting for the disk, one message takes 47 to 147 µs on a Mac, wit
 4. The database remembers the length and hash of every old file. One that has changed since, because an older build ran, is taken in again by the way history from another device already is.
 5. The first message deleted after the import removes the old files, as signing out does.
 
-A row that can't be read is set aside and does not fail the rest. Half an emoji, which Dart strings can hold and Rust's cannot, keeps its original bytes beside the text. The import looks first at the room on the disk, and on a full phone the old way goes on.
+A row that can't be read is left out and does not fail the rest. Half an emoji, which Dart strings can hold and Rust's cannot, becomes the mark for a letter that can't be read (�), in the old form too.
+
+The import looks first at the room on the disk, where the system says how much there is: everywhere but Windows. With less than twice what the old file takes, or where the disk turns out to be full, nothing is changed. An iPhone or a computer then says about how much has to be free, and starts nothing. An Android phone goes on without its chats with friends and asks for room as one is opened. The conversations leave the old file only once the old form is written beside it, or that file has a second name there.
 
 On Android, Kotlin reads and writes some choices while no core is open. What belongs with messages goes into the database with them. The settings stay where they are until their Kotlin readers ask the core, and move last.
 
@@ -304,7 +306,7 @@ Each figure is for one message on a Mac, in a chat that already holds 200,000:
 
 - **Held by** 23,057 steps answered by the old Dart first, each compared after it, with the core opened again at every third. One thing differs, and is meant: notes that were deleted and made again stay as the person last pinned them.
 - **The files.** `secret-chats.key` stands beside `standalone.json`, `username_chats.db` on Android, `own/chats.db` on a computer that follows its phone. Android's backup leaves it out.
-- **Going back.** The old form is written at the first start, as the app is put away (at most once an hour), and a second after something is deleted. Version 0.16.6 reads it. What that version goes on to write is taken in when this one returns, and what it deleted goes here too.
+- **Going back.** The old form is written at the first start, as the app is put away (at most once an hour), and a second after something is deleted. Version 0.16.6 reads it. What that version goes on to write is taken in when this one returns, and what it deleted goes here too. New messages and chats keep the numbers they had there. The app leaves no log file behind each time it is put away.
 - **A damaged database** is set aside, wherever the damage is, and the conversations come back from the old form.
 - **A full disk.** Nothing is taken in that can't be kept: a friend's message is asked for again until there is room.
 - **One core runs for the whole app.** The rail and the conversations are parts of it, and the network, spaces and circles join them. The list of chats is told only which lines changed.

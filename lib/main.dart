@@ -168,8 +168,8 @@ Future<bool> openStandalonePhone(Directory folder, {bool? keychain}) async {
     return true;
   } on KeychainUnavailable {
     runApp(const StoreUnreadableNotice(device: 'iPhone', keychain: true));
-  } catch (_) {
-    runApp(const StoreUnreadableNotice(device: 'iPhone'));
+  } catch (why) {
+    runApp(StoreUnreadableNotice.of(why, device: 'iPhone'));
   }
   return false;
 }
@@ -251,7 +251,7 @@ Future<void> phoneMain({void Function(AppState)? startServices}) async {
     if (!await openStandalonePhone(StandaloneCalls.defaultDir())) return;
   } else {
     // The phone's friends by username are kept in Dart, beside its texts (lib/standalone/overlay.dart): an iPhone
-    // writes to them by username.
+    // writes to them by username. Started with no screen, this may wait for one.
     await overlaySetup();
   }
   await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);

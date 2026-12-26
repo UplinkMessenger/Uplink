@@ -24,6 +24,9 @@ abstract class StandaloneStore {
   /// Keeps [text] as the JSON, whole or not at all. Never two at once: whoever calls waits for one before the next.
   Future<void> writeState(String text);
 
+  /// The file the JSON is in; null in a browser, which has none.
+  String? get stateFile;
+
   /// The file the core keeps the conversations in ([UsernameChats.open]); null in a browser, which has none and keeps
   /// them in blocks ([readBlocks]).
   String? get chatsFile;

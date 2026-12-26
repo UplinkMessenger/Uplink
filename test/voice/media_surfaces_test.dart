@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' show MediaDeviceInfo;
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/standalone/chats.dart' show NoRoom;
 import 'package:ghost_messaging/standalone/unreadable.dart';
 import 'package:ghost_messaging/ui/circles/new_circle.dart';
 import 'package:ghost_messaging/ui/calls/recording_ui.dart';
@@ -99,6 +100,22 @@ void main() {
         findsOneWidget,
       );
       expect(find.textContaining('short of space'), findsNothing);
+      await tester.pumpWidget(
+        StoreUnreadableNotice.of(const NoRoom(61_400_000), device: 'iPhone'),
+      );
+      expect(
+        find.textContaining('more free space on this iPhone'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('about 62 MB free'), findsOneWidget);
+      expect(find.textContaining('Nothing was changed'), findsOneWidget);
+      await tester.pumpWidget(
+        StoreUnreadableNotice.of(StateError('busy'), device: 'computer'),
+      );
+      expect(
+        find.textContaining('couldn\'t read what it keeps on this computer'),
+        findsOneWidget,
+      );
     },
   );
 

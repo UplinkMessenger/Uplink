@@ -109,6 +109,13 @@ void main() {
     expect(phone.asked, contains('send'));
   });
 
+  test('where its folder can\'t be made it says that they are not open', () async {
+    final inTheWay = File('${root.path}/own')..createSync();
+    final own = DeskOwnCalls(_Phone(root), Directory(inTheWay.path), keychain: false);
+    expect(await own.load(), isFalse);
+    expect(own.shut, isA<FileSystemException>());
+  });
+
   for (final connected in [false, true]) {
     test('a delayed preview never crosses desktop notification sessions (connected $connected)', () async {
       final original = ChatNotice.onComputer;

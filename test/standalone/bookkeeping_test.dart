@@ -613,7 +613,8 @@ void main() {
         await calls.chats.keepOldForm(after: Duration.zero);
         final old = VersionBefore.inFolder(dir), now = await all(calls);
         expect(_ofPerson(old.prefs), _ofPerson(await prefs(calls)), reason: 'step $i');
-        expect([old.buddies, {'core': 1, 'next': old.next, 'threads': old.threads}], now.skip(1), reason: 'step $i');
+        // It is told a number a million on for what it writes.
+        expect([old.buddies, {'core': 1, 'next': old.next - 1000000, 'threads': old.threads}], now.skip(1), reason: 'step $i');
       }
     });
 

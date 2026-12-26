@@ -71,8 +71,8 @@ Future<void> startOwnFriends(AppState app) {
 void _putAway() {
   final chats = UsernameChats.app;
   if (AppSeen.now.value || chats == null) return;
-  unawaited(chats.keepOldForm().catchError((_) {}));
-  unawaited(chats.seat.keepOldSpaces().catchError((_) {}));
+  // The conversations last, which leaves no log file of either behind.
+  unawaited(chats.seat.keepOldSpaces().catchError((_) {}).then((_) => chats.keepOldForm()).catchError((_) {}));
 }
 
 /// What the account's devices keep the same (lib/account/shared_choices.dart): how the app is arranged, and who and what
