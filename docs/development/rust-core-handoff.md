@@ -86,7 +86,7 @@ As of 26 December 2026. They come in one at a time, in this order. Where one has
 | 11 | Summaries, topics and the day | `lib/ai`, `lib/tldr`, `lib/topics` | `recaps` | Codex | 10, for reading all chats | Under way |
 | 12 | Work links | `lib/work`, `lib/github`, `lib/notion` | new `work` | Codex | | Not begun |
 | 13 | Copying a Discord server | `lib/discord_clone` | new `clone` | Codex | | Being recorded |
-| 14 | Games, notes, usage counts, theme codes | `lib/games`, `lib/notes`, `lib/analytics`, `lib/appearance` | new, a file each | Codex | | Being recorded |
+| 14 | Games, notes, usage counts, theme codes | `lib/games`, `lib/notes`, `lib/analytics`, `lib/appearance` | `analytics` and a file each | Codex | | Usage queue rules written, awaiting replay |
 | 15 | Help with signing in, and connection checks | `lib/inbox` | `sign_ins`, `linked/check` | Codex | 7, 8 | Rules written |
 | 16 | Playing a file while it comes down | `lib/files/file_stream.dart` | new `shared_files/stream` | Codex | 2 | Not begun |
 | 17 | Shared music, recording and spoken words | `lib/voice`, `packages/uplink_voice` | `talk`, new files | Codex | 3 | Not begun |
