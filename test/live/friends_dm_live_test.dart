@@ -11,9 +11,9 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/friends/add_link.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
-import 'package:ghost_messaging/friends/friends.dart';
 import 'package:ghost_messaging/games/game_activity.dart';
 import 'package:ghost_messaging/me/me.dart' show MeError;
+import 'package:uplink_core/uplink_core.dart' show Logged;
 import 'package:uplink_crypto/crypto.dart';
 import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/chat/typing.dart';
@@ -62,7 +62,7 @@ void main() {
     final a = await LiveFriend.up(relay('ewr'));
     final b = await LiveFriend.up(relay('fra'));
     await Future.wait([a.buddies.add(b.username), b.buddies.add(a.username)]);
-    await until(() => a.buddies.byId(b.id)?.state == 'yes' && b.buddies.byId(a.id)?.state == 'yes', () => 'states: ${a.buddies.byId(b.id)?.state} / ${b.buddies.byId(a.id)?.state}; packets from the other that reached each: ${a.rawFrom[b.id] ?? 0} / ${b.rawFrom[a.id] ?? 0}, greetings the switchboards passed on: ${a.hellos.length} / ${b.hellos.length}', within: const Duration(seconds: 60));
+    await until(() => a.buddies.byId(b.id)?.state == 'yes' && b.buddies.byId(a.id)?.state == 'yes', () => 'states: ${a.buddies.byId(b.id)?.state} / ${b.buddies.byId(a.id)?.state}; packets from the other that reached each: ${a.rawFrom[b.id] ?? 0} / ${b.rawFrom[a.id] ?? 0}', within: const Duration(seconds: 60));
     expect([a.buddies.all.length, b.buddies.all.length], [1, 1]);
     await until(() => a.friends.isFriend('@${b.username}') && b.friends.isFriend('@${a.username}'), () => 'Friends never took them as friends');
     await write(a, b, 'we asked at once');
@@ -140,7 +140,7 @@ void main() {
     final added = await a.buddies.add(addLinkUsername(link)!, keyPrefix: addLinkKey(link));
     expect(added.id, b.id);
     await until(() => b.buddies.requests.any((r) => r.id == a.id), () => 'the request never reached Mexico City');
-    expect(b.hellos.where((h) => h.from == a.id), hasLength(1), reason: 'the refused link sent nothing');
+    expect(b.rawFrom[a.id], 1, reason: 'the refused link sent nothing');
   }, skip: unlessLive, timeout: _three);
 
   test('a friend removed (São Paulo, Stockholm): both let go, and words are no longer sent to them', () async {
@@ -166,9 +166,9 @@ void main() {
     expect(b.buddies.blocked.single.id, a.id);
     await until(() => a.buddies.all.isEmpty, () => 'the end never reached Mumbai: ${a.buddies.all.map((x) => x.state)}');
     // A asks again, and writes sealed as a friend would (its app holds them asked, so it holds a key for them).
-    final hellos = b.hellos.length;
+    final before = b.rawFrom[a.id] ?? 0;
     await a.buddies.add(b.username);
-    await until(() => b.hellos.length > hellos, () => 'the second request never reached Stockholm\'s switchboard');
+    await until(() => (b.rawFrom[a.id] ?? 0) > before, () => 'the second request never reached Stockholm\'s switchboard');
     final peer = a.byId(b.id)!;
     final d = await a.board.send(peer, Envelope(kind: 'text', body: {'t': 'let me in'}), only: const {'hub'});
     expect(d.sent, isTrue, reason: '${d.tried}');
@@ -223,9 +223,6 @@ void main() {
     await befriend(a, b);
     // Friends sends typing only to someone the hub says is here (Net.presenceOfId), as it watches each friend.
     await until(() => a.hub.here.value.contains(b.id), () => 'Frankfurt never saw Singapore here: ${a.hub.here.value}', within: const Duration(seconds: 30));
-    final was = Friends.hereNow;
-    Friends.hereNow = (id) => a.hub.here.value.contains(id);
-    addTearDown(() => Friends.hereNow = was);
     final chat = Typing.friendChat('@${a.username}');
     final t0 = DateTime.now();
     await a.friends.sendTyping('@${b.username}', true);
@@ -281,10 +278,10 @@ void main() {
     await until(() => b.said('@${a.username}').isNotEmpty, () => 'never came');
     final again = await a.board.send(peer, Envelope(id: e.id, kind: e.kind, body: e.body, at: e.at), only: const {'hub'});
     expect(again.sent, isTrue);
-    await until(() => a.acks.containsKey(e.id), () => 'never answered');
+    await until(() => a.log.any((it) => it.what == Logged.answered && it.id == e.id), () => 'never answered');
     await Future<void>.delayed(const Duration(seconds: 3));
     expect(b.said('@${a.username}'), [('only once', false)]);
-    expect(b.heard.where((h) => h.envelope.id == e.id), hasLength(1), reason: 'the switchboard hands a name over once');
+    expect(b.log.where((it) => it.what == Logged.came && it.id == e.id), hasLength(1), reason: 'the switchboard hands a name over once');
   }, skip: unlessLive, timeout: _three);
 
   test('what a friend is playing (Stockholm, Mumbai): told, and its stop', () async {

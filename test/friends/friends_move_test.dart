@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -19,13 +18,14 @@ import 'package:ghost_messaging/ui/chat/thread.dart';
 
 import '../../tool/l10n.dart' as l10n;
 import '../support/list_harness.dart';
+import '../support/vouch_world.dart';
 
 /// A friend who started over with new keys (docs/security/compromise-recovery.md, section 5; stage 1, the read side): folded into
 /// the same friend under the new id, contested where two new keys are claimed, picked by this person after comparing.
 void main() {
   late Moves moves;
   late AppCore seat;
-  late _Port port;
+  late VouchPort port;
   late Buddies buddies;
   final me = KeysSigner(NetKeys.generate());
   late KeysSigner maya, mayaNew, thief;
@@ -34,9 +34,8 @@ void main() {
   Buddy friend(KeysSigner k, {String state = 'yes'}) => Buddy(username: 'maya', id: k.id, key: b64(k), name: 'Maya Chen', bio: 'hi', state: state, at: 5);
 
   Future<void> start(List<Buddy> list) async {
-    port = _Port(me, jsonEncode([for (final b in list) b.toJson()]));
-    buddies = Buddies(port, seat: seat);
-    await buddies.start();
+    port = VouchPort(VouchWorld(), 'matt', keys: me.keys, core: seat)..list = jsonEncode([for (final b in list) b.toJson()]);
+    buddies = await port.start();
   }
 
   setUp(() {
@@ -65,22 +64,22 @@ void main() {
       expect(kept.single.id, mayaNew.id);
       expect(kept.single.was, [maya.id]);
       // Heard again: nothing changes.
-      port.list = 'as it was';
+      port.list = '[ ]';
       expect(await moves.take(await MoveStatement.make(maya, mayaNew)), MoveTook.repeat);
       await pumpEventQueue();
-      expect(port.list, 'as it was');
+      expect(port.list, '[ ]', reason: 'not kept again');
     });
 
-    test('a move comes in an envelope of kind moved, in the clear; one for a stranger is dropped', () async {
+    test('a move comes in an envelope of kind moved; one for a stranger is dropped', () async {
       await start([friend(maya)]);
-      port.hello(mayaNew.id, Envelope(kind: 'moved', body: {'m': (await MoveStatement.make(maya, mayaNew)).toJson()}));
+      port.given(maya.keys, Envelope(kind: 'moved', body: {'m': (await MoveStatement.make(maya, mayaNew)).toJson()}));
       final stranger = KeysSigner(NetKeys.generate());
-      port.hello(stranger.id, Envelope(kind: 'moved', body: {'m': (await MoveStatement.make(stranger, thief)).toJson()}));
+      port.given(maya.keys, Envelope(kind: 'moved', body: {'m': (await MoveStatement.make(stranger, thief)).toJson()}));
       await _settle();
       expect(buddies.byId(mayaNew.id)?.was, [maya.id]);
       expect(moves.retired(stranger.id), isFalse);
       // A friend request from the old id now is dropped: it is no one.
-      port.hello(maya.id, Envelope(kind: 'buddy', body: {'buddy': 'ask', 'k': b64(maya), 'u': 'maya'}));
+      port.given(maya.keys, sealed: false, Envelope(kind: 'hello', body: {'buddy': 'ask', 'k': b64(maya), 'u': 'maya'}));
       await _settle();
       expect(buddies.byId(maya.id), isNull);
     });
@@ -234,41 +233,4 @@ void _phone() {
         return null;
     }
   });
-}
-
-/// One install's routes and phone: what is kept, and what comes in, sealed or in the clear.
-class _Port implements BuddiesPort {
-  _Port(this.signer, this.list);
-  final KeysSigner signer;
-  String list;
-  final _in = StreamController<({String from, Envelope envelope})>.broadcast();
-  final _hellos = StreamController<({String from, Envelope envelope})>.broadcast();
-
-  void hello(String from, Envelope e) => _hellos.add((from: from, envelope: e));
-
-  @override
-  Future<({String id, String key})> me() async => (id: signer.id, key: base64Encode(signer.publicKey));
-  @override
-  String? get username => 'matt';
-  @override
-  String get displayName => 'Matt';
-  @override
-  String get bio => '';
-  @override
-  Future<({String id, String key})?> whois(String username) async => null;
-  @override
-  Future<void> keep(String json) async => list = json;
-  @override
-  Future<String> kept() async => list;
-  /// What was sent, to whom, sealed or not.
-  final sent = <({String to, Envelope envelope, bool sealed})>[];
-  @override
-  Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async {
-    sent.add((to: id, envelope: envelope, sealed: sealed));
-    return true;
-  }
-  @override
-  Stream<({String from, Envelope envelope})> get received => _in.stream;
-  @override
-  Stream<({String from, Envelope envelope})> get greetings => _hellos.stream;
 }

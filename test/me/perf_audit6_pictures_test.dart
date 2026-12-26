@@ -17,7 +17,6 @@ import 'package:ghost_messaging/me/picture_make.dart' show ProfilePicture;
 import 'package:ghost_messaging/me/pictures.dart';
 import 'package:uplink_crypto/crypto.dart' show NetKeys, NetCrypto;
 import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent, KeysSigner;
-import 'package:uplink_crypto/packet.dart' show Envelope;
 import 'package:ghost_messaging/files/ui/file_preview.dart' show FilePreviewScreen;
 import 'package:ghost_messaging/ui/calls/hangout_screen.dart' show SpacePicture;
 import 'package:ghost_messaging/ui/people/picture_crop.dart';
@@ -29,6 +28,7 @@ import 'package:image/image.dart' as img;
 
 import '../support/circle_records.dart';
 import '../support/list_harness.dart';
+import '../support/listed_friends.dart';
 import '../support/space_call_harness.dart';
 import '../support/space_store.dart';
 
@@ -87,31 +87,6 @@ Widget _presser(void Function(BuildContext context) open, {Widget? under}) => Bu
         Positioned.fill(child: GestureDetector(key: const ValueKey('open'), behavior: HitTestBehavior.opaque, onTap: () => open(context), child: const SizedBox.expand())),
       ]),
     );
-
-class _KeptBuddies implements BuddiesPort {
-  _KeptBuddies(this.list);
-  final List<Buddy> list;
-  @override
-  Future<({String id, String key})> me() async => (id: 'me', key: 'k');
-  @override
-  String? get username => 'matt';
-  @override
-  String get displayName => 'Matt';
-  @override
-  String get bio => '';
-  @override
-  Future<({String id, String key})?> whois(String username) async => null;
-  @override
-  Future<void> keep(String json) async {}
-  @override
-  Future<String> kept() async => jsonEncode([for (final b in list) b.toJson()]);
-  @override
-  Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async => true;
-  @override
-  Stream<({String from, Envelope envelope})> get received => const Stream.empty();
-  @override
-  Stream<({String from, Envelope envelope})> get greetings => const Stream.empty();
-}
 
 /// A room's route that keeps what was said in it, opened.
 class _Route implements VoiceRoute {
@@ -452,7 +427,7 @@ void main() {
 
     testWidgets('30 other people\'s pictures arrive under 40 faces; then one of the 40\'s own', (tester) async {
       final h = await SpaceHarness.load(tester);
-      final buddies = Buddies(_KeptBuddies(const []));
+      final buddies = Buddies(ListedFriends(const []));
       await tester.runAsync(buddies.start);
       Buddies.instance = buddies;
       addTearDown(() => Buddies.instance = null);
@@ -494,7 +469,7 @@ void main() {
     testWidgets('friends say something with their pictures unchanged; then a friend\'s picture comes', (tester) async {
       final h = await SpaceHarness.load(tester);
       final friendPicture = _weight(400, 7);
-      final port = _KeptBuddies([Buddy(username: 'maya', id: 'a3', key: 'k', name: 'Maya Chen', picture: friendPicture)]);
+      final port = ListedFriends([Buddy(username: 'maya', id: 'a3', key: 'k', name: 'Maya Chen', picture: friendPicture)]);
       final buddies = Buddies(port);
       await tester.runAsync(buddies.start);
       // A friend's picture is kept for everyone's screens too (Buddies -> ProfilePictures); here the face is drawn from
@@ -535,7 +510,7 @@ void main() {
 
     testWidgets('this person\'s own profile changes under 40 faces, one of them their own', (tester) async {
       final h = await SpaceHarness.load(tester);
-      final buddies = Buddies(_KeptBuddies(const []));
+      final buddies = Buddies(ListedFriends(const []));
       await tester.runAsync(buddies.start);
       Buddies.instance = buddies;
       addTearDown(() => Buddies.instance = null);
@@ -566,7 +541,7 @@ void main() {
 
     testWidgets('a face given another person draws that person', (tester) async {
       final h = await SpaceHarness.load(tester);
-      final buddies = Buddies(_KeptBuddies(const []));
+      final buddies = Buddies(ListedFriends(const []));
       await tester.runAsync(buddies.start);
       Buddies.instance = buddies;
       addTearDown(() => Buddies.instance = null);
@@ -598,7 +573,7 @@ void main() {
 
     testWidgets('a picture nobody answers for: asked for again at the next notice, and never by a window out of sight', (tester) async {
       final h = await SpaceHarness.load(tester);
-      final buddies = Buddies(_KeptBuddies(const []));
+      final buddies = Buddies(ListedFriends(const []));
       await tester.runAsync(buddies.start);
       Buddies.instance = buddies;
       addTearDown(() => Buddies.instance = null);

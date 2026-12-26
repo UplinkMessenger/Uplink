@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import 'package:uplink_core/uplink_core.dart' show Logged;
 import 'package:uplink_routes/carrier.dart';
 import 'package:uplink_crypto/stores.dart' show FsStore;
 import 'hub_carrier.dart';
@@ -226,8 +227,8 @@ class _Book {
 /// [keepFor] and at most [most] of each. The switchboard tells it ([SendLog]); [LedgerCheck] compares it with a
 /// friend's device over a direct link.
 ///
-/// Only what asks for an answer is listed ([listed]): not typing, tests, cards or the comparing's own messages, and
-/// never a word of any message. Not this account's own devices yet (later), nor anyone who is not a friend.
+/// Only what asks for an answer is listed: not typing, tests, cards or the comparing's own messages, and never a word of
+/// any message. Not this account's own devices yet (later), nor anyone who is not a friend.
 ///
 /// Beside the lists: this device's own connections to the relay ([RelaySession]: when each signed in, when anything
 /// last came on it, and when the relay said it had started), what came that could not be opened here, what a friend's
@@ -315,9 +316,6 @@ class Ledger extends ChangeNotifier implements SendLog {
   int get nowMs => _now().millisecondsSinceEpoch;
   bool get loaded => _loaded;
 
-  /// Whether [e] is listed: sealed things that ask for an answer, not a test, with a name the app would make.
-  static bool listed(Envelope e) => e.ack && e.kind != 'ping' && e.id.isNotEmpty && e.id.length <= longestId;
-
   /// The day [ms] falls on, by UTC: yyyy-mm-dd.
   static String dayOf(int ms) => DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true).toIso8601String().substring(0, 10);
 
@@ -350,12 +348,26 @@ class Ledger extends ChangeNotifier implements SendLog {
   // --- what the switchboard says ------------------------------------------------------------------------------------
 
   @override
-  void sent(Peer peer, Envelope envelope, {required String via, required Handed handed}) {
-    if (!_takes(peer.id) || !listed(envelope)) return;
-    final b = _book(peer.id), now = nowMs, kept = handed == Handed.held;
-    final i = b.sent.indexWhere((x) => x.id == envelope.id);
+  void logged(Logged what, {required String who, required String id, required String route}) {
+    switch (what) {
+      case .answered:
+        _answered(who, id);
+      case _ when !_takes(who):
+        break;
+      case .passed || .held:
+        _sent(who, id, route, kept: what == .held);
+      case .came:
+        _came(who, id, route);
+      case .unopened:
+        _trim(who, _book(who)..unopened.add(nowMs));
+    }
+  }
+
+  void _sent(String who, String id, String via, {required bool kept}) {
+    final b = _book(who), now = nowMs;
+    final i = b.sent.indexWhere((x) => x.id == id);
     if (i < 0) {
-      b.sent.add(LedgerSent(envelope.id, now, via, kept: kept));
+      b.sent.add(LedgerSent(id, now, via, kept: kept));
     } else {
       // Sent again: the relay's word is what is checked, so another route's never takes the place of the relay's; the
       // relay's latest does.
@@ -368,23 +380,21 @@ class Ledger extends ChangeNotifier implements SendLog {
       }
       b.sent.add(x);
     }
-    _trim(peer.id, b);
+    _trim(who, b);
   }
 
-  @override
-  void came(Peer peer, Envelope envelope, {required String via}) {
-    if (!_takes(peer.id) || !listed(envelope)) return;
-    final b = _book(peer.id);
-    if (b.got.any((x) => x.id == envelope.id)) return;
-    b.got.add(LedgerGot(envelope.id, nowMs, via));
+  void _came(String who, String id, String via) {
+    final b = _book(who);
+    if (b.got.any((x) => x.id == id)) return;
+    b.got.add(LedgerGot(id, nowMs, via));
     // One put down as missing that came after all, straight: counted now, and where it was the relay's doing by their
     // device's word, put down against it now (it was so).
-    final m = b.missing.where((x) => x.id == envelope.id && !x.came).firstOrNull;
+    final m = b.missing.where((x) => x.id == id && !x.came).firstOrNull;
     if (m != null) {
       m.came = true;
-      _cameStraight(peer.id, m);
+      _cameStraight(who, m);
     }
-    _trim(peer.id, b);
+    _trim(who, b);
   }
 
   /// A message put down as missing came after all: counted for its relay's day as made up (and as lost to a restart
@@ -412,20 +422,11 @@ class Ledger extends ChangeNotifier implements SendLog {
     notifyListeners();
   }
 
-  @override
-  void answered(Peer peer, String id) {
-    final x = _books[peer.id]?.sent.where((x) => x.id == id).firstOrNull;
+  void _answered(String who, String id) {
+    final x = _books[who]?.sent.where((x) => x.id == id).firstOrNull;
     if (x == null || x.answered) return;
     x.answered = true;
-    _changed(peer.id);
-  }
-
-  @override
-  void unopened(Peer peer, {required String via}) {
-    if (!_takes(peer.id)) return;
-    final b = _book(peer.id);
-    b.unopened.add(nowMs);
-    _trim(peer.id, b);
+    _changed(who);
   }
 
   /// Keeps [b] to [keepFor] and [most]; written soon.

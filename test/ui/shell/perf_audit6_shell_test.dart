@@ -35,6 +35,7 @@ import '../../inbox/inbox_account_helper_test.dart' show FakeHelper;
 import '../../inbox/inbox_account_helper_test.dart' as helper show settle;
 import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
+import '../../support/packets.dart';
 import '../../support/relay_net.dart';
 import '../../support/space_store.dart';
 import '../../support/relay_words.dart';
@@ -1031,10 +1032,12 @@ void main() {
       await people.start();
       await pumpEventQueue();
       final before = (app: app, told: told);
-      String peer(int i) => i.toRadixString(16).padLeft(32, 'a');
-      String device(int i) => i.toRadixString(16).padLeft(32, 'd');
+      final peers = [for (var i = 0; i < friends; i++) NetKeys.generate()];
+      String peer(int i) => peers[i].id;
+      void heard(int i, int device) => me.hub.adopt(peer(i), offerPacket(from: peer(i), key: me.keyWith(peers[i]), device: device.toRadixString(16).padLeft(32, 'd'), made: world.clock.now().millisecondsSinceEpoch));
+      peers.forEach(me.knows);
       for (var i = 0; i < friends; i++) {
-        await people.heardDevice(peer(i), device(i));
+        heard(i, i);
       }
       await pumpEventQueue();
       _perf('lens-state4', 'times the whole app was told as $friends friends\' devices were first heard', app - before.app, 'AppState notifications');
@@ -1050,7 +1053,7 @@ void main() {
       // Another of their devices days later: its line is said, to whoever shows the conversation.
       await world.clock.jump(const Duration(days: 2));
       final due = (app: app, told: told);
-      await people.heardDevice(peer(3), device(90));
+      heard(3, 90);
       await pumpEventQueue();
       expect(lines.last.single.count, 1);
       expect((app: app, told: told), due);

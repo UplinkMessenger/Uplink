@@ -161,7 +161,7 @@ void main() {
       final a = await locked(alice, bob), b = await phone(bob, alice);
       for (final off in const [Duration(days: -32), Duration(days: 2)]) {
         final before = bus.carried.length;
-        final e = Envelope(kind: 'text', body: {'t': 'dated ${off.inDays}'}, at: clock.t.add(off).millisecondsSinceEpoch);
+        final e = Envelope(kind: 'words', body: {'t': 'dated ${off.inDays}'}, at: clock.t.add(off).millisecondsSinceEpoch);
         unawaited(a.board.send(a.book.all[bob.id]!, e).catchError((_) => Delivery(e.id)));
         await _tick(400);
         expect(b.words, isEmpty, reason: 'dated ${off.inDays} days: dropped');
@@ -183,7 +183,7 @@ void main() {
       var n = 0;
       for (final directed in const [false, true]) {
         final words = 'in parts, ${directed ? 'directed' : 'the old seal'}: ${'x' * 300}';
-        final clear = Envelope(kind: 'text', body: {'t': words}, ack: false).encode();
+        final clear = Envelope(kind: 'words', body: {'t': words}, ack: false).encode();
         final whole = directed
             ? Packet.wrap(from: alice.id, sealed: true, directed: true, payload: NetCrypto.sealFrom(key, clear, from: alice.id, to: bob.id))
             : Packet.wrap(from: alice.id, sealed: true, payload: NetCrypto.seal(key, clear));

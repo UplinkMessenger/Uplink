@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -14,7 +13,6 @@ import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/friends/file_card.dart' show FileCard;
 import 'package:ghost_messaging/app/keys.dart';
 import 'package:ghost_messaging/l10n/words.dart';
-import 'package:uplink_crypto/packet.dart' show Envelope;
 import 'package:ghost_messaging/net/tunnel/tunnel.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/sms.dart';
@@ -38,6 +36,7 @@ import 'package:glacier/glacier.dart';
 
 import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
+import '../../support/listed_friends.dart';
 import '../../support/space_call_harness.dart' show SpaceHarness;
 
 // The command palette (lib/ui/command_palette/command_palette.dart): the quick switcher's field, grown to go anywhere
@@ -69,32 +68,6 @@ List<Map<String, Object?>> _phone() => [
       ListPhone.conversation(8, '+15550109', 'Happy birthday', name: 'Jo Park', minutes: 8),
       ListPhone.conversation(9, '+15550110', 'Your parcel is at the depot, don’t forget it', name: 'Parcel Desk', minutes: 9),
     ];
-
-/// Friends by username as the app keeps them.
-class _Kept implements BuddiesPort {
-  _Kept(this.list);
-  final List<Buddy> list;
-  @override
-  Future<({String id, String key})> me() async => (id: 'me', key: 'k');
-  @override
-  String? get username => 'matt';
-  @override
-  String get displayName => 'Matt';
-  @override
-  String get bio => '';
-  @override
-  Future<({String id, String key})?> whois(String username) async => null;
-  @override
-  Future<void> keep(String json) async {}
-  @override
-  Future<String> kept() async => jsonEncode([for (final b in list) b.toJson()]);
-  @override
-  Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async => true;
-  @override
-  Stream<({String from, Envelope envelope})> get received => const Stream.empty();
-  @override
-  Stream<({String from, Envelope envelope})> get greetings => const Stream.empty();
-}
 
 /// Calls that write down who was rung and reach nobody.
 class _Calls extends FriendCalls {
@@ -178,7 +151,7 @@ void main() {
         {'address': '+15550199', 'name': 'Danielle Moss', 'photo': null, 'label': 'Mobile'},
       ])
       ..install();
-    final buddies = Buddies(_Kept(const [
+    final buddies = Buddies(ListedFriends(const [
       Buddy(username: 'maya', id: 'a', key: 'k', name: 'Maya Chen'),
       Buddy(username: 'kev', id: 'b', key: 'k', name: 'Kevin Wu'),
     ]));
@@ -941,7 +914,7 @@ void main() {
       await Circles.instance.clear();
     }
 
-    final buddies = Buddies(_Kept(const [Buddy(username: 'maya', id: 'a', key: 'k', name: 'Maya Chen'), Buddy(username: 'kev', id: 'b', key: 'k', name: 'Kevin Wu')]));
+    final buddies = Buddies(ListedFriends(const [Buddy(username: 'maya', id: 'a', key: 'k', name: 'Maya Chen'), Buddy(username: 'kev', id: 'b', key: 'k', name: 'Kevin Wu')]));
     await tester.runAsync(buddies.start);
     Buddies.instance = buddies;
     await shot('empty-light');

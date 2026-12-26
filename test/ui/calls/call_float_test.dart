@@ -47,6 +47,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../support/list_harness.dart' show ListPhone, pumpScreen;
+import '../../support/listed_friends.dart';
 import '../../support/space_call_harness.dart' show SpaceHarness;
 import '../../support/space_store.dart';
 
@@ -197,10 +198,8 @@ class _NoMedia implements VoiceMedia {
   void setPeerMuted(String id, bool muted) {}
 }
 
-class _NoPort extends Fake implements BuddiesPort {}
-
 class _CallFriends extends Buddies {
-  _CallFriends() : super(_NoPort());
+  _CallFriends() : super(ListedFriends());
 
   final requested = <String>[];
 

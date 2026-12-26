@@ -35,6 +35,7 @@ import 'package:ghost_relay/handles.dart';
 import 'package:ghost_relay/hub.dart';
 
 import '../support/hub_pair.dart';
+import '../support/network.dart';
 import '../support/packets.dart';
 import '../support/relay_app.dart';
 import '../support/relay_net.dart';
@@ -107,19 +108,22 @@ class _Book implements PeerBook {
 
 /// One device of an account, as far as the switchboard goes: the relay's route and one that carries only what is sent
 /// by its name, as the account's own room is.
-class _Device {
+class _Device implements SendLog {
   _Device(this.me, {String? device, FsStore? secrets, Duration ackWait = const Duration(milliseconds: 1500)})
       : hub = _Wire('hub', me.id, traits: CarrierTraits(maxPacket: 60 * 1024, ackWait: ackWait)),
         own = _Wire('own', me.id, traits: const CarrierTraits(maxPacket: 60 * 1024, live: false, named: true)) {
     board = Switchboard(me: me.id, peers: _Book(me), carriers: [hub, own], device: device, secrets: secrets);
     board.received.listen(got.add);
-    board.acked.listen(acked.add);
+    board.log = this;
   }
   final Peer me;
   final _Wire hub, own;
   late final Switchboard board;
   final List<Received> got = [];
   final List<String> acked = [];
+
+  @override
+  void logged(Logged what, {required String who, required String id, required String route}) => what == Logged.answered ? acked.add(id) : null;
 
   /// Joined to [other] by both routes.
   void link(_Device other) {
@@ -155,20 +159,18 @@ void main() {
       expect([for (final c in a.board.carriers) c.id], ['hub'], reason: 'Settings lists the routes, and it is none of them');
       expect(a.board.carrier('own'), same(a.own));
 
-      final plain = await a.board.send(me, Envelope(kind: 'mine', body: const {'t': 'one'}));
+      final plain = await a.board.send(me, Envelope(kind: 'own-words', body: const {'t': 'one'}));
       expect([plain.via, a.hub.sent.length, a.own.sent.length], ['hub', 1, 0]);
-      final byRelay = await a.board.send(me, Envelope(kind: 'mine', body: const {'t': 'two'}), only: const {'hub', 'p2p', 'lan'});
+      final byRelay = await a.board.send(me, Envelope(kind: 'own-words', body: const {'t': 'two'}), only: const {'hub', 'p2p', 'lan'});
       expect([byRelay.via, a.hub.sent.length, a.own.sent.length], ['hub', 2, 0]);
-      final every = await a.board.sendEveryWay(me, Envelope(kind: 'mine', body: const {'t': 'three'}));
-      expect([[for (final d in every) d.via], a.hub.sent.length, a.own.sent.length], [['hub'], 3, 0]);
-      final named = await a.board.send(me, Envelope(kind: 'mine', body: const {'t': 'four'}), only: const {'own'});
-      expect([named.via, named.handed, a.hub.sent.length, a.own.sent.length], ['own', Handed.passed, 3, 1]);
+      final named = await a.board.send(me, Envelope(kind: 'own-words', body: const {'t': 'four'}), only: const {'own'});
+      expect([named.via, named.handed, a.hub.sent.length, a.own.sent.length], ['own', Handed.passed, 2, 1]);
     });
 
     test('what comes by it is answered by it, and neither is put down as the route this account is on', () async {
       final a = _Device(me), b = _Device(me);
       a.link(b);
-      final e = Envelope(kind: 'mine', body: const {'t': 'hello'});
+      final e = Envelope(kind: 'own-words', body: const {'t': 'hello'});
       final d = await a.board.send(me, e, only: const {'own'});
       expect(d.via, 'own');
       await _until(() => a.acked.contains(e.id), 'the other device never answered');
@@ -176,7 +178,7 @@ void main() {
       expect([a.hub.sent, b.hub.sent], [isEmpty, isEmpty], reason: 'the answer went back the way it came');
       expect([a.board.used, b.board.used], [isEmpty, isEmpty]);
       // By the relay's own route it is put down, as ever.
-      await a.board.send(me, Envelope(kind: 'mine', body: const {'t': 'again'}), only: const {'hub'});
+      await a.board.send(me, Envelope(kind: 'own-words', body: const {'t': 'again'}), only: const {'hub'});
       await _until(() => b.board.used[me.id]?.cameBy == 'hub', 'what came by the relay was never put down');
       expect(a.board.used[me.id]?.sentBy, 'hub');
     });
@@ -186,7 +188,7 @@ void main() {
       a.link(b);
       // Kept in the room: that send is over at once.
       a.own.says = Handed.held;
-      final e = Envelope(kind: 'mine', body: const {'t': 'hello'});
+      final e = Envelope(kind: 'own-words', body: const {'t': 'hello'});
       final began = DateTime.now();
       final byRelay = a.board.send(me, e, only: const {'hub'});
       final byRoom = a.board.send(me, e, only: const {'own'});
@@ -199,7 +201,7 @@ void main() {
 
     test('when their device says its prekey, what is unanswered goes again by each way it went', () async {
       final a = _Device(me, ackWait: const Duration(milliseconds: 50));
-      final e = Envelope(kind: 'mine', body: const {'t': 'hello'});
+      final e = Envelope(kind: 'own-words', body: const {'t': 'hello'});
       // By the relay, then by the room; nobody answers.
       await a.board.send(me, e, only: const {'hub', 'p2p', 'lan'});
       await a.board.send(me, e, only: const {'own'});
@@ -217,7 +219,7 @@ void main() {
       final a = _Device(me, device: NetCrypto.hex(NetCrypto.randomBytes(16)), secrets: MemoryFsStore());
       await a.board.unlock();
       // Sealed for another of the account's devices alone, as one that has not heard of this one seals.
-      Uint8List forOther(String words) => secretPacket(from: me.id, to: me.id, key: me.key!, clear: Envelope(kind: 'mine', body: {'t': words}).encode(), readers: [someDevice()]);
+      Uint8List forOther(String words) => secretPacket(from: me.id, to: me.id, key: me.key!, clear: Envelope(kind: 'own-words', body: {'t': words}).encode(), readers: [someDevice()]);
       bool passed(Uint8List p) => Packet.parse(p)?.passed ?? false;
 
       a.own.take(forOther('by the room'));
@@ -266,7 +268,7 @@ void main() {
     }
 
     /// A device of the one account these tests hold.
-    OwnDevice device(RelayNet net, MemoryHub relay, String name, {Map<String, String>? kept, DateTime Function()? clock, OwnPace pace = saysHere}) {
+    OwnDevice device(RelayNet net, MemoryHub relay, String name, {Map<String, String> kept = const {}, DateTime Function()? clock, OwnPace pace = saysHere}) {
       final d = OwnDevice(net, 'matt', relay, keys: keys, kept: kept, now: clock, mine: mine, device: name, pace: pace);
       devices.add(d);
       return d;
@@ -344,12 +346,12 @@ void main() {
       await desk.back();
       await until(() => desk.heard.isNotEmpty, 'the computer was never handed what its phone kept for it');
       expect(desk.heard, ['written while the computer was closed']);
-      expect([desk.came.last.via, desk.came.last.device], [OwnRoom.liveId, 'phone']);
+      expect([desk.all.last.via, desk.all.last.device], [OwnRoom.liveId, 'phone']);
       // A tablet signed in to the account a while later, on the box itself: the month the room keeps.
       final tablet = device(w.net, w.box, 'tablet');
       await tablet.open();
       await until(() => tablet.heard.isNotEmpty, 'the tablet was never handed what the room keeps');
-      expect([tablet.heard, tablet.came.last.device], [['written while the computer was closed'], 'phone']);
+      expect([tablet.heard, tablet.all.last.device], [['written while the computer was closed'], 'phone']);
       expect(tablet.own.heard.keys, containsAll(['phone', 'desk']), reason: 'and it knows the account\'s other devices by what they kept there');
     });
 
@@ -371,7 +373,7 @@ void main() {
       }
       expect(ownBack(), greaterThanOrEqualTo(3), reason: 'the relay hands the phone its own back: that it is here, and two copies');
       await _tick(60);
-      expect([phone.heard, phone.came.where((r) => r.device == 'phone')], [isEmpty, isEmpty]);
+      expect([phone.heard, phone.all.where((r) => r.device == 'phone')], [isEmpty, isEmpty]);
       expect(phone.own.heard.keys, ['desk']);
     });
 
@@ -411,7 +413,7 @@ void main() {
         await _tick(5);
       }
       expect(desk.heard, ['one', 'two'], reason: 'what the room kept is handed again');
-      expect([for (final r in desk.came) if (r.envelope.kind == 'mine') r.via], [OwnRoom.liveId, OwnRoom.liveId]);
+      expect([for (final r in desk.all) if (r.envelope.kind == 'own-words') r.via], [OwnRoom.liveId, OwnRoom.liveId]);
       await until(() => desk.choices[at] != '$first', 'the join that was handed everything was never said to have been');
       final second = int.parse(desk.choices[at]!);
       expect(second - first, greaterThanOrEqualTo(const Duration(minutes: 3).inMilliseconds));
@@ -436,7 +438,7 @@ void main() {
       final d = await phone.copy('now, or not at all', room: 'live');
       expect(d.sent, isTrue);
       await until(() => desk.heard.isNotEmpty, 'the computer, in the room, never heard it');
-      expect([desk.heard, desk.came.last.via, desk.came.last.device], [['now, or not at all'], OwnRoom.liveId, 'phone']);
+      expect([desk.heard, desk.all.last.via, desk.all.last.device], [['now, or not at all'], OwnRoom.liveId, 'phone']);
       expect(w.box.hub.keptIn('ro:${phone.own.room}'), kept);
       // (On the box: what New Jersey keeps for the account's name, as ever, is New Jersey's to hand over.)
       final tablet = device(w.net, w.box, 'tablet', pace: saysNothing);
@@ -478,9 +480,9 @@ void main() {
       final room = phone.own.room, kept = w.box.hub.keptIn('ro:$room');
       final before = desk.handed('phone');
       final friend = Peer(id: NetKeys.generate().id, key: NetCrypto.randomBytes(32));
-      Envelope words(String t) => Envelope(kind: 'mine', body: {'a': '@ben', 't': t, 'i': t, 'at': 1, 'o': true});
+      Envelope words(String t) => Envelope(kind: 'own-words', body: {'a': '@ben', 't': t, 'i': t, 'at': 1, 'o': true});
       final sent = [
-        await phone.board!.send(friend, Envelope(kind: 'text', body: const {'t': 'to a friend'})),
+        await phone.board!.send(friend, Envelope(kind: 'words', body: const {'t': 'to a friend'})),
         await phone.board!.send(phone.self, words('by the relay alone'), only: const {'hub'}),
         await phone.board!.send(phone.self, words('by the relay, the direct route and the local network'), only: const {'hub', 'p2p', 'lan'}),
         await phone.board!.send(phone.self, words('by whichever route')),
@@ -488,7 +490,7 @@ void main() {
       ];
       expect([for (final d in sent) d.via], List.filled(5, 'hub'));
       // And the room's routes reach nobody but the account itself.
-      final toFriend = await phone.board!.send(friend, Envelope(kind: 'text', body: const {'t': 'to a friend, by the room'}), only: const {OwnRoom.keptId, OwnRoom.liveId});
+      final toFriend = await phone.board!.send(friend, Envelope(kind: 'words', body: const {'t': 'to a friend, by the room'}), only: const {OwnRoom.keptId, OwnRoom.liveId});
       expect(toFriend.sent, isFalse);
       await _tick(120);
       expect([desk.handed('phone'), w.box.hub.keptIn('ro:$room'), desk.heard], [before, kept, isEmpty]);
@@ -551,7 +553,7 @@ void main() {
       await thief.start();
       await until(() => thief.state.value == CarrierState.up, 'the other install never signed in');
       await thief.join(room, names.token);
-      thief.sendRoom(room, _frame('desk', Packet.wrap(from: phone.id, sealed: true, payload: NetCrypto.seal(mine, Envelope(kind: 'mine', body: const {'t': 'forged'}).encode()))));
+      thief.sendRoom(room, _frame('desk', Packet.wrap(from: phone.id, sealed: true, payload: NetCrypto.seal(mine, Envelope(kind: 'own-words', body: const {'t': 'forged'}).encode()))));
       // The account's own devices, by the names their frames say.
       for (var i = 1; i <= 9; i++) {
         t = t.add(const Duration(minutes: 1));
@@ -559,7 +561,7 @@ void main() {
         await until(() => phone.own.heard.containsKey('device-$i'), 'device-$i was never heard');
       }
       expect(phone.own.heard.keys, [for (var i = 2; i <= 9; i++) 'device-$i'], reason: 'the first of nine let go');
-      expect([phone.heard, phone.came], [isEmpty, isEmpty], reason: 'nothing of the forged frame');
+      expect([phone.heard, phone.all], [isEmpty, isEmpty], reason: 'nothing of the forged frame');
       // One heard again is the latest heard.
       t = t.add(const Duration(minutes: 1));
       other.sendRoom(room, _frame('device-2', Uint8List.fromList([0])));
@@ -638,11 +640,11 @@ void main() {
       expect([live.via, live.handed], ['hub', Handed.held]);
       // By the room alone: the relay's mailbox is left out of it.
       final held = w.ewr.hub.heldFor(phone.id);
-      final roomOnly = await phone.toOwn(Envelope(kind: 'mine', body: {'t': 'room only'}), room: 'live', relay: false);
+      final roomOnly = await phone.toOwn(Envelope(kind: 'own-words', body: {'t': 'room only'}), room: 'live', relay: false);
       expect([roomOnly.via, roomOnly.handed, w.ewr.hub.heldFor(phone.id)], [OwnRoom.liveId, Handed.passed, held]);
-      await until(() => desk.came.any((r) => r.envelope.body['t'] == 'room only'), 'the computer never heard what went by the room alone');
+      await until(() => desk.all.any((r) => r.envelope.body['t'] == 'room only'), 'the computer never heard what went by the room alone');
       // And with no room asked for, by nothing.
-      final nowhere = await phone.toOwn(Envelope(kind: 'mine', body: {'t': 'nowhere'}), relay: false);
+      final nowhere = await phone.toOwn(Envelope(kind: 'own-words', body: {'t': 'nowhere'}), relay: false);
       expect([nowhere.sent, nowhere.tried], [isFalse, ['not in the account\'s own room']]);
     });
 
@@ -847,12 +849,12 @@ void main() {
         Net.instance.listen(got.add);
         addTearDown(() => Net.instance.unlisten(got.add));
         // While it is the account's: what the computer says comes, by the relay and by the room.
-        await desk.board.send(desk.me, Envelope(kind: 'mine', body: {'t': 'before'}), only: const {OwnRoom.liveId});
+        await desk.board.send(desk.me, Envelope(kind: 'own-words', body: {'t': 'before'}), only: const {OwnRoom.liveId});
         await _until(() => got.any((x) => x.envelope.body['t'] == 'before'), 'the copy never came while it was the account\'s');
         final board = Net.instance.board!;
         // Something to the account that is not answered yet is kept to go again.
         // (By a route there is none of, so nothing of the test's answers it.)
-        final waiting = Envelope(kind: 'mine', body: {'t': 'unanswered'});
+        final waiting = Envelope(kind: 'own-words', body: {'t': 'unanswered'});
         unawaited(board.send(Peer(id: keys.id, key: mine), waiting, only: const {'none'}).then((_) {}, onError: (_) {}));
         expect(await board.held(keys.id, waiting.id), isNotNull, reason: 'nothing was kept to send again');
 
@@ -863,13 +865,13 @@ void main() {
         expect(await Net.instance.mine(), isNull, reason: 'not read again while no account is signed in');
         expect(Net.instance.own, isNull);
         expect(await board.held(keys.id, waiting.id), isNull, reason: 'nothing waits to be sent as the account');
-        final d = await Net.instance.sendMine(Envelope(kind: 'mine', body: {'t': 'after'}), room: 'kept');
+        final d = await Net.instance.sendMine(Envelope(kind: 'own-words', body: {'t': 'after'}), room: 'kept');
         expect(d.sent, isFalse);
 
         // What the account's computer says now, by the relay and by the room, reaches no one here.
         final had = got.length;
-        await desk.board.send(desk.me, Envelope(kind: 'mine', body: {'t': 'by the relay'}, ack: false), only: {'hub'});
-        await desk.board.send(desk.me, Envelope(kind: 'mine', body: {'t': 'by the room'}, ack: false), only: const {OwnRoom.liveId});
+        await desk.board.send(desk.me, Envelope(kind: 'own-words', body: {'t': 'by the relay'}, ack: false), only: {'hub'});
+        await desk.board.send(desk.me, Envelope(kind: 'own-words', body: {'t': 'by the room'}, ack: false), only: const {OwnRoom.liveId});
         await Future<void>.delayed(const Duration(milliseconds: 400));
         expect(got.length, had, reason: 'nothing more is received as the account');
         expect(desk.got.where((x) => x.envelope.body['t'] == 'after'), isEmpty);
@@ -928,9 +930,9 @@ void main() {
       Net.instance.listen(got.add);
       final desk = await computer(r.url);
       // By the room alone, so nothing but the room brought it.
-      await desk.board.send(desk.me, Envelope(kind: 'mine', body: const {'t': 'from the computer'}), only: const {OwnRoom.liveId});
-      await _until(() => got.any((x) => x.envelope.kind == 'mine'), 'what the computer put in the room never came');
-      final came = got.firstWhere((x) => x.envelope.kind == 'mine');
+      await desk.board.send(desk.me, Envelope(kind: 'own-words', body: const {'t': 'from the computer'}), only: const {OwnRoom.liveId});
+      await _until(() => got.any((x) => x.envelope.kind == 'own-words'), 'what the computer put in the room never came');
+      final came = got.firstWhere((x) => x.envelope.kind == 'own-words');
       expect([came.envelope.body['t'], came.via, came.device, came.peer.id], ['from the computer', OwnRoom.liveId, 'desk', keys.id]);
       expect(board.used[keys.id]?.cameBy, isNot(OwnRoom.liveId), reason: 'nor is it put down as a route this account is on');
       Net.instance.unlisten(got.add);
@@ -939,13 +941,13 @@ void main() {
       // now that it knows the account has another.
       await _until(() => own.siblings, 'the app never heard of the account\'s computer');
       expect(own.heard.keys, ['desk']);
-      final kept = Envelope(kind: 'mine', body: const {'t': 'from the phone'});
+      final kept = Envelope(kind: 'own-words', body: const {'t': 'from the phone'});
       final d = await Net.instance.sendMine(kept, room: 'kept');
       // Kept there, after what the app said as it came in: that it is here.
       expect([d.sent, r.hub.keptIn('ro:${own.room}')], [isTrue, 2], reason: '${d.tried}');
       await _until(() => desk.got.any((x) => x.envelope.body['t'] == 'from the phone'), 'the computer never heard its phone');
       // And not where it isn't asked to: by the relay, as ever.
-      final plain = Envelope(kind: 'mine', body: const {'t': 'by the relay alone'});
+      final plain = Envelope(kind: 'own-words', body: const {'t': 'by the relay alone'});
       final byRelay = await Net.instance.sendMine(plain, hubOnly: true);
       expect([byRelay.via, r.hub.keptIn('ro:${own.room}')], ['hub', 2]);
     });
@@ -1001,44 +1003,6 @@ void main() {
       await _until(() => [gave.id, ring.id].every((id) => laptop.got.any((x) => x.envelope.id == id)), 'the laptop was never handed what the room kept');
       await Future<void>.delayed(const Duration(milliseconds: 200));
       expect(laptop.got.where((x) => x.envelope.id == mute.id || x.envelope.id == asked.id), isEmpty);
-    });
-
-    // A copy is handed to whoever listens and kept by them a moment later (lib/friends/friends.dart): the app closed in
-    // that moment would never be handed it again, had the time moved already.
-    test('the time the room is asked from next waits for whoever keeps what came to say it is kept, and stays where they can\'t say', () async {
-      HubCarrier.markWait = const Duration(milliseconds: 120);
-      addTearDown(() => HubCarrier.markWait = const Duration(seconds: 2));
-      addTearDown(() => Net.instance.ownHandled = null);
-      final r = await relay();
-      final kept = Completer<void>();
-      var asked = 0;
-      Net.instance.ownHandled = () {
-        asked++;
-        return kept.future;
-      };
-      await startOn(r.url);
-      await _until(() => Net.instance.own?.joined ?? false, 'the app never came into the account\'s own room');
-      final own = Net.instance.own!;
-      // Kept for this device, and for where the rooms are: here, the relay itself.
-      final at = 'own_room_at|${own.device}|${own.hub.url}|${own.room}';
-      await _until(() => asked > 0, 'whoever keeps what came was never asked whether it is kept');
-      await _tick(100);
-      expect(Net.instance.recall(at), '', reason: 'handed everything, and not all of it kept yet');
-      kept.complete();
-      await _until(() => Net.instance.recall(at).isNotEmpty, 'the join that was handed everything was never the one to ask from');
-      final first = Net.instance.recall(at);
-      expect(int.parse(first), greaterThan(0));
-
-      // Signed in again, and whoever keeps what came can't say that they have (their store failed).
-      var failed = 0;
-      Net.instance.ownHandled = () {
-        failed++;
-        return Future<void>.error(StateError('the store is shut'));
-      };
-      Net.instance.hub!.redial();
-      await _until(() => failed > 0, 'whoever keeps what came was never asked again');
-      await _tick(100);
-      expect(Net.instance.recall(at), first, reason: 'the next join is handed it all again');
     });
 
     // How the account's other devices come to know it has this one: until one has heard of another, what it sends the
@@ -1105,7 +1069,7 @@ void main() {
       secrets.remove(Me.mineSecret);
       await Net.instance.rereadMine();
       expect([Net.instance.own, second.joined], [isNull, isFalse]);
-      final none = await Net.instance.sendMine(Envelope(kind: 'mine'), room: 'kept');
+      final none = await Net.instance.sendMine(Envelope(kind: 'own-words'), room: 'kept');
       expect([none.sent, none.tried], [isFalse, ['no account here to send to']]);
 
       // Another account signed in to: its own room, joined on the relay's route as it stands.

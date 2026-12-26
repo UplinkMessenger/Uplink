@@ -14,7 +14,6 @@ import 'package:ghost_messaging/kit/settings_type.dart';
 import 'package:ghost_messaging/main.dart' show InkOverrides, ghostTypography;
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
-import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/ui/circles/blend_invite.dart';
 import 'package:ghost_messaging/ui/circles/blend_ui.dart';
 import 'package:ghost_messaging/ui/circles/circle_invite_card.dart';
@@ -26,33 +25,8 @@ import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../support/circle_records.dart';
+import '../../support/listed_friends.dart';
 import '../../support/open_space_fakes.dart' show FakeHub, FakeRoute;
-
-/// The friends a test's drawer offers, as the app keeps them.
-class _KeptBuddies implements BuddiesPort {
-  _KeptBuddies(this.list);
-  final List<Buddy> list;
-  @override
-  Future<({String id, String key})> me() async => (id: 'me', key: 'k');
-  @override
-  String? get username => 'matt';
-  @override
-  String get displayName => 'Matt';
-  @override
-  String get bio => '';
-  @override
-  Future<({String id, String key})?> whois(String username) async => null;
-  @override
-  Future<void> keep(String json) async {}
-  @override
-  Future<String> kept() async => jsonEncode([for (final b in list) b.toJson()]);
-  @override
-  Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async => true;
-  @override
-  Stream<({String from, Envelope envelope})> get received => const Stream.empty();
-  @override
-  Stream<({String from, Envelope envelope})> get greetings => const Stream.empty();
-}
 
 /// A blend's look (lib/ui/circles/blend_ui.dart): its mark of three circles of light, the circle tag beside a name, and
 /// a blend's row in a circle's list, in every look, light and dark. THEME_SHOTS=1 keeps pictures in build/themes/blend.
@@ -165,7 +139,7 @@ void main() {
     }
 
     Future<void> invites(WidgetTester tester, Circles cs, Circle owls, String seed) async {
-      final buddies = Buddies(_KeptBuddies(const [Buddy(username: 'maya', id: 'maya-id', key: 'k', name: 'Maya')]));
+      final buddies = Buddies(ListedFriends(const [Buddy(username: 'maya', id: 'maya-id', key: 'k', name: 'Maya')]));
       await tester.runAsync(buddies.start);
       await page(
         tester,
@@ -398,7 +372,7 @@ void main() {
   testWidgets('the Invite a circle drawer: a circle of one\'s own at a press, a friend sent an invite of their own, a link that waits with who it is for', (tester) async {
     final w = await twoCircles();
     final circles = w.circles;
-    final buddies = Buddies(_KeptBuddies(const [Buddy(username: 'maya', id: 'maya-id', key: 'k', name: 'Maya Chen'), Buddy(username: 'sam', id: 'sam-id', key: 'k', name: 'Sam Ortiz')]));
+    final buddies = Buddies(ListedFriends(const [Buddy(username: 'maya', id: 'maya-id', key: 'k', name: 'Maya Chen'), Buddy(username: 'sam', id: 'sam-id', key: 'k', name: 'Sam Ortiz')]));
     await tester.runAsync(buddies.start);
     final sent = <String>[];
     circles.blends.sendOverride = (f, body) async {

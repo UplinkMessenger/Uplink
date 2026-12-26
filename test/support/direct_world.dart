@@ -3,6 +3,7 @@ import 'dart:collection';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' show Logged;
 import 'package:uplink_routes/carrier.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:uplink_crypto/stores.dart' show MemoryFsStore;
@@ -120,7 +121,7 @@ class Account {
 }
 
 /// One device of an account: what it keeps (secrets and choices, as the app's stores), its node, its routes.
-class Install implements PeerBook {
+class Install implements PeerBook, SendLog {
   Install._(this.world, this.account, this.policy, this.network, this.also, {String? device}) : device = device ?? NetCrypto.hex(NetCrypto.randomBytes(16));
 
   /// [was]'s app deleted and put back on the same device: the same account and device name, nothing kept (a test puts
@@ -206,7 +207,7 @@ class Install implements PeerBook {
   /// What this install heard about the direct network (`p2p` envelopes), as "card from sam", and the words of the
   /// texts it got.
   List<String> get heard => [for (final r in got) if (r.envelope.kind == P2p.kind) '${r.envelope.body['t']} from ${_nameOf(r.peer.id)}'];
-  List<String> get texts => [for (final r in got) if (r.envelope.kind == 'text') '${r.envelope.body['t']}'];
+  List<String> get texts => [for (final r in got) if (r.envelope.kind == 'words') '${r.envelope.body['t']}'];
 
   String _nameOf(String id) => id == account.id ? account.name : [...friends, ...known].where((a) => a.id == id).firstOrNull?.name ?? id.substring(0, 6);
 
@@ -265,9 +266,9 @@ class Install implements PeerBook {
     board = Switchboard(me: account.id, peers: this, carriers: [hub, p2p.carrier, ...also], device: device);
     if (startOff) board.off.add(p2p.carrier.id);
     _sub = board.received.listen(got.add);
+    board.log = this;
     if (keepsLedger) {
       final l = ledger = Ledger(store: plain, me: account.id, device: device, isFriend: (id) => friends.any((f) => f.id == id), now: world.clock.now, timer: world.clock.timer);
-      board.log = l;
       await l.load();
       check = LedgerCheck(ledger: l, board: board, p2p: p2p, relay: () => hub, now: world.clock.now, timer: world.clock.timer)
         ..holders.add((peer, id) => outbox[id])
@@ -323,20 +324,17 @@ class Install implements PeerBook {
   /// Sends [words] to [to] as a friend's text, by [only] those routes where given. Held in [outbox] until it is
   /// answered, as Friends holds what it sent.
   Future<Delivery> text(Account to, String words, {Set<String>? only, bool urgent = false}) async {
-    final e = Envelope(kind: 'text', body: {'t': words}, at: world.clock.ms);
+    final e = Envelope(kind: 'words', body: {'t': words}, at: world.clock.ms);
     outbox[e.id] = e;
-    late final StreamSubscription<String> answered;
-    answered = board.acked.listen((id) {
-      if (id != e.id) return;
-      outbox.remove(id);
-      unawaited(answered.cancel());
-    });
     final d = await board.send(this.to(to), e, only: only, urgent: urgent);
-    if (d.acked) {
-      outbox.remove(e.id);
-      unawaited(answered.cancel());
-    }
+    if (d.acked) outbox.remove(e.id);
     return d;
+  }
+
+  @override
+  void logged(Logged what, {required String who, required String id, required String route}) {
+    if (what == Logged.answered) outbox.remove(id);
+    ledger?.logged(what, who: who, id: id, route: route);
   }
 
   @override

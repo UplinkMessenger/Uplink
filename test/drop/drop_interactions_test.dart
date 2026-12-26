@@ -35,6 +35,7 @@ import 'package:http/testing.dart';
 
 import 'drop_map_test.dart' show TestLocation;
 import '../support/list_harness.dart';
+import '../support/listed_friends.dart';
 import '../support/plugin_modules.dart';
 
 class _Account extends Fake with ChangeNotifier implements Account {
@@ -46,10 +47,8 @@ class _Account extends Fake with ChangeNotifier implements Account {
   String get address => 'demo';
 }
 
-class _Port extends Fake implements BuddiesPort {}
-
 class _Friends extends Buddies {
-  _Friends() : super(_Port()) {
+  _Friends() : super(ListedFriends()) {
     all = [maya];
   }
   final key = NetKeys.generate(), own = NetKeys.generate();

@@ -14,36 +14,23 @@ import '../me/call_sign.dart';
 import '../me/me.dart' show Me;
 import '../net/hub_link.dart';
 import '../net/net.dart';
-import '../net/own_room.dart' show OwnRoom;
-import '../net/switchboard.dart';
 import '../sms.dart';
-import '../standalone/chats.dart';
 import 'buddies.dart' show Buddies;
 import 'friends_host.dart';
 import 'own_devices.dart';
 
-/// What [Friends] stands on: the app's routes (lib/net) and the phone. The app's own is [_AppPort]; a test gives two
-/// of its own and lets what one sends reach the other.
+/// What [Friends] stands on: how the app's routes are now (lib/net), and the phone. The app's own is [_AppPort]. What friends
+/// say goes and comes in the core itself.
 abstract class FriendsPort {
-  /// The core friends run in: the one that has this device's conversations.
+  /// The core friends run in: the device's, with its conversations and its network.
   AppCore get seat;
-
-  /// The routes' peer for the install named [id], or null where they don't reach it. It is asked by the id the record
-  /// for an address names ([Friends.idOf]), never by an address: the routes' list can hold someone under an address
-  /// that isn't theirs (on Android, a member of a group under whatever its admin wrote).
-  Peer? peer(String id);
 
   /// Whether a route that costs nothing is up now: the relay server's, later the local network's; the direct route's
   /// only while a link to someone's device is open.
   bool get internet;
 
-  /// Sends [envelope] to [peer] by the routes. [metered] lets it go by a route that costs (a text); [only] names
-  /// the routes it may go by.
-  Future<Delivery> send(Peer peer, Envelope envelope, {bool metered = false, bool sealed = true, Set<String>? only});
-
-  /// What the routes bring, and the name of each thing sent as the other install says it has it, however late.
-  Stream<Received> get received;
-  Stream<String> get acked;
+  /// Sends a text with nothing in it to the number [address] of the install [id].
+  void wake(String id, String address);
 
   /// Where encryption and friendship stand with everyone something has been exchanged with.
   Future<List<E2eState>> states();
@@ -64,19 +51,8 @@ abstract class FriendsPort {
   /// Sends this phone's key to [address] by text: what turns encryption on, or asks for it.
   Future<void> offerKeys(String address);
 
-  /// Sends [envelope] to this account's other devices (the same identity, here under other connections): sealed with
-  /// the account's own key, so only they open it. A delivery with nothing sent where there is no account here. The relay
-  /// hands it to the devices connected to it and keeps it only while none is; [room] sends it to those on another relay
-  /// too (lib/net/own_room.dart): `kept` has it kept for each device of the account, handed over once whenever that
-  /// device is next there, and `live` reaches those there now and is kept for none. [relay] false sends it by the room
-  /// alone: an answer to what came by the room goes back that way.
-  Future<Delivery> sendMine(Envelope envelope, {bool hubOnly = false, String? room, bool relay = true});
-
   /// The relay this device is signed in on now, by its address; '' where that is not known.
   String get relay;
-
-  /// Whether [peer] is this account's own other devices: what [sendMine] reaches, and what it comes from.
-  bool isMine(Peer peer);
 
   /// This device's number on the account's list and its name; null where it is in no account.
   ({String device, String name})? get thisDevice;
@@ -102,17 +78,12 @@ abstract class FriendsPort {
   /// Whether a relay server answers where the app would look for one. Asked before anyone is a friend, when the
   /// routes have had nobody to dial for.
   Future<bool> probe();
-
-  /// Whether what was last sent to the install [id] waits on this app's relay for theirs to be reached (it said so:
-  /// `waiting` in its answer): what is unanswered for them is sent again only now and then meanwhile, since every copy
-  /// would wait beside the first.
-  bool waitingAtRelay(String id);
 }
 
 /// Friends, and what is written to them and by them. The core has every rule of it (native/core/src/friends): who can be a
 /// friend and how two become it, what is sent again until the other app has it, and what the account's devices hand one
-/// another. This tells it what the person does and what the routes bring, answers what it asks ([FriendsHost]), and has
-/// where everyone stands now, for the screens.
+/// another; what is said between friends goes and comes there too. This tells it what the person does and how the routes are,
+/// answers what it asks ([FriendsHost]), and has where everyone stands now, for the screens.
 ///
 /// **Who someone is** comes from the records that say so, by the name of their key: a number friend is the encryption
 /// record for that number, whose key gives an id (android E2e.state); a friend by username is the record their username
@@ -143,7 +114,7 @@ class Friends extends ChangeNotifier {
   /// What it runs in, from [start] to [shutdown].
   AppCore? _seat;
   CorePart? _part;
-  final List<StreamSubscription<dynamic>> _subs = [];
+  StreamSubscription<FriendsNow>? _sub;
 
   /// What the core keeps from one run to the next, with the app's choices.
   static const _kept = [
@@ -152,7 +123,7 @@ class Friends extends ChangeNotifier {
     'history_n', 'history_done', 'history_tries', 'history_last', 'history_answered', 'history_note', 'history_empty', 'history_partial',
   ];
 
-  /// Starts friends in the core, and listens to the routes. Asked for once, as the app opens, after the routes are set up. It is
+  /// Starts friends in the core. Asked for once, as the app opens, after the routes are set up. It is
   /// done when where everyone stands has been read, or can't be just now.
   Future<void> start([AppState? app]) async {
     if (_seat != null) return;
@@ -170,19 +141,13 @@ class Friends extends ChangeNotifier {
       ),
     );
     final read = _read = Completer<void>();
-    _subs.add(
-      seat.core.friends().listen((now) {
-        _show(now);
-        _wasRead();
-      }),
-    );
-    _subs.add(port.received.listen(_take));
-    _subs.add(port.acked.listen((id) => _tell((core) => core.friendsAcked(id))));
+    _sub = seat.core.friends().listen((now) {
+      _show(now);
+      _wasRead();
+    });
     port.changed.addListener(_changed);
     _early.forEach(_tell);
     _early.clear();
-    // The account's own room moves the time it is asked from next only once what came from it is kept here.
-    if (port is _AppPort) Net.instance.ownHandled = _ownSettled;
     await read.future;
   }
 
@@ -197,11 +162,7 @@ class Friends extends ChangeNotifier {
     if (seat == null) return;
     _seat = null;
     port.changed.removeListener(_changed);
-    if (port is _AppPort && Net.instance.ownHandled == _ownSettled) Net.instance.ownHandled = null;
-    for (final sub in _subs) {
-      unawaited(sub.cancel());
-    }
-    _subs.clear();
+    unawaited(_sub?.cancel());
     seat.running.remove(_part!);
     if (identical(seat.friends, this)) seat.friends = null;
     seat.letGo();
@@ -211,7 +172,6 @@ class Friends extends ChangeNotifier {
     _byId = {};
     _offered = false;
     _wasRead();
-    hearAgain();
     // One that failed has let go of them.
     await seat.running.friendsEnd().catchError((_) {});
   }
@@ -242,64 +202,6 @@ class Friends extends ChangeNotifier {
   /// Something is to go now. Not every route says so as it goes down, or as someone's device can be reached by it.
   void lookAtRoutes() {
     if (_seat != null && _said != _routes()) _changed();
-  }
-
-  // --- what comes ----------------------------------------------------------------------------------------------------
-
-  /// The kinds of envelope that are for friends and for groups. Much else comes by the routes: a call, a file's parts.
-  static const _kinds = {
-    'friend', 'text', 'typing', 'group', OwnRoom.helloKind, 'mine', 'mine-read', //
-    'mine-ask', 'mine-past', 'mine-got', 'mine-since', 'mine-more', 'mine-end',
-  };
-
-  /// What the account's other devices sent, until it is kept here ([_ownSettled]).
-  final Set<Future<void>> _ownWork = {};
-
-  /// Done when the core is to be given again what it could not take yet. No more than [_most] wait to be.
-  Completer<void> _again = Completer();
-  int _waiting = 0;
-  static const _most = 1000;
-
-  void hearAgain() {
-    final again = _again;
-    _again = Completer();
-    again.complete();
-  }
-
-  void _take(Received r) {
-    if (!r.sealed || !_kinds.contains(r.envelope.kind)) return;
-    final handling = _hear(r);
-    if (!port.isMine(r.peer)) return;
-    _ownWork.add(handling);
-    unawaited(handling.whenComplete(() => _ownWork.remove(handling)));
-  }
-
-  /// Gives the core something until it is taken: the routes have said that it came.
-  Future<void> _hear(Received r) async {
-    var failed = 0;
-    for (var seat = _seat; seat != null; seat = _seat) {
-      var next = _again.future;
-      try {
-        if (await seat.core.friendsHeard(from: r.peer.id, mine: port.isMine(r.peer), device: r.device, via: r.via, envelope: r.envelope.encode())) return;
-      } on CoreFault {
-        // A disk that is full is tried for some eight minutes. Something else may have been the core's undoing, too.
-        if (failed == 9) return;
-        next = Future.delayed(Duration(seconds: 1 << failed++));
-      }
-      if (_waiting == _most) return;
-      _waiting++;
-      await next;
-      _waiting--;
-    }
-  }
-
-  /// Completes once everything the account's other devices sent that has come so far is kept here: until then the
-  /// account's own room is asked again from where it was (Net.ownHandled), so what was handed over and not kept yet as
-  /// the app was closed is handed over again.
-  Future<void> _ownSettled() async {
-    while (_ownWork.isNotEmpty) {
-      await Future.wait(List.of(_ownWork));
-    }
   }
 
   // --- who is who ----------------------------------------------------------------------------------------------------
@@ -455,10 +357,6 @@ class Friends extends ChangeNotifier {
     return did?.went ?? false;
   }
 
-  /// Whether the install [id] is using the app now, so a typing mark is worth sending it: one sent to someone away
-  /// would be held for them by the relay, and wake their phone. A test puts its own here.
-  static bool Function(String id) hereNow = (id) => Net.instance.presenceOfId(id)?.online ?? false;
-
   /// Tells a friend this device is typing to them ([on]) or stopped (lib/chat/typing.dart): no answer asked, nothing kept,
   /// nothing at all where they aren't using the app now or no route that costs nothing is up.
   Future<void> sendTyping(String address, bool on) => _typing(address, on);
@@ -515,31 +413,14 @@ class Friends extends ChangeNotifier {
 /// The app's own: the routes as the app holds them (lib/net/net.dart) and the phone.
 class _AppPort implements FriendsPort {
   _AppPort() {
-    Net.instance.listen((r) {
-      if (_in.hasListener) {
-        _in.add(r);
-        return;
-      }
-      // Before Friends listens ([Friends.start]): kept for it, the newest [earlyMost]. The routes have answered that
-      // it arrived, so passed over here it was gone (a copy the relay had kept for this device, handed over as the app
-      // opened without a screen).
-      _early.add(r);
-      if (_early.length > earlyMost) _early.removeAt(0);
-    });
     Net.instance.direct.addListener(() => _up.value = internet);
   }
 
   @override
-  late final AppCore seat = UsernameChats.app?.seat ?? AppCore();
-
-  static const earlyMost = 400;
-  final List<Received> _early = [];
-  late final StreamController<Received> _in = StreamController<Received>.broadcast(onListen: () {
-    final early = List.of(_early);
-    _early.clear();
-    // After the listener is in place: a broadcast stream hands on nothing that came before it.
-    scheduleMicrotask(() => early.forEach(_in.add));
-  });
+  late final AppCore seat = switch (Net.instance.app) {
+    final app? => AppCore.of(app),
+    null => AppCore(),
+  };
 
   /// Which devices are this account's own (lib/friends/own_devices.dart).
   late final _own = OwnDevices(
@@ -557,46 +438,23 @@ class _AppPort implements FriendsPort {
     },
     listed: (account, device, hub) => Account.instance.vouchesFor(account, device, hub),
   );
-  final _acks = StreamController<String>.broadcast();
-  StreamSubscription<String>? _boardAcks;
-  Switchboard? _board;
-
-  /// The switchboard is made as the routes are set up, and again where they are set up again.
-  void _follow() {
-    final board = Net.instance.board;
-    if (identical(board, _board)) return;
-    _boardAcks?.cancel();
-    _board = board;
-    _boardAcks = board?.acked.listen(_acks.add);
-  }
-
-  @override
-  Peer? peer(String id) => Net.instance.byId(id);
 
   /// A route of live links (the direct route) counts only while it reaches someone: a link to a friend's device open
   /// now. Up and ready to dial is not reaching anyone, and a text would wait five seconds on it before going as SMS.
   @override
   bool get internet {
-    _follow();
     final board = Net.instance.board;
     if (board == null || !Net.instance.on) return false;
     return board.carriers.any((c) => !c.traits.metered && c.state.value == CarrierState.up && (c is! LiveLinks || (c as LiveLinks).linkedToSomeone));
   }
 
+  /// To the number of the record, whatever address the routes have for them.
   @override
-  Future<Delivery> send(Peer peer, Envelope envelope, {bool metered = false, bool sealed = true, Set<String>? only}) {
-    final board = Net.instance.board;
-    if (board == null) return Future.value(Delivery(envelope.id, tried: const ['the routes are not set up']));
-    return board.send(peer, envelope, metered: metered, sealed: sealed, only: only);
-  }
-
-  @override
-  Stream<Received> get received => _in.stream;
-
-  @override
-  Stream<String> get acked {
-    _follow();
-    return _acks.stream;
+  void wake(String id, String address) {
+    final peer = Net.instance.byId(id);
+    if (peer == null) return;
+    final to = Peer(id: id, key: peer.key, address: address, name: peer.name);
+    Net.instance.board?.send(to, Envelope(kind: 'wake', ack: false), metered: true, sealed: false, only: const {'sms'}).ignore();
   }
 
   @override
@@ -621,17 +479,7 @@ class _AppPort implements FriendsPort {
   Future<int> storeOut(String address, String words, {int? at, String? id}) => Sms.instance.netTextOut(address, words, at: at, mid: id);
 
   @override
-  Future<Delivery> sendMine(Envelope envelope, {bool hubOnly = false, String? room, bool relay = true}) =>
-      // By the relay, which keeps it for the devices that are away from it; straight to one that is linked, or to all
-      // of them where the relay can't be reached (the direct route, lib/net/p2p; the local network route, packages/uplink_routes/lib/lan);
-      // and by the account's own room as [room] says, for the devices on another relay (Net.sendMine, sendToOwn).
-      Net.instance.sendMine(envelope, hubOnly: hubOnly, room: room, relay: relay);
-
-  @override
   String get relay => Net.instance.hubUrl;
-
-  @override
-  bool isMine(Peer peer) => peer.id == Net.instance.id && peer.key != null;
 
   @override
   ({String device, String name})? get thisDevice => _own.here;
@@ -663,9 +511,6 @@ class _AppPort implements FriendsPort {
 
   /// Whether a route is up, looked at as links to someone's device open and close too, of which [Net] tells nobody else.
   late final _up = ValueNotifier(internet);
-
-  @override
-  bool waitingAtRelay(String id) => Net.instance.hub?.waitingFor.contains(id) ?? false;
 
   @override
   Future<bool> probe() async {

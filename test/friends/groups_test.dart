@@ -89,7 +89,7 @@ void main() {
     expect(() => phone[ben]!.rename(id, 'Mine now'), throwsStateError);
     // Ben's phone says it anyway, as if it were an admin: nobody takes it.
     final forged = told(phone[ben]!.of(id)!, name: 'Mine now', v: 99, admins: [port[ben]!.me]);
-    await port[ben]!.send(port[ben]!.peer(port[cat]!.me)!, Envelope(kind: 'group', body: {'g': id, 'do': 'state', 's': forged}));
+    await port[ben]!.board!.send(port[ben]!.byId(port[cat]!.me)!, Envelope(kind: 'group', body: {'g': id, 'do': 'state', 's': forged}));
     await settle();
     expect(phone[cat]!.of(id)!.name, 'Weekend crew');
     expect(phone[cat]!.of(id)!.members.where((m) => m.admin).single.id, port[ann]!.me);
@@ -115,7 +115,7 @@ void main() {
     expect(phone[cat]!.of(id)!.member(port[ben]!.me), isNull);
     expect(await phone[ben]!.sendText(id, 'Still here?'), isFalse);
     final before = port[cat]!.lines[id]!.length;
-    await port[ben]!.send(peerOf(port[cat]!), Envelope(kind: 'group', body: {'g': id, 'do': 'text', 't': 'Let me in'}));
+    await port[ben]!.board!.send(Peer(id: port[cat]!.me, key: port[ben]!.keyWith(port[cat]!.keys)), Envelope(kind: 'group', body: {'g': id, 'do': 'text', 't': 'Let me in'}));
     await settle();
     expect(port[cat]!.lines[id]!.length, before);
     // And he can be added again, by the friend who is its admin.
@@ -165,7 +165,7 @@ void main() {
     final old = told(phone[ann]!.of(id)!);
     await phone[ann]!.rename(id, 'Newer');
     await settle();
-    await port[ann]!.send(port[ann]!.peer(port[ben]!.me)!, Envelope(kind: 'group', body: {'g': id, 'do': 'state', 's': old}));
+    await port[ann]!.board!.send(port[ann]!.byId(port[ben]!.me)!, Envelope(kind: 'group', body: {'g': id, 'do': 'state', 's': old}));
     await settle();
     expect(phone[ben]!.of(id)!.name, 'Newer');
   });
@@ -173,11 +173,14 @@ void main() {
   test('with no route up nothing is sent or kept; a member who is away is kept for and woken', () async {
     final id = await crew();
     port[ben]!.up = false;
+    await settle();
     expect(await phone[ben]!.sendText(id, 'hello?'), isFalse);
     expect(port[ben]!.rows, isEmpty);
     expect(phone[ben]!.online, isFalse);
     port[ben]!.up = true;
-    port[cat]!.here = false;
+    await settle();
+    port[cat]!.up = false;
+    await settle();
     expect(await phone[ben]!.sendText(id, 'Cat is away'), isTrue);
     await settle();
     expect(port[ben]!.woken, isEmpty, reason: 'Ben has no number of hers: she is no friend of his');
@@ -185,7 +188,7 @@ void main() {
     await settle();
     expect(port[ann]!.woken, [port[cat]!.me]);
     expect(port[cat]!.lines[id]!.where((l) => l.contains('Cat is away')), isEmpty);
-    port[cat]!.back();
+    port[cat]!.up = true;
     await settle();
     expect(port[cat]!.lines[id]!.skip(1), ['$ben: Cat is away', '$ann: Is she?']);
   });
@@ -266,14 +269,15 @@ void main() {
       await phone[ann]!.sendText(id, 'stale');
       await settle();
       expect(port[ann]!.owedCount, 1);
-      port[ann]!.ahead = const Duration(days: 7, hours: 1);
+      for (final it in port.values) {
+        it.ahead = const Duration(days: 7, hours: 1);
+      }
       port[ann]!.unreached.clear();
       await changed(ann);
       expect([said(cat, id, ann), port[ann]!.owedCount], [isEmpty, 0]);
 
       // Words for Cat, who is then taken out of the group before a route reaches her: she is told she is out (that is
       // owed too), and never has the words.
-      port[ann]!.ahead = Duration.zero;
       port[ann]!.unreached.add(port[cat]!.me);
       await phone[ann]!.sendText(id, 'not for her');
       await phone[ann]!.remove(id, port[cat]!.me);
@@ -348,6 +352,3 @@ Map<String, Object?> told(Group g, {String? name, int? v, List<String>? admins})
       'members': [for (final m in g.members) {'i': m.id, 'k': m.key, 'a': m.address}],
       'admins': admins ?? [for (final m in g.members) if (m.admin) m.id],
     };
-
-/// A phone as the routes name it, for sending to one by hand in a test.
-Peer peerOf(FakeGroupsPort p) => Peer(id: p.me, address: p.number);

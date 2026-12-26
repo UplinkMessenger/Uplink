@@ -217,13 +217,14 @@ What the audit and the parts done so far have taught:
 A struct in the running `Core`, with one line in `engines!` in `running.rs`.
 
 - Its methods are turns, given `core.now` and what happened. They touch nothing outside. A machine that queues what is to be done (`todo()`) is carried out after every turn and every answer until it is empty. Then the timer is set from its next wake with `Core::later(name, ms, fn)`.
-- What it wants of the device is a `questions!` entry. Keep these few, and use those that are there, such as `net_send`, `net_send_own` and `sign`. Some of today's ask for a rule, or for data that Dart keeps. Add none of that kind, and take away those your part can answer.
+- What it wants of the device is a `questions!` entry. Keep these few, and use those that are there, such as `sign`. Some of today's ask for a rule, or for data that Dart keeps. Add none of that kind, and take away those your part can answer.
 - **An answer is waited for one minute.** After that the engine gets none, and a later one is dropped. What can take longer (a piece of a file, a hash, a command, a model) is only told, with a number, and a turn with that number brings the outcome. `schedule_went` is an example.
 - After a turn that fails, the core begins again from what was kept. So nothing may live only in memory that can't be asked for again.
 - What a screen looks at is a `watch`, or a `feed` where it is a list. A list of thousands crosses whole once at most.
 - Calls go in `calls!`, records in `wire!`, lists of names in `names!`, in the module they belong to. **A name is used once in the whole core**, types too. A `Do` with fields doesn't cross: make a question for each kind, or a record.
 - Another part of the core is asked by calling its plain Rust function, never through Dart. Where a finished part has no such function, add one small `pub fn` that only reads.
-- All that your engine sends to other devices goes in one file, `outside.rs`.
+- All that your engine sends to other devices goes in one file, `outside.rs`, and from there straight to the network: `net::board::send` to someone, `net::own::tell` to the account's other devices.
+- What they send comes straight to it too: give its kinds of envelope a `Part` in `src/net/kinds.rs`. `can_take` says when the engine is ready for one. Until then it waits there, and its sender is not told that it came.
 - `TABLES` in `src/database.rs` is a list of versions. An entry is never changed or moved. To change a table, add one at the end.
 
 ### 3. The host
@@ -232,7 +233,6 @@ Dart. It has the links to the device. Give your part a mixin of its own (`mixin 
 
 - **The questions of one turn all begin at once.** Where one has to be done before the next, keep a queue in the host, for each connection or file, or have the engine ask the second once the first is answered.
 - **What was kept comes in through a `CorePart`.** Its `begin` runs at the start, and again after every turn that failed. There, end what you were doing for the core before, and give the begin turn all it needs, with your files read again. `_begin` in [circles.dart](../../lib/circles/circles.dart) is an example.
-- **What another device sends** comes to the listeners of `Net.instance.listen`. Check it as today (sealed, and from the account itself or a friend) and hand it to a turn, as `AppCore.start` does.
 
 ### 4. The Dart class
 

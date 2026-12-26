@@ -62,8 +62,6 @@ void main() {
     await until(() => (w.mac.pastKept['@ben']?.length ?? 0) >= 2);
     expect(w.mac.pastKept['@ben']!.map((r) => r.t), ['while you were closed', 'and my answer from the phone']);
     final ask = w.mac.mineSent.where((e) => e.kind == Own.since).single;
-    expect(w.mac.hubOnly.contains(ask.id), isTrue, reason: 'by the hub alone, which says which device asked');
-    expect(w.mac.rooms[ask.id], 'kept', reason: 'kept for a device that is away or on another relay');
     expect(ask.body['s'], closeTo(now - 30 * 24 * hour, 5000), reason: 'a first catching up goes thirty days back, as far as the relay keeps');
     expect(ask.body, allOf(containsPair('v', 2), containsPair('d', w.mac.device), isNot(contains('by')), isNot(contains('g'))));
     expect(ask.body['s0'], ask.body['s'], reason: 'nobody has answered this device before: as far back for each');
@@ -74,7 +72,6 @@ void main() {
     expect(answer.first.body, allOf(containsPair('a', '@ben'), containsPair('d', w.phone.device), containsPair('k', 0)));
     expect(answer.last.body, allOf(containsPair('e', 1), containsPair('c', 1), containsPair('d', w.phone.device), containsPair('k', 0)));
     expect(answer.last.body['t'], closeTo(clock.now().millisecondsSinceEpoch - 2 * 60 * 1000, 10000), reason: 'how far it goes, by the phone\'s own clock');
-    expect(answer.map((e) => (w.phone.rooms[e.id], w.phone.roomOnly.contains(e.id))), everyElement((null, false)), reason: 'back by the relay, the way the asking came: kept, an answer would only lie on the relay');
     expect(w.phone.pastKept, isEmpty, reason: 'the phone keeps nothing of its own answer');
   });
 

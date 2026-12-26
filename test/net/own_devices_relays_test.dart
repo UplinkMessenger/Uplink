@@ -57,7 +57,7 @@ void main() {
   // relay itself and the app's own routes: test/support/fake_friends.dart stands in for exactly these three answers.
   // By the relay alone, as a copy went before the account's own room: what the room adds is the test after these.
   group('on one relay, the routes say of a copy to the account\'s own name', () {
-    Envelope copyOf(String words) => Envelope(kind: 'mine', body: {'a': '@ben', 't': words, 'i': words, 'at': 1, 'o': true});
+    Envelope copyOf(String words) => Envelope(kind: 'own-words', body: {'a': '@ben', 't': words, 'i': words, 'at': 1, 'o': true});
     // Sent again under one name, as the app sends a copy again ([Friends._sendCopy]).
     Future<Delivery> sendOwn(OwnDevice d, Envelope e) => d.board!.send(d.self, Envelope(id: e.id, kind: e.kind, body: e.body, at: e.at), only: const {'hub'});
 
@@ -137,9 +137,9 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 10));
     }
     expect(desk.heard, ['hello from the phone'], reason: 'kept by ${[for (final r in [w.ewr, w.yto, w.box]) '${r.url}: ${r.hub.heldFor(phone.id)} for its name, ${r.hub.keptIn('ro:${phone.own.room}')} in its room'].join(', ')} (${d.handed})');
-    expect(desk.came.last.device, 'phone', reason: 'and which of the account\'s devices sent it');
+    expect(desk.all.last.device, 'phone', reason: 'and which of the account\'s devices sent it');
     // What the relay keeps for the account's name stayed on New Jersey, as ever: it came by the room.
-    expect([desk.came.last.via, w.box.hub.keptIn('ro:${phone.own.room}')], [OwnRoom.liveId, greaterThanOrEqualTo(1)]);
+    expect([desk.all.last.via, w.box.hub.keptIn('ro:${phone.own.room}')], [OwnRoom.liveId, greaterThanOrEqualTo(1)]);
     await phone.stop();
     await desk.stop();
   });

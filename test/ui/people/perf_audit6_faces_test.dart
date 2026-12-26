@@ -41,7 +41,6 @@ import 'package:ghost_messaging/me/pictures.dart' show ProfilePictures;
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/net/net.dart';
-import 'package:uplink_crypto/packet.dart' show Envelope;
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/standalone/chat_notice.dart' show ChatNotice;
 import 'package:ghost_messaging/standalone/standalone.dart' show StandaloneCalls;
@@ -75,6 +74,7 @@ import 'package:glacier/glacier.dart';
 
 import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
+import '../../support/listed_friends.dart';
 import '../../support/open_space_fakes.dart';
 import '../../support/space_call_harness.dart';
 import '../../support/space_store.dart';
@@ -214,30 +214,6 @@ class _Td implements TdTransport {
   void send(Map<String, Object?> request) {}
   @override
   void close() {}
-}
-
-/// Friends kept nowhere and sent nowhere: the list is put in by the test ([Buddies.all]).
-class _NoPort implements BuddiesPort {
-  @override
-  Future<({String id, String key})> me() async => (id: 'me', key: '');
-  @override
-  String? get username => 'me';
-  @override
-  String get displayName => '';
-  @override
-  String get bio => '';
-  @override
-  Future<({String id, String key})?> whois(String username) async => null;
-  @override
-  Future<void> keep(String json) async {}
-  @override
-  Future<String> kept() async => '[]';
-  @override
-  Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async => true;
-  @override
-  Stream<({String from, Envelope envelope})> get received => const Stream.empty();
-  @override
-  Stream<({String from, Envelope envelope})> get greetings => const Stream.empty();
 }
 
 /// A wallet that posts are signed for with. It sends nothing.
@@ -833,7 +809,7 @@ void main() {
     setUp(() {
       net = _Net();
       Inbox.instance = Inbox.of([net]);
-      Buddies.instance = Buddies(_NoPort());
+      Buddies.instance = Buddies(ListedFriends());
     });
     tearDown(() {
       Inbox.instance = null;
@@ -1324,7 +1300,7 @@ void main() {
   group('faces9: members\' faces', () {
     late Buddies buddies;
     setUp(() {
-      buddies = Buddies(_NoPort());
+      buddies = Buddies(ListedFriends());
       Buddies.instance = buddies;
     });
     tearDown(() {

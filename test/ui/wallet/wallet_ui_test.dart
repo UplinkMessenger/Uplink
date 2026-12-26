@@ -9,7 +9,6 @@ import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/kit/settings_kit.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
-import 'package:uplink_crypto/packet.dart' show Envelope;
 import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/plugins/wallet.dart';
 import 'package:ghost_messaging/sms.dart' show Person;
@@ -31,35 +30,13 @@ import 'package:ghost_messaging/wallet/wc/wc_relay.dart';
 
 import '../../support/card_says.dart';
 import '../../support/list_harness.dart';
+import '../../support/listed_friends.dart';
 import '../../support/space_call_harness.dart';
 import '../../support/wallet_harness.dart';
 
 /// The Wallet plugin as it is drawn (lib/ui/wallet/, lib/plugins/wallet.dart): its place in Settings › Plugins, the page
 /// a wallet is connected from, the page coins are sent from, the three cards in a chat, and where a conversation with
 /// a friend offers them. The wallet and the relay between are stand-ins (test/support/wallet_harness.dart).
-class _NoBuddies implements BuddiesPort {
-  @override
-  Future<({String id, String key})> me() async => (id: 'me', key: '');
-  @override
-  String? get username => 'me';
-  @override
-  String get displayName => 'Me';
-  @override
-  String get bio => '';
-  @override
-  Future<({String id, String key})?> whois(String username) async => null;
-  @override
-  Future<void> keep(String json) async {}
-  @override
-  Future<String> kept() async => '[]';
-  @override
-  Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async => false;
-  @override
-  Stream<({String from, Envelope envelope})> get received => const Stream.empty();
-  @override
-  Stream<({String from, Envelope envelope})> get greetings => const Stream.empty();
-}
-
 void main() {
   testWidgets('wallet payments use Jewel for SDUST', (tester) async {
     final asset = WalletAsset.stardust;
@@ -146,7 +123,7 @@ void main() {
   for (final action in ['request', 'send', 'share']) {
     testWidgets('the wallet offers $action only for accepted friends', (tester) async {
       final previous = Buddies.instance;
-      final contacts = Buddies(_NoBuddies())
+      final contacts = Buddies(ListedFriends())
         ..all = const [
           Buddy(username: 'maya', id: 'maya-id', key: 'a', name: 'Maya'),
           Buddy(username: 'jules', id: 'jules-id', key: 'b', name: 'Jules'),
@@ -851,7 +828,7 @@ void main() {
             return null;
         }
       });
-      Buddies.instance = Buddies(_NoBuddies())..all = [Buddy(username: 'maya', id: mayaKeys.id, key: base64Encode(mayaKeys.publicKey), name: 'Maya')];
+      Buddies.instance = Buddies(ListedFriends())..all = [Buddy(username: 'maya', id: mayaKeys.id, key: base64Encode(mayaKeys.publicKey), name: 'Maya')];
       ChainRpc.post = chain.post;
       ChainRpc.forget();
       Payments.instance = Payments();

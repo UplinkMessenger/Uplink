@@ -296,10 +296,9 @@ void main() {
     final c = net.relay('c.test');
     final cy = await app('cy', c);
     final heard = <String>[];
-    final sub = maya.greetings.listen((g) => heard.add(g.from));
-    addTearDown(sub.cancel);
+    maya.buddies.addListener(() => heard.addAll(maya.buddies.requests.map((it) => it.id)));
     // Kept at c for Maya, who has never been there: a greeting from someone on it.
-    final d = await cy.board!.send(Peer(id: maya.id), Envelope(kind: 'hello', body: {'buddy': 'ask', 'k': base64Encode(cy.keys.public)}), sealed: false, only: const {'hub'});
+    final d = await cy.board!.send(Peer(id: maya.id), Envelope(kind: 'hello', body: {'buddy': 'ask', 'u': 'cy', 'k': base64Encode(cy.keys.public)}), sealed: false, only: const {'hub'});
     expect([d.sent, d.handed], [true, Handed.held]);
     await maya.moveTo(c, between: () async {
       // Handed to the connection that signed in at c first, and taken by her app as its own route had brought it.
@@ -307,6 +306,8 @@ void main() {
       expect(c.hub.heldFor(maya.id), 0);
     });
     // Signed in at c for good (moveTo waits for it): nothing is handed over again.
+    heard.clear();
+    maya.buddies.remove(maya.buddies.requests.single);
     await Future<void>.delayed(const Duration(milliseconds: 200));
     expect(heard.where((x) => x == cy.id), hasLength(1), reason: 'once, not again as she signed in there');
   });
@@ -552,9 +553,10 @@ void main() {
   test('names asked after at once are each answered with their own: another name, or the same name on another relay', () async {
     final c = net.relay('c.test');
     final alex = await app('alex', a), mayaB = await app('maya', b), mayaC = await app('maya', c);
-    final found = await Future.wait([alex.homes.whois('maya', 'b.test'), alex.homes.whois('nobody', 'b.test'), alex.homes.whois('maya', 'c.test'), alex.homes.whois('maya', 'b.test')]);
+    Future<Buddy?> asks(String name) => alex.buddies.add(name).then<Buddy?>((it) => it, onError: (_) => null);
+    final found = await Future.wait(['maya@b.test', 'nobody@b.test', 'maya@c.test', 'maya@b.test'].map(asks));
     expect([for (final f in found) f?.id], [mayaB.id, null, mayaC.id, mayaB.id]);
-    expect([found[0]!.home!.h, found[2]!.home!.h], [['wss://b.test/hub'], ['wss://c.test/hub']]);
+    expect([for (final f in [found[0]!, found[2]!]) HomeRecord.check(f.home)!.h], [['wss://b.test/hub'], ['wss://c.test/hub']]);
     expect(net.asked, isEmpty, reason: 'all through his own relay');
   });
 
@@ -649,7 +651,7 @@ void main() {
         } else {
           // With no usernames on his own relay he has none to add anyone by; the route itself still carries.
           expect(await alex.hub.send(Peer(id: anna.id), Uint8List.fromList([1, 2, 3])), Handed.passed);
-          expect((await alex.homes.whois('maya', 'b.test'))!.id, maya.id, reason: 'and the other relay can still be asked');
+          expect((await alex.buddies.add('maya@b.test')).id, maya.id, reason: 'and the other relay can still be asked');
         }
         expect(alex.hub.state.value, CarrierState.up);
       }
@@ -665,7 +667,7 @@ void main() {
       await stranger.start();
       await until(() => stranger.state.value == CarrierState.up, 'never signed in');
       expect(await stranger.send(Peer(id: alex.id), Uint8List.fromList([4, 5, 6])), Handed.held);
-      expect((await alex.homes.whois('maya', 'b.test'))!.id, isNotEmpty);
+      expect((await alex.buddies.add('maya@b.test')).id, isNotEmpty);
       await pumpEventQueue();
       expect(b.hub.heldFor(alex.id), 1, reason: 'still kept at b: the lookup was not signed in as Alex, so nothing of his was handed over');
       expect(net.asked, ['wss://b.test/hub']);

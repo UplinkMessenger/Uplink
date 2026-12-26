@@ -8,6 +8,7 @@ import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/account/shared_choices.dart';
 import 'package:ghost_messaging/account/shared_parts.dart';
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
@@ -19,60 +20,20 @@ import 'package:uplink_crypto/packet.dart';
 
 import '../support/circle_records.dart';
 import '../support/shared_record.dart';
-
-/// One device's side of the account: its own list, and what it sent to whom.
-class _Port implements BuddiesPort {
-  _Port(this.keys, this.directory);
-  final NetKeys keys;
-  final Map<String, NetKeys> directory;
-  final sent = <String>[];
-  final sealed = StreamController<({String from, Envelope envelope})>.broadcast(sync: true);
-  final hellos = StreamController<({String from, Envelope envelope})>.broadcast(sync: true);
-  String list = '[]';
-
-  @override
-  Future<({String id, String key})> me() async => (id: keys.id, key: base64Encode(keys.public));
-  @override
-  String? get username => 'matt';
-  @override
-  String get displayName => 'Matt';
-  @override
-  String get bio => '';
-  @override
-  Future<({String id, String key})?> whois(String username) async {
-    final k = directory[username];
-    return k == null ? null : (id: k.id, key: base64Encode(k.public));
-  }
-
-  @override
-  Future<void> keep(String json) async => list = json;
-  @override
-  Future<String> kept() async => list;
-  @override
-  Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async {
-    sent.add('${envelope.body['s'] ?? envelope.body['buddy']} ${directory.entries.where((e) => e.value.id == id).firstOrNull?.key}');
-    return true;
-  }
-
-  @override
-  Stream<({String from, Envelope envelope})> get received => sealed.stream;
-  @override
-  Stream<({String from, Envelope envelope})> get greetings => hellos.stream;
-}
+import '../support/vouch_world.dart';
 
 class _Device {
-  _Device(FakeRecord record, String name, NetKeys me, Map<String, NetKeys> directory, FakeAsync async, {List<Buddy> friends = const []}) : port = _Port(me, directory) {
+  _Device(FakeRecord record, String name, NetKeys me, VouchWorld world, FakeAsync async, {List<Buddy> friends = const []}) : port = VouchPort(world, 'matt', keys: me, device: name, core: AppCore()) {
     port.list = jsonEncode([for (final b in friends) b.toJson()]);
     app.keep('acct_address', 'me');
-    book = Buddies(port);
-    unawaited(book.start());
-    async.flushMicrotasks();
-    port.sent.clear();
+    unawaited(port.start().then((it) => book = it));
+    async.elapse(const Duration(seconds: 1));
+    port.went.clear();
     shared = SharedChoices(app, [FriendsPart(book)], port: FakeRecordPort(record), device: name)..start();
     book.addListener(shared.touched);
   }
   final app = AppState();
-  final _Port port;
+  final VouchPort port;
   late final Buddies book;
   late final SharedChoices shared;
 
@@ -90,9 +51,12 @@ void main() {
     Buddy friend(String name, {int at = 1000, String state = 'yes', String said = ''}) => Buddy(username: name, id: people[name]!.id, key: base64Encode(people[name]!.public), state: state, at: at, name: said);
 
     void run(void Function(FakeAsync async, FakeRecord record, _Device phone, _Device laptop) body) => fakeAsync((async) {
-          final record = FakeRecord();
+          final record = FakeRecord(), world = VouchWorld();
+          for (final it in people.entries) {
+            VouchPort(world, it.key, keys: it.value);
+          }
           final both = [friend('ben'), friend('cat')];
-          final phone = _Device(record, 'p', me, people, async, friends: both), laptop = _Device(record, 'l', me, people, async, friends: both);
+          final phone = _Device(record, 'p', me, world, async, friends: both), laptop = _Device(record, 'l', me, world, async, friends: both);
           passRecord(async, [phone.shared, laptop.shared]);
           body(async, record, phone, laptop);
           for (final d in [phone, laptop]) {
@@ -139,7 +103,7 @@ void main() {
           passRecord(async, [phone.shared, laptop.shared]);
           unawaited(laptop.book.add('ben'));
           async.elapse(const Duration(seconds: 1));
-          laptop.port.sealed.add((from: people['ben']!.id, envelope: Envelope(kind: 'buddy', body: {'s': 'yes', 'n': 'Ben'})));
+          laptop.port.given(people['ben']!, Envelope(kind: 'buddy', body: {'s': 'yes', 'n': 'Ben'}));
           passRecord(async, [phone.shared, laptop.shared]);
           expect(phone.standing, {'cat': 'yes', 'ben': 'yes'});
           expect(laptop.standing, {'cat': 'yes', 'ben': 'yes'});
@@ -148,7 +112,7 @@ void main() {
     test('a friend made on one is one on the other, by the key their id is made of', () => run((async, record, phone, laptop) {
           unawaited(phone.book.add('dan'));
           async.elapse(const Duration(seconds: 1));
-          phone.port.sealed.add((from: people['dan']!.id, envelope: Envelope(kind: 'buddy', body: {'s': 'yes', 'n': 'Dan'})));
+          phone.port.given(people['dan']!, Envelope(kind: 'buddy', body: {'s': 'yes', 'n': 'Dan'}));
           passRecord(async, [phone.shared, laptop.shared]);
           expect(laptop.standing['dan'], 'yes');
           expect(laptop.of('dan').key, base64Encode(people['dan']!.public));
@@ -161,7 +125,7 @@ void main() {
         }));
 
     test('one who ended it themselves is gone from both, though one device heard', () => run((async, record, phone, laptop) {
-          phone.port.sealed.add((from: people['cat']!.id, envelope: Envelope(kind: 'buddy', body: {'s': 'end'})));
+          phone.port.given(people['cat']!, Envelope(kind: 'buddy', body: {'s': 'end'}));
           passRecord(async, [phone.shared, laptop.shared]);
           expect(laptop.standing, {'ben': 'yes'});
         }));
@@ -169,7 +133,7 @@ void main() {
     test('blocked here and written to there while apart: the block stands on both', () => run((async, record, phone, laptop) {
           record.up = false;
           unawaited(phone.book.block(phone.of('ben').id));
-          laptop.port.sealed.add((from: people['ben']!.id, envelope: Envelope(kind: 'buddy', body: {'s': 'me', 'n': 'Benjamin'})));
+          laptop.port.given(people['ben']!, Envelope(kind: 'buddy', body: {'s': 'me', 'n': 'Benjamin'}));
           passRecord(async, [phone.shared, laptop.shared]);
           expect(laptop.of('ben').name, 'Benjamin');
           record.up = true;
@@ -179,10 +143,10 @@ void main() {
         }));
 
     test('an account of three hundred friends still fits', () => fakeAsync((async) {
-          final record = FakeRecord();
+          final record = FakeRecord(), world = VouchWorld();
           final many = {for (var i = 0; i < 300; i++) 'someone-$i': NetKeys.generate()};
-          final phone = _Device(record, 'p', me, many, async, friends: [for (final e in many.entries) Buddy(username: e.key, id: e.value.id, key: base64Encode(e.value.public), at: 1000)]);
-          final laptop = _Device(record, 'l', me, many, async);
+          final phone = _Device(record, 'p', me, world, async, friends: [for (final e in many.entries) Buddy(username: e.key, id: e.value.id, key: base64Encode(e.value.public), at: 1000)]);
+          final laptop = _Device(record, 'l', me, world, async);
           passRecord(async, [phone.shared, laptop.shared]);
           expect(phone.shared.problem, isNull);
           expect(laptop.standing, hasLength(300));

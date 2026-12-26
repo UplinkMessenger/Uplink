@@ -472,7 +472,7 @@ void main() {
     // The relay can't be reached. A friend's words come all the same (by whatever way), and are copied on.
     hub.state.value = CarrierState.down;
     final byRelay = hub.to.length;
-    final words_ = Envelope(kind: 'text', body: {'t': 'see you at 7'}, ack: false);
+    final words_ = Envelope(kind: 'words', body: {'t': 'see you at 7'}, ack: false);
     hub.take(Packet.wrap(from: sam.id, sealed: true, payload: NetCrypto.seal(keyWith(sam), words_.encode())), from: sam.id);
     await _until(() => taken().isNotEmpty, 'the copy came straight to the other device');
     expect(ends.single.proved, isTrue, reason: 'this device proved it is the account\'s');
@@ -616,7 +616,7 @@ void main() {
     await _until(() => ledger.loaded && Net.instance.p2p!.loaded, 'read');
     expect([Net.instance.board!.log, Net.instance.check], [same(ledger), isNotNull]);
     // To a friend: listed. To someone who has only asked: not.
-    final toSam = Envelope(kind: 'text', body: {'t': 'hi'}), toAsker = Envelope(kind: 'text', body: {'t': 'hi'});
+    final toSam = Envelope(kind: 'words', body: {'t': 'hi'}), toAsker = Envelope(kind: 'words', body: {'t': 'hi'});
     await Net.instance.send(Net.instance.byId(sam.id)!, toSam, only: {'hub'});
     await Net.instance.send(Net.instance.byId(asker.id)!, toAsker, only: {'hub'});
     expect([for (final x in ledger.sentTo(sam.id)) [x.id, x.via]], [[toSam.id, 'hub']]);
@@ -624,7 +624,7 @@ void main() {
     // The records change (the asker said yes), read again: listed from now, as the records say now.
     buddies[1]['s'] = 'yes';
     await Net.instance.refresh();
-    final again = Envelope(kind: 'text', body: {'t': 'hi again'});
+    final again = Envelope(kind: 'words', body: {'t': 'hi again'});
     await Net.instance.send(Net.instance.byId(asker.id)!, again, only: {'hub'});
     expect([for (final x in ledger.sentTo(asker.id)) x.id], [again.id]);
     await ledger.flush();

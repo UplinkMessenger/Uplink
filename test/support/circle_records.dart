@@ -5,13 +5,18 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/circles/paid_circle.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner, NetSigner;
 import 'package:ghost_messaging/net/move_statement.dart';
 import 'package:ghost_messaging/voice/voice.dart';
+import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:uplink_core/uplink_core.dart' show Turns;
 import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_crypto/packet.dart';
+
+import 'vouch_world.dart';
 
 /// A circle as it is kept and given to another device.
 Circle? circleOf(Object? j) {
@@ -174,9 +179,28 @@ extension CirclesByHand on Circles {
   int keyOf(Circle c) => keys.lacking(c.seed) ? 0 : keys.known(c.seed);
 
   /// A friend, [from], sends an invite to [c]; or, where [link], the person opens the circle's link.
-  Future<CircleInvite?> offer(Circle c, {String from = '', bool link = false}) async {
-    link ? await offerLink(c.link, from: from) : await invited(from, _invite(c));
+  Future<CircleInvite?> offer(Circle c, {String from = 'Maya', bool link = false}) async {
+    if (link) {
+      await offerLink(c.link, from: from);
+    } else {
+      final phone = await (_phones[seat] ??= _phone(seat));
+      await settled;
+      phone.given(_friend(from), Envelope(kind: 'voice', body: _invite(c)));
+    }
+    await settled;
     return inviteFor(c.seed);
+  }
+
+  static const _friends = ['Maya', 'Maya Chen', 'Theo', 'Ada', 'Rae', 'Mallory', 'A friend'];
+
+  /// The person's friends on the network, by the core that they are in.
+  static final _phones = Expando<Future<VouchPort>>();
+  static NetKeys _friend(String name) => NetKeys.fromScalar(NetCrypto.sha256(utf8.encode(name)));
+  static Future<VouchPort> _phone(AppCore seat) async {
+    final phone = VouchPort(VouchWorld(), 'me', core: seat);
+    phone.list = jsonEncode([for (final name in _friends) Buddy(username: name.toLowerCase().replaceAll(' ', ''), name: name, id: _friend(name).id, key: base64Encode(_friend(name).public), state: 'yes', at: 1).toJson()]);
+    await phone.open().start();
+    return phone;
   }
 
   static Map<String, Object?> _invite(Circle c) => {'t': 'circle', 's': c.seed, 'o': c.owner, 'n': c.name, 'm': c.manifest.toJson()};

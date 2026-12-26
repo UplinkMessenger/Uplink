@@ -130,7 +130,7 @@ void main() {
     final hub = PlainCarrier('hub');
     final board = Switchboard(me: me.id, peers: _Book({sam.id: Peer(id: sam.id, key: key)}), carriers: [hub]);
     await board.start();
-    await board.send(Peer(id: sam.id, key: key), Envelope(kind: 'text', ack: false));
+    await board.send(Peer(id: sam.id, key: key), Envelope(kind: 'words', ack: false));
     var changes = 0;
     board.usedChanged.addListener(() => changes++);
     await board.seedUsed({
@@ -181,7 +181,7 @@ void main() {
     test('which route a person was on is there again after the app is closed and opened, and gone after signing out', () async {
       await Net.instance.start(AppState(), carriers: [PlainCarrier('hub'), PlainCarrier('sms')]);
       expect(Net.instance.board!.used, isEmpty);
-      await Net.instance.send(Net.instance.byId(sam.id)!, Envelope(kind: 'text', ack: false), only: {'hub'});
+      await Net.instance.send(Net.instance.byId(sam.id)!, Envelope(kind: 'words', ack: false), only: {'hub'});
       expect(Net.instance.board!.used[sam.id]!.sentBy, 'hub');
       // Put away: written at once, since the app may not come back.
       Net.instance.setAway(true);
@@ -197,7 +197,7 @@ void main() {
       // Signing out: nothing of it here or where it is kept.
       await Net.instance.forgetRoutesUsed();
       expect([Net.instance.board!.used, store.kept[RoutesKept.name], drawn], [isEmpty, '', 1]);
-      await Net.instance.send(Net.instance.byId(sam.id)!, Envelope(kind: 'text', ack: false), only: {'hub'});
+      await Net.instance.send(Net.instance.byId(sam.id)!, Envelope(kind: 'words', ack: false), only: {'hub'});
       Net.instance.setAway(true);
       await Net.instance.shutdown();
       expect(store.kept[RoutesKept.name], '', reason: 'and nothing is kept after, until the next account\'s routes are set up');
@@ -206,7 +206,7 @@ void main() {
     test('with nowhere to keep it (a browser), the routes work as before and keep nothing', () async {
       Net.routesStore = () => null;
       await Net.instance.start(AppState(), carriers: [PlainCarrier('hub'), PlainCarrier('sms')]);
-      await Net.instance.send(Net.instance.byId(sam.id)!, Envelope(kind: 'text', ack: false), only: {'hub'});
+      await Net.instance.send(Net.instance.byId(sam.id)!, Envelope(kind: 'words', ack: false), only: {'hub'});
       expect(Net.instance.board!.used[sam.id]!.sentBy, 'hub');
       Net.instance.setAway(true);
       await Net.instance.forgetRoutesUsed();

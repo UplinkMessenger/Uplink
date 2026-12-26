@@ -1,15 +1,11 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:uplink_core/uplink_core.dart' hide GroupMember;
 import 'package:uplink_core/uplink_core.dart' as core show GroupMember;
-import 'package:uplink_crypto/packet.dart';
-import 'package:uplink_routes/carrier.dart';
 
 import '../app/sounds.dart';
 import '../chat/here.dart';
 import '../chat/typing.dart';
-import '../net/switchboard.dart';
 import 'friends.dart';
 import 'groups.dart';
 
@@ -61,53 +57,13 @@ mixin FriendsHost implements Host {
     _doing.clear();
   }
 
-  // --- the routes ----------------------------------------------------------------------------------------------------
-
-  static const _unknown = (known: false, sent: false, held: false, acked: false, waits: false, why: <String>[]);
-
-  /// What became of what was given to the routes. Where they fail, none has taken it.
-  static Future<NetSent> _sent(Envelope envelope, Future<Delivery> Function() send, {bool Function()? waits}) async {
-    Delivery it;
-    try {
-      it = await send();
-    } catch (_) {
-      it = Delivery(envelope.id);
-    }
-    return (known: true, sent: it.sent, held: it.handed == Handed.held, acked: it.acked, waits: waits?.call() ?? false, why: it.tried);
-  }
-
-  @override
-  Future<NetSent> netSend({required String to, required Uint8List envelope, required bool metered}) async {
-    final peer = _port.peer(to), said = Envelope.decode(envelope);
-    if (peer == null || said == null) return _unknown;
-    return _sent(said, () => _port.send(peer, said, metered: metered), waits: () => _port.waitingAtRelay(to));
-  }
-
-  @override
-  void netSendNow(String to, Uint8List envelope) {
-    if (Friends.hereNow(to)) netSend(to: to, envelope: envelope, metered: false).ignore();
-  }
-
-  @override
-  Future<NetSent> netSendOwn({required Uint8List envelope, required bool hub, String? room, required bool relay}) async {
-    final said = Envelope.decode(envelope);
-    return said == null ? _unknown : _sent(said, () => _port.sendMine(said, hubOnly: hub, room: room, relay: relay));
-  }
-
-  @override
-  void friendWake(String id, String address) {
-    final peer = _port.peer(id);
-    if (peer == null) return;
-    // To the number of the record, whatever address the routes have for them.
-    final to = Peer(id: id, key: peer.key, address: address, name: peer.name);
-    _port.send(to, Envelope(kind: 'wake', ack: false), metered: true, sealed: false, only: {'sms'}).ignore();
-  }
+  // --- the relay ----------------------------------------------------------------------------------------------------
 
   @override
   Future<bool> relayAnswers() => _port.probe();
 
   @override
-  void friendsHearAgain() => friends?.hearAgain();
+  void friendWake(String id, String address) => _port.wake(id, address);
 
   // --- who is who ----------------------------------------------------------------------------------------------------
 

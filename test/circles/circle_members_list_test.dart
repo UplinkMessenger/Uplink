@@ -1,4 +1,3 @@
-import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -9,7 +8,6 @@ import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/me/pictures.dart' show ProfilePictures;
 import 'package:uplink_crypto/crypto.dart' show NetCrypto, NetKeys;
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
-import 'package:uplink_crypto/packet.dart' show Envelope;
 import 'package:ghost_messaging/ui/calls/hangout_screen.dart' show SpacePicture;
 import 'package:ghost_messaging/ui/circles/members_drawer.dart';
 import 'package:ghost_messaging/ui/common/common.dart' show Avatar;
@@ -22,6 +20,7 @@ import 'package:glacier/glacier.dart';
 
 import '../support/circle_records.dart';
 import '../support/list_harness.dart' show pumpScreen, settle;
+import '../support/listed_friends.dart';
 import '../support/open_space_fakes.dart' show FakeHub, FakeMedia, FakeRoute;
 import '../support/space_call_harness.dart';
 import '../support/space_store.dart';
@@ -37,32 +36,6 @@ const _people = [
   CirclePerson(id: 't3', name: 'Ana Silva', hue: 'green', roleName: 'Testers'),
   CirclePerson(id: 'm2', name: 'Kevin Wu'),
 ];
-
-/// Friends as this device keeps them, and nothing sent anywhere.
-class _KeptBuddies implements BuddiesPort {
-  _KeptBuddies(this.list);
-  final List<Buddy> list;
-  @override
-  Future<({String id, String key})> me() async => (id: 'me', key: 'k');
-  @override
-  String? get username => 'matt';
-  @override
-  String get displayName => 'Matt';
-  @override
-  String get bio => '';
-  @override
-  Future<({String id, String key})?> whois(String username) async => null;
-  @override
-  Future<void> keep(String json) async {}
-  @override
-  Future<String> kept() async => jsonEncode([for (final b in list) b.toJson()]);
-  @override
-  Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async => true;
-  @override
-  Stream<({String from, Envelope envelope})> get received => const Stream.empty();
-  @override
-  Stream<({String from, Envelope envelope})> get greetings => const Stream.empty();
-}
 
 void main() {
   setUp(() {
@@ -315,7 +288,7 @@ void main() {
   testWidgets('a friend away from a space is drawn with the picture they sent, not their initial', (tester) async {
     final h = await SpaceHarness.load(tester);
     const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
-    final buddies = Buddies(_KeptBuddies(const [Buddy(username: 'maya', id: 'a', key: 'k', name: 'Maya Chen', picture: png)]));
+    final buddies = Buddies(ListedFriends(const [Buddy(username: 'maya', id: 'a', key: 'k', name: 'Maya Chen', picture: png)]));
     await tester.runAsync(buddies.start);
     Buddies.instance = buddies;
     addTearDown(() => Buddies.instance = null);

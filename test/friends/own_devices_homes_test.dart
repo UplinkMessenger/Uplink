@@ -8,23 +8,10 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:uplink_crypto/crypto.dart';
-import 'package:uplink_crypto/packet.dart';
 
 import '../support/home_records.dart';
 import '../support/relay_app.dart';
 import '../support/relay_net.dart';
-
-/// A device of the account as the app has it: its friends by username tell the account's other devices what they
-/// need to, by the relay and by the account's own room.
-class _Device extends OwnDevice implements BuddiesMine {
-  _Device(super.net, super.name, super.relay, {super.keys, super.kept, required super.mine, required super.device});
-
-  @override
-  Future<bool> sendMine(Envelope envelope, {bool keep = true}) async => (await toOwn(envelope, room: keep ? 'kept' : 'live')).sent;
-
-  @override
-  bool get handingOver => own.handingOver;
-}
 
 void main() {
   const boxUrl = 'wss://home.test/hub', ewrUrl = 'wss://ewr.test/hub', ytoUrl = 'wss://yto.test/hub', lhrUrl = 'wss://lhr.test/hub';
@@ -47,14 +34,14 @@ void main() {
     await until(() => net.feds[ewrUrl]!.roomsAway && net.feds[ytoUrl]!.roomsAway && net.feds[lhrUrl]!.roomsAway, 'the relays never linked to the box');
     final mine = NetCrypto.randomBytes(32);
     // The phone and Ben, friends already: each opened again with the other in its list, and the other's record.
-    final phoneWas = _Device(net, 'matt', ewr, mine: mine, device: 'phone'), benWas = RelayApp(net, 'ben', lhr);
+    final phoneWas = OwnDevice(net, 'matt', ewr, mine: mine, device: 'phone'), benWas = RelayApp(net, 'ben', lhr);
     await phoneWas.open();
     await benWas.start();
     String friendOf(RelayApp who, String name) => jsonEncode([Buddy(username: name, id: who.id, key: base64Encode(who.keys.public), state: 'yes', at: 1, home: who.homes.mine!.toJson()).toJson()]);
     final phoneList = friendOf(benWas, 'ben@lhr.test'), benList = friendOf(phoneWas, 'matt@ewr.test');
     await phoneWas.stop();
     await benWas.stop();
-    final phone = _Device(net, 'matt', ewr, keys: phoneWas.keys, kept: phoneWas.choices, mine: mine, device: 'phone')..list = phoneList;
+    final phone = OwnDevice(net, 'matt', ewr, keys: phoneWas.keys, kept: phoneWas.choices, mine: mine, device: 'phone')..list = phoneList;
     final ben = RelayApp(net, 'ben', lhr, keys: benWas.keys, kept: benWas.choices)..list = benList;
     apps.addAll([phone, ben]);
     await phone.open();
@@ -63,7 +50,7 @@ void main() {
     // The computer opens on another relay, with the account's friends, and signs the account's newest record: a count
     // is never below the seconds since 1970, so it opens once the clock is past the phone's.
     await until(() => DateTime.now().millisecondsSinceEpoch ~/ 1000 > phoneSigned, 'the clock never passed the phone\'s count');
-    final computer = _Device(net, 'matt', yto, keys: phone.keys, mine: mine, device: 'computer')..list = phoneList;
+    final computer = OwnDevice(net, 'matt', yto, keys: phone.keys, mine: mine, device: 'computer')..list = phoneList;
     apps.add(computer);
     await computer.open();
     await until(() => (computer.homes.mine?.n ?? 0) > phoneSigned, 'the computer never signed a record of its own');

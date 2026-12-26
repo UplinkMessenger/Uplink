@@ -3,26 +3,31 @@ import 'dart:convert';
 
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_test/flutter_test.dart' show addTearDown;
 import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/friends/buddies.dart' show Buddy;
 import 'package:ghost_messaging/friends/friends.dart';
-import 'package:ghost_messaging/standalone/chats.dart';
-import 'package:uplink_core/uplink_core.dart' hide PastRow;
-import 'package:uplink_routes/carrier.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show HubCarrier;
-import 'package:ghost_messaging/net/own_room.dart' show OwnRoom;
-import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/net/switchboard.dart';
 import 'package:ghost_messaging/sms.dart';
+import 'package:ghost_messaging/standalone/chats.dart';
+import 'package:ghost_relay/hub.dart';
+import 'package:uplink_core/uplink_core.dart' hide PastRow;
+import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_crypto/packet.dart';
+import 'package:uplink_routes/carrier.dart';
 
-// A stand-in for what Friends stands on (lib/friends/friends.dart, FriendsPort): the routes and the phone of one
-// install, with what it sends handed to another's. For test/friends/friends_test.dart and the screens' pictures.
+import 'hub_pair.dart';
+import 'network.dart';
+
+// A stand-in for the phone that Friends stands on (lib/friends/friends.dart, FriendsPort), on a network in memory
+// (network.dart). For test/friends/friends_test.dart and the screens' pictures.
 //
-// The core and the conversations with friends by username are the real ones, a device's own. What the tests look at of
-// them here is what the device shows.
+// The core, its network and the conversations with friends by username are the real ones, a device's own. What the tests look
+// at of them here is what the device shows.
 
-/// What was sent: to the address the peer was held under ([to]) and to whom by name ([id]).
-typedef Sent = ({String to, String id, Envelope envelope, bool metered, bool sealed, Set<String>? only});
+/// What was sent: to the address the peer was held under ([to]) and to whom by name ([id]); as a text where it cost something.
+typedef Sent = ({String to, String id, Envelope envelope, bool sealed, bool text});
 
 /// A message a conversation has: its words, when it was written, and whether it is the person's own.
 typedef PastRow = ({String t, int at, bool o});
@@ -37,11 +42,18 @@ abstract final class Own {
 }
 
 class FakePort implements FriendsPort {
-  FakePort(this.me, {UsernameChats? chats}) : _kept = chats;
+  /// [keys] are its own where another stand-in has it too.
+  FakePort(this.me, {UsernameChats? chats, NetKeys? keys}) : _kept = chats {
+    if (keys != null) _keys[me] = keys;
+  }
 
   /// This phone's number.
   final String me;
-  late FakePort other;
+
+  /// The one it writes to: nothing it sends to anyone else arrives.
+  FakePort get other => _other!;
+  set other(FakePort it) => _other = it;
+  FakePort? _other;
 
   /// Where this phone stands with the other, as android E2e keeps it.
   final Map<String, E2eState> book = {};
@@ -57,39 +69,145 @@ class FakePort implements FriendsPort {
   @override
   List<String> blocked = [];
 
-  /// The relay server's route is up; the other phone is connected to it; it takes what it is given.
-  bool up = true;
+  // The network ---------------------------------------------------------------------------------------------------------
+
+  static MemoryHub? _relay;
+  static MemoryHub _relayOfTest() {
+    if (_relay == null) addTearDown(apart);
+    return _relay ??= MemoryHub(Hub(now: Zone.current.bindCallback(clock.now)));
+  }
+
+  /// Those made from now on are on a relay of their own, which has nothing of what was before.
+  static void apart() => _relay = null;
+
+  /// This phone in the network.
+  late final Device net = Device(
+    _relayOfTest(),
+    keys: keysAt(me),
+    core: () => chats.seat,
+    device: hubDevice,
+    mine: NetCrypto.sha256(utf8.encode(me)),
+    textsTo: (number) => number == _other?.me ? _other!.net : null,
+  )
+    ..fate = _fate
+    ..onDial = ((pair) => pair.dropToApp = _isForAnother);
+
+  /// Of an account's devices the relay hands what [other] writes to the one they write to: the rest have the copies.
+  bool _isForAnother(Object said) {
+    if (said is! List<int> || said[0] != 1 || _other == null) return false;
+    return NetCrypto.hex(said.sublist(1, 17)) == other.net.id && other._other != null && !identical(other._other, this);
+  }
+
+  /// The key of the install at [address], and its name, which the routes and the record for that address know it by.
+  static NetKeys keysAt(String address) => _keys[address] ??= NetKeys.fromScalar(NetCrypto.sha256(utf8.encode(address)));
+  static String idAt(String address) => keysAt(address).id;
+  static final _keys = <String, NetKeys>{};
+  static NetKeys? _keysOf(String id) => _keys.values.where((it) => it.id == id).firstOrNull;
+
+  /// The relay's route is up.
+  bool get up => _up;
+  bool _up = true;
+  set up(bool up) {
+    _up = up;
+    if (_joined) unawaited(up ? net.hub.start() : net.hub.stop());
+  }
+
+  @override
+  bool get internet => _joined && net.isUp;
+
+  /// The relay hands what this phone sends the other to them; or keeps it, as for one who is away, until [otherBack].
   bool otherHere = true;
-  bool refuses = false;
-  bool answers = false;
 
-  /// Where set, the relay refuses what is sent with these words, as the hub route says why (their relay can't be
-  /// reached from yours, and the like).
-  String? refusedWhy;
+  /// It keeps it for them, and says that it waits for their relay.
+  bool waits = false;
 
-  /// The relay server hands what it is given to a connection of the other's that has died: it says it passed it on,
-  /// and nothing arrives or answers (what happened in the live test, 2026-11-15).
+  /// It refuses what is sent to them, for this reason.
+  String? refuses;
+
+  /// It hands what it is given to a connection of the other's that has died: it says it passed it on, and nothing arrives or
+  /// answers.
   bool lost = false;
 
+  /// The same of the account's other device: it is away and what is sent the account's own name is kept until [twinBack]; its
+  /// connection has died, for everything or for what [mineDrops] says; what [mineRefuses] says is refused, its mailbox full.
+  FakePort? twin;
+  bool twinAway = false, mineLost = false;
+  bool Function(Envelope envelope)? mineDrops, mineRefuses;
+
+  Fate _fate(Went it) {
+    if (it.text) return Fate.goes;
+    if (it.to == net.id) {
+      if (mineRefuses?.call(it.envelope) ?? false) return Fate.refused;
+      if (mineLost || (mineDrops?.call(it.envelope) ?? false)) return Fate.lost;
+      return twinAway ? Fate.kept : Fate.goes;
+    }
+    if (it.to != _other?.net.id) return Fate.lost;
+    net.refusal = refuses ?? 'full';
+    if (waits) return Fate.waits;
+    return refuses != null ? Fate.refused : lost ? Fate.lost : otherHere ? Fate.goes : Fate.kept;
+  }
+
+  /// The other phone's app opens, or the account's other device: what the relay kept is handed over, and each is answered.
+  void otherBack() {
+    otherHere = true;
+    net.letOn();
+  }
+
+  void twinBack() {
+    twinAway = false;
+    net.letOn();
+  }
+
   /// The routes changed (one came up): what Friends listens for.
-  void bump() => _changed.value++;
+  void bump() {
+    _meet();
+    _changed.value++;
+  }
 
-  final sent = <Sent>[];
-  final held = <Envelope>[];
-  final dropped = <int>[];
-  final keysSent = <String>[];
-  final _in = StreamController<Received>.broadcast();
-  final _acks = StreamController<String>.broadcast();
   final _changed = ValueNotifier<int>(0);
+  @override
+  late final Listenable changed = Listenable.merge([_changed, net.hub.state]);
 
-  /// The name of the install at [address], as its key would give it: what the record for that address names, and
-  /// what the routes know it by.
-  static String idAt(String address) => 'name-of-$address';
+  /// What was sent to others, what to this account's other devices that the relay took, and what was kept for each.
+  List<Sent> get sent => [
+    for (final it in net.went)
+      if (it.to != net.id) (to: net.byId(it.to)?.address ?? '', id: it.to, envelope: it.envelope, sealed: it.sealed, text: it.text),
+  ];
+  List<Envelope> get mineSent => [for (final it in net.went) if (it.to == net.id && net.wasTaken(it)) it.envelope];
+  List<Envelope> get held => [for (final it in net.onTheWay) if (it.to != net.id) it.envelope];
+  List<Envelope> get mineHeld => [for (final it in net.onTheWay) if (it.to == net.id) it.envelope];
+
+  /// The empty texts that were sent, to whom by name and to which number.
+  final woken = <({String id, String to})>[];
+  @override
+  void wake(String id, String address) => woken.add((id: id, to: address));
+
+  /// The most a packet on the hub or the direct route carries, less sealing's few bytes: what is longer goes by no route.
+  static const routeMost = HubCarrier.maxPacket - 64;
+
+  /// Sends something to the account's other devices, as any part of the app does.
+  Future<Delivery> sendMine(Envelope envelope) async {
+    _join();
+    await net.connect();
+    return net.board!.sendToOwn(envelope, key: net.mine, hubOnly: true);
+  }
+
+  /// [envelope] arrives at this phone from [from], as a resend would bring it.
+  void arriveAgain(String from, Envelope envelope) => arriveFrom(idAt(from), from, envelope);
+
+  /// [envelope] arrives sealed by the install named [id], which the routes hold under [address]: on Android, a member of a group
+  /// under whatever its admin wrote. 'mine' is the account's own, and [device] the one of its devices the hub says sent it.
+  void arriveFrom(String id, String address, Envelope envelope, {String? device}) {
+    final by = id == 'mine' ? net.keys : _keysOf(id)!;
+    if (id != 'mine') heldUnder.putIfAbsent(id, () => address);
+    _meet();
+    net.given(by, envelope, device: device);
+  }
 
   void stand(String address, {String state = 'on', String friend = '', bool hasGhost = true}) {
     book[address] = E2eState(address: address, state: state, friend: friend, hasGhost: hasGhost, id: idAt(address));
     if (_open) chats.directoryChanged();
-    _changed.value++;
+    if (_joined) bump();
   }
 
   /// The address the routes hold an install under, where that is not its record's.
@@ -97,106 +215,27 @@ class FakePort implements FriendsPort {
 
   /// The routes reach whoever encryption is on with, by the name of their key, under the address of their record; and on
   /// Android a member of a group ([arriveFrom]).
-  @override
-  Peer? peer(String id) {
-    for (final s in book.values) {
-      if (s.on && s.id == id) return Peer(id: id, key: Uint8List(32), address: heldUnder[id] ?? s.address);
+  void _meet() {
+    if (!_joined) return;
+    final all = {for (final s in book.values) if (s.on) ?s.id: s.address, ...heldUnder};
+    for (final MapEntry(key: id, value: address) in all.entries) {
+      if (_keysOf(id) case final keys? when net.byId(id)?.address != address) net.knows(keys, address: address);
     }
-    return heldUnder.containsKey(id) ? Peer(id: id, key: Uint8List(32), address: heldUnder[id]) : null;
+    for (final it in net.people.toList()) {
+      if (!all.containsKey(it.id)) net.forgets(it.id);
+    }
+    net.hub.watch([for (final it in net.people) it.id]);
   }
 
-  @override
-  bool get internet => up;
+  /// Whether a relay answers where the app would look for one.
+  bool answers = false;
 
-  /// What was sent to this account's other devices (GMFB-21), and the other device of this account where there is one.
-  final mineSent = <Envelope>[];
-  FakePort? twin;
-
-  /// The most a packet on the hub or the direct route carries (HubCarrier.maxPacket), less sealing's few bytes: what is
-  /// longer goes by no route, as the switchboard finds (GMFB-53's review, H2).
-  static const routeMost = HubCarrier.maxPacket - 64;
-
-  /// Where set, every packet to the account's own devices is refused (the relay's mailbox for them full).
-  bool mineRefused = false;
-
-  /// Where set, what it answers true for is refused the same way, and the rest goes.
-  bool Function(Envelope envelope)? mineRefuses;
-
-  /// What went by the hub alone ([sendMine]'s hubOnly), by envelope id.
-  final hubOnly = <String>{};
-
-  /// The account's other device is away (its app closed): the relay keeps what is sent to the account's own name
-  /// ([mineHeld]) and says so, as services/relay/lib/hub.dart does while no other connection of the name is there, until
-  /// [twinBack] hands it over, oldest first.
-  bool twinAway = false;
-  final mineHeld = <Envelope>[];
-
-  /// The relay hands what is sent to the account's own name to a connection of the other device's that has died without
-  /// closing (a lid shut, an app frozen in the background: up to a minute before the relay's ping finds out): it says
-  /// it passed it on, and nothing arrives or answers.
-  bool mineLost = false;
-
-  /// Where set, what it answers true for goes the same way, and the rest arrives.
-  bool Function(Envelope envelope)? mineDrops;
-
-  /// The account's other device says it has the envelope [id], late: after the route had said only that it passed it on.
-  void ackMine(String id) => _acks.add(id);
-
-  /// How each thing sent to the account's own devices was to reach those on another relay ([sendMine]'s room: `kept`,
-  /// `live` or not at all), by envelope id; and what went by the account's own room alone ([sendMine]'s relay false),
-  /// which reaches the other device as the room hands it over ([OwnRoom.liveId]).
-  final rooms = <String, String?>{};
-  final roomOnly = <String>{};
+  final dropped = <int>[];
+  final keysSent = <String>[];
 
   /// The relay this device is signed in on.
   @override
   String relay = 'wss://relay.test/hub';
-
-  @override
-  Future<Delivery> sendMine(Envelope envelope, {bool hubOnly = false, String? room, bool relay = true}) async {
-    if (!relay && room == null) return Delivery(envelope.id, tried: const ['not in the account\'s own room']);
-    if (envelope.encode().length > routeMost) return Delivery(envelope.id, tried: const ['too big for any route']);
-    if (mineRefused || (mineRefuses?.call(envelope) ?? false)) return Delivery(envelope.id, tried: const ['hub: nak full']);
-    mineSent.add(envelope);
-    rooms[envelope.id] = room;
-    if (hubOnly) this.hubOnly.add(envelope.id);
-    final t = twin;
-    if (t == null) return Delivery(envelope.id, tried: const ['no account here']);
-    if (!relay) {
-      // By the room alone: live to the other device where it is there, and nothing kept for it where it is not.
-      roomOnly.add(envelope.id);
-      if (twinAway || mineLost || (mineDrops?.call(envelope) ?? false)) return Delivery(envelope.id, via: OwnRoom.liveId, handed: Handed.passed);
-      _handToTwin(t, envelope, via: OwnRoom.liveId);
-      return Delivery(envelope.id, via: OwnRoom.liveId, handed: Handed.passed, acked: envelope.ack);
-    }
-    if (mineLost || (mineDrops?.call(envelope) ?? false)) return Delivery(envelope.id, via: 'hub', handed: Handed.passed);
-    if (twinAway) {
-      mineHeld.add(envelope);
-      return Delivery(envelope.id, via: 'hub', handed: Handed.held);
-    }
-    _handToTwin(t, envelope);
-    // The other device's routes answer what they open (lib/net/switchboard.dart), as a friend's do.
-    return Delivery(envelope.id, via: 'hub', handed: Handed.passed, acked: envelope.ack);
-  }
-
-  // As the hub hands it: with the device that sent it (services/relay/lib/hub.dart toPeerFromDevice).
-  void _handToTwin(FakePort t, Envelope envelope, {String via = 'hub'}) =>
-      t._in.add(Received(Peer(id: 'mine', key: Uint8List(32)), envelope, via, arrived: Arrived(via, Uint8List(0), device: hubDevice)));
-
-  /// The account's other device comes back: it is handed what the relay kept for it, oldest first, and answers each.
-  void twinBack() {
-    twinAway = false;
-    final t = twin;
-    if (t == null) return;
-    for (final e in List.of(mineHeld)) {
-      _handToTwin(t, e);
-      if (e.ack) _acks.add(e.id);
-    }
-    mineHeld.clear();
-  }
-
-  @override
-  bool isMine(Peer peer) => peer.id == 'mine';
 
   /// This device's number on the account's list (GMFB-53), and the devices the account lists now (all, where null).
   String device = 'device-${_n++}';
@@ -243,14 +282,16 @@ class FakePort implements FriendsPort {
       for (final name in {...book.keys, ...pastHeld.keys, ...?twin?.pastHeld.keys, ..._names})
         if (name.startsWith('@')) Buddy.fromJson({'u': name.substring(1), 'i': idAt(name), 'k': base64Encode(List.filled(65, 4)), 's': 'yes'})!,
     ],
-    seat: AppCore(now: () => _zone.run(clock.now), timer: (after, then) => _zone.run(() => Timer(after, then))),
+    seat: makesCore(),
   );
+  @protected
+  AppCore makesCore() => AppCore(now: () => _zone.run(clock.now), timer: (after, then) => _zone.run(() => Timer(after, then)));
 
   /// The conversations of an app that is there already.
   final UsernameChats? _kept;
 
   StreamSubscription<ChatList>? _shown;
-  bool get _open => _shown != null;
+  bool _open = false;
 
   /// The device's core, with its conversations: the same one for as long as the device is there, however often its app is
   /// closed and opened.
@@ -260,12 +301,34 @@ class FakePort implements FriendsPort {
     return chats.seat;
   }
 
-  /// Opens the conversations, with what [record] has of them in the form from before the core kept them.
+  /// The same, whose conversations are not open yet.
+  AppCore get unopened {
+    _join();
+    return chats.seat;
+  }
+
+  /// Comes into the network, not connected yet.
+  @protected
+  void joins() => net.use(net.relay);
+  bool _joined = false;
+
+  void _join() {
+    if (!_joined) {
+      joins();
+      _joined = true;
+    }
+    _meet();
+    if (_up) unawaited(net.hub.start());
+  }
+
+  /// Opens the conversations, with what [record] has of them in the form from before the core kept them, and connects.
   Future<void> open({Map<String, Object?>? record}) {
     unawaited(_shown?.cancel());
     var opened = Future<void>.value();
+    _open = true;
+    _join();
     if (_kept == null) {
-      chats.seat.onNotice = (thread, words, {score}) => told.add((address: chats[thread]!.address, words: words, tune: score as String?));
+      chats.seat.onNotice = (thread, words, {score}) => _notices.add((thread: thread, words: words, tune: score as String?));
       opened = chats.open(record: utf8.encode(jsonEncode(record ?? _record())));
     }
     _shown = chats.seat.running.chats().listen(_look);
@@ -347,7 +410,8 @@ class FakePort implements FriendsPort {
   List<int> get keptAt => [for (final (_, r) in _inOrder(true)) r.at];
 
   /// What the person was told of as it came, and the callsign's score it was told with.
-  final told = <({String address, String words, String? tune})>[];
+  List<({String address, String words, String? tune})> get told => [for (final it in _notices) (address: chats[it.thread]!.address, words: it.words, tune: it.tune)];
+  final _notices = <({int thread, String words, String? tune})>[];
 
   /// Whether each of [came] was told, as news is; and the score each was told with.
   List<bool> get cameFresh => [for (final it in came) told.any((t) => t.words == it.words && t.address == it.address)];
@@ -375,63 +439,15 @@ class FakePort implements FriendsPort {
     }
   }
 
-  @override
-  Future<Delivery> send(Peer peer, Envelope envelope, {bool metered = false, bool sealed = true, Set<String>? only}) async {
-    sent.add((to: peer.address ?? '', id: peer.id, envelope: envelope, metered: metered, sealed: sealed, only: only));
-    // A data text: on its way, and nothing more is known.
-    if (only != null && only.contains('sms')) return Delivery(envelope.id, via: 'sms', handed: Handed.passed);
-    // Someone who is not the other phone (a member of a group, in a test): the relay takes it, and that is all.
-    if (peer.id != idAt(other.me)) return Delivery(envelope.id, via: 'hub', handed: Handed.passed);
-    final why = refusedWhy;
-    if (why != null) return Delivery(envelope.id, tried: ['hub: $why']);
-    if (!up || refuses) {
-      if (!metered) return Delivery(envelope.id, tried: const ['hub: not up']);
-      other._arrive(me, envelope, sealed);
-      return Delivery(envelope.id, via: 'sms', handed: Handed.passed);
-    }
-    if (lost) return Delivery(envelope.id, via: 'hub', handed: Handed.passed);
-    if (!otherHere) {
-      held.add(envelope);
-      return Delivery(envelope.id, via: 'hub', handed: Handed.held);
-    }
-    other._arrive(me, envelope, sealed);
-    return Delivery(envelope.id, via: 'hub', handed: Handed.passed, acked: envelope.ack);
-  }
-
-  /// [envelope] arrives at this phone again from [from], as a resend would bring it.
-  void arriveAgain(String from, Envelope envelope) => _arrive(from, envelope, true);
-
-  void _arrive(String from, Envelope envelope, bool sealed) => _in.add(Received(Peer(id: idAt(from), address: from), envelope, 'hub', sealed: sealed));
-
-  /// [envelope] arrives sealed by the install named [id], which the routes hold under [address]: on Android, a member of
-  /// a group under whatever its admin wrote.
-  /// [device]: the device of this account the hub says sent it (one's own name only). [via]: the route it came by.
-  void arriveFrom(String id, String address, Envelope envelope, {String? device, String via = 'hub'}) {
-    if (id != 'mine') heldUnder.putIfAbsent(id, () => address);
-    _in.add(Received(Peer(id: id, key: Uint8List(32), address: address), envelope, via, arrived: device == null ? null : Arrived(via, Uint8List(0), device: device)));
-  }
-
-  /// The other phone's app opens: what the relay server kept is handed over, and each is answered.
-  void otherBack() {
-    otherHere = true;
-    for (final e in held) {
-      other._arrive(me, e, true);
-      _acks.add(e.id);
-    }
-    held.clear();
-  }
-
-  @override
-  Stream<Received> get received => _in.stream;
-  @override
-  Stream<String> get acked => _acks.stream;
-
   /// How many times the records were read.
   int statesRead = 0;
 
+  /// They are read once the relay is there, where it is: friends have begun on a device that is connected.
   @override
   Future<List<E2eState>> states() async {
     statesRead++;
+    _meet();
+    if (_up && _joined && !net.relay.down) await net.connect();
     return book.values.toList();
   }
 
@@ -478,12 +494,5 @@ class FakePort implements FriendsPort {
   Future<void> storeIn(String address, String words, int at, {String? id, String? score}) async => _textsIn.add((address: address, words: words));
 
   @override
-  Listenable get changed => _changed;
-  @override
   Future<bool> probe() async => answers;
-
-  /// The addresses whose last packet the relay said waits on it for their relay (each install named as [idAt] names it).
-  final Set<String> waiting = {};
-  @override
-  bool waitingAtRelay(String id) => waiting.any((address) => idAt(address) == id);
 }

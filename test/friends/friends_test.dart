@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
@@ -62,8 +63,8 @@ void main() {
     expect(annsPhone.stateOf(ben), 'asked');
     expect(bensPhone.stateOf(ann), 'invited');
     expect(annsPhone.isFriend(ben), isFalse);
-    // Asking by hand may cost a text where the relay server is not reached; it went sealed.
-    expect(a.sent.single.metered, isTrue);
+    // It went sealed, and by the relay, which costs nothing.
+    expect(a.sent.single.text, isFalse);
     expect(a.sent.single.sealed, isTrue);
     expect(a.sent.single.envelope.kind, 'friend');
     await bensPhone.accept(ann);
@@ -134,25 +135,22 @@ void main() {
 
   test('a friend\'s typing reaches them only while they are using the app, asks no answer, and shows in their chat', () async {
     Typing.instance.clear();
-    final was = Friends.hereNow;
-    addTearDown(() {
-      Friends.hereNow = was;
-      Typing.instance.clear();
-    });
+    addTearDown(Typing.instance.clear);
     await two(annIs: 'yes', benIs: 'yes');
-    final bensId = annsPhone.idOf(ben)!;
     // Away: nothing is sent, so no relay holds it for later.
-    Friends.hereNow = (_) => false;
+    b.up = false;
+    await settle();
     await annsPhone.sendTyping(ben, true);
     await settle();
     expect(a.sent.where((s) => s.envelope.kind == 'typing'), isEmpty);
-    Friends.hereNow = (id) => id == bensId;
+    b.up = true;
+    await settle();
     await annsPhone.sendTyping(ben, true);
     await settle();
     final sent = a.sent.where((s) => s.envelope.kind == 'typing').single;
     expect(sent.envelope.ack, isFalse);
     expect(sent.sealed, isTrue);
-    expect(sent.metered, isFalse, reason: 'never a text');
+    expect(sent.text, isFalse, reason: 'never a text');
     expect(Typing.instance.inChat(Typing.friendChat(ann)), [bensPhone.idOf(ann)], reason: "in Ben's chat with Ann");
     await annsPhone.sendTyping(ben, false);
     await settle();
@@ -160,18 +158,18 @@ void main() {
   });
 
   test('having a friend\'s chat open is told to them as their typing is, and an Uplink from before reads only that', () async {
-    final was = Friends.hereNow;
     addTearDown(() {
-      Friends.hereNow = was;
       Typing.instance.clear();
       Here.open.clear();
     });
     await two(annIs: 'yes', benIs: 'yes');
-    Friends.hereNow = (_) => false;
+    b.up = false;
+    await settle();
     await annsPhone.sendHere(ben, true, typing: false);
     await settle();
     expect(a.sent, isEmpty, reason: 'they are not using the app');
-    Friends.hereNow = (_) => true;
+    b.up = true;
+    await settle();
     await annsPhone.sendHere(ben, true, typing: false);
     await settle();
     final sent = a.sent.single;
@@ -197,7 +195,7 @@ void main() {
     expect(a.rows.values.single, (address: ben, words: 'See you at seven', state: 'delivered'));
     final text = a.sent.single;
     expect(text.envelope.kind, 'text');
-    expect(text.metered, isFalse, reason: 'never as a data text');
+    expect(text.text, isFalse, reason: 'never as a data text');
     expect(text.sealed, isTrue);
   });
 
@@ -209,14 +207,7 @@ void main() {
     await settle();
     expect(a.rows.values.map((r) => r.state), ['sent', 'sent']);
     expect(b.came, isEmpty);
-    // One wake for the two: a data text, in the clear, with nothing in it and no answer wanted.
-    final wakes = a.sent.where((s) => s.envelope.kind == 'wake').toList();
-    expect(wakes, hasLength(1));
-    expect(wakes.single.only, {'sms'});
-    expect(wakes.single.sealed, isFalse);
-    expect(wakes.single.metered, isTrue);
-    expect(wakes.single.envelope.body, isEmpty);
-    expect(wakes.single.envelope.ack, isFalse);
+    expect(a.woken, [(id: FakePort.idAt(ben), to: ben)], reason: 'one wake for the two');
     // Ben opens the app.
     a.otherBack();
     await settle();
@@ -231,7 +222,7 @@ void main() {
     expect(a.rows, isEmpty);
     expect(a.sent, isEmpty);
     a.up = true;
-    a.refuses = true;
+    a.refuses = 'full';
     expect(await annsPhone.sendText(ben, 'hello'), isFalse);
     expect(a.rows, isEmpty, reason: 'what was kept for it is taken back');
     expect(a.dropped, [1]);
@@ -318,10 +309,10 @@ void main() {
     await two(annIs: 'yes', benIs: 'yes');
     a.stand('@cat', friend: 'yes');
     // Someone in a group with Ann whose admin listed them under Ben's number, and someone listed as "@cat".
-    a.arriveFrom('eve', ben, Envelope(kind: 'text', body: {'t': 'from Eve'}));
-    a.arriveFrom('eve', ben, Envelope(kind: 'friend', body: {'do': 'end'}));
-    a.arriveFrom('ivy', '@cat', Envelope(kind: 'text', body: {'t': 'from Ivy'}));
-    a.arriveFrom('ivy', '@cat', Envelope(kind: 'friend', body: {'do': 'end'}));
+    a.arriveFrom(FakePort.idAt('eve'), ben, Envelope(kind: 'text', body: {'t': 'from Eve'}));
+    a.arriveFrom(FakePort.idAt('eve'), ben, Envelope(kind: 'friend', body: {'do': 'end'}));
+    a.arriveFrom(FakePort.idAt('ivy'), '@cat', Envelope(kind: 'text', body: {'t': 'from Ivy'}));
+    a.arriveFrom(FakePort.idAt('ivy'), '@cat', Envelope(kind: 'friend', body: {'do': 'end'}));
     // And Ben, under an address that is nobody's: known by his key.
     a.arriveFrom(FakePort.idAt(ben), '', Envelope(kind: 'text', body: {'t': 'from Ben'}));
     await until(() => a.came.isNotEmpty);
@@ -342,7 +333,7 @@ void main() {
     await settle();
     expect(a.rows.values.single.state, 'sent');
     // Ben's record names another key now (his phone was reset, and the person said yes to the new one).
-    a.book[ben] = E2eState(address: ben, state: 'on', friend: 'yes', hasGhost: true, id: 'another-key');
+    a.book[ben] = E2eState(address: ben, state: 'on', friend: 'yes', hasGhost: true, id: FakePort.idAt('another-key'));
     a.bump();
     await until(() => a.rows.values.single.state != 'sent');
     expect(a.rows.values.single.state, 'failed', reason: 'not three days on');
@@ -374,31 +365,32 @@ void main() {
 
   test('words from an install no record names are answered "end", straight to it, once in a while; never anything else, never anyone in the list of friends by username, and never from a device that isn\'t the phone', () async {
     for (final phone in [true, false]) {
+      FakePort.apart();
       // Ben a friend by username: both the phone and a computer paired with it act on that record. Pat is in the list of
       // friends by username too, only asking here (said yes to on a paired computer, say, or her yes was lost).
       final port = FakePort(ann)
         ..other = FakePort('@ben')
         ..numbers = phone
         ..stand('@ben', friend: 'yes')
-        ..buddies.add('pat');
+        ..buddies.add(FakePort.idAt('pat'));
       final friends = Friends(port);
       await friends.start();
       // Eve, in a group with Ann and listed as "@ben" by its admin, writes as a friend would, twice, and says end.
-      port.arriveFrom('eve', '@ben', Envelope(kind: 'text', body: {'t': 'hi'}));
-      port.arriveFrom('eve', '@ben', Envelope(kind: 'text', body: {'t': 'hi again'}));
-      port.arriveFrom('eve', '@ben', Envelope(kind: 'friend', body: {'do': 'end'}));
-      port.arriveFrom('ivy', '@ben', Envelope(kind: 'friend', body: {'do': 'no'}));
+      port.arriveFrom(FakePort.idAt('eve'), '@ben', Envelope(kind: 'text', body: {'t': 'hi'}));
+      port.arriveFrom(FakePort.idAt('eve'), '@ben', Envelope(kind: 'text', body: {'t': 'hi again'}));
+      port.arriveFrom(FakePort.idAt('eve'), '@ben', Envelope(kind: 'friend', body: {'do': 'end'}));
+      port.arriveFrom(FakePort.idAt('ivy'), '@ben', Envelope(kind: 'friend', body: {'do': 'no'}));
       // An ask, and a yes, from members of a group whose key texts haven't come (the review's follow-up E1): not ended.
-      port.arriveFrom('dan', '+15550004444', Envelope(kind: 'friend', body: {'do': 'ask'}));
-      port.arriveFrom('cal', '+15550005555', Envelope(kind: 'friend', body: {'do': 'yes'}));
+      port.arriveFrom(FakePort.idAt('dan'), '+15550004444', Envelope(kind: 'friend', body: {'do': 'ask'}));
+      port.arriveFrom(FakePort.idAt('cal'), '+15550005555', Envelope(kind: 'friend', body: {'do': 'yes'}));
       // Pat writes as the friend she is on the computer: not ended either.
-      port.arriveFrom('pat', '', Envelope(kind: 'text', body: {'t': 'from Pat'}));
+      port.arriveFrom(FakePort.idAt('pat'), '', Envelope(kind: 'text', body: {'t': 'from Pat'}));
       // Ben writes too: nothing is said back to him.
       port.arriveFrom(FakePort.idAt('@ben'), '@ben', Envelope(kind: 'text', body: {'t': 'from Ben'}));
       await until(() => port.came.isNotEmpty);
       await settle();
       final ends = [for (final s in port.sent) if (s.envelope.kind == 'friend' && s.envelope.body['do'] == 'end') s.id];
-      expect(ends, phone ? ['eve'] : isEmpty, reason: phone ? 'the phone' : 'a paired computer');
+      expect(ends, phone ? [FakePort.idAt('eve')] : isEmpty, reason: phone ? 'the phone' : 'a paired computer');
       expect(port.came.map((c) => c.words), ['from Ben']);
       await friends.shutdown();
     }
@@ -427,9 +419,10 @@ void main() {
       ..stand(ben, friend: 'yes');
     final friends = Friends(port);
     await friends.start();
+    await settle();
     final before = port.statesRead;
     for (var i = 0; i < 20; i++) {
-      port.arriveFrom('member-$i', ben, Envelope(kind: 'text', body: {'t': 'spam $i'}));
+      port.arriveFrom(FakePort.idAt('member-$i'), ben, Envelope(kind: 'text', body: {'t': 'spam $i'}));
     }
     await settle();
     expect(port.statesRead - before, 1);
@@ -447,13 +440,13 @@ void main() {
       ..heldUnder[FakePort.idAt(ben)] = '+15550008888'
       ..otherHere = false;
     expect(await friends.sendText(ben, 'hello'), isTrue);
-    final wakes = [for (final s in port.sent) if (s.envelope.kind == 'wake') (s.id, s.to)];
-    expect(wakes, [(FakePort.idAt(ben), ben)]);
+    expect(port.woken, [(id: FakePort.idAt(ben), to: ben)]);
     await friends.shutdown();
   });
 
   test('one person, a friend by number and by username with the one key: heard in the number\'s conversation on a phone, as before, and in the username\'s on a computer paired with it, whose routes carry no numbers', () async {
     for (final computer in [false, true]) {
+      FakePort.apart();
       final port = FakePort(ann)
         ..numbers = !computer
         ..stand(ben, friend: 'yes');
@@ -526,8 +519,7 @@ void main() {
   timedTest('while the relay says what was sent waits on it for their relay, what is unanswered goes again hourly, not every few minutes', () async {
     await two(annIs: 'yes', benIs: 'yes');
     int sent() => a.sent.where((x) => x.envelope.kind == 'text').length;
-    a.lost = true;
-    a.waiting.add(ben);
+    a.waits = true;
     expect(await annsPhone.sendText(ben, 'in an outage'), isTrue);
     await settle();
     // A route comes up: everything waiting is sent again now, and the relay says it waits there.
@@ -535,7 +527,8 @@ void main() {
     await until(() => sent() == 2);
     await Future<void>.delayed(const Duration(minutes: 50));
     expect(sent(), 2, reason: 'every copy would only wait beside the first');
-    a.waiting.clear();
+    a.waits = false;
+    a.lost = true;
     a.bump();
     await until(() => sent() == 3);
     await Future<void>.delayed(const Duration(minutes: 6));
@@ -544,10 +537,10 @@ void main() {
 
   test('words a relay refused are not put down to no connection: the relay\'s own reason is kept for the conversation', () async {
     await two(annIs: 'yes', benIs: 'yes');
-    a.refusedWhy = 'their relay can\'t be reached from yours';
+    a.refuses = 'far';
     expect(await annsPhone.sendText(ben, 'hello'), isFalse);
     expect(annsPhone.lastRefusal, 'their relay can\'t be reached from yours');
-    a.refusedWhy = null;
+    a.refuses = null;
     a.up = false;
     expect(await annsPhone.sendText(ben, 'hello'), isFalse);
     expect(annsPhone.lastRefusal, isNull, reason: 'no route up is no relay\'s refusal');
@@ -556,13 +549,14 @@ void main() {
   timedTest('sent again later and later: twenty seconds, then twice as long, five minutes at most', () async {
     await two(annIs: 'yes', benIs: 'yes');
     a.lost = true;
+    final start = clock.now();
     expect(await annsPhone.sendText(ben, 'are you there'), isTrue);
     final times = <Duration>[];
     var had = 1;
-    for (var second = 1; times.length < 6; second++) {
-      await Future<void>.delayed(const Duration(seconds: 1));
+    while (times.length < 6) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
       final sent = a.sent.where((x) => x.envelope.kind == 'text').length;
-      if (sent > had) times.add(Duration(seconds: second));
+      if (sent > had) times.add(clock.now().difference(start));
       had = sent;
     }
     expect([for (var i = 0; i < 6; i++) (times[i] - (i == 0 ? Duration.zero : times[i - 1])).inSeconds], [20, 40, 80, 160, 300, 300]);

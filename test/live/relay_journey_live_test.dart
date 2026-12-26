@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
+import 'package:uplink_core/uplink_core.dart' show OwnHow;
 import 'package:uplink_routes/carrier.dart';
 import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/net/switchboard.dart';
@@ -96,7 +97,7 @@ class _CallPort implements FriendCallsPort {
       network.run(() async => (await device.board.send(peer, envelope, urgent: urgent)).sent);
   @override
   Future<void> sendMine(Envelope envelope) async {
-    await device.port.sendMine(envelope, hubOnly: true, room: 'kept');
+    if (device.mine case final key?) await device.board.sendToOwn(envelope, key: key, hubOnly: true, room: OwnHow.kept);
   }
 }
 

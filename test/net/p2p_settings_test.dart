@@ -168,7 +168,7 @@ void main() {
       Future<void> routes() => Net.instance.start(state, carriers: [PlainCarrier('hub')]);
       Future<void> send(int times) async {
         for (var i = 0; i < times; i++) {
-          await Net.instance.send(Net.instance.byId(sam.id)!, Envelope(kind: 'text', ack: false), only: {'hub'});
+          await Net.instance.send(Net.instance.byId(sam.id)!, Envelope(kind: 'words', ack: false), only: {'hub'});
         }
       }
 
@@ -205,9 +205,9 @@ void main() {
       expect(find.text('WHICH ROUTE EACH CONVERSATION IS ON'), findsNothing);
       expect(find.byKey(ValueKey('used-${sam.id}')), findsNothing);
       await tester.runAsync(() async {
-        await Net.instance.send(Net.instance.byId(sam.id)!, Envelope(kind: 'text', ack: false), only: {'hub'});
+        await Net.instance.send(Net.instance.byId(sam.id)!, Envelope(kind: 'words', ack: false), only: {'hub'});
         final sms = Net.instance.board!.carrier('sms')! as PlainCarrier;
-        sms.take(Packet.wrap(from: sam.id, sealed: true, payload: NetCrypto.seal(key, Envelope(kind: 'text', ack: false).encode())));
+        sms.take(Packet.wrap(from: sam.id, sealed: true, payload: NetCrypto.seal(key, Envelope(kind: 'words', ack: false).encode())));
         for (var i = 0; i < 400 && Net.instance.board!.used[sam.id]?.cameBy == null; i++) {
           await Future<void>.delayed(const Duration(milliseconds: 5));
         }
@@ -220,7 +220,7 @@ void main() {
       // What they send next by the relay is what is shown, as it comes.
       await tester.runAsync(() async {
         final hub = Net.instance.board!.carrier('hub')! as PlainCarrier;
-        hub.take(Packet.wrap(from: sam.id, sealed: true, payload: NetCrypto.seal(key, Envelope(kind: 'text', ack: false).encode())));
+        hub.take(Packet.wrap(from: sam.id, sealed: true, payload: NetCrypto.seal(key, Envelope(kind: 'words', ack: false).encode())));
         for (var i = 0; i < 400 && Net.instance.board!.used[sam.id]?.cameBy != 'hub'; i++) {
           await Future<void>.delayed(const Duration(milliseconds: 5));
         }
@@ -434,4 +434,4 @@ void main() {
   });
 }
 
-Envelope _mine() => Envelope(kind: 'mine', body: const {'t': 'to my other device'});
+Envelope _mine() => Envelope(kind: 'own-words', body: const {'t': 'to my other device'});

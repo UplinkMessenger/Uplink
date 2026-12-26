@@ -21,6 +21,7 @@ import 'package:uplink_core/uplink_core.dart';
 import '../support/friend_home.dart';
 import '../support/home_records.dart';
 import '../support/hub_pair.dart';
+import '../support/listed_friends.dart';
 import '../support/relay_app.dart';
 import '../support/relay_net.dart';
 
@@ -214,10 +215,10 @@ void main() {
       apps.addAll([alex, zoe]);
       await alex.start();
       await zoe.start();
-      await expectLater(alex.homes.whois('zoe', 'closed.test'), throwsA(isA<HomeError>().having((e) => e.message, 'message', 'closed.test doesn\'t take messages from your relay.')));
+      await expectLater(alex.buddies.add('zoe@closed.test'), throwsA(isA<MeError>().having((e) => e.message, 'message', 'closed.test doesn\'t take messages from your relay.')));
       expect(net.asked, isEmpty);
       for (final host in ['192.168.1.1', 'b.test:22', 'metadata.google.internal', 'nas.local', '127.0.0.1']) {
-        await expectLater(alex.homes.whois('x', host), throwsA(isA<HomeError>()), reason: host);
+        await expectLater(alex.buddies.add('maya@$host'), throwsA(isA<MeError>()), reason: host);
       }
       expect([net.asked, net.dialled.where((u) => !u.contains('closed') && !u.contains('a.test'))], [isEmpty, isEmpty]);
     });
@@ -306,6 +307,8 @@ void main() {
     final homes = Homes(signer: signer, read: (_) => '', write: (_, _) {}, core: hub.core)..attach(hub);
     final me = Me.forTest();
     await me.start(_Store(), ValueNotifier(0), () => hub);
+    final people = Buddies(ListedFriends(const [], 'alex', signer.id), seat: hub.core);
+    await people.start();
     addTearDown(() async {
       homes.dispose();
       await hub.stop();
@@ -314,14 +317,14 @@ void main() {
     link.start();
     await until(() => hub.state.value == CarrierState.up && homes.relayTalks, 'never signed in to a relay that talks');
     // The same name asked of another relay and here at once: each takes its own answer, whichever comes first.
-    final far = homes.whois('maya', 'b.test');
+    final far = people.add('maya@b.test');
     await pumpEventQueue();
     final near = me.whois('maya');
     await pumpEventQueue();
     final mayaThere = NetKeys.generate(), mayaHere = NetKeys.generate(), bob = NetKeys.generate(), cara = NetKeys.generate();
     link.tell({'dir': 'whois', 'name': 'maya', 'at': 'b.test', 'id': mayaThere.id, 'key': base64Encode(mayaThere.public)});
     link.tell({'dir': 'whois', 'name': 'maya', 'id': mayaHere.id, 'key': base64Encode(mayaHere.public)});
-    expect((await far)!.id, mayaThere.id);
+    expect((await far).id, mayaThere.id);
     expect((await near)!.id, mayaHere.id, reason: 'the other relay\'s answer for the same name is not this lookup\'s');
     // Two names asked here: one at a time, each its own answer (Me.whois).
     final bobLooked = me.whois('bob'), caraLooked = me.whois('cara');
@@ -331,14 +334,14 @@ void main() {
     link.tell({'dir': 'whois', 'name': 'cara', 'id': cara.id, 'key': base64Encode(cara.public)});
     expect([(await bobLooked)!.id, (await caraLooked)!.id], [bob.id, cara.id], reason: 'each name its own answer');
     // An error about a name asked of another relay is that lookup's alone: one asked here still gets its own answer.
-    final farAgain = homes.whois('dan', 'b.test');
+    final farAgain = people.add('danny@b.test');
     await pumpEventQueue();
     final nearAgain = me.whois('erin');
     await pumpEventQueue();
     link.tell({'dir': 'err', 'about': 'whois', 'at': 'b.test', 'err': 'Too many lookups. Try again in a while.'});
     final erin = NetKeys.generate();
     link.tell({'dir': 'whois', 'name': 'erin', 'id': erin.id, 'key': base64Encode(erin.public)});
-    await expectLater(farAgain, throwsA(isA<HomeError>().having((e) => e.message, 'message', contains('Too many lookups'))));
+    await expectLater(farAgain, throwsA(isA<MeError>().having((e) => e.message, 'message', contains('Too many lookups'))));
     expect((await nearAgain)!.id, erin.id);
   });
 

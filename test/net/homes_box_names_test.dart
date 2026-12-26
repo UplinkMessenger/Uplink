@@ -51,16 +51,16 @@ void main() {
     await expectLater(matt.buddies.add('nobody_here@satellite.im'), throwsA(isA<MeError>().having((e) => e.message, 'message', 'Nobody has the username @nobody_here.')));
     // Plain usernames are still the box's, asked through New Jersey's link to it; another of Uplink's relays is still
     // asked by its own name.
-    expect([matt.homes.directoryHost, matt.homes.isHere('fra.deepspaceshipping.co'), matt.homes.isHere('ewr.deepspaceshipping.co')], ['deepspaceshipping.co', false, true]);
+    expect([matt.homes.isHere('fra.deepspaceshipping.co'), matt.homes.isHere('ewr.deepspaceshipping.co')], [false, true]);
+    expect((await matt.buddies.add('kevin')).id, kevin.id);
     // On the box it is as it was.
     expect([for (final host in boxNames) kevin.homes.isHere(host)], [true, true, true, true]);
-    expect(kevin.homes.directoryHost, isNull);
   });
 
   test('off the official relays, the box\'s names are another relay', () async {
     final own = net.relay('relay.example');
     final sam = await app('sam', own);
     expect([for (final host in boxNames) sam.homes.isHere(host)], [false, false, false, false]);
-    expect([sam.homes.isHere('relay.example'), sam.homes.directoryHost], [true, null]);
+    expect(sam.homes.isHere('relay.example'), isTrue);
   });
 }

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -14,69 +15,73 @@ import 'package:ghost_messaging/ui/chat/thread.dart';
 import '../../tool/l10n.dart' as l10n;
 import '../support/fake_friends.dart';
 import '../support/list_harness.dart';
+import '../support/listed_friends.dart';
 import '../support/packets.dart';
-import 'forward_secrecy_test.dart' show Account, Bus, Clock, FlakyStore, OldPhone, Phone;
+import 'forward_secrecy_test.dart' show Account, Bus, Clock, OldPhone, Phone;
 import '../support/vouch_world.dart';
 
 /// A friend's account using a device not seen before: a quiet line in their conversation. When it is said is tested with
 /// the rules (native/core/src/people/tests.rs).
 void main() {
-  final phone = '1' * 32, laptop = '2' * 32, thief = '3' * 32, other = '4' * 32;
+  final phone = '1' * 32, laptop = '2' * 32;
 
   group('forward secrecy tells it', () {
     late Clock clock;
     late Bus bus;
     late Account matt, maya;
     late Phone mine;
-    late List<(String, String, String?, bool)> told;
-    late List<String> unnamed;
+    late Buddies people;
     setUp(() async {
       clock = Clock();
       bus = Bus();
       (matt, maya) = (Account('Matt'), Account('Maya'));
       mine = await (Phone(matt, bus, clock)..befriend(maya)).up();
-      (told, unnamed) = ([], []);
-      mine.board
-        ..onDevice = ((who, device, {replaces, required unnamedOld}) => told.add((who, device, replaces, unnamedOld)))
-        ..onUnnamedOld = unnamed.add;
+      people = Buddies(ListedFriends([Buddy(username: 'maya', id: maya.id, key: base64Encode(maya.keys.public), state: 'yes', at: 1)], 'matt', matt.id), seat: mine.board.core);
+      await people.start();
     });
 
-    test('each newer prekey of another account\'s device, with whether an unnamed old build was there, once each', () async {
-      final old = OldPhone(maya, bus)..befriend(matt);
+    Future<Phone> another({({String device, int at})? replaced}) => (Phone(maya, bus, clock, replaced: replaced)..befriend(matt)).up();
+
+    /// How many new devices of hers were told of, each time.
+    Future<List<int>> told() async {
+      await pumpEventQueue();
+      return [for (final it in await people.newDevicesOf(maya.id).first) it.count];
+    }
+
+    test('one that writes after the first day, once; one that may be an old build updated, once the old build writes again', () async {
+      final first = await another(), old = OldPhone(maya, bus, clock)..befriend(matt);
+      await first.say(matt, 'one');
+      clock.pass(const Duration(days: 2));
+      expect(await told(), isEmpty);
+      final second = await another();
+      await second.say(matt, 'two');
+      await second.say(matt, 'three');
+      expect(await told(), [1], reason: 'the same device again says nothing');
+      clock.pass(const Duration(days: 2));
       await old.say(matt, 'from the old build');
-      await pumpEventQueue();
-      expect(unnamed, [maya.id]);
-      final theirs = await (Phone(maya, bus, clock)..befriend(matt)).up();
-      await theirs.say(matt, 'one');
-      expect(told, [(maya.id, theirs.device, null, true)]);
-      await theirs.say(matt, 'two');
-      await pumpEventQueue();
-      expect(told, hasLength(1), reason: 'the same prekey again says nothing');
-      // A device that says it can't read its keys yet, and which it is, is not an unnamed one.
-      await old.hub.stop();
-      await theirs.hub.stop();
-      final locked = await (Phone(maya, bus, clock, secrets: FlakyStore()..failReads = true)..befriend(matt)).up();
-      await mine.say(maya, 'are you there');
-      await pumpEventQueue();
-      expect(locked.words, ['are you there'], reason: 'it said so, and was sent a copy it can open');
-      expect(unnamed, [maya.id]);
+      await (await another()).say(matt, 'four');
+      expect(await told(), [1], reason: 'it may be the old build, updated');
+      await old.say(matt, 'from the old build still');
+      expect(await told(), [1, 1]);
     });
 
-    test('a device restored from another\'s backup says which for 30 days, in every prekey it offers', () async {
-      final theirs = await (Phone(maya, bus, clock, replaced: (device: phone, at: clock.now().millisecondsSinceEpoch))..befriend(matt)).up();
-      await theirs.say(matt, 'one');
-      expect(told, [(maya.id, theirs.device, phone, false)]);
-      clock.pass(const Duration(days: 30));
-      await theirs.say(matt, 'two');
-      expect(told.skip(1), [(maya.id, theirs.device, null, false)]);
-      // A word that names itself, or no device, is left out; the prekey with it is kept.
-      for (final word in [laptop, 'nope']) {
-        told.clear();
-        clock.pass(const Duration(hours: 1));
-        mine.hub.take(offerPacket(from: maya.id, key: mine.peerOf(maya).key!, device: laptop, made: clock.now().millisecondsSinceEpoch, also: {'r': word}), from: maya.id);
-        await pumpEventQueue();
-        expect(told, [(maya.id, laptop, null, false)]);
-      }
+    test('one restored from the backup of another says so for 30 days: it is told of once the other writes again', () async {
+      final first = await another();
+      await first.say(matt, 'one');
+      clock.pass(const Duration(days: 2));
+      final restored = (device: first.device, at: clock.now().millisecondsSinceEpoch);
+      final second = await another(replaced: restored);
+      await second.say(matt, 'two');
+      expect(await told(), isEmpty);
+      await first.say(matt, 'three');
+      expect(await told(), [1]);
+      clock.pass(const Duration(days: 31));
+      await (await another(replaced: restored)).say(matt, 'four');
+      expect(await told(), [1, 1], reason: 'the thirty days are over');
+      // A word that is no device's is left out; the prekey with it is kept.
+      clock.pass(const Duration(days: 2));
+      mine.hub.take(offerPacket(from: maya.id, key: mine.peerOf(maya).key!, device: laptop, made: clock.now().millisecondsSinceEpoch, also: {'r': 'nope'}), from: maya.id);
+      expect(await told(), [1, 1, 1]);
     });
   });
 
@@ -93,15 +98,11 @@ void main() {
       await friends.start();
     }
 
-    /// Maya wrote from her phone, and two days later from [devices].
-    Future<void> noted([List<String>? devices]) async {
-      final world = VouchWorld(), b = Buddies.instance = VouchPort(world, 'matt').open();
-      await b.start();
-      await b.heardDevice(mayaId, phone);
-      await world.clock.jump(const Duration(days: 2));
-      for (final device in devices ?? [thief]) {
-        await b.heardDevice(mayaId, device);
-      }
+    /// Maya wrote from her phone, and two days later from so many new ones.
+    Future<void> noted([int devices = 1]) async {
+      final world = VouchWorld(), port = VouchPort(world, 'matt'), at = world.clock.now().millisecondsSinceEpoch;
+      port.choices['friend_devices'] = jsonEncode({mayaId: {'f': at - const Duration(days: 2).inMilliseconds, 'd': {phone: at}, 'n': [[at, devices]]}});
+      await (Buddies.instance = port.open()).start();
     }
 
     setUp(() {
@@ -130,7 +131,7 @@ void main() {
 
     testWidgets('two devices in a day are one line, and with no safety number it is only words', (tester) async {
       await tester.runAsync(() => friendsWith());
-      await tester.runAsync(() => noted([thief, other]));
+      await tester.runAsync(() => noted(2));
       final sheet = await loadSheet(tester);
       await pumpScreen(tester, sheet, const ThreadScreen(thread: 9, people: [maya]), AppState());
       await settle(tester);

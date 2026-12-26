@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -11,36 +10,13 @@ import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/voice/friend_calls.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
+import '../support/listed_friends.dart';
+
 // Calling one friend (lib/voice/friend_calls.dart; GMFB-28, from the Uplink gap review: "Ring one friend with a voice
 // or video call, the way you would a phone, without making a space first"). Two devices, each with its own stand-in for
 // the routes; what one sends reaches the other as Voice would pass it on.
 
 const _me = 'aaaa0000aaaa0000aaaa0000aaaa0000', _maya = 'bbbb1111bbbb1111bbbb1111bbbb1111';
-
-class _Kept implements BuddiesPort {
-  _Kept(this.list);
-  final List<Map<String, Object>> list;
-  @override
-  Future<({String id, String key})> me() async => (id: _me, key: 'k');
-  @override
-  String? get username => 'me';
-  @override
-  String get displayName => 'Me';
-  @override
-  String get bio => '';
-  @override
-  Future<({String id, String key})?> whois(String username) async => null;
-  @override
-  Future<void> keep(String json) async {}
-  @override
-  Future<String> kept() async => jsonEncode(list);
-  @override
-  Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async => true;
-  @override
-  Stream<({String from, Envelope envelope})> get received => const Stream.empty();
-  @override
-  Stream<({String from, Envelope envelope})> get greetings => const Stream.empty();
-}
 
 class _Port implements FriendCallsPort {
   _Port(this.myId);
@@ -78,9 +54,7 @@ void main() {
   late FriendCalls calls;
 
   setUp(() async {
-    Buddies.instance = Buddies(_Kept([
-      {'u': 'maya', 'i': _maya, 'k': 'k', 'n': 'Maya Chen', 's': 'yes'},
-    ]));
+    Buddies.instance = Buddies(ListedFriends(const [Buddy(username: 'maya', id: _maya, key: 'k', name: 'Maya Chen')], 'me', _me));
     await Buddies.instance.start();
     port = _Port(_me);
     notes = _Notes();

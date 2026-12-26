@@ -165,7 +165,7 @@ class Circles extends ChangeNotifier {
 
   /// The core, told of all that it is to know before it is asked anything.
   core.Core get _core {
-    final seat = _seat ??= AppCore();
+    final seat = this.seat;
     if (_part == null) _begin(seat);
     _signIn(seat.running);
     return seat.running;
@@ -237,6 +237,8 @@ class Circles extends ChangeNotifier {
   Future<void> get settled => running.settled;
   @visibleForTesting
   core.Core get running => _core;
+  @visibleForTesting
+  AppCore get seat => _seat ??= AppCore();
 
   void _take(core.CirclesShown it) {
     if (_given) return;
@@ -331,7 +333,7 @@ class Circles extends ChangeNotifier {
     _leaveSeat();
     _seat = AppCore.of(app);
     PaidAccess.instance.addListener(notifyListeners);
-    Net.instance.listen(_received);
+    Net.instance.listen(blends._received);
     Voice.instance.addListener(_follow);
     _follow();
     _ask((_) async {});
@@ -906,17 +908,6 @@ class Circles extends ChangeNotifier {
     }
     return missed;
   }
-
-  void _received(Received r) {
-    blends._received(r);
-    final Envelope(:kind, :body) = r.envelope;
-    final friend = Buddies.instance.byId(r.peer.id);
-    if (kind == 'voice' && body['t'] == 'circle' && friend?.state == 'yes') unawaited(invited(friend!.shown, body).catchError((_) => false));
-  }
-
-  /// A friend sent an invite. Whether it waits for an answer now.
-  @visibleForTesting
-  Future<bool> invited(String friend, Map<String, Object?> body) => _core.circleInvited(friend, jsonEncode(body));
 
   // The account's other devices.
 

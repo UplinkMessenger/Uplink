@@ -125,13 +125,13 @@ void main() {
     final app = AppState(), phoneApp = AppState();
     final w = await pair({'@ben': <PastRow>[(t: 'hi', at: 1, o: true)]}, browserApp: app, phoneApp: phoneApp, startBrowser: false);
     // The account's mailbox full for whatever the phone sends.
-    w.phone.mineRefused = true;
+    w.phone.mineRefuses = (_) => true;
     await w.onBrowser.start(app);
     await Future<void>.delayed(const Duration(milliseconds: 2500));
     expect(app.flag('history_done', fallback: false), isFalse);
     expect(phoneApp.choice('history_answered', '{}'), '{}', reason: 'nothing recorded as answered');
     // The mailbox has room again; the browser's next start asks again (made due here), and is answered.
-    w.phone.mineRefused = false;
+    w.phone.mineRefuses = null;
     app.set('history_last', '1');
     await w.onBrowser.shutdown();
     final again = Friends(w.browser);
@@ -192,10 +192,9 @@ void main() {
   });
 
   // B1: the device an asking names must be the one the hub says sent it, and listed with that hub name.
-  timedTest('an asking naming a listed device it didn\'t come from is not answered; askings go by the hub alone', () async {
+  timedTest('an asking naming a listed device it didn\'t come from is not answered', () async {
     final w = await pair({'@ben': <PastRow>[(t: 'hi', at: 1, o: false)]});
     await until(() => w.browser.mineSent.any((e) => e.kind == Own.historyGot));
-    expect(w.browser.mineSent.where((e) => e.kind == Own.historyAsk).every((e) => w.browser.hubOnly.contains(e.id)), isTrue);
     w.phone.onList = {'device-real-mac'};
     final before = w.phone.mineSent.length;
     // Someone holding the account's key names the Mac: from no device the hub vouches for (the direct route, a relay

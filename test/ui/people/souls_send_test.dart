@@ -10,7 +10,6 @@ import 'package:ghost_messaging/kit/settings_kit.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
-import 'package:uplink_crypto/packet.dart' show Envelope;
 import 'package:ghost_messaging/sms.dart' show Person;
 import 'package:ghost_messaging/souls/souls_send.dart';
 import 'package:ghost_messaging/stardust/stardust_v2.dart';
@@ -21,6 +20,7 @@ import 'package:ghost_messaging/ui/chat/thread.dart';
 
 import '../../support/card_says.dart';
 import '../../support/list_harness.dart';
+import '../../support/listed_friends.dart';
 import '../../support/space_call_harness.dart';
 
 /// Souls sent to a friend from a chat (GMFB-39, "Payments between friends"):
@@ -71,30 +71,6 @@ class _Relay {
     }
     return say(200, {'ok': true, 'receipt': receipts[id], 'n': souls[asker], if (again) 'again': true});
   }
-}
-
-/// A list of friends kept nowhere and reached by nothing: the test puts Maya in it.
-class _NoBuddies implements BuddiesPort {
-  @override
-  Future<({String id, String key})> me() async => (id: 'me', key: '');
-  @override
-  String? get username => 'me';
-  @override
-  String get displayName => 'Me';
-  @override
-  String get bio => '';
-  @override
-  Future<({String id, String key})?> whois(String username) async => null;
-  @override
-  Future<void> keep(String json) async {}
-  @override
-  Future<String> kept() async => '[]';
-  @override
-  Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async => false;
-  @override
-  Stream<({String from, Envelope envelope})> get received => const Stream.empty();
-  @override
-  Stream<({String from, Envelope envelope})> get greetings => const Stream.empty();
 }
 
 class _LostReply extends SoulsApi {
@@ -777,7 +753,7 @@ void main() {
             return null;
         }
       });
-      Buddies.instance = Buddies(_NoBuddies())..all = [Buddy(username: 'maya', id: maya.id, key: base64Encode(maya.publicKey), name: 'Maya')];
+      Buddies.instance = Buddies(ListedFriends())..all = [Buddy(username: 'maya', id: maya.id, key: base64Encode(maya.publicKey), name: 'Maya')];
     });
     tearDown(() => Buddies.instance = null);
 

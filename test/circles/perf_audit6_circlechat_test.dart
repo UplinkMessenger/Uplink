@@ -24,6 +24,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 
 import '../support/circle_records.dart';
 import '../support/list_harness.dart' show settle;
+import '../support/listed_friends.dart';
 import '../support/space_call_harness.dart';
 import '../support/space_store.dart';
 
@@ -84,12 +85,10 @@ class _Route implements VoiceRoute {
   Stream<({String room, List<String> members})> get looks => const Stream.empty();
 }
 
-class _Port extends Fake implements BuddiesPort {}
-
 /// The friends list, counting each time someone goes through it: for one id ([byId]: what "is this writer blocked" and
 /// a name asked of Voice each cost), or for everyone blocked.
 class _Friends extends Buddies {
-  _Friends(int n) : super(_Port()) {
+  _Friends(int n) : super(ListedFriends()) {
     all = [for (var i = 0; i < n; i++) Buddy(username: 'friend$i', id: 'friend-${'$i'.padLeft(4, '0')}', key: 'k', name: 'Friend $i')];
   }
   int walks = 0;

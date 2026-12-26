@@ -180,9 +180,9 @@ class Phone {
     return keptDevices(kept['fs_peers'])[other.id] ?? const {};
   }
 
-  Future<Delivery> say(Account to, String words, {String? id}) => board.send(peerOf(to), Envelope(id: id, kind: 'text', body: {'t': words}));
+  Future<Delivery> say(Account to, String words, {String? id}) => board.send(peerOf(to), Envelope(id: id, kind: 'words', body: {'t': words}));
 
-  List<String> get words => [for (final r in got) if (r.envelope.kind == 'text') r.envelope.body['t'] as String];
+  List<String> get words => [for (final r in got) if (r.envelope.kind == 'words') r.envelope.body['t'] as String];
 
   /// Starts again, as after the app was closed: a new switchboard, with what was kept.
   Future<void> restart() async {
@@ -197,7 +197,7 @@ class Phone {
 /// A device with a build from before forward secrecy: it seals with the key of the pair alone, opens nothing else, and
 /// answers what it opened.
 class OldPhone {
-  OldPhone(this.account, this.bus) {
+  OldPhone(this.account, this.bus, [this.clock]) {
     _keys[account.id] = account.mineKey;
     hub
       ..arrived.listen(_came)
@@ -205,13 +205,16 @@ class OldPhone {
   }
   final Account account;
   final Bus bus;
+
+  /// The clock its messages say the time by, where that is not the one on the wall.
+  final Clock? clock;
   late final hub = BusCarrier(bus, account.id);
   final _keys = <String, Uint8List>{};
   final words = <String>[], answered = <String>[];
 
   void befriend(Account other) => _keys[other.id] = NetCrypto.netKey(NetCrypto.conversationKey(account.keys, other.keys.public)!);
 
-  Future<String> say(Account to, String words) => _send(to.id, Envelope(kind: 'text', body: {'t': words}));
+  Future<String> say(Account to, String words) => _send(to.id, Envelope(kind: 'words', body: {'t': words}, at: clock?.now().millisecondsSinceEpoch));
 
   Future<String> _send(String to, Envelope e) async {
     await hub.send(Peer(id: to), Packet.wrap(from: account.id, sealed: true, payload: NetCrypto.seal(_keys[to]!, e.encode())));
@@ -449,13 +452,13 @@ void main() {
 
     test('copies to the account\'s own devices (GMFB-21) are forward secret too, once the devices have heard of each other', () async {
       final phoneB = await phone(bob, []), macB = await phone(bob, []);
-      expect((await phoneB.board.send(phoneB.mine, Envelope(kind: 'mine', body: {'t': 'copy one'}))).acked, isTrue);
+      expect((await phoneB.board.send(phoneB.mine, Envelope(kind: 'own-words', body: {'t': 'copy one'}))).acked, isTrue);
       await _tick();
       expect(macB.got.single.envelope.body['t'], 'copy one');
       expect(_isFs(bus.carried.first), isFalse, reason: 'nothing heard of the mac yet');
       expect(await phoneB.knows(bob), {macB.device}, reason: 'the mac\'s answer said its prekey');
       final before = bus.carried.length;
-      await phoneB.board.send(phoneB.mine, Envelope(kind: 'mine', body: {'t': 'copy two'}));
+      await phoneB.board.send(phoneB.mine, Envelope(kind: 'own-words', body: {'t': 'copy two'}));
       await _tick();
       expect(_isFs(bus.carried[before]), isTrue);
       expect(macB.got.map((r) => r.envelope.body['t']), ['copy one', 'copy two']);
@@ -466,7 +469,7 @@ void main() {
     test('an old build on one of the account\'s devices goes on with the old sealing for copies to it', () async {
       final phoneB = await phone(bob, []), oldMac = OldPhone(bob, bus);
       for (final t in ['one', 'two']) {
-        await phoneB.board.send(phoneB.mine, Envelope(kind: 'mine', body: {'t': t}));
+        await phoneB.board.send(phoneB.mine, Envelope(kind: 'own-words', body: {'t': t}));
       }
       await _tick();
       expect(oldMac.words, ['one', 'two']);
@@ -494,8 +497,8 @@ void main() {
       await phoneB.say(alice, 'p');
       await _tick();
       final macB = await phone(bob, [alice]);
-      await macB.board.send(macB.mine, Envelope(kind: 'mine', body: {'t': 'mac copy'}));
-      await phoneB.board.send(phoneB.mine, Envelope(kind: 'mine', body: {'t': 'phone copy'}));
+      await macB.board.send(macB.mine, Envelope(kind: 'own-words', body: {'t': 'mac copy'}));
+      await phoneB.board.send(phoneB.mine, Envelope(kind: 'own-words', body: {'t': 'phone copy'}));
       await _tick();
       expect(await macB.knows(bob), {phoneB.device});
       return (a, phoneB, macB);
@@ -505,15 +508,15 @@ void main() {
       final (a, phoneB, macB) = await phoneAndNewMac();
       await phoneB.hub.stop();
       // Nothing is sent again here (no answer wanted): only the passing on can bring it to the phone.
-      await a.board.send(a.peerOf(bob), Envelope(kind: 'group', body: {'g': 'x', 'do': 'text', 't': 'for the group'}, ack: false));
+      await a.board.send(a.peerOf(bob), Envelope(kind: 'words', body: {'t': 'for the group'}, ack: false));
       await _tick(80);
-      expect(macB.got.where((r) => r.envelope.kind == 'group'), isEmpty);
+      expect(macB.got.where((r) => r.envelope.kind == 'words'), isEmpty);
       final held = bus.held[bob.id]!;
       expect(held, hasLength(1), reason: 'passed on to Bob\'s own name, held for his phone');
       expect(Packet.parse(held.single.$2)!.passed, isTrue, reason: 'marked as passed on');
       await phoneB.hub.start();
       await _tick(80);
-      expect(phoneB.got.where((r) => r.envelope.kind == 'group').single.envelope.body['t'], 'for the group');
+      expect(phoneB.got.where((r) => r.envelope.kind == 'words').single.envelope.body['t'], 'for the group');
     });
 
     test('passing on: whenever another device is named, not one that names only this one, never a stranger\'s say-so, and not without limit', () async {
@@ -614,29 +617,6 @@ void main() {
       expect(bus.held[bob.id]?.where((h) => Packet.parse(h.$2)!.passed), isNotEmpty);
     });
 
-    test('a replayed old packet with no prekey doesn\'t pass for a device without forward secrecy there now', () async {
-      final a = await phone(alice, [bob]);
-      final oldTablet = OldPhone(bob, bus)..befriend(alice);
-      final seen = <String>[];
-      a.board.onUnnamedOld = seen.add;
-      final mark = bus.carried.length;
-      await oldTablet.say(alice, 'from the tablet');
-      await _tick();
-      expect(seen, [bob.id], reason: 'as it was sent, it does');
-      final old = bus.carried[mark];
-      a.hub.take(old, from: bob.id);
-      await _tick();
-      expect(seen, hasLength(1), reason: 'seen before');
-      // Another device of Alice's, which never had it, is played it half an hour later.
-      clock.pass(const Duration(minutes: 30));
-      final late = await phone(alice, [bob]);
-      late.board.onUnnamedOld = seen.add;
-      late.hub.take(old, from: bob.id);
-      await _tick();
-      expect(late.words, ['from the tablet']);
-      expect(seen, hasLength(1), reason: 'its time is half an hour gone: not fresh');
-    });
-
     // D9: no old-sealed copy for a build from before forward secrecy.
     test('an old build on the account: it gets no old copy, the account\'s other devices forward secret only', () async {
       final a = await phone(alice, [bob]);
@@ -691,8 +671,8 @@ void main() {
       await _tick();
       // A forward-secret packet then one sealed the old way: handled in the order they came.
       final key = a.peerOf(bob).key!;
-      Uint8List fsText(String t) => secretPacket(from: alice.id, to: bob.id, key: key, clear: Envelope(kind: 'text', body: {'t': t}, ack: false).encode(), readers: [b.prekey.reader()]);
-      Uint8List oldText(String t) => Packet.wrap(from: alice.id, sealed: true, payload: NetCrypto.seal(key, Envelope(kind: 'text', body: {'t': t}, ack: false).encode()));
+      Uint8List fsText(String t) => secretPacket(from: alice.id, to: bob.id, key: key, clear: Envelope(kind: 'words', body: {'t': t}, ack: false).encode(), readers: [b.prekey.reader()]);
+      Uint8List oldText(String t) => Packet.wrap(from: alice.id, sealed: true, payload: NetCrypto.seal(key, Envelope(kind: 'words', body: {'t': t}, ack: false).encode()));
       for (var i = 0; i < 10; i++) {
         b.hub.take(i.isEven ? fsText('$i') : oldText('$i'), from: alice.id);
       }
