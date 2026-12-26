@@ -120,12 +120,21 @@ class _Live extends StatefulWidget {
 
 class _LiveState extends State<_Live> {
   final requested = <String>{};
+
+  /// How many servers have not yet answered who is in their channels.
+  int _asked = 0;
   final updates = Listenable.merge([Voice.instance, Inbox.instance.changes, Circles.instance, Buddies.instance, Snoozed.instance]);
   static final _quiet = Listenable.merge(const []);
 
   /// The rooms as they last were. Every message of every space and network tells of itself above, and the rooms are
   /// drawn again only where one, or who is in it, is another.
   List<_LiveRoom> _rooms = const [];
+
+  Future<void> _ask(AccountHelper helper, String server) async {
+    _asked++;
+    await helper.readVoiceChannels(server);
+    if (mounted) setState(() => _asked--);
+  }
 
   /// Joins [room] as it is now, though nothing drawn of it has changed since.
   void _join(BuildContext context, _LiveRoom room) => (_rooms.where((r) => r.id == room.id).firstOrNull ?? room).join(context);
@@ -142,7 +151,7 @@ class _LiveState extends State<_Live> {
         // AccountHelper sends changes after the first read, including joins and leaves.
         if (active) {
           for (final server in _voiceServers(widget.day)) {
-            if (requested.add('${server.helper.id}:${server.id}')) unawaited(server.helper.readVoiceChannels(server.id));
+            if (requested.add('${server.helper.id}:${server.id}')) unawaited(_ask(server.helper, server.id));
           }
         }
         _rooms = _liveRooms(widget.day).where((r) => o.sources.isEmpty || o.sources.contains(r.id)).toList();
@@ -150,6 +159,23 @@ class _LiveState extends State<_Live> {
       },
       builder: (context) {
         final rooms = _rooms;
+        if (rooms.isEmpty && _asked > 0) {
+          return _Panel(
+            id: slot.id,
+            child: BonedList(
+              count: 2,
+              fill: true,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              row: (context, i) => _Entry(
+                options: o,
+                title: boneWords(16, i),
+                detail: boneWords(8, i),
+                leading: const AppIcon(Lucide.mic, size: 18, wash: false),
+                onTap: () {},
+              ),
+            ),
+          );
+        }
         if (slot.id == TldrWidget.seatingChart) return _seatingChart(context, rooms, _join);
         final total = rooms.fold<int>(0, (n, r) => n + r.people.length);
         Widget list(bool large, {BuildContext? drawer}) => ListView.builder(
@@ -169,9 +195,7 @@ class _LiveState extends State<_Live> {
               detail: large ? r.people.join(', ') : '${r.people.length}',
               lines: 2,
               leading: AppIcon(r.streaming ? Lucide.video : Lucide.mic, size: 18, wash: false, color: o.ink(context.tokens)),
-              trailing: large
-                  ? _SettingButton('Join'.t, false, join)
-                  : IconTap(icon: Lucide.arrowRight, box: 36, size: 17, label: 'Join'.t, onPressed: join),
+              does: 'Join'.t,
               onTap: join,
             );
           },
@@ -642,9 +666,13 @@ class _Entry extends StatelessWidget {
     this.lines = 1,
     this.caption,
     this.footer,
+    this.does,
   });
   final String title;
   final String? detail, caption;
+
+  /// What a press does, said at the row's end where it is not simply opening it.
+  final String? does;
   final Widget? leading, trailing, footer;
   final TldrOptions options;
   final VoidCallback onTap;
@@ -657,7 +685,7 @@ class _Entry extends StatelessWidget {
       children: [
         Expanded(
           child: GlacierPressable(
-            semanticLabel: [title, ?detail, ?caption].join(', '),
+            semanticLabel: [?does, title, ?detail, ?caption].join(', '),
             onPressed: onTap,
             builder: (context, state) => Container(
               padding: EdgeInsets.symmetric(horizontal: 7, vertical: options.spacing + 2),
@@ -696,6 +724,10 @@ class _Entry extends StatelessWidget {
                       ],
                     ),
                   ),
+                  if (does case final does?) ...[
+                    const SizedBox(width: 9),
+                    Text(does, style: pageText(t, t.fontSize('sm'), weight: 'medium', color: options.ink(t))),
+                  ],
                 ],
               ),
             ),

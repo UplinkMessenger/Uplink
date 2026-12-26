@@ -226,9 +226,11 @@ void main() {
     await settle(tester);
     await tester.tap(_key('plugins-add-humancheck'));
     await settle(tester);
+    expect(_key('plugins-added-humancheck'), findsOneWidget);
     await tester.tap(_key('market-row-added'));
     await settle(tester);
-    expect(_key('plugins-added-humancheck'), findsOneWidget);
+    expect(_key('plugins-card-humancheck'), findsOneWidget);
+    expect(_key('plugins-added-humancheck'), findsNothing, reason: 'every one on this page is added');
     expect(tester.takeException(), isNull);
   });
 
@@ -471,7 +473,7 @@ void main() {
     await settle(tester);
     await settle(tester);
     expect(_key('plugins-detail-xbills'), findsOneWidget);
-    expect(_key('plugins-detail-reviewed'), findsOneWidget);
+    expect(tester.widget<Text>(_key('plugins-detail-source')).data, contains('Reviewed by Uplink'));
   });
 
   testWidgets('a swipe backs out of the catalog on a phone, while the wide pane stays', (tester) async {

@@ -106,7 +106,7 @@ class SpaceHarness {
   /// A made-up call. [people]: how many besides this device (0 is alone, up to 8). [video]: who has video on (ids:
   /// `me`, `a` Maya, `b` Sam, `c` Riley, `d` Jordan, `e` Priya, `f` Alex, `g` Noor, `h` Hana). Every button's press is written to
   /// [log] ("mute", "leave", "person a", ...), so a test can see the buttons do what they say.
-  SpaceCall call({bool chatBelow = false, int people = 4, Set<String> video = const {'c'}, bool muted = false, bool deafened = false, bool myVideo = false, bool withChat = true, List<String>? log, bool micLocked = false, bool canShare = false, bool sharing = false}) {
+  SpaceCall call({bool chatBelow = false, int people = 4, Set<String> video = const {'c'}, bool muted = false, bool deafened = false, bool myVideo = false, bool withChat = true, List<String>? log, bool micLocked = false, bool canShare = false, bool sharing = false, List<SpaceExtra> extras = const []}) {
     final room = withChat ? this.room() : null;
     final roster = room?.roster;
     const names = {'a': 'Maya Chen', 'b': 'Sam Ortiz', 'c': 'Riley', 'd': 'Jordan Lee', 'e': 'Priya Natarajan', 'f': 'Alex Kim', 'g': 'Noor Haddad', 'h': 'Hana Sato'};
@@ -147,6 +147,7 @@ class SpaceHarness {
       onSettings: (context) => say('settings'),
       onInvite: (context) => say('invite'),
       onDevices: (context) => say('devices'),
+      extras: extras,
       chatBuilder: room == null ? null : ({double bottom = 0}) => HangoutChat(room: room, bottom: bottom),
     );
   }

@@ -19,7 +19,6 @@ import '../../voice/voice.dart';
 import '../../ui/account/account_screens.dart' show phoneAccountHere;
 import '../../ui/common/common.dart';
 import 'files_screen.dart';
-import 'folder_sync_entry.dart';
 
 /// Whether My files has a place here (the rail's folder, the list's row): a build with Files, and an account to make
 /// the drive from, this device's own or, on a computer paired with a phone, the phone's, whose key the phone hands it
@@ -84,7 +83,7 @@ class _MyFilesScreenState extends State<MyFilesScreen> {
         }
         // On a computer: a folder of its own kept in step with the drive (GMFB-38).
         final sync = widget.sync ?? (widget.store == null && FolderSync.here ? FolderSync.instance : null);
-        return FilesSpaceScreen(key: ValueKey('files-space-${c.seed}'), channel: c, store: widget.store, sidebar: FilesHost.maybeOf(context)?.sidebarOf(context), above: sync == null ? null : FolderSyncEntry(sync: sync, pick: widget.pickFolder));
+        return FilesSpaceScreen(key: ValueKey('files-space-${c.seed}'), channel: c, store: widget.store, sidebar: FilesHost.maybeOf(context)?.sidebarOf(context), sync: sync, pickFolder: widget.pickFolder);
       },
     );
   }

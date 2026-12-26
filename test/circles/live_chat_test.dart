@@ -341,7 +341,7 @@ void main() {
       size: const Size(920, 760),
     );
     await h.again(tester, 'gather-desktop', dir: '../build/live-preview');
-    expect(find.text('Quiet now'), findsOneWidget);
+    expect(find.text('Quiet now'), findsNothing, reason: 'the sheet is for inviting, not for what goes on there');
     await tester.tap(find.text('I’m in if…'));
     await tester.pump();
     await tester.enterText(find.descendant(of: find.byKey(const ValueKey('gather-activity')), matching: find.byType(EditableText)), 'Co-op tonight');
@@ -466,13 +466,14 @@ void main() {
       expect(find.text('#Gathering'), findsOneWidget);
     });
 
-    testWidgets('a specific room distinguishes a single writer from lost connectivity', (tester) async {
+    testWidgets('the invite sheet of a room does not say who wrote there, nor that it is connecting', (tester) async {
       final room = (await tester.runAsync(() => _room(history: [_post('Maya', _now - 1200)])))!;
       await show(tester, content: LiveChats(channel: room.channel));
-      expect(find.text('1 writer in the last 5 min'), findsOneWidget);
+      expect(find.byType(LiveChatCard), findsOneWidget);
+      expect(find.text('1 writer in the last 5 min'), findsNothing);
       await tester.runAsync(room.close);
       await settle(tester);
-      expect(find.text('Connecting…'), findsOneWidget);
+      expect(find.text('Connecting…'), findsNothing);
       expect(find.text('Join'), findsNothing);
     });
 

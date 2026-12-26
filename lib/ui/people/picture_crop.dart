@@ -14,8 +14,10 @@ import '../../analytics/analytics.dart';
 import '../../art/app_icon.dart';
 import '../../kit/semantic_colors.dart';
 import '../../kit/settings_type.dart';
+import '../../l10n/words.dart';
 import '../../me/picture_make.dart' show pictureSizeOf;
 import '../common/common.dart';
+import 'profile.dart' show ProfileModal;
 
 /// The square of a picture a window shows: the window is [side] across over a picture drawn [drawn] large and moved
 /// and scaled by [transform]. As shares of the picture, each 0 to 1, kept inside it. A window that is not square (a
@@ -29,31 +31,36 @@ Rect cropShares(Matrix4 transform, double side, Size drawn, {double? height}) {
 
 /// Asks which square of [bytes] to keep; null where the person thought better of it or it can't be read. With
 /// [shape] (the window's width over its height) other than 1 the window is a band of that shape, with square corners:
-/// a profile's banner (GMFB-34).
+/// a profile's banner (GMFB-34). A card over the page it was asked for on; in the profile's own window, which stands
+/// over the app already, a page of that window.
 Future<Rect?> showPictureCrop(BuildContext context, Uint8List bytes, {double shape = 1}) async {
   final size = await pictureSizeOf(bytes);
   if (!context.mounted || size == null) return null;
+  final pages = ProfileModal.pagesOf(context), page = pages != null;
   final route = PageRouteBuilder<Rect>(
-    opaque: false,
-    barrierDismissible: true,
-    barrierColor: context.tokens.sheetScrim,
+    opaque: page,
+    barrierDismissible: !page,
+    barrierColor: page ? null : context.tokens.sheetScrim,
     transitionDuration: const Duration(milliseconds: 160),
     reverseTransitionDuration: const Duration(milliseconds: 120),
-    pageBuilder: (context, _, _) => PictureCrop(image: MemoryImage(bytes), size: size, shape: shape),
+    pageBuilder: (context, _, _) => PictureCrop(image: MemoryImage(bytes), size: size, shape: shape, page: page),
     transitionsBuilder: (context, a, _, child) => FadeTransition(opacity: a, child: child),
   );
   // The picked picture was decoded whole for the card alone: let go of once the card has gone, where Flutter's cache
   // would keep it, and the file's bytes with it, for the rest of the run.
   unawaited(route.completed.then((_) => PaintingBinding.instance.imageCache.evict(MemoryImage(bytes), includeLive: false)));
-  return Navigator.of(context, rootNavigator: true).push<Rect>(route);
+  return (pages ?? Navigator.of(context, rootNavigator: true)).push<Rect>(route);
 }
 
 /// The card [showPictureCrop] shows: [image], which is [size] in its own pixels, under the window. Pops with the square
 /// chosen.
 class PictureCrop extends StatefulWidget implements UsagePage {
-  const PictureCrop({super.key, required this.image, required this.size, this.shape = 1});
+  const PictureCrop({super.key, required this.image, required this.size, this.shape = 1, this.page = false});
   final ImageProvider image;
   final Size size;
+
+  /// A page with its title and way back over it, not a card with its own.
+  final bool page;
 
   /// The window's width over its height: 1 for a profile picture's round one, 3 for a banner's band.
   final double shape;
@@ -124,24 +131,29 @@ class _PictureCropState extends State<PictureCrop> {
     final t = context.tokens;
     final screen = MediaQuery.sizeOf(context);
     final ready = widget.image != _failed;
-    final side = math.max(160.0, math.min(340.0, math.min(screen.width - t.space(4) * 4, screen.height - 300))).floorToDouble();
+    // A page has its bar over this, in a window with room round it.
+    final kept = widget.page ? 300 + GhostPage.barOf(t) + t.space(6) * 2 : 300;
+    final side = math.max(160.0, math.min(340.0, math.min(screen.width - t.space(4) * 4, screen.height - kept))).floorToDouble();
     _centre(side);
     final drawn = _drawn(side);
     final high = _high(side), round = widget.shape == 1;
-    return Center(
+    final title = round ? 'Position your picture'.t : 'Position your banner'.t;
+    final card = Center(
       child: Container(
         key: const ValueKey('picture-crop'),
         width: side + t.space(4) * 2,
         padding: EdgeInsets.all(t.space(4)),
-        decoration: BoxDecoration(
+        decoration: widget.page ? null : BoxDecoration(
           color: t.color('app-paper'),
           borderRadius: BorderRadius.circular(t.radius('xl')),
           border: Border.all(color: t.color('app-rule')),
           boxShadow: t.shadowOf('0 16px 48px rgba(0,0,0,0.3)'),
         ),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text(round ? 'Position your picture' : 'Position your banner', style: pageText(t, t.fontSize('lg'), weight: 'bold', color: t.color('app-ink'))),
-          SizedBox(height: t.space(1)),
+          if (!widget.page) ...[
+            Text(title, style: pageText(t, t.fontSize('lg'), weight: 'bold', color: t.color('app-ink'))),
+            SizedBox(height: t.space(1)),
+          ],
           Text(ready ? 'Drag it, and pinch or scroll to make it larger.' : "This picture couldn't be displayed. Try another one.",
               style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
           SizedBox(height: t.space(3)),
@@ -183,6 +195,7 @@ class _PictureCropState extends State<PictureCrop> {
         ]),
       ),
     );
+    return widget.page ? GhostPage(title: title, body: card) : card;
   }
 }
 

@@ -74,8 +74,8 @@ class _UsernameFriendsState extends State<UsernameFriends> {
               child: Text(words, style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: t.color('app-ink-3'))),
             );
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-          if (b.introductions.available && (b.friends.isNotEmpty || b.introductions.items.isNotEmpty))
-            _IntroductionsRow(b),
+          if (b.introductions.available && b.introductions.items.isNotEmpty)
+            IntroductionsRow(buddies: b, onPress: () => openIntroductions(context, b)),
           // Who asked: an answer on each, right there.
           if (unpaid.isNotEmpty) ...[
             heading(unpaid.length == 1 ? 'Friend request' : 'Friend requests · ${unpaid.length}'),
@@ -85,8 +85,8 @@ class _UsernameFriendsState extends State<UsernameFriends> {
                 name: r.shown,
                 title: r.shown,
                 sub: requestLine(r),
-                // Held, or pressed with a mouse's other button: who is asking, and the two answers.
-                onMenu: () => showProfile(context, ProfileSubject.ghost(username: r.username, name: r.shown), more: [
+                // Who is asking, and the two answers.
+                onPress: () => showProfile(context, ProfileSubject.ghost(username: r.username, name: r.shown), more: [
                   Choice('Accept', Lucide.userCheck, () => acceptRequest(context, r, buddies: b)),
                   Choice('Decline', Lucide.x, () => b.decline(r), danger: true),
                 ]),
@@ -103,7 +103,7 @@ class _UsernameFriendsState extends State<UsernameFriends> {
               _Row(
                 icon: Lucide.clock,
                 title: a.shown,
-                sub: 'Friend request sent',
+                said: 'Friend request sent'.t,
                 onPress: () => showChoices(context, title: 'Take back your request to @${a.username}?', choices: [
                   Choice('Take it back', Lucide.x, () => b.remove(a), danger: true),
                 ]),
@@ -144,7 +144,7 @@ class PaidRequests extends StatelessWidget {
               name: r.shown,
               title: r.shown,
               sub: 'Paid {n} stardust to reach you'.tf({'n': '${p.paidFor(r)!.n}'}),
-              onMenu: () => showProfile(context, ProfileSubject.ghost(username: r.username, name: r.shown), more: [
+              onPress: () => showProfile(context, ProfileSubject.ghost(username: r.username, name: r.shown), more: [
                 Choice('Accept', Lucide.userCheck, () => acceptRequest(context, r, buddies: b)),
                 Choice('Decline', Lucide.x, () => b.decline(r)),
                 Choice('Block', Lucide.ban, () => b.block(r.id, username: r.username, key: r.key), danger: true),
@@ -161,20 +161,19 @@ class PaidRequests extends StatelessWidget {
 }
 
 /// A line as the Contacts list draws its people: a face (or a mark), a name and a line under it, and what goes at the
-/// end.
+/// end. Held, or pressed with a mouse's other button, it does what a press does.
 class _Row extends StatelessWidget {
-  const _Row({super.key, required this.title, required this.sub, this.name, this.icon, this.onPress, this.onMenu, this.trailing});
+  const _Row({super.key, required this.title, this.sub, this.said, this.name, this.icon, required this.onPress, this.trailing});
   final String title;
-  final String sub;
+  final String? sub;
+
+  /// For a screen reader in place of [sub], where the heading says it to everyone else.
+  final String? said;
 
   /// Whose initials the face shows; [icon] stands in where there is nobody.
   final String? name;
   final LucideIcon? icon;
-  final VoidCallback? onPress;
-
-  /// What it brings up held, or pressed with a mouse's other button; a row with a press and no menu of its own
-  /// brings up what the press does.
-  final VoidCallback? onMenu;
+  final VoidCallback onPress;
   final Widget? trailing;
 
   @override
@@ -195,19 +194,15 @@ class _Row extends StatelessWidget {
       Expanded(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'medium')),
-          Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
+          if (sub case final sub?) Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
         ]),
       ),
       if (trailing != null) ...[SizedBox(width: t.space(2)), trailing!],
     ]);
-    if (onPress == null) {
-      final plain = Padding(padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: vertical), child: body);
-      return onMenu == null ? plain : GestureDetector(behavior: HitTestBehavior.translucent, onLongPress: onMenu, onSecondaryTap: onMenu, child: plain);
-    }
     return GlacierPressable(
       onPressed: onPress,
-      onLongPress: onMenu ?? onPress,
-      semanticLabel: '$title, $sub',
+      onLongPress: onPress,
+      semanticLabel: [title, ?(sub ?? said)].join(', '),
       builder: (context, state) => insetRow(t, state, vertical: vertical, child: body),
     );
   }

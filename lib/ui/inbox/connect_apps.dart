@@ -20,6 +20,7 @@ import '../../sms.dart';
 import '../common/common.dart' show IconTap, toast;
 import '../account/desk_setup.dart' show DeskSetup, SetupFrame, SetupStep, setupRoute;
 import '../account/desk_setup_steps.dart' show SetupApp, SetupApps, androidTexts, setupApps;
+import '../motion/motion.dart' show Pace;
 import 'inbox_ui.dart' show openInboxSignIn;
 import '../shell/shell.dart' show AppShellState;
 
@@ -63,7 +64,8 @@ Future<void> showConnect(BuildContext context) async {
   await Navigator.of(context, rootNavigator: true).push(setupRoute<void>(context, 'connect', (_) => const ConnectWindow(), dismissible: true));
 }
 
-/// The window. A sign-in opens in a window of its own over it (lib/ui/inbox/sign_in_window.dart), and leaves back to the apps.
+/// The window. A sign-in has a window of its own (lib/ui/inbox/sign_in_window.dart): this one is out of sight while that is
+/// up, and back with the apps after.
 class ConnectWindow extends StatefulWidget {
   const ConnectWindow({super.key});
 
@@ -81,7 +83,13 @@ class _ConnectWindowState extends State<ConnectWindow> {
   }
 
   @override
-  Widget build(BuildContext context) => CallbackShortcuts(
+  Widget build(BuildContext context) => AnimatedOpacity(
+        opacity: ModalRoute.isCurrentOf(context) == false ? 0 : 1,
+        duration: Pace.time(context, Pace.small),
+        child: _window(context),
+      );
+
+  Widget _window(BuildContext context) => CallbackShortcuts(
         bindings: {const SingleActivator(LogicalKeyboardKey.escape): () => unawaited(_back())},
         child: SetupFrame(
           key: const ValueKey('connect-window'),

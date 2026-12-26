@@ -19,9 +19,9 @@ import '../work/work_prefs.dart';
 import '../work/work_watch.dart' show WorkEntry;
 
 /// An app's cards under its message ([InboxMessage.cards]). One about a page, an issue or a build is drawn as that is, in
-/// the person's own look (lib/ui/work), unless they switched that off; any other as Slack draws an attachment: the
-/// app's colour down its leading edge, then who, a title, the words, fields two to a row, a footer with its time, and
-/// buttons that open their address. Nothing on one answers back to the app; that is Slack's own to do.
+/// the person's own look (lib/ui/work), unless they switched that off; any other as Slack draws an attachment: a dot of
+/// the colour the app gave it, who, a title, the words, fields two to a row, a footer with its time, and buttons that
+/// open their address. Nothing on one answers back to the app; that is Slack's own to do.
 List<Widget> inboxCards(BuildContext context, InboxMessage m, {VoidCallback? onMenu}) {
   if (m.cards.isEmpty) return const [];
   final work = <WorkEntry>[], out = <Widget>[];
@@ -148,10 +148,17 @@ class InboxCardView extends StatelessWidget {
         Container(
           decoration: BoxDecoration(color: t.color('app-paper-2'), border: Border.all(color: t.color('app-rule')), borderRadius: radius),
           clipBehavior: Clip.antiAlias,
-          child: Stack(children: [
-            PositionedDirectional(start: 0, top: 0, bottom: 0, width: 4, child: ColoredBox(color: c.color == null ? t.color('app-ink-4') : Color(c.color!))),
-            Padding(padding: EdgeInsetsDirectional.fromSTEB(t.space(3) + 4, t.space(2), t.space(3), t.space(2) + 2), child: body),
-          ]),
+          padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2), t.space(3), t.space(2) + 2),
+          child: c.color == null
+              ? body
+              : Row(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                  // Level with the middle of the first line.
+                  Padding(
+                    padding: EdgeInsetsDirectional.only(top: t.fontSize(c.author.isEmpty ? 'sm' : 'xs') * .65 - 4, end: t.space(2)),
+                    child: Container(key: const ValueKey('card-colour'), width: 8, height: 8, decoration: BoxDecoration(color: Color(c.color!), shape: BoxShape.circle)),
+                  ),
+                  Flexible(child: body),
+                ]),
         ),
       ]),
     );

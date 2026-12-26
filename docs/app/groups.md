@@ -47,8 +47,8 @@ One of the phone's own, so the list, search, notifications, mute, pin and archiv
   (`Groups.address`: the group's id with its digits written as letters, at `group.ghost-sms.com`), so it stays the
   same conversation as members come and go. Who is in it, and its name, are read from the group's record wherever
   the phone would have read them from the conversation (`Store.conversationsPage`, `Store.threadPeople`).
-- What is written is kept as a group message is, with who it came from, marked as having gone by the routes (the
-  globe); lines about the group itself ("Ann added Dan", "You named the group …") are kept where they happened and
+- What is written is kept as a group message is, with who it came from, marked as having gone by the routes (and
+  drawn as a line, not a bubble); lines about the group itself ("Ann added Dan", "You named the group …") are kept where they happened and
   drawn as lines. Unlike a friend's words, a group's are kept as they are written, as any group text on the phone
   is.
 - **Words only**, with reactions and edits (which are words). No pictures, stickers or voice messages yet, and no

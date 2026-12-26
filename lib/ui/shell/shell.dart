@@ -1976,7 +1976,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
                       ?files,
                       if (!StoreBuild.on) _railWallet,
                       if (!Sms.browser) NavItem(id: 'plugins', icon: pluginIcon, label: 'Plugins', count: MarketState.instance.updates.length),
-                      if (!StoreBuild.on) NavItem(id: 'shop', icon: Lucide.store, label: 'Shop', disabled: !AppState.of(context).flag('dev_mode', fallback: false)),
+                      if (!StoreBuild.on && AppState.of(context).flag('dev_mode', fallback: false)) const NavItem(id: 'shop', icon: Lucide.store, label: 'Shop'),
                     ],
                   ],
               ],
@@ -2952,14 +2952,11 @@ class _Nothing extends StatelessWidget {
             // The Circles tab lists circles, not conversations: it says so.
             ValueListenableBuilder(
               valueListenable: ConversationsScreen.shownTab,
-              builder: (context, tab, _) {
-                final circles = tab == ConversationsScreen.circlesTab;
-                return Column(mainAxisSize: MainAxisSize.min, children: [
-                  Text(circles ? 'Choose a circle' : 'Choose a conversation', textAlign: TextAlign.center, style: pageText(t, t.fontSize('lg'), weight: dialup ? 'bold' : 'semibold', color: ink ?? t.color('app-ink-2'))),
-                  SizedBox(height: t.space(1)),
-                  Text(circles ? 'Or start one with + under the list.' : 'Or start a new chat from the bar under the list.', textAlign: TextAlign.center, style: pageText(t, t.fontSize('sm'), color: ink ?? t.color('app-ink-3'))),
-                ]);
-              },
+              builder: (context, tab, _) => Text(
+                tab == ConversationsScreen.circlesTab ? 'Choose a circle' : 'Choose a conversation',
+                textAlign: TextAlign.center,
+                style: pageText(t, t.fontSize('lg'), weight: dialup ? 'bold' : 'semibold', color: ink ?? t.color('app-ink-2')),
+              ),
             ),
             // The TL;DR dashboard's switch: turned on, the dashboard is the pane in place of all this.
             SizedBox(height: t.space(5)),

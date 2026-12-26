@@ -383,12 +383,9 @@ class SettingsList extends StatelessWidget {
         if (name == pluginPagesGroup || name == 'preferences' || name == 'system')
           Padding(
             padding: const EdgeInsetsDirectional.fromSTEB(10, 18, 10, 7),
-            child: Row(children: [
-              Expanded(child: name == pluginPagesGroup
-                  ? const PaneCaps('Plugin settings', key: ValueKey('settings-plugins-heading'))
-                  : PaneCaps(settingsGroupLabel(name))),
-              if (name == pluginPagesGroup) Text('${group.length}', style: pageText(t, 11, color: t.color('app-ink-3'))),
-            ]),
+            child: name == pluginPagesGroup
+                ? const PaneCaps('Plugin settings', key: ValueKey('settings-plugins-heading'))
+                : PaneCaps(settingsGroupLabel(name)),
           ),
         for (final (i, s) in group.indexed)
           if (name != pluginPagesGroup || expanded || i < 3 || s.id == chosen) entry(s),

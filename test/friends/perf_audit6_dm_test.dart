@@ -726,9 +726,9 @@ void main() {
       await page.happens('a message comes', () => chats.textIn('@maya', 'Are you there?', later(8)), shows: ['"Are you there?"'], most: 0);
       await page.happens('another comes a minute after', () => chats.textIn('@maya', 'Hello again', later(1)), shows: ['"Hello again"'], most: 1);
       theirs = chats[thread]!.last!.id;
-      await page.happens('ours is kept, on its way', () async => id = await chats.textOut('@maya', 'On my way', at: later(8)), shows: ['"On my way"', 'label: "sending"'], most: 1);
-      await page.happens('it is sent', () => chats.textState(id, 'sent'), shows: ['label: "sent"', '"Sent · '], hides: ['label: "sending"'], most: 1);
-      await page.happens('it is delivered', () => chats.textState(id, 'delivered'), shows: ['label: "delivered"', '"Delivered · '], hides: ['label: "sent"'], most: 1);
+      await page.happens('ours is kept, on its way', () async => id = await chats.textOut('@maya', 'On my way', at: later(8)), shows: ['"On my way"', 'label: "Sending"'], most: 1);
+      await page.happens('it is sent', () => chats.textState(id, 'sent'), shows: ['label: "Sent"'], hides: ['label: "Sending"'], most: 1);
+      await page.happens('it is delivered', () => chats.textState(id, 'delivered'), shows: ['label: "Delivered"'], hides: ['label: "Sent"'], most: 1);
       page.times();
       await page.happens('she reacts to it', () => chats.textIn('@maya', 'Loved “On my way”', later(1)), shows: ['"❤️"'], most: 1);
       await page.happens('she takes it back', () => chats.textIn('@maya', 'Removed a heart from “On my way”', later(1)), hides: ['"❤️"', 'Loved'], most: 1);
@@ -768,7 +768,7 @@ void main() {
         return true;
       };
       await writes(tester, 'Written in the box');
-      await page.happens('ours is sent from the box', () => sends(tester), shows: ['"Written in the box"', 'label: "sent"'], film: false, most: 1);
+      await page.happens('ours is sent from the box', () => sends(tester), shows: ['"Written in the box"', 'label: "Sent"'], film: false, most: 1);
       friends.sends = (_, _) async => false;
       await writes(tester, 'Not to be');
       await page.happens('one from the box does not go, and is taken back', () => sends(tester), hides: ['Not to be'], still: false, film: false);
@@ -795,9 +795,9 @@ void main() {
 
       await page.happens('a message comes', () => texts.adds('Are you there?', later(8)), shows: ['"Are you there?"'], most: 0);
       await page.happens('another comes a minute after', () => texts.adds('Hello again', later(1)), shows: ['"Hello again"'], most: 1);
-      await page.happens('ours is kept, on its way', () => id = texts.adds('On my way', later(8), mine: true), shows: ['label: "sending"'], most: 1);
-      await page.happens('it is sent', () => texts.becomes(id, {'state': 'sent'}), shows: ['label: "sent"', '"Sent · '], hides: ['label: "sending"'], most: 1);
-      await page.happens('it is delivered', () => texts.becomes(id, {'state': 'delivered'}), shows: ['"Delivered · '], hides: ['label: "sent"'], most: 1);
+      await page.happens('ours is kept, on its way', () => id = texts.adds('On my way', later(8), mine: true), shows: ['label: "Sending"'], most: 1);
+      await page.happens('it is sent', () => texts.becomes(id, {'state': 'sent'}), shows: ['label: "Sent"'], hides: ['label: "Sending"'], most: 1);
+      await page.happens('it is delivered', () => texts.becomes(id, {'state': 'delivered'}), shows: ['label: "Delivered"'], hides: ['label: "Sent"'], most: 1);
       page.times();
       await page.happens('she reacts to it', () => texts.adds('Loved “On my way”', later(1)), shows: ['"❤️"'], most: 1);
       await page.happens('she takes it back', () => texts.adds('Removed a heart from “On my way”', later(1)), hides: ['"❤️"', 'Loved'], most: 1);

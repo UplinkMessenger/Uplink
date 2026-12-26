@@ -607,11 +607,7 @@ extension _QuickControls on _CommandPreviewState {
 
   Widget _quickBar(Tokens t, bool narrow) {
     if (_choosing) {
-      final hint = (_picker != null && _panel == _Panel.picker) || _parsed?.pending != null
-          ? 'Choose a value · counts reflect the other filters'.t
-          : _panel == _Panel.preview
-          ? 'Preview only · Enter on Apply to confirm'.t
-          : '';
+      final hint = _panel == _Panel.preview ? 'Preview only · Enter on Apply to confirm'.t : '';
       return Padding(
         padding: const EdgeInsetsDirectional.fromSTEB(20, 2, 18, 13),
         child: Row(
@@ -705,22 +701,21 @@ extension _QuickControls on _CommandPreviewState {
     );
   }
 
-  Widget _coverage(Tokens t, {bool extend = false}) => _small(
-    t,
-    extend
-        ? 'Include older cached messages'.t
-        : _index.scanning
-        ? 'Searching…'.t
-        : _index.deep
-        ? 'Extended cache'.t
-        : 'Recent only'.t,
-    Lucide.clock,
-    () {
-      _index.resetContent(older: !_index.deep);
-      _redraw();
-      _field.requestFocus();
-    },
-    id: extend ? 'extend-empty' : 'coverage',
+  /// Lit while it is on, but for the one offered where nothing was found ([extend]).
+  Widget _coverage(Tokens t, {bool extend = false}) => Semantics(
+    toggled: extend ? null : _index.deep,
+    child: _small(
+      t,
+      !extend && _index.scanning ? 'Searching…'.t : 'Search older messages'.t,
+      Lucide.clock,
+      () {
+        _index.resetContent(older: !_index.deep);
+        _redraw();
+        _field.requestFocus();
+      },
+      id: extend ? 'extend-empty' : 'coverage',
+      active: !extend && _index.deep,
+    ),
   );
 
   Widget _itemActions(Tokens t, _Hit hit) {

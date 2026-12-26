@@ -1547,12 +1547,15 @@ void main() {
       expect(ring(tester, '$prefix-me'), 0);
       final speaking = mark('p3', 'Speaking');
       expect(speaking, findsOneWidget);
-      expect(mark('p4', 'Microphone'), findsOneWidget);
+      final name = tester.getSize(find.text('Person 4'));
+      expect(mark('p4', 'Speaking'), findsNothing);
       // Down to just under what counts as talking, and just over it.
       await hears(const {'p3': .039, 'p4': .041});
       expect(ink(tester, 'Person 3'), quiet);
       expect(speaking, findsNothing);
       expect(ink(tester, 'Person 4'), isNot(quiet));
+      expect(mark('p4', 'Speaking'), findsOneWidget);
+      expect(tester.getSize(find.text('Person 4')), name, reason: 'its room was kept');
       expect(ring(tester, '$prefix-music'), 0);
       await hears(const {'p3': .041, 'p4': .039});
       expect(ink(tester, 'Person 3'), isNot(quiet));

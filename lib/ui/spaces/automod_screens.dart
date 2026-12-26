@@ -20,6 +20,7 @@ import '../../voice/channels.dart';
 import '../../voice/hangout.dart';
 import '../../voice/voice.dart' show SpaceKind, VoiceChannel;
 import '../circles/new_circle.dart' show askCircleWords;
+import '../common/boned.dart';
 import '../common/common.dart';
 
 /// Each level as a person reads it, and what it does.
@@ -178,9 +179,9 @@ class AutomodSettings extends StatelessWidget {
         ],
       ),
       gap,
-      words('Blocked words'.t, 'This space\'s own: a message with one isn\'t sent.'.t, r.block, (l) => r.copyWith(block: l)),
+      words('Blocked words'.t, 'A message with one isn\'t sent.'.t, r.block, (l) => r.copyWith(block: l)),
       gap,
-      words('Held words'.t, 'This space\'s own: a message with one waits for a moderator.'.t, r.hold, (l) => r.copyWith(hold: l)),
+      words('Held words'.t, 'A message with one waits for a moderator.'.t, r.hold, (l) => r.copyWith(hold: l)),
     ]);
   }
 }
@@ -236,8 +237,11 @@ class AutomodModelRow extends StatelessWidget {
 /// What the automod held in [rooms] that this device may review, newest last; each to let through or take away. One
 /// room's alone where it is a space's; a circle's spaces each under their name.
 class AutomodReview extends StatelessWidget {
-  const AutomodReview({super.key, required this.rooms, this.spaceNames = false});
+  const AutomodReview({super.key, required this.rooms, this.spaceNames = false, this.opening = false});
   final List<HangoutRoom> rooms;
+
+  /// Whether more rooms are still to come, so what waits isn't known yet.
+  final bool opening;
 
   /// Whether each message says which space it is in (a circle's list).
   final bool spaceNames;
@@ -256,7 +260,12 @@ class AutomodReview extends StatelessWidget {
           title: held.isEmpty ? 'Held for review'.t : '{n} held for review'.tf({'n': '${held.length}'}),
           description: const Tr('Held and blocked messages wait here. Let one through and everyone sees it; remove it and nobody does.'),
           children: [
-            if (held.isEmpty) const SettingRow(key: ValueKey('automod-held-none'), icon: AppIcon(Lucide.circleCheck, size: 18), label: 'Nothing is waiting'),
+            if (held.isEmpty)
+              bonedWhile(
+                opening || rooms.any((r) => r.loadingHistory || r.historyUnavailable),
+                const SettingRow(key: ValueKey('automod-held-none'), icon: AppIcon(Lucide.circleCheck, size: 18), label: 'Nothing is waiting'),
+                label: 'Loading',
+              ),
             for (final x in held) _HeldRow(key: ValueKey('automod-held-${x.held.message.id}'), room: x.room, held: x.held, spaceName: spaceNames ? x.room.channel.name : null),
             const AutomodModelRow(),
             if (ai.reviewer != null && held.any((x) => ai.opinionOf(x.held) == null && !ai.asking(x.held)))
@@ -357,6 +366,9 @@ class _CircleAutomodSectionState extends State<CircleAutomodSection> {
   final List<HangoutRoom> _rooms = [];
   final _held = <String, VoiceChannel>{};
 
+  /// The spaces whose room hasn't opened yet.
+  final _opening = <String>{};
+
   @override
   void initState() {
     super.initState();
@@ -376,12 +388,16 @@ class _CircleAutomodSectionState extends State<CircleAutomodSection> {
     for (final seed in _held.keys.where((s) => !spaces.containsKey(s)).toList()) {
       unawaited(Voice.instance.release(_held.remove(seed)!));
       _rooms.removeWhere((r) => r.channel.seed == seed);
+      _opening.remove(seed);
     }
     for (final s in spaces.values) {
       if (_held.containsKey(s.seed)) continue;
       final ch = _held[s.seed] = c.channelOf(s);
+      _opening.add(s.seed);
       unawaited(Voice.instance.hold(ch).then((r) {
         if (r != null && mounted && identical(_held[s.seed], ch)) setState(() => _rooms.add(r));
+      }).whenComplete(() {
+        if (mounted && identical(_held[s.seed], ch)) setState(() => _opening.remove(s.seed));
       }));
     }
   }
@@ -392,6 +408,7 @@ class _CircleAutomodSectionState extends State<CircleAutomodSection> {
     }
     _held.clear();
     _rooms.clear();
+    _opening.clear();
   }
 
   @override
@@ -409,7 +426,7 @@ class _CircleAutomodSectionState extends State<CircleAutomodSection> {
       builder: (context, _) {
         final c = circles.bySeed(widget.circle.seed) ?? widget.circle;
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          if (circles.moderates(c)) ...[AutomodReview(rooms: _rooms, spaceNames: true), SizedBox(height: t.space(6))],
+          if (circles.moderates(c)) ...[AutomodReview(rooms: _rooms, spaceNames: true, opening: _opening.isNotEmpty), SizedBox(height: t.space(6))],
           AutomodSettings(rules: circles.automodOf(c), onChanged: circles.can(c, CirclePerm.circle) ? (r) => unawaited(circles.setAutomod(c, r)) : null),
         ]);
       },

@@ -19,6 +19,7 @@ import '../../store_build.dart';
 import '../common/common.dart';
 import 'profile.dart' show chainWarning;
 import 'referral_page.dart' show InviteCodeCard, ReferralPage;
+import 'username_friends.dart' show IntroductionsRow, openIntroductions;
 import '../../kit/semantic_colors.dart';
 import '../../l10n/words.dart';
 
@@ -27,8 +28,11 @@ import '../../l10n/words.dart';
 /// Without a username of your own the drawer asks for one first, there and then. With one, it looks up what is typed
 /// as it is typed: someone who has that username shows with Add (or with where you already stand with them). The
 /// server finds a username whole, not by its start: nobody can be listed by guessing letters.
-Future<void> showAddFriendDrawer(BuildContext context, {Buddies? buddies, Me? me}) {
-  return showPanel<void>(context, (_) => AddFriendDrawer(buddies: buddies, me: me), slideMs: 240);
+///
+/// Friends of friends, pressed in it, closes it (true) and opens over the page it was opened from.
+Future<void> showAddFriendDrawer(BuildContext context, {Buddies? buddies, Me? me}) async {
+  final introduce = await showPanel<bool>(context, (_) => AddFriendDrawer(buddies: buddies, me: me), slideMs: 240);
+  if (introduce == true && context.mounted) await openIntroductions(context, buddies ?? Buddies.instance);
 }
 
 /// The round Add beside Contacts' search, as tall as the field.
@@ -346,7 +350,7 @@ class _AddFriendDrawerState extends State<AddFriendDrawer> {
       }
     }
     return Column(key: const ValueKey('find-friend'), mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      _title(t, 'Add a friend', addFriendWords(_me.username ?? '')),
+      _title(t, 'Add a friend', addFriendWords()),
       GlacierSearchField(
         key: const ValueKey('find-friend-field'),
         controller: _field,
@@ -359,12 +363,21 @@ class _AddFriendDrawerState extends State<AddFriendDrawer> {
       ),
       ?result,
       ?_problemLine(t),
-      if (!StoreBuild.on && (name == null || _found == BuddyLookup.nobody))
-        InviteCodeCard(onOpenPass: () {
-          final nav = Navigator.of(context);
-          nav.pop();
-          unawaited(pushOn<void>(nav, nav.context, (_) => const ReferralPage()));
-        }),
+      // The other ways to a friend, for whoever has no username to look up. Gone from the first letter, so that they
+      // don't come back at every pause in the typing.
+      if (_field.text.trim().isEmpty || _found == BuddyLookup.nobody) ...[
+        if (_buddies.introductions.available && _buddies.friends.isNotEmpty)
+          Padding(
+            padding: EdgeInsets.only(top: t.space(2)),
+            child: IntroductionsRow(buddies: _buddies, onPress: () => Navigator.of(context).pop(true)),
+          ),
+        if (!StoreBuild.on)
+          InviteCodeCard(onOpenPass: () {
+            final nav = Navigator.of(context);
+            nav.pop();
+            unawaited(pushOn<void>(nav, nav.context, (_) => const ReferralPage()));
+          }),
+      ],
     ]);
   }
 }
@@ -375,8 +388,8 @@ String payToReachWords(String name, int n) => '{name} asks {n} stardust for a re
 /// The button that pays it and asks.
 String payToReachLabel(int n) => 'Pay {n}'.tf({'n': '$n'});
 
-/// What the add-friend drawer says above its field: how someone is found, here and on another relay.
-String addFriendWords(String mine) => 'Type their username. For someone on another relay, add the relay after it: @name@their.relay. You\'re @$mine.';
+/// What the add-friend drawer says above its field: how someone on another relay is found.
+String addFriendWords() => 'For someone on another relay, type @name@their.relay'.t;
 
 /// What is said when someone was found on another relay but this app's relay could not pass the request to theirs.
 /// What is said where a request to someone on another relay could not be passed on: [why] as the relay said it where

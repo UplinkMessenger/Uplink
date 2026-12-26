@@ -165,7 +165,7 @@ void main() {
     await settle(tester);
     expect(asked, hasLength(1), reason: 'this computer takes it up, asking Anthropic');
     expect(find.text('Release Uplink'), findsOneWidget);
-    expect(find.text('Working'), findsNWidgets(2), reason: 'the card says where it stands, beside the filter of tasks at work');
+    expect(find.text('Working'), findsOneWidget, reason: 'the card says where it stands');
     expect(find.text('Stop'), findsOneWidget);
 
     // 50,000 in and 10,000 out on Opus 5.5: $0.40.
@@ -266,6 +266,10 @@ void main() {
     final a = dm.write('Fix the TL;DR crash'), b = dm.write('Open a PR in the relay');
     dm.say(dm.stateOf(a).copyWith(status: ClaudeTaskStatus.asking));
     dm.say(dm.stateOf(b).copyWith(status: ClaudeTaskStatus.done));
+    // Enough of them to be worth narrowing.
+    for (var i = 0; i < 4; i++) {
+      dm.write('Task $i');
+    }
     final sheet = await loadSheet(tester);
     await pumpScreen(tester, sheet, InboxChatScreen(network: n, chatId: ClaudeNetwork.chatId), app);
     expect(find.text('Fix the TL;DR crash'), findsOneWidget);

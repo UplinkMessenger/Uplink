@@ -1,6 +1,6 @@
-/// How each network's connection stands, as Settings › Connections shows it (lib/inbox/connection_check.dart): a dot and
-/// a word at the end of its row, all of them together over the list, and on its own page what that means and when its
-/// service last answered. Either can be asked for afresh.
+/// How each network's connection stands, as Settings › Connections shows it (lib/inbox/connection_check.dart): all of them
+/// together over the list, a dot and a word at the end of the row of one that isn't well, and on its own page what that
+/// means and when its service last answered. Either can be asked for afresh.
 library;
 
 import 'dart:async';
@@ -88,15 +88,18 @@ class _Dot extends StatelessWidget {
 /// [network]'s state at the end of its row: a dot and its words, following it as it changes. Nothing for one that was
 /// never signed in to, or can't say.
 class LinkMark extends StatelessWidget {
-  const LinkMark(this.network, {super.key});
+  const LinkMark(this.network, {super.key, this.wellToo = true});
   final InboxNetwork network;
+
+  /// Whether a connected one says so; else only what isn't well does.
+  final bool wellToo;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: ConnectionCheck.instance,
         builder: (context, _) {
           final s = ConnectionCheck.instance.stateOf(network), out = linkSignedOut(network);
-          if (s == LinkState.none && !out) return const SizedBox.shrink();
+          if ((s == LinkState.none || s == LinkState.up && !wellToo) && !out) return const SizedBox.shrink();
           return Row(mainAxisSize: MainAxisSize.min, children: [
             out ? _Dot(context.tokens.danger, key: const ValueKey('link-out')) : _Dot.of(context, s),
             SizedBox(width: context.tokens.space(2)),
@@ -161,12 +164,11 @@ class LinkRow extends _LinkRow {
   @override
   SettingRow row(BuildContext context) {
     final checks = ConnectionCheck.instance;
-    final s = checks.stateOf(network), detail = linkDetail(network), took = checks.answerOf(network)?.took;
+    final s = checks.stateOf(network), detail = linkDetail(network);
     return SettingRow(
       icon: SizedBox(width: 18, height: 18, child: Center(child: _Dot.of(context, s, size: 10))),
       label: linkWords(s),
       hint: detail.isEmpty ? null : Text(detail),
-      value: s == LinkState.up && took != null ? Text('${took.inMilliseconds} ms') : null,
       control: _checkNow(checks.checking(network), () => unawaited(ask(byHand: true))),
     );
   }

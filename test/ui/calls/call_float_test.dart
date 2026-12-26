@@ -1486,7 +1486,7 @@ void main() {
     await tester.pump(const Duration(seconds: 7));
   });
 
-  testWidgets('the waiting room drops its invitation and then its subtitle in a shallow pane', (tester) async {
+  testWidgets('the waiting room drops its line in a shallow pane', (tester) async {
     final h = await SpaceHarness.load(tester);
     final call = h.call(people: 0, withChat: false);
     for (final height in [80.0, 36.0, 12.0]) {
@@ -1503,7 +1503,6 @@ void main() {
         AppState(),
       );
       expect(find.byKey(const ValueKey('call-alone')), findsOneWidget);
-      expect(find.textContaining('Invite people, and'), height >= 80 ? findsOneWidget : findsNothing);
       expect(find.byKey(const ValueKey('call-waiting')), height >= 36 ? findsOneWidget : findsNothing);
       expect(tester.takeException(), isNull);
     }

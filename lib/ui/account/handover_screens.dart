@@ -407,7 +407,7 @@ class _HandoverApproveScreenState extends State<HandoverApproveScreen> {
     if (end == null) {
       children = problem != null
           ? [_Lead(icon: Lucide.triangleAlert, title: 'That can\'t be used here', body: problem), scanAgain]
-          : [const _Lead(icon: LucideMore.qrCode, title: 'Scan the code on the new device', body: 'It is on its sign-in screen, under Phone.', busy: true)];
+          : [const _Lead(icon: LucideMore.qrCode, title: 'Scan the code on the new device', body: 'It is on its sign-in screen, under QR code.', busy: true)];
     } else {
       children = switch (end.phase) {
         HandoverPhase.starting || HandoverPhase.waiting => [

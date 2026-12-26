@@ -127,12 +127,8 @@ class _ConnectionListState extends State<_ConnectionList> {
       if (item.forgotten)
         Choice('Add to my connection list', Lucide.link, () => sync.list(item.id, true))
       else
-        Choice('Forget from my account', Lucide.trash2, () {
-          if (!mounted) return;
-          showChoices(context, title: 'Remove this listing from all your devices? You will stay signed in.', choices: [
-            Choice('Forget from my account', Lucide.trash2, () => sync.list(item.id, false), danger: true),
-          ]);
-        }, danger: true),
+        Choice('Forget from my account', Lucide.trash2, () => sync.list(item.id, false),
+            danger: true, hint: 'It leaves the list on all your devices. You stay signed in.'),
     ]);
   }
 
@@ -141,10 +137,12 @@ class _ConnectionListState extends State<_ConnectionList> {
     final rows = widget.sync.listings;
     final visible = rows.where((r) => !r.hidden && !r.forgotten).length;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      SettingRow(label: 'My connections ($visible)', icon: const AppIcon(Lucide.link, size: 18),
-          hint: Text(rows.isEmpty ? 'Connections appear here after setup.'.t :
-            expanded ? 'Choose a connection to manage it.'.t : 'Show connections'.t),
+      Semantics(
+        expanded: rows.isEmpty ? null : expanded,
+        child: SettingRow(label: 'My connections', icon: const AppIcon(Lucide.link, size: 18),
+          hint: rows.isEmpty ? Text('Connections appear here after setup.'.t) : null,
           onPress: rows.isEmpty ? null : () => setState(() => expanded = !expanded)),
+      ),
       if (expanded) ...[
         for (final item in rows)
           if (hidden || (!item.hidden && !item.forgotten))

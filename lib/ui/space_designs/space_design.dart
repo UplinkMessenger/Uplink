@@ -12,6 +12,7 @@ import '../../art/app_icon.dart';
 import '../../circles/circles.dart';
 import '../../friends/buddies.dart';
 import '../../kit/settings_type.dart';
+import '../../l10n/words.dart';
 import '../../sms.dart';
 import 'package:uplink_voice/call_sound.dart';
 import '../../voice/call_wait.dart';
@@ -181,12 +182,11 @@ class SpaceCall {
     final (:listening, :hands) = stageCount(s, room);
     return [
       if (room.stage && s.locked)
-        SpaceExtra(label: s.hand ? 'Lower your hand' : 'Raise your hand', icon: LucideMore.hand, builtIn: true, run: (_) => s.raiseHand(!s.hand)),
+        SpaceExtra(label: s.hand ? 'Lower your hand' : 'Raise your hand', icon: LucideMore.hand, run: (_) => s.raiseHand(!s.hand)),
       if (room.canManage)
         SpaceExtra(
           label: room.stage ? 'End the stage · $listening listening${hands > 0 ? ' · $hands ✋' : ''}' : 'Make it a stage',
           icon: Lucide.megaphone,
-          builtIn: true,
           run: (context) async {
             final ok = await room.setStage(!room.stage);
             if (context.mounted) {
@@ -324,9 +324,9 @@ class SpaceCall {
       chatBuilder: room == null ? null : ({double bottom = 0}) => HangoutChat(room: room, bottom: bottom),
       // Sharing the screen, first in the call's menu (GMFB-27), where this device can.
       extras: [
-        if (canOfferScreenShare(s)) SpaceExtra(label: screenShareLabel(s), icon: LucideMore.screenShare, builtIn: true, run: (context) => unawaited(toggleScreenShare(context, s))),
+        if (canOfferScreenShare(s)) SpaceExtra(label: screenShareLabel(s), icon: LucideMore.screenShare, hint: s.screen ? null : 'A screen or a window, to everyone here'.t, run: (context) => unawaited(toggleScreenShare(context, s))),
         // Away from the call with its picture floating over the app (GMFB-64), where there is a picture to float.
-        if (CallPictures.anyIn(s)) SpaceExtra(label: FloatWords.popOut, icon: LucideMore.pictureInPicture, builtIn: true, hint: 'Keep the picture over the app', run: popOutCall),
+        if (CallPictures.anyIn(s)) SpaceExtra(label: FloatWords.popOut, icon: LucideMore.pictureInPicture, hint: 'Keep the picture over the app', run: popOutCall),
         ...stageExtras(s, room),
         ...CallPlugins.extras(),
         // In a browser, what its call leaves out, said where the call's choices are.
@@ -334,7 +334,6 @@ class SpaceCall {
           SpaceExtra(
             label: 'In a browser',
             icon: Lucide.info,
-            builtIn: true,
             run: (context) => showChoices(context, title: 'In a browser', header: const Text(callsInBrowser), choices: [
               Choice('Voice and video settings', LucideMore.headphones, () => push(context, (_) => const SettingsSectionScreen('voice'))),
             ]),

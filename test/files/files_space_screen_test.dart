@@ -828,7 +828,8 @@ void main() {
       // The top: its folder first, then its own files, newest first.
       expect(find.byType(FolderRow), findsOneWidget);
       expect(rows(), ['b.png', 'notes.md'], reason: 'newest first, A.pdf in Work');
-      expect(find.text('3 files · 1 KB'), findsWidgets);
+      expect(find.text('3 files'), findsWidgets);
+      expect(find.byKey(const ValueKey('folder-all')), findsNothing, reason: 'nothing to go back to');
       expect(find.byKey(const ValueKey('files-quota')), findsOneWidget);
       // Search: on a phone a magnifier in the controls' row, the field once it is pressed. It looks in every folder.
       expect(find.byType(EditableText), findsNothing);

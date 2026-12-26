@@ -14,6 +14,7 @@ import 'package:glacier/glacier.dart';
 import '../../art/app_icon.dart';
 import '../../circles/circles.dart';
 import '../../circles/relay_offers.dart';
+import '../../kit/settings_kit.dart' show settingsRowSurface;
 import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
 import '../../net/net.dart' show Net;
@@ -96,18 +97,26 @@ class CircleHostRow extends StatelessWidget {
           _ when !host.on && host.circlesChosen.isNotEmpty => 'Paused in Host Relay'.t,
           _ => 'Uses the limits in Host Relay.'.t,
         };
-        return Padding(
-          padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.space(2)),
-          child: Row(children: [
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('Host on this device'.t, style: pageText(t, t.fontSize('sm'), weight: 'medium')),
-              Text(hint, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-2'))),
-              if (!selected && !offers.circles.relays.mayGrant(circle))
-                Text('Needs admin approval.'.t, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-2'))),
-            ])),
-            SizedBox(width: t.space(2)),
-            LocalRelaySwitch(key: const ValueKey('circle-host-switch'), host: host, offers: offers, room: room, name: circle.name),
-          ]),
+        final toggle = localRelaySwitch(context, key: const ValueKey('circle-host-switch'), host: host, offers: offers, room: room, name: circle.name);
+        return GlacierPressable(
+          // The switch keeps the keyboard's focus and its own name for a screen reader.
+          canRequestFocus: false,
+          excludeSemantics: true,
+          haptic: HapticKind.selection,
+          onPressed: toggle.disabled ? null : () => toggle.onCheckedChange!(!selected),
+          builder: (context, state) => settingsRowSurface(context, state, Padding(
+            padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.space(2)),
+            child: Row(children: [
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('Host on this device'.t, style: pageText(t, t.fontSize('sm'), weight: 'medium')),
+                Text(hint, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-2'))),
+                if (!selected && !offers.circles.relays.mayGrant(circle))
+                  Text('Needs admin approval.'.t, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-2'))),
+              ])),
+              SizedBox(width: t.space(2)),
+              toggle,
+            ]),
+          )),
         );
       },
     );

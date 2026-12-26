@@ -28,14 +28,8 @@ extension _MessageRanking on _CommandPreviewState {
         child: CustomScrollView(
           controller: _scroll,
           slivers: [
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(21, 15, 17, 5),
-                child: _line(t, _kindLabel.toUpperCase(), 11),
-              ),
-            ),
             SliverPadding(
-              padding: const EdgeInsets.fromLTRB(9, 0, 9, 10),
+              padding: const EdgeInsets.fromLTRB(9, 9, 9, 10),
               sliver: SliverList.builder(
                 itemCount: hits.length,
                 findChildIndexCallback: (key) {

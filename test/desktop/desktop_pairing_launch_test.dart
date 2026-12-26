@@ -114,11 +114,11 @@ void main() {
       await settle(tester);
       if (profile == _Profile.companion) {
         expect(find.byKey(const ValueKey('tldr-edit')), findsOneWidget);
-        expect(find.byKey(const ValueKey('tldr-switch')), findsOneWidget);
+        expect(find.byKey(const ValueKey('tldr-switch')), findsNothing);
         final edit = tester.getRect(find.byKey(const ValueKey('tldr-edit')));
-        final toggle = tester.getRect(find.byKey(const ValueKey('tldr-switch')));
-        expect(edit.right, lessThanOrEqualTo(toggle.left));
-        expect(toggle.right, lessThanOrEqualTo(800));
+        final more = tester.getRect(find.byKey(const ValueKey('tldr-more')));
+        expect(edit.right, lessThanOrEqualTo(more.left));
+        expect(more.right, lessThanOrEqualTo(800));
       }
       if (profile == _Profile.locked) {
         expect(tester.widget<StoreUnreadableNotice>(find.byType(StoreUnreadableNotice)).keychain, isTrue);

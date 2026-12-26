@@ -335,7 +335,7 @@ void main() {
       expect(find.text('Settings'), findsOneWidget);
       expect(find.text('Make the call private, and more'), findsOneWidget);
       await tap(tester, find.text('Settings'));
-      expect(find.byKey(const ValueKey('space-settings-head')), findsOneWidget);
+      expect(find.byKey(const ValueKey('space-rename')), findsOneWidget);
       expect(find.byKey(const ValueKey('space-settings-call')), findsOneWidget);
       expect(find.byKey(const ValueKey('space-admins-only')), findsOneWidget);
       expect(find.byKey(const ValueKey('space-settings-chat')), findsOneWidget);
@@ -344,7 +344,7 @@ void main() {
       await tap(tester, find.descendant(of: find.byKey(const ValueKey('space-admins-only')), matching: find.byType(GlacierSwitch)));
       await until(tester, on);
       expect(on(), isTrue, reason: 'made private from its own page');
-      expect(find.byKey(const ValueKey('space-settings-locked')), findsOneWidget, reason: 'its lock shown by its name');
+      expect(tester.widget<GlacierSwitch>(find.descendant(of: find.byKey(const ValueKey('space-admins-only')), matching: find.byType(GlacierSwitch))).checked, isTrue, reason: 'the switch says so');
       if (autoUpdateGoldenFiles) await h.again(tester, 'space-settings-voice-private');
       // Its permissions by role, a page of their own.
       await tap(tester, find.byKey(const ValueKey('space-settings-perms')));
@@ -399,7 +399,7 @@ void main() {
       await tester.longPress(find.byKey(ValueKey('circle-space-${general.seed}')));
       await settle(tester);
       await tap(tester, find.text('Settings'));
-      expect(find.byKey(const ValueKey('space-settings-head')), findsOneWidget);
+      expect(find.byKey(const ValueKey('space-rename')), findsOneWidget);
       expect(find.byKey(const ValueKey('space-settings-call')), findsNothing);
       expect(find.byKey(const ValueKey('space-admins-only')), findsNothing);
       expect(find.byKey(const ValueKey('space-read-only')), findsOneWidget);

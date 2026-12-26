@@ -537,10 +537,7 @@ void main() {
     expect(inside('live', 'Drawing · Lounge'), findsOneWidget);
     await tap(
       t,
-      find.descendant(
-        of: by('widget-live'),
-        matching: find.byWidgetPredicate((w) => w is IconTap && w.label == 'Join'),
-      ),
+      inside('live', 'Join'),
     );
     expect(joined, [room.room]);
     expect(t.widget<HangoutScreen>(find.byType(HangoutScreen)).channel.room, room.room);
@@ -873,7 +870,7 @@ void main() {
     expect(by('ai-thinking'), findsNothing);
     await tap(t, by('week'));
     expect(find.text('Start weekly catch-up'), findsNothing);
-    expect(find.text('Weekly catch-up'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('choice-menu')), matching: find.text('Weekly catch-up')), findsOneWidget);
     await close(t);
   });
 }

@@ -81,11 +81,11 @@ void main() {
       // own while alone (test/ui/calls/call_layouts_test.dart).
       if (rows) await tap('Invite to space');
       await tap('Maya Chen');
-      await tap('More: invite, devices, settings, leave');
+      await tap('More: invite, devices, settings');
       await tap('Settings');
-      await tap('More: invite, devices, settings, leave');
+      await tap('More: invite, devices, settings');
       await tap('Devices');
-      await tap('More: invite, devices, settings, leave');
+      await tap('More: invite, devices, settings');
       await tap('Invite');
       expect(log, ['mute', 'video', 'deafen', 'leave', 'minimize', if (rows) 'invite', 'person a', 'settings', 'devices', 'invite']);
 
@@ -107,23 +107,24 @@ void main() {
     final semantics = tester.ensureSemantics();
     final log = <String>[];
     const callHeight = 250.0;
+    final extras = [for (var i = 1; i <= 6; i++) SpaceExtra(label: 'Plugin $i', icon: Lucide.settings, run: (_) => log.add('plugin $i'))];
     await h.shoot(
       tester,
       Column(children: [
-        SizedBox(height: callHeight, child: ClipRect(child: TelegramCall(call: h.call(log: log, withChat: false)))),
+        SizedBox(height: callHeight, child: ClipRect(child: TelegramCall(call: h.call(log: log, withChat: false, extras: extras)))),
         const Expanded(child: ColoredBox(color: Color(0xFF223344), child: SizedBox.expand())),
       ]),
       'space-telegram-menu-short',
       size: SpaceHarness.computer,
     );
-    await tester.tap(find.bySemanticsLabel('More: invite, devices, settings, leave').first);
+    await tester.tap(find.bySemanticsLabel('More: invite, devices, settings').first);
     await tester.pump(const Duration(milliseconds: 300));
-    // The menu's own Leave, its last row, is wholly under the call's edge: the call's Leave button comes first.
-    final leave = find.bySemanticsLabel(RegExp('^Leave')).last;
-    expect(tester.getRect(leave).top, greaterThan(callHeight), reason: 'the menu reaches past the call');
-    await tester.tap(leave);
+    // The menu's last row is wholly under the call's edge.
+    final last = find.bySemanticsLabel('Plugin 6');
+    expect(tester.getRect(last).top, greaterThan(callHeight), reason: 'the menu reaches past the call');
+    await tester.tap(last);
     await tester.pump(const Duration(milliseconds: 300));
-    expect(log, ['leave']);
+    expect(log, ['plugin 6']);
     await tester.pumpWidget(const SizedBox());
     semantics.dispose();
   });
@@ -203,18 +204,18 @@ void main() {
     final log = <String>[];
     await h.shoot(tester, TelegramCall(call: h.call(log: log, deafened: true)), 'space-telegram-deafened');
     expect(find.text('Undeafen'), findsWidgets);
-    expect(find.text('Tap to listen and speak'), findsOneWidget);
     expect(find.text('Unmute'), findsNothing);
-    await tester.tap(find.text('Tap to listen and speak'));
+    // The rings stand under the button.
+    await tester.tap(keyed('tg-mic-ripples'), warnIfMissed: false);
     await tester.pump(const Duration(milliseconds: 300));
     expect(log, ['deafen']);
     // The words a screen reader hears are the ones on the button.
     expect(find.bySemanticsLabel('Undeafen'), findsNWidgets(2));
     expect(find.bySemanticsLabel('Mute'), findsNothing);
 
-    // Muted as well, undeafening brings back hearing only, and says so.
+    // Muted as well, it still undeafens first.
     await h.shoot(tester, TelegramCall(call: h.call(log: log, deafened: true, muted: true)), 'space-telegram-deafened-muted');
-    expect(find.text('Tap to listen'), findsOneWidget);
+    expect(find.bySemanticsLabel('Undeafen'), findsNWidgets(2));
     await tester.pumpWidget(const SizedBox());
     semantics.dispose();
   });
@@ -336,7 +337,6 @@ void main() {
     expect(find.textContaining('members'), findsNothing);
     expect(find.text('speaking'), findsNothing);
     expect(find.text('Mic on'), findsOneWidget);
-    expect(find.text('Tap to mute'), findsOneWidget);
     // No role tags and no crown, on a tile as on a row; Riley is a quiet "guest" on their own tile.
     expect(find.byType(RoleTag), findsNothing);
     expect(find.bySemanticsLabel('Owner'), findsNothing);
@@ -350,7 +350,6 @@ void main() {
 
     await h.shoot(tester, TelegramCall(call: h.call(muted: true)), 'space-telegram-muted');
     expect(find.text('Muted'), findsOneWidget);
-    expect(find.text('Tap to unmute'), findsOneWidget);
     expect(find.text('Mic on'), findsNothing);
     await tester.pumpWidget(const SizedBox());
     semantics.dispose();
@@ -373,7 +372,6 @@ void main() {
     expect(find.text('listening'), findsWidgets);
     expect(find.text('muted'), findsWidgets);
     expect(find.text('Mic on'), findsOneWidget);
-    expect(find.text('Tap to mute'), findsOneWidget);
     expect(find.text('Invite to space'), findsOneWidget);
     // No role tags: names in their role's colour, and the owner (this device) has a crown alone; Riley is a quiet
     // "guest".
@@ -385,7 +383,6 @@ void main() {
 
     await h.shoot(tester, TelegramCall(call: h.call(muted: true)), 'space-telegram-muted', dir: listShots, choices: list);
     expect(find.text('Muted'), findsOneWidget);
-    expect(find.text('Tap to unmute'), findsOneWidget);
     expect(find.text('Mic on'), findsNothing);
     await tester.pumpWidget(const SizedBox());
     semantics.dispose();

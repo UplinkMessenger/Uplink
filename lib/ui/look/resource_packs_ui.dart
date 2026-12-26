@@ -14,25 +14,24 @@ import '../common/common.dart';
 /// Runestone was the only look with downloadable textures. Saved choices for
 /// that retired look are restored to Uplink by Look.settle before this opens.
 PaneSection texturesSection(BuildContext context, AppState app) {
-  final t = context.tokens;
   final look = app.look, family = look.family;
-  Widget? tick(bool on) => on ? AppIcon(Lucide.check, size: 18, color: t.color('app-ink')) : null;
 
   return PaneSection(
     title: 'Textures',
-    footer: family.packs.isNotEmpty
-        ? Text('What {look} is drawn with. Each pack brings its own colours, and is light or dark by itself.'.tf({'look': family.label}))
-        : Text('Nobody has made a pack for {look} yet.'.tf({'look': family.label})),
+    footer: Text('What {look} is drawn with. Each pack brings its own colours, and is light or dark by itself.'.tf({'look': family.label})),
     children: [
       SettingRow(
         key: const ValueKey('pack-none'),
         icon: AppIcon(family.icon, size: 18),
         label: family.label,
         hint: const Tr('The look as it comes, with no pack'),
-        value: tick(look == family),
-        onPress: () {
-          if (look != family) CustomTheme.chooseLook(app, family);
-        },
+        control: Pick(
+          checked: look == family,
+          label: family.label,
+          onPress: () {
+            if (look != family) CustomTheme.chooseLook(app, family);
+          },
+        ),
       ),
       for (final pack in family.packs)
         SettingRow(
@@ -40,8 +39,7 @@ PaneSection texturesSection(BuildContext context, AppState app) {
           icon: AppIcon(pack.icon, size: 18),
           label: pack.label,
           hint: Text(pack.description.t),
-          value: tick(look == pack),
-          onPress: () => CustomTheme.chooseLook(app, pack),
+          control: Pick(checked: look == pack, label: pack.label, onPress: () => CustomTheme.chooseLook(app, pack)),
         ),
     ],
   );

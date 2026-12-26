@@ -195,8 +195,8 @@ class _SpotifyScreenState extends State<SpotifyScreen> {
             SettingRow(
               key: const ValueKey('spotify-start'),
               icon: AppIcon(Lucide.play, size: 18),
-              label: m.starting ? 'Starting…' : 'Start',
-              hint: Text(m.mayChoose ? 'Play your Spotify to the call' : 'Your role in this space can\'t speak, so it can\'t play music.'),
+              label: m.starting ? 'Starting…' : 'Play your Spotify to the call'.t,
+              hint: m.mayChoose ? null : const Tr('Your role in this space can\'t speak, so it can\'t play music.'),
               disabled: m.starting || !m.mayChoose,
               onPress: m.start,
             ),
@@ -214,6 +214,10 @@ class _SpotifyScreenState extends State<SpotifyScreen> {
     final may = m.mayChoose;
     return [
       _NowPlaying(music: m),
+      if (m.mine) ...[
+        SizedBox(height: t.space(3)),
+        PaneSection(children: [SettingRow(key: const ValueKey('spotify-stop'), icon: AppIcon(Lucide.x, size: 18), label: 'Stop playing to the call, for everyone', onPress: m.stop)]),
+      ],
       if (m.troubleWords != null) _wrong(t, m.troubleWords!, key: const ValueKey('spotify-problem')),
       if (m.capturedLow) _wrong(t, 'Your Bluetooth headset\'s microphone is in use, which brings everything this computer plays down to a call\'s quality, and the music with it. Choose another microphone, or wired headphones.', key: const ValueKey('spotify-low')),
       SizedBox(height: t.space(5)),
@@ -268,7 +272,6 @@ class _SpotifyScreenState extends State<SpotifyScreen> {
               ]),
             ),
           if (!m.mine) ..._heard(t, m),
-          if (m.mine) SettingRow(key: const ValueKey('spotify-stop'), icon: AppIcon(Lucide.x, size: 18), label: 'Stop', hint: const Tr('Stop playing to the call, for everyone'), onPress: m.stop),
           if (m.mine)
             SettingRow(
               key: const ValueKey('spotify-listeners'),

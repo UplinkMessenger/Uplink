@@ -118,9 +118,7 @@ class _ComposeScreenState extends State<ComposeScreen> {
   /// nobody else's. Nobody for nothing typed.
   Future<void> _searchNetworks(String q, int asked) async {
     final networks = q.trim().isEmpty ? const <InboxNetwork>[] : Inbox.instance.ready;
-    // Each network's people are shown as they come, in the networks' own order: they were all held back for the slowest,
-    // up to eight seconds.
-    final found = List<List<InboxContact>>.filled(networks.length, const []);
+    // Each network's people are shown as they come, under those already there: a slow one moves nobody.
     if (mounted && asked == _asked) {
       setState(() {
         _onNetworks = const [];
@@ -128,12 +126,11 @@ class _ComposeScreenState extends State<ComposeScreen> {
       });
     }
     await Future.wait([
-      for (final (i, n) in networks.indexed)
+      for (final n in networks)
         n.findPeople(q).timeout(const Duration(seconds: 8)).then((list) => list.take(_mostEach).toList(), onError: (Object _) => const <InboxContact>[]).then((list) {
           if (!mounted || asked != _asked) return;
-          found[i] = list;
           setState(() {
-            _onNetworks = [for (final l in found) ...l];
+            _onNetworks = [..._onNetworks, ...list];
             _waiting--;
           });
         }),
@@ -272,7 +269,7 @@ class _ComposeScreenState extends State<ComposeScreen> {
               final address = _field.text.trim();
               add((_) => _ContactRow(
                 person: Person(address: address),
-                line: 'Send to $address',
+                line: '',
                 onPress: () => _add(Person(address: address)),
               ));
             }

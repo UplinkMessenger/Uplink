@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:glacier/glacier.dart' show GlacierSwitch;
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/net/tunnel/tunnel.dart';
@@ -69,7 +70,8 @@ void main() {
       app,
     );
     expect(find.byKey(const ValueKey('relay-pill-shield-off')), findsOneWidget);
-    expect(find.text('Not masked'), findsOneWidget);
+    GlacierSwitch mask() => tester.widget(find.byKey(const ValueKey('privacy-mask-switch')));
+    expect(mask().checked, isFalse);
     // Route through Tor is there exactly where this build carries Tor (a copy with Tor's files built has it).
     expect(find.byKey(const ValueKey('privacy-tor')), TorChip.offered() ? findsOneWidget : findsNothing);
     await tester.runAsync(() async {
@@ -79,7 +81,7 @@ void main() {
     await tester.pump();
     expect(Net.instance.masked, isTrue);
     expect(find.byKey(const ValueKey('relay-pill-shield-on')), findsOneWidget);
-    expect(find.text('Masked'), findsOneWidget);
+    expect(mask().checked, isTrue);
     await tester.pump(const Duration(seconds: 5));
     await tester.runAsync(Net.instance.shutdown);
   });

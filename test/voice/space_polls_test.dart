@@ -173,10 +173,12 @@ void main() {
     Finder faces(int i) => find.descendant(of: option(i), matching: find.byType(StandingFace));
     expect(find.text('Everyone here sees who chose what.'), findsOneWidget);
     expect(find.byType(StandingFace), findsNothing);
+    final before = [for (var i = 0; i < 2; i++) tester.getRect(option(i))];
     await tester.tap(option(0));
     await tester.pumpAndSettle();
     expect(faces(0), findsOneWidget);
-    expect(find.text('Everyone here sees who chose what.'), findsNothing);
+    expect(find.text('Everyone here sees who chose what.'), findsOneWidget);
+    expect([for (var i = 0; i < 2; i++) tester.getRect(option(i))], before, reason: 'a vote moves no answer');
     final from = tester.getTopLeft(faces(0));
     await tester.tap(option(1));
     await tester.pump();

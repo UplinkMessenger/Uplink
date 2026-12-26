@@ -267,7 +267,8 @@ void main() {
         child: UsernameFriends(buddies: friends, pay: requests),
       ),
     );
-    await tap(t, find.text('Friend request sent'));
+    expect(find.text('Friend request sent'), findsNothing, reason: 'the heading says it');
+    await tap(t, find.text('luna'));
     expect(find.textContaining('Take back your request to @luna'), findsOneWidget);
     expect(friends.calls, isEmpty);
     await tap(t, find.text('Take it back'));
@@ -290,8 +291,7 @@ void main() {
                 : UsernameFriends(buddies: friends, pay: requests),
           ),
         );
-        await t.longPress(find.text('Luna').first);
-        await settle(t);
+        await tap(t, find.text('Luna').first);
         await tap(t, key('profile-more'));
         expect(friends.calls, isEmpty);
         await tap(t, find.text(action).last);

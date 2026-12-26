@@ -449,9 +449,18 @@ void main() {
         await settle(t);
         expect(find.text('Export chat'), findsOneWidget);
         expect(find.text('Delete space'), findsOneWidget);
+      } else if (action == 'leave') {
+        await t.longPress(find.text(channel.name));
+        await settle(t);
+        await t.tap(find.text('Leave space'));
+        await settle(t);
+        expect(find.textContaining('Leave Painting club?'), findsOneWidget);
       } else {
-        await swipe(t, 'swipe-space-${channel.room}', left: action == 'delete');
-        expect(find.textContaining('${action == "delete" ? "Delete" : "Leave"} Painting club?'), findsOneWidget);
+        // It can't be pinned, so nothing is behind it on the other side.
+        await swipe(t, 'swipe-space-${channel.room}', left: false);
+        expect(find.textContaining('Painting club?'), findsNothing);
+        await swipe(t, 'swipe-space-${channel.room}');
+        expect(find.textContaining('Delete Painting club?'), findsOneWidget);
       }
       expect(Voice.instance.channels, contains(channel));
       await close(t);

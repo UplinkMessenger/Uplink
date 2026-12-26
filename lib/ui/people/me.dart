@@ -26,7 +26,6 @@ import '../settings/settings_profile.dart';
 import 'profile.dart';
 import 'profile_card.dart' show ProfileFace;
 import 'your_callsign.dart';
-import '../../account/account.dart' show Account;
 import '../settings/settings.dart';
 import '../../kit/semantic_colors.dart';
 import '../../l10n/words.dart';
@@ -203,7 +202,6 @@ List<Widget> mePane(BuildContext context, SettingsModel m) {
             icon: ProfileFace(name: me.displayName.isEmpty ? me.username ?? 'You'.t : me.displayName, picture: me.pictureSharp, size: 34),
             label: me.username == null ? 'Choose a username' : me.displayName.isEmpty ? '@${me.username}' : me.displayName,
             hint: Text(me.username == null ? 'So friends can find and add you' : me.displayName.isEmpty ? 'Add your name and a line about you' : '@${me.username}'),
-            value: Account.instance.address == null ? null : const Tr('Signed in'),
             onPress: () => unawaited(openProfileEditor(context)),
           ),
           if (!StoreBuild.on) bonedWhile(m.waiting('ownNumber') && me.number == null, _NumberRow(own: m.waiting('ownNumber') ? '+15550100000' : m.ownNumber)),

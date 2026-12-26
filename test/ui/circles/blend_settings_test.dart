@@ -228,6 +228,18 @@ void main() {
       expect(waiting, findsNothing);
     });
 
+    testWidgets('a waiting invite\'s menu takes the place of the drawer it was pressed in', (tester) async {
+      await setupPair(tester);
+      ListPhone(const []).install();
+      await show(tester, const SizedBox(key: ValueKey('entry')));
+      showInviteCircle(tester.element(key('entry')), host, seed, circles: circles);
+      await settle(tester);
+      await press(tester, key('invite-circle-waiting-${invite.id}'));
+      expect(find.byType(InviteCircleList), findsNothing);
+      await press(tester, find.text('Show the link'));
+      expect(find.bySemanticsLabel('The invite link, as a QR code'), findsOneWidget);
+    });
+
     testWidgets('a new QR code and copied link use the same invitation', (tester) async {
       await setupPair(tester);
       final phone = ListPhone(const [])..install();

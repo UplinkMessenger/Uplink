@@ -192,37 +192,57 @@ void main() {
     expect(keyed('profile-peek-banner'), findsNothing);
   });
 
-  testWidgets('saving the profile preserves untouched fields changed on another device', (tester) async {
+  /// Leaves the field being written in, which keeps what it says.
+  Future<void> leave(WidgetTester tester) async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    await settle(tester);
+  }
+
+  testWidgets('leaving a field of the profile preserves the others changed on another device', (tester) async {
     await drawSettings(tester, const ProfileScreen(), desktop: true, size: const Size(1080, 1550));
     await tester.enterText(find.byType(EditableText).first, 'Robin Smith');
     me.setProfile(status: 'Away at lunch', bio: 'Outdoors', displayName: 'Robin on phone');
     await settle(tester);
-    await selectText(tester, 'Save profile');
+    await leave(tester);
     expect((me.displayName, me.status, me.bio), ('Robin Smith', 'Away at lunch', 'Outdoors'));
     expect(friends.shares, 1);
+    expect(find.text('Saved. Your friends will see it.'), findsOneWidget);
     await tester.pump(const Duration(seconds: 4));
     await settle(tester);
     me.setProfile(displayName: 'Edited elsewhere');
     await settle(tester);
-    await selectText(tester, 'Save profile');
+    await tester.showKeyboard(find.byType(EditableText).first);
+    await leave(tester);
     expect(me.displayName, 'Edited elsewhere');
     expect(friends.shares, 1);
     expect(tester.widget<EditableText>(find.byType(EditableText).first).controller.text, me.displayName);
   });
 
-  testWidgets('the full editor trims the visible fields, shares only changes and saves a link-sharing choice', (tester) async {
+  testWidgets('the full editor trims each field as it is left, shares only changes and saves a link-sharing choice', (tester) async {
     await drawSettings(tester, const ProfileScreen(), desktop: true, size: const Size(1080, 1550));
     for (final (index, value) in [' Alex ', ' In  a meeting   ', ' Weekend hiking '].indexed) {
       await tester.enterText(find.byType(EditableText).at(index), value);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await settle(tester);
+      expect(friends.shares, index + 1);
     }
-    await selectText(tester, 'Save profile');
     expect((me.displayName, me.status, me.bio), ('Alex', 'In a meeting', 'Weekend hiking'));
-    expect(friends.shares, 1);
-    await selectText(tester, 'Save profile');
-    expect(friends.shares, 1);
+    expect(tester.widget<EditableText>(find.byType(EditableText).at(1)).controller.text, 'In a meeting');
+    await tester.showKeyboard(find.byType(EditableText).first);
+    await leave(tester);
+    expect(friends.shares, 3);
     await press(tester, find.byType(GlacierSwitch).first);
     expect(me.shareLinks, isTrue);
-    expect(friends.shares, 2);
+    expect(friends.shares, 4);
+  });
+
+  testWidgets('closing the profile keeps what was being written', (tester) async {
+    await drawSettings(tester, const ProfileScreen(), desktop: true, size: const Size(1080, 1550));
+    await tester.enterText(find.byType(EditableText).at(1), 'On a train');
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 6));
+    expect(me.status, 'On a train');
+    expect(friends.shares, 1);
   });
 
   testWidgets('importing profile suggestions keeps a bio already typed and does not claim the imported username', (tester) async {
@@ -242,8 +262,7 @@ void main() {
           ),
         );
     await settle(tester);
-    expect(find.textContaining('Filled in from Telegram'), findsOneWidget);
-    await selectText(tester, 'Save profile');
+    expect(find.text('Filled in from Telegram. Now choose your username.'), findsOneWidget);
     expect(me.bio, 'Keep this bio');
     expect(me.displayName, 'Alex');
     expect(me.status, 'Running');
@@ -376,7 +395,10 @@ void main() {
       await drawSettings(tester, const BuddiesScreen());
       await selectText(tester, 'Maya');
       await selectText(tester, accept ? 'Accept' : 'Decline');
+      // A friend's row is the way to their card, what can be done with them under its More.
       await selectText(tester, 'Sky');
+      expect(friends.calls, hasLength(1));
+      await press(tester, keyed('profile-more'));
       await selectText(tester, 'Remove friend');
       await selectText(tester, 'River');
       await selectText(tester, 'Take it back');

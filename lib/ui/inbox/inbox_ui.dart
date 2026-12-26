@@ -357,7 +357,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!_active || epoch != _epoch || source.chat != widget.chatId) return;
           if (source.check(_n, WorkspaceEffect.openSource) != WorkspaceResult.completed) {
-            toast(context, 'This saved source is unavailable.');
+            toast(context, 'This saved message is unavailable.'.t);
             return;
           }
           _jump(source.message,root:source.root);
@@ -773,7 +773,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                     final seen = chat?.group == true ? null : _n.presenceOf(widget.chatId)?.words();
                     // A merged chat says every place it is on.
                     final where = merged ? [for (final m in MergedChats.instance.membersOf(widget.chatId)) MergedChats.placeName(m.address).t].join(' · ') : _n.name;
-                    return chat?.group == true ? '${_n.name} group' : (seen == null ? where : '$where · $seen');
+                    return chat?.group == true ? (workspacesOf(_n)?.workspaceOf(widget.chatId)?.name ?? '${_n.name} group') : (seen == null ? where : '$where · $seen');
                   },
                   builder: (context, words) => Text(words, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
                 ),
@@ -852,8 +852,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                     : _InboxBubble(network: _n, chatId: widget.chatId, message: m, first: b.first, last: b.last, mineBg: mineBg, mineInk: mineInk);
               }
               return _n is ClaudeNetwork
-              ? AssistantTasks(network: _n as ClaudeNetwork, threads: threads, open: _openThread, menu: _messageMenu, selected: openThreadId,
-                  start: (starter) => _composer.currentState?._startTask(starter))
+              ? AssistantTasks(network: _n as ClaudeNetwork, threads: threads, open: _openThread, menu: _messageMenu, selected: openThreadId)
               : _withTopic(list.isEmpty && !_asked && _n.state == InboxState.ready
               // Its messages in bones until the network has answered once: "No messages yet" was said at once, of
               // every chat, before anything had been asked (lib/ui/chat/skeleton.dart).
@@ -2202,14 +2201,17 @@ List<Widget> _connectionsBody(BuildContext context) {
   final off = [for (final n in officials) if (!on.contains(n)) n];
   final pluginRows = [for (final n in plugins) if (!n.soon && !on.contains(n)) n];
   final soon = [for (final n in plugins) if (n.soon) n];
-  Widget row(InboxNetwork n, {String? hint}) => SettingRow(
-        key: ValueKey('connection-${n.id}'),
-        icon: inboxMark(n),
-        label: n.name,
-        hint: Text(linkSignedOut(n) ? n.error! : hint ?? _summary(n)),
-        value: n.canPing && n.state == InboxState.ready || linkSignedOut(n) ? LinkMark(n) : null,
-        onPress: () => push<void>(context, (_) => SettingsSectionScreen('inbox-${n.id}')),
-      );
+  Widget row(InboxNetwork n, {String? hint}) {
+    final words = linkSignedOut(n) ? n.error : hint ?? _news(n);
+    return SettingRow(
+      key: ValueKey('connection-${n.id}'),
+      icon: inboxMark(n),
+      label: n.name,
+      hint: words == null ? null : Text(words),
+      value: n.canPing && n.state == InboxState.ready || linkSignedOut(n) ? LinkMark(n, wellToo: false) : null,
+      onPress: () => push<void>(context, (_) => SettingsSectionScreen('inbox-${n.id}')),
+    );
+  }
   const intro = Tr('Your chats on other networks among your texts in Messages, each marked with its logo. Uplink signs in to each as an app of its own, on this device; its own server never sees your chats.');
   const pluginIntro = Tr('Uplink can bring in other networks as plugins. These aren\'t official Uplink connections — each signs in the way that network\'s own website or app does, and some don\'t allow other apps at all. Switch one on to connect it.');
   return [
@@ -2217,13 +2219,12 @@ List<Widget> _connectionsBody(BuildContext context) {
       PaneSection(
         title: 'Signed in',
         description: intro,
-        footer: on.any((n) => n.canPing) ? const Tr('While Uplink is open, it checks every few minutes that each one still answers, and connects again by itself if one drops.') : null,
         children: [if (on.any((n) => n.canPing && n.state == InboxState.ready)) const LinksRow(key: ValueKey('connections-check')), for (final n in on) row(n)],
       ),
     if (off.isNotEmpty) PaneSection(title: on.isEmpty ? 'Official networks' : 'Add a connection', description: on.isEmpty ? intro : null, children: [for (final n in off) row(n)]),
     if (DiscordProfileCheck.available) const DiscordProfileCheck(),
     if (pluginRows.isNotEmpty)
-      PaneSection(title: 'Plugins', description: on.isEmpty && off.isEmpty ? const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [intro, SizedBox(height: 8), pluginIntro]) : pluginIntro, children: [for (final n in pluginRows) row(n, hint: !n.canConnect ? 'Unavailable' : n.enabled ? _summary(n) : _elsewhere(n) ? 'On your other devices, not on this one yet'.t : 'Off')]),
+      PaneSection(title: 'Plugins', description: on.isEmpty && off.isEmpty ? const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [intro, SizedBox(height: 8), pluginIntro]) : pluginIntro, children: [for (final n in pluginRows) row(n, hint: !n.canConnect ? 'Unavailable' : n.enabled ? _summary(n) : _elsewhere(n) ? 'On your other devices, not on this one yet'.t : null)]),
     if (soon.isNotEmpty) PaneSection(title: 'Coming soon', children: [for (final n in soon) row(n)]),
   ];
 }
@@ -2232,7 +2233,18 @@ List<Widget> _connectionsBody(BuildContext context) {
 /// after the sign-in there (lib/inbox/curl_sync.dart); the others are signed in to here.
 bool _elsewhere(InboxNetwork n) => NativeClient.current == NativeClient.android && PluginSync.instance.saidOn('net${n.id}', null);
 
-/// Where a network stands, in a few words: the line under its name on the Connections page.
+/// The line under a network's name on the Connections page: whose account it is, or what is under way or in the way. One
+/// that is simply not signed in to, or still to come, has the title over it to say so, and one that is off with its helper
+/// still to be fetched needs nothing until it is switched on.
+String? _news(InboxNetwork n) => switch (n.state) {
+      _ when n.soon => null,
+      InboxState.ready when n.fetching == null => n.account,
+      InboxState.signedOut when n.fetching == null && !_finishHere(n) => null,
+      InboxState.unavailable when n.wanting && !n.enabled && n.fetching == null => null,
+      _ => _summary(n),
+    };
+
+/// Where a network stands, in a few words.
 String _summary(InboxNetwork n) => n.soon ? 'Coming soon' : n.fetching != null ? 'Downloading…' : switch (n.state) {
       InboxState.ready => 'Signed in${n.account == null ? '' : ' as ${n.account}'}',
       InboxState.signingIn => 'Signing in…',
@@ -2295,14 +2307,13 @@ List<Widget> _paneBody(BuildContext context, InboxNetwork n) {
   return [
     if (showToggle)
       PaneSection(
-        title: 'Connection',
-        description: Text('Connect to use ${n.name} on this device. Disconnecting signs you out.'),
+        footer: n.enabled ? const Tr('Turning it off signs you out.') : null,
         children: [
           SettingRow(
             key: const ValueKey('plugin-switch'),
             icon: _icon(pluginIcon),
-            label: n.enabled ? 'Disconnect ${n.name}' : 'Connect ${n.name}',
-            control: GlacierSwitch(checked: n.enabled, ariaLabel: 'Use ${n.name}', onCheckedChange: (want) {
+            label: 'Use {name}'.tf({'name': n.name}),
+            control: GlacierSwitch(checked: n.enabled, ariaLabel: 'Use {name}'.tf({'name': n.name}), onCheckedChange: (want) {
               if (!want) return unawaited(turnOffNetwork(context, n));
               // Other devices keep their own download decision.
               PluginSync.instance.switched('net${n.id}', true);
@@ -2772,14 +2783,10 @@ class InboxQuote extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    // The bar on the side the words start from, painted as QuoteGround does rather than as a one-sided border with
-    // rounded corners (which flashed the Mac's window white on a redraw; lib/ui/chat/flat_line.dart).
-    return QuoteGround(
+    return Container(
       margin: EdgeInsets.only(bottom: t.space(2)),
-      padding: EdgeInsetsDirectional.fromSTEB(t.space(2), t.space(1), t.space(2), t.space(1)),
-      fill: ink.withValues(alpha: 0.08),
-      radius: t.lenOf('0.5rem'),
-      bar: ink.withValues(alpha: 0.5),
+      padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.space(1)),
+      decoration: BoxDecoration(color: ink.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(t.lenOf('0.5rem'))),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
         if (sender != null && sender!.isNotEmpty) Text(sender!, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: ink)),
         Text((text ?? '').trim().isEmpty ? 'A message' : text!.trim(), maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: ink.withValues(alpha: 0.8))),

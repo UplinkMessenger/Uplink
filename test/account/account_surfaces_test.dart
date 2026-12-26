@@ -140,7 +140,7 @@ void main() {
     sync.setEnabled(PortableTopic.connections, true);
     await pumpScreen(tester, await loadSheet(tester), Builder(builder: (c) => SingleChildScrollView(child: pluginSyncSection(c, app))), app);
     await settle(tester);
-    final heading = find.text('My connections (0)');
+    final heading = find.text('My connections');
     expect(heading, findsOneWidget);
     expect(find.text('Connections appear here after setup.'), findsOneWidget);
     sync.setEnabled(PortableTopic.connections, false);

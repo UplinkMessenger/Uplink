@@ -89,11 +89,10 @@ class FlatLine extends StatelessWidget {
   /// share the remaining space with the name and timestamp.
   final int badgeFlex;
 
-  /// Someone else's message that mentions you: on a wash of the accent with a bar of it at its edge, as Slack and Discord
-  /// mark one.
+  /// Someone else's message that mentions you: on a wash of the accent.
   final bool mentionsMe;
 
-  /// Optional subtle accent tint/bar (used for delegated agent messages when not already highlighted by [mentionsMe]).
+  /// A fainter wash, for a message an agent sent for someone, where [mentionsMe] gives it none.
   final Color? accentTint;
 
   /// Pressed and held, or pressed with a mouse's other button.
@@ -163,12 +162,7 @@ class FlatLine extends StatelessWidget {
       onLongPress: onMenu,
       onSecondaryTap: onMenu,
       child: Container(
-        // The bar on the side the face and the words are: the right where the app is drawn right to left.
-        decoration: mentionsMe
-            ? BoxDecoration(color: t.color('app-accent').withValues(alpha: 0.10), border: BorderDirectional(start: BorderSide(color: t.color('app-accent'), width: 3)))
-            : accentTint != null
-                ? BoxDecoration(color: accentTint!.withValues(alpha: 0.05), border: BorderDirectional(start: BorderSide(color: accentTint!.withValues(alpha: 0.55), width: 2.5)))
-                : null,
+        color: mentionsMe ? t.color('app-accent').withValues(alpha: 0.10) : accentTint?.withValues(alpha: 0.05),
         // The gap above a run's first message is outside the wash, so a mention's is as tight above as below.
         margin: EdgeInsets.only(top: first && (mentionsMe || accentTint != null) ? t.space(2) : 0),
         padding: mentionsMe || accentTint != null
@@ -252,8 +246,8 @@ class DayTurn extends StatelessWidget {
   }
 }
 
-/// The message a message answers, quoted at its head: a bar in the accent, the writer ([who], nothing where not known),
-/// and the start of their words.
+/// The message a message answers, quoted at its head on a quiet ground: the writer ([who], nothing where not known), and
+/// the start of their words.
 class FlatQuote extends StatelessWidget {
   const FlatQuote({super.key, required this.who, required this.text, required this.ink});
   final String who;
@@ -263,11 +257,9 @@ class FlatQuote extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    return QuoteGround(
-      fill: ink.withValues(alpha: 0.07),
-      bar: t.color('app-accent'),
-      radius: 4,
-      padding: EdgeInsetsDirectional.fromSTEB(t.space(2), 2, t.space(2), 2),
+    return Container(
+      decoration: BoxDecoration(color: ink.withValues(alpha: 0.07), borderRadius: BorderRadius.circular(4)),
+      padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: 2),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
         if (who.isNotEmpty) Text(who, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: t.color('app-accent'))),
         // Record call's line with its icon, not its emoji (GMFB-43).
@@ -275,58 +267,6 @@ class FlatQuote extends StatelessWidget {
       ]),
     );
   }
-}
-
-/// A quote's ground: a rounded fill with a bar [barWidth] wide down the side the words start from (the right where the
-/// app is drawn right to left), the bar clipped to the fill's corners. Drawn here rather than as a one-sided border
-/// with rounded corners, which Flutter paints as one rounded box cut out of another sharing three of its edges: the Mac
-/// app's renderer (Impeller) flashed the whole window white on a redraw while one was on the screen.
-class QuoteGround extends StatelessWidget {
-  const QuoteGround({super.key, required this.fill, required this.bar, required this.radius, required this.padding, required this.child, this.barWidth = 3, this.margin});
-  final Color fill;
-  final Color bar;
-  final double radius;
-  final double barWidth;
-  final EdgeInsetsDirectional padding;
-  final EdgeInsetsGeometry? margin;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final rtl = Directionality.of(context) == TextDirection.rtl;
-    Widget ground = CustomPaint(
-      painter: _QuoteGroundPainter(fill: fill, bar: bar, radius: radius, barWidth: barWidth, rtl: rtl),
-      child: Padding(padding: padding.add(EdgeInsetsDirectional.only(start: barWidth)), child: child),
-    );
-    if (margin != null) ground = Padding(padding: margin!, child: ground);
-    return ground;
-  }
-}
-
-class _QuoteGroundPainter extends CustomPainter {
-  const _QuoteGroundPainter({required this.fill, required this.bar, required this.radius, required this.barWidth, required this.rtl});
-  final Color fill;
-  final Color bar;
-  final double radius;
-  final double barWidth;
-  final bool rtl;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.drawRRect(RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(radius)), Paint()..color = fill);
-    // The bar as a shape of its own, its outer corners following the fill's, with no clip: clipping inside the painter
-    // still flashed the Mac's window white on every redraw after a reply.
-    final w = math.min(barWidth, size.width);
-    final corner = Radius.elliptical(w, math.min(radius, size.height / 2));
-    final strip = Rect.fromLTWH(rtl ? size.width - w : 0, 0, w, size.height);
-    canvas.drawRRect(
-      rtl ? RRect.fromRectAndCorners(strip, topRight: corner, bottomRight: corner) : RRect.fromRectAndCorners(strip, topLeft: corner, bottomLeft: corner),
-      Paint()..color = bar,
-    );
-  }
-
-  @override
-  bool shouldRepaint(_QuoteGroundPainter old) => old.fill != fill || old.bar != bar || old.radius != radius || old.barWidth != barWidth || old.rtl != rtl;
 }
 
 /// "(edited)" after a message's words, small and faint, changed by its writer since. [onTap], where what it said

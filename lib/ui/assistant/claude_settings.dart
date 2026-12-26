@@ -273,7 +273,13 @@ class _ClaudeSettingsPaneState extends State<ClaudeSettingsPane> {
             key: ValueKey('${assistant.name}-clear'),
             icon: _icon(Lucide.trash2),
             label: 'Clear the chat on this device'.t,
-            onPress: tasks.isEmpty ? null : n.dm.clear,
+            onPress: tasks.isEmpty
+                ? null
+                : () => showChoices(
+                      context,
+                      title: 'Clear every task and its replies from this device? Your other devices keep theirs.'.t,
+                      choices: [Choice('Clear', Lucide.trash2, n.dm.clear, danger: true)],
+                    ),
           ),
         ],
       ),

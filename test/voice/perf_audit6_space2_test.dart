@@ -787,7 +787,7 @@ void main() {
           built = await _drawn(() async {
             for (var i = 1; i <= n; i++) {
               await _does(tester, () => steps.to(i / 10));
-              expect(_inChat('Sending · ${i * 10}%'), findsOneWidget);
+              expect(tester.widget<GlacierProgressBar>(find.byType(GlacierProgressBar)).value, i * 10);
             }
           });
         });
@@ -833,12 +833,11 @@ void main() {
         await _one(tester, () => c.room.sendFiles([(path: picked.path, owned: false)], steps, text: 'The plan', thread: root?.id));
         expect(said('Sending…'), findsOneWidget);
         await _one(tester, () => steps.to(.2));
-        expect(said('Sending · 20%'), findsOneWidget);
         expect(bar(), 20);
         await _one(tester, () => steps.to(.2, waiting: 'the relay is away'));
         expect(said('Waiting: the relay is away'), findsOneWidget);
         await _one(tester, () => steps.to(.7));
-        expect(said('Sending · 70%'), findsOneWidget);
+        expect(said('Sending…'), findsOneWidget);
         expect(bar(), 70);
         await _one(tester, () => steps.done!.completeError(FilesError(-1, 'No room there.')));
         expect(said('No room there.'), findsOneWidget);
@@ -850,7 +849,8 @@ void main() {
         await tester.pump(const Duration(milliseconds: 400));
         expect(said('No room there.'), findsNothing);
         await _one(tester, () => steps.to(.9));
-        expect(said('Sending · 90%'), findsOneWidget);
+        expect(said('Sending…'), findsOneWidget);
+        expect(bar(), 90);
         await _one(tester, () => steps.done!.complete(SpaceFile(id: 'ab' * 16, name: 'plan.pdf', size: 4000, mime: 'application/pdf', sha: '', key: NetCrypto.randomBytes(32), prefix: NetCrypto.randomBytes(8), by: c.room.me, byName: 'Me', at: 0)));
         expect(c.room.outgoing, isEmpty);
         expect(find.descendant(of: where, matching: find.byType(GlacierProgressBar)), findsNothing);

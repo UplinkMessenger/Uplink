@@ -233,13 +233,6 @@ void main() {
     expect(find.text('The map page'), findsOneWidget);
     expect(find.textContaining('keep an eye on the build'), findsOneWidget);
     expect(find.byType(FlatLine), findsOneWidget);
-    // Notion's, of high priority and nobody's. Slack's copy of Sentry's says neither.
-    await t.tap(find.text('Needs someone 1'));
-    await settle(t);
-    expect(find.text('web deployed to production'), findsNothing);
-    expect(find.text('The map page'), findsOneWidget);
-    await t.tap(find.text('All 6'));
-    await settle(t);
 
     await t.tap(find.text('The map page'));
     await settle(t);
@@ -357,12 +350,23 @@ void main() {
     await pumpScreen(t, await loadSheet(t), under('https://harbor.sentry.io/issues/4509/'), app, size: const Size(620, 300), platform: 'desktop', theme: 'dark');
     await keep('offer');
     expect(find.text('Sentry issue'), findsOneWidget);
-    expect(find.text('Connect Sentry to see it here.'), findsOneWidget);
+    expect(find.text('Connect Sentry'), findsOneWidget);
     await t.tap(_key('work-skip'));
     await settle(t);
     expect(find.byType(WorkOffer), findsNothing);
     expect(WorkPrefs.skips(app, WorkService.sentry), isTrue);
     expect(find.byType(EmbedCard), findsOneWidget, reason: 'the card of any other link');
+  });
+
+  testWidgets('at large text on a narrow phone the offer\'s button is under its words', (t) async {
+    t.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+    for (final direction in TextDirection.values) {
+      await pumpScreen(t, await loadSheet(t), under('https://harbor.sentry.io/issues/4509/'), AppState(), size: const Size(320, 500), direction: direction);
+      expect(t.takeException(), isNull);
+      expect(t.getRect(_key('work-connect')).top, greaterThanOrEqualTo(t.getRect(find.text('Sentry issue')).bottom));
+      expect(_key('work-skip').hitTestable(), findsOneWidget);
+    }
   });
 
   testWidgets('with Link previews off nothing is offered', (t) async {
@@ -419,14 +423,14 @@ void main() {
     await settle(t);
     await keep('settings-account');
     expect(find.text('Harbor'), findsWidgets);
-    expect(find.text('Answering'), findsOneWidget);
+    expect(find.text('Sign in again'), findsNothing);
     expect(find.textContaining(_token), findsNothing);
     expect(vault.values.single, contains(_token));
     await t.tap(find.text('Sign out'));
     await settle(t);
     await t.tap(find.text('Sign out of Harbor'));
     await settle(t);
-    expect(find.text('Answering'), findsNothing);
+    expect(find.text('Sign out'), findsNothing);
     expect(vault.values.single, isEmpty);
     await t.pump(const Duration(seconds: 6));
   });

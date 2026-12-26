@@ -5,7 +5,7 @@ library;
 import 'hosting.dart';
 
 /// What someone joining a relay hosted from an app is told before they move to it, and while they are on it.
-const joinHostedWords = 'This relay runs in someone\'s Uplink app. They see which installs connect to it and when, and who sends to whom, never what is said. It is up only while their app is open. $keepsNoAccountsWords $closedPhoneWords';
+const joinHostedWords = 'This relay runs in someone\'s Uplink app. They see which devices connect to it and when, and who sends to whom, never what is said. It is up only while their app is open. $keepsNoAccountsWords $closedPhoneWords';
 
 /// What a relay hosted from an app doesn't keep, and so what doesn't work while on it.
 const keepsNoAccountsWords = 'It keeps no accounts, usernames or invite words: while you are on it, adding a device, refreshing your backup, deleting your account and finding friends by username don\'t work.';
@@ -29,7 +29,7 @@ String signOutHostWords({required bool everything}) =>
 
 /// The pass phrase, set or not.
 const noPassWords = 'No pass phrase: anyone who has its address can use it.';
-const passWords = 'People must give the pass phrase to use it. On a shared network a short one can be guessed from what is overheard: make it long. Wrong guesses make the guesser wait, but someone guessing from many places can keep people new to it out for an hour at a time; those who have used it, and you, are never kept out.';
+const passWords = 'People need it to use your relay. Make it long: a short one can be guessed. Someone who keeps guessing can hold up new people for an hour at a time, but never you or those who have used it.';
 
 /// Reaching it over Direct.
 const directOnHint = 'They need Direct on too. Nothing is opened on this device for it, and it works from anywhere.';
@@ -42,7 +42,7 @@ String hostStateWords(ManagedRelay h) => switch (h.state) {
       HostState.off when h.on && h.limits?.wifiOnly == true => 'Waiting for Wi-Fi or Ethernet',
       HostState.off => h.on ? (h.phone ? 'Stopped while the app is put away: it starts again when you come back' : 'Stopped') : 'Off',
       HostState.starting => 'Starting…',
-      HostState.up => '${h.connections == 1 ? '1 install connected' : '${h.connections} installs connected'}, of 200',
+      HostState.up => '${h.connections == 1 ? '1 device connected' : '${h.connections} devices connected'}, of 200',
       HostState.failed => h.problem ?? 'It couldn\'t start',
     };
 

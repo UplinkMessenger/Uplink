@@ -221,7 +221,7 @@ void main() {
       final abe = await _comes(tester, w.hub, lounge.channel, 'Abe');
       await tester.pump();
       expect(row(abe.me, find.text('Abe')), findsOneWidget);
-      expect(row(abe.me, find.text('Online')), findsOneWidget);
+      expect(row(abe.me, find.text('Online')), findsNothing);
       expect(find.descendant(of: _key('members-count'), matching: find.text('202')), findsOneWidget);
       expect(over(), '202 members');
       expect(faces(), ['Abe', 'Person 0', 'Person 1']);

@@ -85,7 +85,6 @@ void main() {
     phone.previews[7022]!.complete(full);
     await settle(t);
     expect(find.text('0:09'), findsOneWidget);
-    expect(find.text('1920 × 1080 · 8.0 MB'), findsOneWidget);
     expect(find.text(shrunkNote), findsNothing);
   });
 

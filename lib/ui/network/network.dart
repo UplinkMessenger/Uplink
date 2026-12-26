@@ -75,13 +75,13 @@ const inviteText = 'Join me on Uplink: calls and private chats straight between 
 /// Each route's icon in Settings › Routes.
 LucideIcon _routeIcon(String id) => switch (id) { 'hub' => Lucide.globe, 'sms' => Lucide.messageSquare, 'lan' => Lucide.wifi, P2pCarrier.routeId => Lucide.link2, LoraCarrier.routeId => Lucide.waves, _ => Lucide.network };
 
-/// How one route stands, for under its name: [on] is the network's own switch, [off] the route's switched off, and
-/// [anyone] whether there is somebody to reach yet.
-String _routeLine(Carrier c, {required bool on, required bool anyone, required bool off}) {
+/// How one route stands, for under its name, or null for one that is ready: [on] is the network's own switch, [off] the
+/// route's switched off, and [anyone] whether there is somebody to reach yet.
+String? _routeLine(Carrier c, {required bool on, required bool anyone, required bool off}) {
   if (off || !on) return 'Off';
   if (!anyone) return 'Waiting until there is someone to reach';
   return switch (c.state.value) {
-    CarrierState.up => 'Ready',
+    CarrierState.up => null,
     CarrierState.connecting => 'Connecting…',
     CarrierState.down => c.problem ?? 'Not working now',
     CarrierState.off => 'Off',
@@ -666,11 +666,12 @@ List<Widget> networkPane(BuildContext context, SettingsModel m) {
 /// own page draws the same row as Routes' list.
 Widget _routeRow(Net net, Carrier c, {VoidCallback? onPress, String keyed = 'route-'}) {
   final board = net.board!;
+  final line = _routeLine(c, on: net.on, anyone: net.people.isNotEmpty, off: board.off.contains(c.id));
   return SettingRow(
     key: ValueKey('$keyed${c.id}'),
     icon: AppIcon(_routeIcon(c.id), size: 18),
     label: c.name,
-    hint: Text(_routeLine(c, on: net.on, anyone: net.people.isNotEmpty, off: board.off.contains(c.id))),
+    hint: line == null ? null : Text(line),
     control: GlacierSwitch(checked: !board.off.contains(c.id), onCheckedChange: (v) => net.setRoute(c.id, v), ariaLabel: c.name),
     onPress: onPress,
   );
@@ -761,7 +762,7 @@ List<Widget> routesRelayPage(BuildContext context, SettingsModel m) {
 PaneSection relaySection(BuildContext context, Net net) {
   Widget icon(LucideIcon i) => AppIcon(i, size: 18);
   return PaneSection(
-    description: const Tr('It sees which installs talk and when, never what they say. You can run your own and use it here instead of ours.'),
+    description: const Tr('It sees which devices talk and when, never what they say. You can run your own and use it here instead of ours.'),
     footer: const Text(relayLimitsWords),
     children: [
       SettingRow(
@@ -976,8 +977,8 @@ List<Widget> routesLatelyPage(BuildContext context, SettingsModel m) {
   ];
 }
 
-/// The summary over Settings › Routes' switches: how the routes stand as a whole, how many are ready, a mark for each,
-/// lit while it is ready, and the routes' own switch, as a VPN app's is.
+/// The summary over Settings › Routes' switches: how the routes stand as a whole, how many are ready, and the routes'
+/// own switch, as a VPN app's is.
 class RoutesSummary extends StatelessWidget implements PaneFindable {
   const RoutesSummary({super.key});
 
@@ -1094,10 +1095,6 @@ class RoutesSummary extends StatelessWidget implements PaneFindable {
                     SizedBox(width: t.space(2)),
                     GlacierSwitch(key: const ValueKey('routes-on'), checked: net.on, onCheckedChange: net.setOn, ariaLabel: routesOnLabel),
                   ]),
-                  if (marks.isNotEmpty) ...[
-                    SizedBox(height: t.space(3)),
-                    ExcludeSemantics(child: Wrap(spacing: t.space(2), runSpacing: t.space(2), children: [for (final r in marks) _RouteMarkChip(r)])),
-                  ],
                   SizedBox(height: t.space(2)),
                   Text(routesOnLabel.t, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
                   if (!wide) ...[SizedBox(height: t.space(3)), const IgnorePointer(child: SizedBox(height: 112, child: map))],
@@ -1112,35 +1109,6 @@ class RoutesSummary extends StatelessWidget implements PaneFindable {
           ),
         );
       },
-    );
-  }
-}
-
-/// One route's mark in the summary: its icon and name, in the section's hue while ready, the warning colour on its
-/// way, the danger colour where it isn't working, faint while off.
-class _RouteMarkChip extends StatelessWidget {
-  const _RouteMarkChip(this.r);
-  final RouteMark r;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    final lit = r.state == RouteMarkState.ready;
-    final ink = switch (r.state) {
-      RouteMarkState.ready => settingsHue(t),
-      RouteMarkState.coming => t.warn,
-      RouteMarkState.trouble => t.danger,
-      RouteMarkState.off => t.color('app-ink-3'),
-    };
-    return Container(
-      key: ValueKey('routes-mark-${r.id}'),
-      padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1)),
-      decoration: BoxDecoration(color: lit ? settingsHueWash(t) : t.color('app-paper-3'), borderRadius: BorderRadius.circular(t.radius('full'))),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        r.state == RouteMarkState.coming ? const GhostSpinner(size: 14) : AppIcon(_routeIcon(r.id), size: 14, color: ink),
-        SizedBox(width: t.space(1)),
-        Text(r.label.t, style: pageText(t, t.fontSize('sm'), weight: 'medium', color: r.state == RouteMarkState.off ? t.color('app-ink-3') : t.color('app-ink'))),
-      ]),
     );
   }
 }

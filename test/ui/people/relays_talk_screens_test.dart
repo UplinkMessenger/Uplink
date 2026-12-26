@@ -76,7 +76,7 @@ void main() {
     final (alex, maya) = (await tester.runAsync(() async => (await app('alex', a), await app('maya', b))))!;
     final me = await meAs(tester, 'alex');
     await pumpScreen(tester, sheet, AddFriendDrawer(buddies: alex.buddies, me: me), AppState());
-    expect(find.text(addFriendWords('alex')), findsOneWidget, reason: 'how someone on another relay is added is said above the field');
+    expect(find.text(addFriendWords()), findsOneWidget, reason: 'how someone on another relay is added is said above the field');
     await look(tester, '@maya@b.test');
     expect(find.text('On b.test: Add asks that relay'), findsOneWidget, reason: 'the relay they are on is named, and nobody is asked until Add is pressed');
     expect(net.asked, isEmpty);

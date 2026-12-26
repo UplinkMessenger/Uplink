@@ -102,14 +102,13 @@ class WorkOffer extends StatelessWidget {
       child: Row(children: [
         WorkMark(s),
         SizedBox(width: t.space(3)),
+        // In one line where both fit; at large text, or on a narrow phone, the button is under the words.
         Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-            Text(workKindName(link), maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'medium', color: t.color('app-ink'), height: 1.35)),
-            Text('Connect {app} to see it here.'.tf({'app': s.label}), maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-2'), height: 1.35)),
+          child: Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, spacing: t.space(2), runSpacing: t.space(1), children: [
+            Text(workKindName(link), maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'medium', color: t.color('app-ink'), height: 1.35)),
+            WorkButton(key: const ValueKey('work-connect'), label: 'Connect {app}'.tf({'app': s.label}), icon: Lucide.link, onPressed: () => openWorkAccounts(context, s)),
           ]),
         ),
-        SizedBox(width: t.space(2)),
-        WorkButton(key: const ValueKey('work-connect'), label: 'Connect'.t, icon: Lucide.link, onPressed: () => openWorkAccounts(context, s)),
         IconTap(
           key: const ValueKey('work-skip'), icon: Lucide.x, size: 15, box: 34, label: 'Not for {app}'.tf({'app': s.label}),
           onPressed: () => WorkPrefs.skip(AppState.of(context), s, true),

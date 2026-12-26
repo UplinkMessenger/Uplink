@@ -242,9 +242,9 @@ class CircleInviteBannerCard extends StatelessWidget {
       ]),
     ]);
     if (d != null) return Bevel(padding: EdgeInsets.all(t.space(3)), child: row);
-    // A card standing over the page, as a notification does: the page's own paper with a shadow, the circle's colour
-    // along its top edge.
+    // A card standing over the page, as a notification does: the page's own paper with a shadow.
     return Container(
+      padding: EdgeInsets.all(t.space(3)),
       decoration: BoxDecoration(
         // Lifted off a dark page, where the page's own paper would sink into it.
         color: t.color(t.isDark ? 'app-paper-2' : 'app-paper'),
@@ -252,11 +252,7 @@ class CircleInviteBannerCard extends StatelessWidget {
         border: Border.all(color: t.color('app-rule'), width: t.len('glacier-hairline')),
         boxShadow: t.shadow('glacier-shadow-2'),
       ),
-      clipBehavior: Clip.antiAlias,
-      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        _HueStrip(hue: c.hue),
-        Padding(padding: EdgeInsets.all(t.space(3)), child: row),
-      ]),
+      child: row,
     );
   }
 }
@@ -350,20 +346,17 @@ class BlendOfferCard extends StatelessWidget {
           : Padding(
               padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.lenOf('0.1875rem')),
               child: Container(
+                padding: EdgeInsets.all(t.space(3)),
                 decoration: BoxDecoration(color: t.color('app-paper-2'), borderRadius: BorderRadius.circular(t.lenOf('1rem'))),
-                clipBehavior: Clip.antiAlias,
-                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-                  _HueStrip(hue: inv.hostHue),
-                  Padding(padding: EdgeInsets.all(t.space(3)), child: body),
-                ]),
+                child: body,
               ),
             ),
     );
   }
 }
 
-/// An invite into a blend put off with Not now, under Invites: its mark, its name, who invited, Choose, and a cross
-/// that dismisses it.
+/// An invite into a blend put off with Not now, under Invites: its mark, its name and who invited. The row opens the
+/// circles to choose from; the cross at its end dismisses it.
 class BlendOfferRow extends StatelessWidget {
   const BlendOfferRow({super.key, required this.offer, required this.onChoose, required this.onDismiss});
   final BlendOffer offer;
@@ -383,22 +376,29 @@ class BlendOfferRow extends StatelessWidget {
         ]),
       ),
       SizedBox(width: t.space(2)),
-      CircleInviteButton(key: ValueKey('blend-offer-row-choose-${offer.id}'), label: 'Choose'.t, primary: true, onPress: onChoose),
+      AppIcon(Directionality.of(context) == TextDirection.rtl ? Lucide.chevronLeft : Lucide.chevronRight, size: 16, color: t.color('app-ink-3')),
       IconTap(key: ValueKey('blend-offer-dismiss-${offer.id}'), icon: Lucide.x, label: 'Dismiss'.t, size: 18, onPressed: onDismiss),
     ]);
-    if (isBevelChrome(t)) {
-      return Container(
-        padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2), t.space(1), t.space(2)),
-        decoration: BoxDecoration(border: Border(bottom: BorderSide(color: t.color('app-rule'), width: 1))),
-        child: row,
-      );
-    }
+    final bevel = isBevelChrome(t);
+    final radius = bevel ? 0.0 : t.lenOf('1rem');
     return Padding(
-      padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.lenOf('0.1875rem')),
-      child: Container(
-        padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2), t.space(1), t.space(2)),
-        decoration: BoxDecoration(color: t.color('app-paper-2'), borderRadius: BorderRadius.circular(t.lenOf('1rem'))),
-        child: row,
+      padding: bevel ? EdgeInsets.zero : EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.lenOf('0.1875rem')),
+      child: GlacierPressable(
+        key: ValueKey('blend-offer-row-choose-${offer.id}'),
+        onPressed: onChoose,
+        semanticLabel: 'Choose a circle'.t,
+        builder: (context, state) => GlacierFocusRing(
+          visible: state.focused,
+          radius: radius,
+          offset: -2,
+          child: Container(
+            padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2), t.space(1), t.space(2)),
+            decoration: bevel
+                ? BoxDecoration(color: state.pressed ? t.color('app-paper-3') : null, border: Border(bottom: BorderSide(color: t.color('app-rule'), width: 1)))
+                : BoxDecoration(color: t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'), borderRadius: BorderRadius.circular(radius)),
+            child: row,
+          ),
+        ),
       ),
     );
   }
@@ -450,17 +450,14 @@ class BlendOfferBannerCard extends StatelessWidget {
     ]);
     if (d != null) return Bevel(padding: EdgeInsets.all(t.space(3)), child: row);
     return Container(
+      padding: EdgeInsets.all(t.space(3)),
       decoration: BoxDecoration(
         color: t.color(t.isDark ? 'app-paper-2' : 'app-paper'),
         borderRadius: BorderRadius.circular(t.radius('xl')),
         border: Border.all(color: t.color('app-rule'), width: t.len('glacier-hairline')),
         boxShadow: t.shadow('glacier-shadow-2'),
       ),
-      clipBehavior: Clip.antiAlias,
-      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        _HueStrip(hue: inv.hostHue),
-        Padding(padding: EdgeInsets.all(t.space(3)), child: row),
-      ]),
+      child: row,
     );
   }
 }
@@ -508,12 +505,9 @@ class CircleInviteCard extends StatelessWidget {
           : Padding(
               padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.lenOf('0.1875rem')),
               child: Container(
+                padding: EdgeInsets.all(t.space(3)),
                 decoration: BoxDecoration(color: t.color('app-paper-2'), borderRadius: BorderRadius.circular(t.lenOf('1rem'))),
-                clipBehavior: Clip.antiAlias,
-                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-                  _HueStrip(hue: c.hue),
-                  Padding(padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(3), t.space(3), t.space(3)), child: body),
-                ]),
+                child: body,
               ),
             ),
     );
@@ -603,18 +597,6 @@ class CircleInviteButton extends StatelessWidget {
       },
     );
   }
-}
-
-/// A thin band in the circle's colour along a card's top: where a look settles every hue into its ink (Dial-Up), none.
-class _HueStrip extends StatelessWidget {
-  const _HueStrip({required this.hue});
-  final String hue;
-
-  @override
-  Widget build(BuildContext context) => GlacierScope(
-        attrs: {'hue': hue},
-        child: Builder(builder: (context) => Container(height: 4, color: settingsHue(context.tokens))),
-      );
 }
 
 /// "CIRCLE INVITE", small, in the circle's colour.

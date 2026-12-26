@@ -19,6 +19,7 @@ import 'package:ghost_messaging/ai/local_ai.dart';
 import 'package:ghost_messaging/main.dart' show InkOverrides, ghostTypography;
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
+import 'package:ghost_messaging/ui/common/boned.dart';
 import 'package:ghost_messaging/ui/spaces/automod_screens.dart';
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:ghost_messaging/voice/hangout.dart';
@@ -948,6 +949,15 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
         await settle(tester);
         expect(rooms.where((r) => r.opened), isEmpty);
+      });
+
+      testWidgets('nothing is said to wait until every room has opened', (tester) async {
+        final bones = find.ancestor(of: find.byKey(const ValueKey('automod-held-none')), matching: find.byType(Boned));
+        await page(tester, pane(const AutomodReview(rooms: [], opening: true)));
+        expect(bones, findsOneWidget);
+        await page(tester, pane(const AutomodReview(rooms: [])));
+        expect(bones, findsNothing);
+        expect(find.text('Nothing is waiting'), findsOneWidget);
       });
 
       test('review results are scoped to the message and a failed request can be retried', () async {

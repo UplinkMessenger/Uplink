@@ -292,19 +292,20 @@ void main() {
   });
 
   for (final inSheet in [true, false]) {
-    testWidgets('live excerpts update on new messages and edits (invite sheet: $inSheet)', (tester) async {
+    testWidgets(inSheet ? 'the invite sheet shows no excerpts' : 'live excerpts update on new messages and edits', (tester) async {
       final w = await _window(tester, inSpace: false);
       final preview = inSheet ? LiveChats(channel: w.busy.channels.first) : LiveChats(circleSeed: w.busy.seed);
       await pumpScreen(tester, await loadSheet(tester), ListView(children: [preview]),
           AppState(), size: const Size(900, 800), platform: 'desktop');
       await settle(tester);
       await _does(tester, () => w.people.first.send('One more'));
+      final shown = inSheet ? findsNothing : findsOneWidget;
       Finder excerpt(String words) => find.descendant(of: find.byType(LiveChatCard), matching: find.textContaining(words, findRichText: true));
-      expect(excerpt('One more'), findsOneWidget);
-      expect(excerpt('Message number 59'), findsOneWidget);
+      expect(excerpt('One more'), shown);
+      expect(excerpt('Message number 59'), shown);
       expect(excerpt('Message number 57'), findsNothing);
       await _does(tester, () => w.people.first.edit(w.people.first.messages.last, 'Last one'));
-      expect(excerpt('Last one'), findsOneWidget);
+      expect(excerpt('Last one'), shown);
       expect(excerpt('One more'), findsNothing);
     });
   }

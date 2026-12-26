@@ -344,7 +344,6 @@ class NavRail extends StatelessWidget {
               shortcut: item.count > 0
                   ? UnreadBadge(count: item.count, color: t.color('app-accent'), ink: t.color('app-on-accent'), compact: true)
                   : item.id == active ? const AppIcon(Lucide.check, size: 16) : null,
-              disabled: item.disabled,
               onSelect: () => onSelect(item.id),
               child: Tr(item.label),
             ),

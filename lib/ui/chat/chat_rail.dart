@@ -1587,7 +1587,6 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
                   sections: _sections,
                   marks: widget.marks,
                   summaries: _topicAt,
-                  colors: colors,
                   saved: _savedMarks,
                   collapsed: _collapsed,
                   current: () {
@@ -1690,7 +1689,6 @@ class _SectionPreview extends StatelessWidget {
     final t = context.tokens;
     final body = summary ?? reply?.quote;
     final when = messageWhen(DateTime.fromMillisecondsSinceEpoch(opening.at));
-    final details = '$when  ·  $count ${count == 1 ? 'message' : 'messages'}';
     final ink = t.color('app-ink');
     final secondary = t.color('app-ink-2');
     final heading = Padding(
@@ -1721,15 +1719,11 @@ class _SectionPreview extends StatelessWidget {
             if (body == null) Flexible(child: heading) else heading,
             if (body != null) ...[
               const SizedBox(height: 5),
-              Flexible(child: Text(body, maxLines: summary == null ? 3 : 8, overflow: TextOverflow.ellipsis, style: pageText(t, 13, color: secondary, height: 1.45))),
+              Flexible(child: Text(body, semanticsLabel: summary == null ? null : '${'On-device summary'.t}. $body', maxLines: summary == null ? 3 : 8, overflow: TextOverflow.ellipsis, style: pageText(t, 13, color: secondary, height: 1.45))),
             ],
             SizedBox(height: onToggle == null ? 8 : 3),
             Row(children: [
-              if (summary != null) ...[
-                Semantics(label: 'On-device summary', child: AppIcon(Lucide.brain, size: 12, wash: false, color: secondary)),
-                const SizedBox(width: 4),
-              ],
-              Expanded(child: Text(details, maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, 11, color: secondary, height: 1.25))),
+              Expanded(child: Text(when, maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, 11, color: secondary, height: 1.25))),
               if (onToggle != null) ...[
                 const SizedBox(width: 4),
                 _FoldButton(key: const ValueKey('chat-rail-toggle'), collapsed: collapsed, count: count, onPressed: onToggle!),

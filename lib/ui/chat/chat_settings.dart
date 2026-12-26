@@ -276,14 +276,6 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
                   SizedBox(height: t.space(3)),
                   bonedWhile(waiting && people.isEmpty && ghost == null, label: 'Loading…',
                     Text(title, textAlign: TextAlign.center, style: pageText(t, t.fontSize('xl'), weight: 'bold', color: t.color('app-ink')))),
-                  if (_e2e.on) ...[
-                    SizedBox(height: t.space(1)),
-                    Row(mainAxisSize: MainAxisSize.min, children: [
-                      AppIcon(Lucide.lock, size: 12, strokeWidth: 2.4, wash: false, color: t.color('app-ink-3')),
-                      const SizedBox(width: 4),
-                      Text(_e2e.isFriend ? (_e2e.verified ? 'Friend · verified' : 'Friend · encrypted') : (_e2e.verified ? 'Encrypted · verified' : 'Encrypted'), style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
-                    ]),
-                  ],
                 ]),
                 SizedBox(height: t.space(5)),
                 // A group can be given a name. It is this phone's own: a group text has nowhere to carry one. On a
@@ -361,9 +353,7 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
                 SizedBox(height: t.space(5)),
                 PaneSection(
                   title: 'Look',
-                  footer: Text(Sms.paired
-                      ? 'For this conversation alone, on this computer. The phone keeps what it wears there.'
-                      : 'For this conversation alone. Every other conversation keeps what it wears.'),
+                  footer: Sms.paired ? const Tr('On this device only') : null,
                   children: [
                     SettingRow(
                       icon: const AppIcon(Lucide.image, size: 18),
@@ -401,13 +391,13 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
                     )),
                     if (offersFriend)
                       SettingRow(
-                        icon: AppIcon(_e2e.isFriend ? Lucide.userCheck : Lucide.userPlus, size: 18),
-                        label: switch (_e2e.friend) { 'yes' => 'Friends', 'invited' => 'Accept friend request', 'want' || 'asked' => 'Friend request sent', _ => 'Add friend' },
+                        icon: AppIcon(switch (_e2e.friend) { 'yes' || 'want' || 'asked' => Lucide.userMinus, _ => Lucide.userPlus }, size: 18),
+                        label: switch (_e2e.friend) { 'yes' => 'Remove friend', 'invited' => 'Accept friend request', 'want' || 'asked' => 'Take back friend request'.t, _ => 'Add friend'.t },
                         hint: Text(switch (_e2e.friend) {
-                          'yes' when Sms.standalone => 'What you write to {name} goes over the internet, sealed end to end. Tap to stop being friends.'.tf({'name': people.first.label}),
-                          'yes' => 'What you write to ${people.first.label} goes over the internet, encrypted, and as a text only where it can\'t. Tap to stop being friends.',
+                          'yes' when Sms.standalone => 'What you write to {name} goes over the internet, sealed end to end.'.tf({'name': people.first.label}),
+                          'yes' => 'What you write to {name} goes over the internet, encrypted, and as a text only where it can\'t.'.tf({'name': people.first.label}),
                           'invited' => '${people.first.label} asked. Friends chat over the internet, encrypted, not by text.',
-                          'want' || 'asked' => 'Waiting for ${people.first.label} to accept. Tap to take it back.',
+                          'want' || 'asked' => 'Waiting for {name} to accept.'.tf({'name': people.first.label}),
                           _ => '${people.first.label} has Uplink too. Friends chat over the internet, encrypted, not by text.',
                         }),
                         onPress: () => _friend(people.first),
@@ -448,7 +438,7 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
                   bonedWhile(waiting, label: 'Loading…', SettingRow(
                     icon: const AppIcon(GhostIcons.bellOff, size: 18),
                     label: 'Mute notifications',
-                    hint: Text(Sms.paired ? 'On the phone: messages still arrive, quietly.' : 'Messages still arrive, quietly.'),
+                    hint: Sms.paired ? const Tr('On the phone') : null,
                     control: _switch('muted', c?.muted, 'Mute notifications'),
                   )),
                   bonedWhile(waiting, SettingRow(
@@ -476,7 +466,6 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
                   SettingRow(
                     icon: const AppIcon(Lucide.download, size: 18),
                     label: 'Export conversation',
-                    hint: const Tr('Every message as Markdown or JSON, with its pictures and files if you like.'),
                     onPress: () => exportTexts(context, thread, c?.title ?? widget.people.map((p) => p.label).join(', '), widget.people),
                   ),
                 ]),

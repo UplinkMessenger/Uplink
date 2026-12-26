@@ -158,6 +158,21 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('a press on someone opens their profile in the list\'s place, where the network has them', (tester) async {
+    final net = _Profiles(_crew());
+    await pumpScreen(tester, await loadSheet(tester), InboxChatScreen(network: net, chatId: 'g1'), AppState());
+    await tester.tap(find.byKey(const ValueKey('group-members')));
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('group-member-1')));
+    await settle(tester);
+    expect(net.requested, ['1']);
+    expect(find.textContaining('Weekend organizer'), findsOneWidget);
+    expect(find.byType(GroupMembersList), findsNothing);
+    expect(find.byType(GroupDrawer), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 1));
+  });
+
   for (final action in ['View profile', 'Copy name', 'Group details']) {
     testWidgets('Holding a member opens $action for the selected user', (tester) async {
       final phone = ListPhone([])..install();

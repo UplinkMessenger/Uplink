@@ -209,7 +209,6 @@ class _BackgroundPickerState extends State<BackgroundPicker> {
                       ),
                     SettingRow(
                       label: 'None',
-                      hint: const Tr('The plain page.'),
                       control: Pick(checked: chosen(ChatBackground.none), label: 'No background', onPress: () => _set(ChatBackground.none)),
                     ),
                     // The phone's wallpaper is the phone's: a computer has none of Android's to match.
@@ -276,7 +275,6 @@ class _BackgroundPickerState extends State<BackgroundPicker> {
                     SettingRow(
                       icon: const AppIcon(Lucide.imagePlus, size: 18),
                       label: own?.kind == 'image' ? 'Choose another picture' : 'Choose a picture',
-                      hint: const Tr('From your photos.'),
                       onPress: _pickPicture,
                     ),
                   ],

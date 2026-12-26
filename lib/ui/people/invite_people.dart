@@ -1,12 +1,12 @@
 /// Adding people to a space or a circle.
 ///
 /// One sheet for both (showSpaceInvite, and the circle's showCircleInvite through [InviteTarget.circle]): a search,
-/// then everyone who could be asked, friends on Uplink first with the app's mark beside them, then the
-/// phone's contacts, each with a check to choose them. Friends by username are sent the place at once in the app, as
-/// before; anyone else is texted from your own phone, one text each, with the link (on a paired computer, through the
-/// phone; on an iPhone of its own, which has no texts, the share sheet opens with the words). Texts are asked about
-/// before they go. A sealed copy of each text's invite is left on the relay for the day that person sets the app up
-/// (lib/invites/). The link, its QR code and the share sheet stay at the top for anyone else.
+/// then everyone who could be asked, friends on Uplink first, then the phone's contacts, each with a check to choose
+/// them. Friends by username are sent the place at once in the app, as before; anyone else is texted from your own
+/// phone, one text each, with the link (on a paired computer, through the phone; on an iPhone of its own, which has no
+/// texts, the share sheet opens with the words). Texts are asked about before they go. A sealed copy of each text's
+/// invite is left on the relay for the day that person sets the app up (lib/invites/). The link, its QR code and the
+/// share sheet stay at the top for anyone else.
 library;
 
 import 'dart:async';
@@ -427,7 +427,7 @@ class _InvitePeopleSheetState extends State<InvitePeopleSheet> {
           if (key != null) indexByKey[key] = items.length;
           items.add(build);
         }
-        if (target.channel?.circle != null && _query.isEmpty && _chosen.isEmpty) {
+        if (target.channel?.circle != null && _query.isEmpty) {
           add((_) => LiveChats(channel: target.channel));
         }
         if (ghost.isNotEmpty || friendless) add((_) => const _Heading('On Uplink'));
@@ -786,8 +786,8 @@ class _Heading extends StatelessWidget {
   }
 }
 
-/// Someone to choose: their face, name, the Uplink mark where they are on the app, how they would be reached, and a
-/// check while chosen. A friend already in the place says so instead.
+/// Someone to choose: their face, name, username or number, and a check while chosen. A friend already in the place
+/// says so instead.
 class _PersonRow extends StatelessWidget {
   const _PersonRow({super.key, required this.candidate, required this.chosen, required this.onPress, this.inside = false, this.insideWord = ''});
   final InviteCandidate candidate;
@@ -802,15 +802,15 @@ class _PersonRow extends StatelessWidget {
     final f = c.friend;
     final menu = t.desktopMenus;
     final face = menu ? 28.0 : 40.0;
-    // A friend by number is drawn as a friend is (round, plain initials) and says how it reaches them: a text whose
-    // link opens in the app they have. "By text" alone is for the contacts not on the app.
+    // How an invite reaches them is their heading's to say, but where it isn't as the heading says: a friend by number,
+    // drawn as a friend is (round, plain initials), is sent a text whose link opens in the app they have.
     final under = f != null
-        ? (f.name.isNotEmpty ? '@${f.username} · in the app' : 'In the app')
+        ? (f.name.isNotEmpty ? '@${f.username}' : null)
         : c.typed
             ? 'Not in your contacts · by text'
             : c.ghost
                 ? '${c.number} · text, opens in the app'
-                : '${c.number} · by text';
+                : c.number!;
     return GlacierPressable(
       onPressed: inside ? null : onPress,
       semanticLabel: inside ? '${c.name}, ${insideWord.toLowerCase()}' : '${c.name}${c.ghost ? ', on Uplink' : ''}${chosen ? ', chosen' : ''}',
@@ -825,14 +825,8 @@ class _PersonRow extends StatelessWidget {
           SizedBox(width: t.space(menu ? 2 : 3)),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-              Row(children: [
-                Flexible(child: Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t._nameSize, weight: menu ? 'medium' : 'semibold', color: t.color('app-ink')))),
-                if (c.ghost) ...[
-                  SizedBox(width: t.space(1) * 1.5),
-                  Semantics(label: 'On Uplink', child: ExcludeSemantics(child: GhostLogo(size: menu ? 13 : 16))),
-                ],
-              ]),
-              Text(under, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t._lineSize, color: t.color('app-ink-3'))),
+              Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t._nameSize, weight: menu ? 'medium' : 'semibold', color: t.color('app-ink'))),
+              if (under != null) Text(under, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t._lineSize, color: t.color('app-ink-3'))),
             ]),
           ),
           SizedBox(width: t.space(2)),

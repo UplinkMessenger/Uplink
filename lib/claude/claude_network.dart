@@ -320,14 +320,12 @@ class ClaudeNetwork extends InboxNetwork {
   @override
   List<InboxFilter> filtersIn(String chatId) {
     if (chatId != id) return const [];
-    final tasks = dm.tasks;
-    int n(String f) => tasks.where((t) => _inView(t.id, f)).length;
     return [
       InboxFilter('all', 'All'.t),
-      InboxFilter('you', 'Needs you'.t, count: n('you')),
-      InboxFilter('working', 'Working'.t, count: n('working')),
+      InboxFilter('you', 'Needs you'.t, count: dm.tasks.where((t) => _inView(t.id, 'you')).length),
+      InboxFilter('working', 'Working'.t),
       InboxFilter('done', 'Done'.t),
-      InboxFilter('archived', 'Archived'.t, count: n('archived')),
+      InboxFilter('archived', 'Archived'.t),
     ];
   }
 

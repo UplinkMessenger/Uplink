@@ -61,10 +61,7 @@ class ShopCta extends StatelessWidget {
             const SoulFlame(size: 22),
             SizedBox(width: t.space(3)),
             Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                Tr('Shop', style: pageText(t, t.fontSize('md'), weight: 'bold', color: t.color('app-paper'))),
-                Tr('Spend your Stardust on name effects', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-paper-3'))),
-              ]),
+              child: Tr('Shop', style: pageText(t, t.fontSize('md'), weight: 'bold', color: t.color('app-paper'))),
             ),
             Text(soulsCount(Me.instance.souls), style: pageText(t, t.fontSize('md'), weight: 'bold', color: t.color('app-paper'))),
             SizedBox(width: t.space(2)),

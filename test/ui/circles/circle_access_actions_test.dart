@@ -389,7 +389,7 @@ void main() {
       await tap(tester, key('circle-banner'));
       expect(picks, 2);
       expect(getCircle().manifest.version, before);
-      await tap(tester, key('overview-manage-pricing'));
+      await tap(tester, key('circle-view-paid'));
       expect(key('circle-view-body-paid'), findsOneWidget);
     });
 

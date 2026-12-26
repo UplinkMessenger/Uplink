@@ -24,6 +24,7 @@ import '../common/boned.dart';
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
 import '../../kit/semantic_colors.dart';
+import '../../kit/settings_kit.dart' show settingsRowSurface;
 import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
 import '../../net/added_relays.dart';
@@ -442,10 +443,6 @@ class RelayCard extends StatelessWidget {
             padding: EdgeInsets.symmetric(horizontal: t.space(3)),
             child: RelayWeb(key: const ValueKey('relay-card-map'), relays: relays, net: net, onPick: onPick, trueShape: true, added: added, onPickAdded: onPickAdded),
           ),
-          Padding(
-            padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2), t.space(3), t.space(1)),
-            child: Text('They pass messages to each other, so friends on any of them reach you. Press one to use it.'.t, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'), height: 1.35)),
-          ),
           if (added != null && added!.urls.isNotEmpty) ...[
             Padding(
               padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(3), t.space(3), t.space(2)),
@@ -514,7 +511,7 @@ class RelayCard extends StatelessWidget {
 }
 
 /// The popunder's privacy switches: Mask my IP address (lib/ui/network/ip_mask.dart), and Route through Tor where this build
-/// has Tor (lib/ui/network/tor_chip.dart), each with how it stands under it.
+/// has Tor (lib/ui/network/tor_chip.dart), with how far it is under it.
 class PrivacyRows extends StatelessWidget {
   const PrivacyRows({super.key, required this.net, required this.tunnel, required this.onMask, required this.onTor});
   final Net net;
@@ -541,7 +538,6 @@ class PrivacyRows extends StatelessWidget {
             icon: net.masked ? Lucide.shieldCheck : Lucide.eye,
             hue: net.masked ? t.online : t.color('app-ink-3'),
             label: ipMaskLabel.t,
-            state: net.masked ? 'Masked'.t : 'Not masked'.t,
             on: net.masked,
             onChange: onMask,
           ),
@@ -561,19 +557,26 @@ class PrivacyRows extends StatelessWidget {
     );
   }
 
-  Widget _row(Tokens t, {required String key, required LucideIcon icon, required Color hue, required String label, String? state, required bool on, required void Function(bool) onChange}) => Padding(
+  Widget _row(Tokens t, {required String key, required LucideIcon icon, required Color hue, required String label, String? state, required bool on, required void Function(bool) onChange}) => GlacierPressable(
         key: ValueKey(key),
-        padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1) + 2),
-        child: Row(children: [
-          AppIcon(icon, size: 16, color: hue),
-          SizedBox(width: t.space(2)),
-          Expanded(
-            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(label, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink'))),
-              if (state != null) Text(state, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
-            ]),
-          ),
-          GlacierSwitch(key: ValueKey('$key-switch'), checked: on, onCheckedChange: onChange, ariaLabel: label),
-        ]),
+        // The switch keeps the keyboard's focus and its own name for a screen reader.
+        canRequestFocus: false,
+        excludeSemantics: true,
+        haptic: HapticKind.selection,
+        onPressed: () => onChange(!on),
+        builder: (context, press) => settingsRowSurface(context, press, Padding(
+          padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1) + 2),
+          child: Row(children: [
+            AppIcon(icon, size: 16, color: hue),
+            SizedBox(width: t.space(2)),
+            Expanded(
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(label, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink'))),
+                if (state != null) Text(state, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
+              ]),
+            ),
+            GlacierSwitch(key: ValueKey('$key-switch'), checked: on, onCheckedChange: onChange, ariaLabel: label),
+          ]),
+        )),
       );
 }

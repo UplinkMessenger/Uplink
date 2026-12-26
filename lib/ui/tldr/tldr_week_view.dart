@@ -7,8 +7,11 @@ enum _WeekFilter { all, direct, groups }
 /// The digest shares the dashboard's scan. Filtering and opening sources only
 /// change the view, never the scan or the conversations' read state.
 class _WeekView extends StatefulWidget {
-  const _WeekView({required this.week, required this.back, required this.open});
+  const _WeekView({required this.week, required this.back, required this.open, this.page = false});
   final TldrWeek week;
+
+  /// A page of its own, with the way back where a page has it.
+  final bool page;
   final VoidCallback back;
   final ValueChanged<TldrCard> open;
 
@@ -37,7 +40,7 @@ class _WeekViewState extends State<_WeekView> {
     });
 
     final names = week.chats.map((c) => c.source).toSet().toList()..sort();
-    showChoices(context, title: 'All apps'.t, choices: [
+    showChoices(context, choices: [
       Choice('All apps'.t, Lucide.listFilter, () => apply(null), selected: source == null),
       for (final name in names)
         Choice(name, Lucide.messageSquare, () => apply(name), selected: name == source),
@@ -83,8 +86,10 @@ class _WeekViewState extends State<_WeekView> {
           style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3')));
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Padding(
-            padding: EdgeInsetsDirectional.fromSTEB(pad, compact ? 12 : 18, pad - 8, 10),
+            padding: EdgeInsetsDirectional.fromSTEB(widget.page ? pad - 12 : pad, compact ? 12 : 18, widget.page ? pad : pad - 8, 10),
             child: Row(children: [
+              if (widget.page)
+                IconTap(key: const ValueKey('week-back'), icon: Lucide.arrowLeft, label: 'Back', size: 22, onPressed: widget.back),
               Expanded(child: Semantics(header: true, child: Wrap(
                 crossAxisAlignment: WrapCrossAlignment.center,
                 spacing: 12,
@@ -98,17 +103,26 @@ class _WeekViewState extends State<_WeekView> {
                   builder: (context, _) => _progress(context, compact),
                 ),
               ],
-              IconTap(key: const ValueKey('week-back'), icon: Lucide.x, box: 40, size: 19,
-                label: 'Close'.t, onPressed: widget.back),
+              if (!widget.page)
+                IconTap(key: const ValueKey('week-back'), icon: Lucide.x, box: 40, size: 19,
+                  label: 'Close'.t, onPressed: widget.back),
             ]),
           ),
           if (enabled) _filters(context, compact, pad),
-          Expanded(child: !enabled || rows.isEmpty
+          Expanded(child: enabled && rows.isEmpty && week.collecting
+              ? BonedList(
+                  count: 8,
+                  fill: true,
+                  label: 'Reading history…',
+                  padding: EdgeInsets.symmetric(horizontal: pad),
+                  row: (context, i) => _conversation(context, WeekChat(_standIn(i), boneWords(8, i), ''), compact, i == 0),
+                )
+              : !enabled || rows.isEmpty
               ? Center(child: Padding(
                   padding: EdgeInsets.symmetric(horizontal: pad),
                   child: Text(!enabled
                     ? 'Turn on summaries in Settings → Messages → Summaries.'.t
-                    : week.collecting ? 'Checking connected accounts…'.t : 'No messages found for this selection.'.t,
+                    : 'No messages found for this selection.'.t,
                     textAlign: TextAlign.center, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
                 ))
               : _list(rows, compact, pad)),

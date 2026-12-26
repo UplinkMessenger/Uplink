@@ -316,8 +316,8 @@ void main() {
     };
     await ui.pumpScreen(tester, await ui.loadSheet(tester), DiscordThreadDirectory(network: n, team: n.workspaceOf(parent)!), app);
     await ui.settle(tester);
-    await tester.tap(find.text('Forum · Forum in Discord'));
-    await tester.tap(find.text('Restricted · Archived'));
+    await tester.tap(find.text('Forum in Discord'));
+    await tester.tap(find.text('Restricted'));
     await ui.settle(tester);
     expect(links, ['https://discord.com/channels/10/100']);
     expect(w.ops, isNot(contains('reopen_thread')));
@@ -345,7 +345,7 @@ void main() {
     };
     await ui.pumpScreen(tester, await ui.loadSheet(tester), DiscordThreadDirectory(network: n, team: n.workspaceOf(parent)!), app);
     await ui.settle(tester);
-    await tester.tap(find.text('Project · Reopen'));
+    await tester.tap(find.text('Reopen'));
     await ui.settle(tester);
     expect(w.ops, isNot(contains('reopen_thread')));
     await tester.tap(find.byKey(const ValueKey('discord-thread-submit')));
@@ -355,7 +355,7 @@ void main() {
     expect(w.ops.where((o) => o == 'thread_directory'), hasLength(2));
     Navigator.of(tester.element(opened)).pop();
     await ui.settle(tester);
-    await tester.tap(find.text('Project · Thread'));
+    await tester.tap(find.text('Project'));
     await ui.settle(tester);
     expect(tester.widget<InboxChatScreen>(opened).chatId, thread);
     expect(w.ops.where((o) => o == 'reopen_thread'), hasLength(1));

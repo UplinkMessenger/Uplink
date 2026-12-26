@@ -201,15 +201,12 @@ class _RolesListState extends State<_RolesList> {
           height: height,
           decoration: BoxDecoration(
             color: active ? accent.withValues(alpha: .12) : null,
-            border: Border(
-              top: BorderSide(color: rule, width: .7),
-              left: BorderSide(color: active ? accent : const Color(0x00000000), width: 2),
-            ),
+            border: Border(top: BorderSide(color: rule, width: .7)),
           ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              SizedBox(width: first - 2, child: start),
+              SizedBox(width: first, child: start),
               for (final (i, cell) in cells.indexed)
                 Expanded(
                   child: DecoratedBox(
@@ -383,40 +380,27 @@ class _RolesListState extends State<_RolesList> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 10,
-            runSpacing: 10,
+            alignment: WrapAlignment.end,
+            spacing: 6,
+            runSpacing: 6,
             children: [
-              Text(
-                'Roles & permissions',
-                style: pageText(t, t.fontSize('lg'), weight: 'semibold', color: ink),
+              _AccessButton(
+                'Check access',
+                Lucide.search,
+                () => showChoices(
+                  context,
+                  title: 'Check access',
+                  choices: [
+                    for (final p in people.where((p) => !p.guest))
+                      Choice(p.name, Lucide.userRound, () => checkMember(context, c, p), hint: memberLabel(p)),
+                  ],
+                ),
               ),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  _AccessButton(
-                    'Check access',
-                    Lucide.search,
-                    () => showChoices(
-                      context,
-                      title: 'Check access',
-                      choices: [
-                        for (final p in people.where((p) => !p.guest))
-                          Choice(p.name, Lucide.userRound, () => checkMember(context, c, p), hint: memberLabel(p)),
-                      ],
-                    ),
-                  ),
-                  if (manage && all.length < circleRolesMax)
-                    _AccessButton('New role', Lucide.plus, () => _newRole(), primary: true, key: const ValueKey('circle-role-new')),
-                ],
-              ),
+              if (manage && all.length < circleRolesMax)
+                _AccessButton('New role', Lucide.plus, () => _newRole(), primary: true, key: const ValueKey('circle-role-new')),
             ],
           ),
-          const SizedBox(height: 8),
-          Text('Drag roles to set rank. Select a permission to review its impact.', style: small),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
           if (box.maxWidth > 690)
             Row(
               children: [
@@ -569,23 +553,13 @@ class _RolesListState extends State<_RolesList> {
               crossAxisAlignment: WrapCrossAlignment.center,
               alignment: WrapAlignment.spaceBetween,
               children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    RoleChip(name: selected.name, hue: selected.hue),
-                    const SizedBox(height: 5),
-                    Text(
-                      'Rank ${all.indexOf(selected) + 1} of ${all.length} · ${_count(holders.length, "member", "members")} · ${selected.perms.length} grants',
-                      style: small,
-                    ),
-                  ],
-                ),
+                RoleChip(name: selected.name, hue: selected.hue),
                 Wrap(
                   spacing: 8,
                   runSpacing: 6,
                   children: [
                     _AccessButton('Manage members', Lucide.users, () => open(selected.id, members: true)),
-                    _AccessButton('Display', Lucide.pencil, () => open(selected.id)),
+                    _AccessButton(manage && m.mayManageRole(me, selected.id) && (owner || !selected.signs) ? 'Edit role'.t : 'See role'.t, Lucide.pencil, () => open(selected.id)),
                   ],
                 ),
               ],

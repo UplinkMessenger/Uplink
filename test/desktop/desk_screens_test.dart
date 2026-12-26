@@ -414,7 +414,7 @@ void main() {
       expect(find.text('Conversation settings'), findsOneWidget);
       expect(find.text('Chat background'), findsOneWidget);
       expect(find.text('Your bubbles here'), findsOneWidget);
-      expect(find.textContaining('on this computer'), findsOneWidget, reason: 'its look is this computer\'s own');
+      expect(find.text('On this device only'), findsOneWidget, reason: 'its look is this computer\'s own');
       await tester.scrollUntilVisible(find.text('Encryption'), 200, scrollable: find.byType(Scrollable).last);
       expect(find.text('Encryption'), findsOneWidget);
       await tester.scrollUntilVisible(find.text('Pin to top'), 200, scrollable: find.byType(Scrollable).last);

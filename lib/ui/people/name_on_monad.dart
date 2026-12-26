@@ -156,17 +156,20 @@ class _NameOnMonadPillState extends State<NameOnMonadPill> with _ProofOf {
             ],
           ]),
         );
-    if (page == null) {
-      return Semantics(label: '{name} is held by this account on Monad.'.tf({'name': name}), child: pill(null));
-    }
-    return HoverTip(
-      message: tip,
-      below: true,
-      child: GlacierPressable(
-        onPressed: () => unawaited((widget.open ?? Sms.instance.openLink)(page)),
-        semanticLabel: tip,
-        builder: (context, s) => GlacierFocusRing(visible: s.focused, radius: 999, child: pill(s)),
-      ),
+    // The space over it comes with it: none is left where there is no pill.
+    return Padding(
+      padding: EdgeInsets.only(top: t.space(3)),
+      child: page == null
+          ? Semantics(label: '{name} is held by this account on Monad.'.tf({'name': name}), child: pill(null))
+          : HoverTip(
+              message: tip,
+              below: true,
+              child: GlacierPressable(
+                onPressed: () => unawaited((widget.open ?? Sms.instance.openLink)(page)),
+                semanticLabel: tip,
+                builder: (context, s) => GlacierFocusRing(visible: s.focused, radius: 999, child: pill(s)),
+              ),
+            ),
     );
   }
 }

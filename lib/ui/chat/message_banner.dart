@@ -10,7 +10,6 @@ import '../../art/app_icon.dart';
 import '../../desktop/notices.dart';
 import '../../app/island_notice.dart';
 import '../../kit/settings_type.dart';
-import '../../l10n/words.dart';
 import '../calls/call_sign.dart';
 import '../common/common.dart';
 import '../people/profile_card.dart' show ProfileFace;
@@ -204,9 +203,6 @@ class NoticeWords extends StatelessWidget {
                   style: pageText(t, 11, weight: 'bold', color: t.color('app-on-accent')),
                 ),
               ),
-            ] else if (!compact) ...[
-              SizedBox(width: t.space(2)),
-              Text('now'.t, style: pageText(t, 12, color: t.color('app-ink-3'))),
             ],
           ],
         ),

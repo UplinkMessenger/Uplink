@@ -747,9 +747,7 @@ void main() {
       expect(players, findsNWidgets(2));
       expect(find.text('0:12'), findsOneWidget);
       expect(find.text('clip.mp4'), findsNothing, reason: 'one with a picture is not named');
-      // Under it, how large it came, and, it having come small from someone else, why. One nothing is known of says
-      // nothing.
-      expect(find.text('320 × 240 · 913 KB'), findsOneWidget);
+      // Under it, it having come small from someone else, why. One nothing is known of says nothing.
       expect(find.text(shrunkNote), findsOneWidget);
       // One no picture can be made of is still named, and can still be tried.
       expect(find.text('9864ade8-2512-4c3f-83b2-8d46dbb76b14.webm'), findsOneWidget);
@@ -917,7 +915,7 @@ void main() {
       await _shoot(tester, sheet, const SettingsSectionScreen('network'), '5-settings-network', dark: dark);
       expect(find.byKey(const ValueKey('routes-summary')), findsOneWidget);
       expect(find.text('Relay server'), findsWidgets);
-      expect(find.textContaining('Ready'), findsOneWidget);
+      expect(find.textContaining('Ready'), findsNothing, reason: 'a route that works has no line under its name');
       expect(find.textContaining('cannot send data texts'), findsOneWidget);
       await _shoot(tester, sheet, const SettingsSectionScreen('routes-relay'), '5-settings-network-relay', dark: dark);
       expect(find.byKey(const ValueKey('route-page-hub')), findsOneWidget);
@@ -1451,19 +1449,19 @@ void main() {
       expect(_mayaFriend, 'yes');
       expect(find.text('Friend · encrypted'), findsOneWidget);
       expect(find.textContaining('wants to add you as a friend'), findsNothing);
-      // The conversation's settings say it, with the way to stop. (The words that said they are friends have gone
+      // The conversation's settings have the way to stop. (The words that said they are friends have gone
       // by then: they stand over the foot of the screen for a few seconds.)
       await tester.pump(const Duration(seconds: 6));
       await _settle(tester);
       await _shoot(tester, sheet, const ChatSettingsScreen(thread: 1, people: maya), '13-friends-settings', dark: dark);
-      expect(find.text('Friend · encrypted'), findsOneWidget);
-      await tester.scrollUntilVisible(find.text('Friends'), 300, scrollable: find.byType(Scrollable).first);
+      await tester.scrollUntilVisible(find.text('Remove friend'), 300, scrollable: find.byType(Scrollable).first);
       await tester.drag(find.byType(Scrollable).first, const Offset(0, -160));
       await _shootAgain(tester, '13-friends-settings', dark: dark);
-      expect(find.text('Friends'), findsOneWidget);
-      await tester.tap(find.text('Friends'));
-      await _settle(tester);
+      expect(find.text('Remove friend'), findsOneWidget);
       await tester.tap(find.text('Remove friend'));
+      await _settle(tester);
+      // The question's own.
+      await tester.tap(find.text('Remove friend').last);
       await _settle(tester);
       expect(_mayaFriend, '');
       expect(find.text('Add friend'), findsOneWidget);
@@ -1898,6 +1896,11 @@ void main() {
       expect(find.text('Join voice'), findsOneWidget);
       expect(find.text('Chapter 4 tonight?'), findsOneWidget);
       expect(v.unreadIn(channel), 0);
+      // Somebody comes into its voice while it is read: it stays the chat.
+      v.putLook(channel.room, const ['a', 'c']);
+      await _settle(tester);
+      expect(find.bySemanticsLabel('People'), findsOneWidget);
+      expect(find.byType(HangoutChat), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
 
       // Two people talking in it: the row says so in green, and it opens on its call with a way to the chat.
@@ -1914,7 +1917,7 @@ void main() {
       await _shootAgain(tester, '20-space-live-call', dark: dark);
       expect(find.text('2 in voice'), findsOneWidget);
       expect(find.text('Maya Chen'), findsOneWidget, reason: 'by the names they gave the room');
-      expect(find.text('Join voice'), findsNothing, reason: 'the people themselves are pressed to join');
+      expect(find.text('Join voice'), findsOneWidget, reason: 'the button under the people says what a press does');
       expect(find.bySemanticsLabel('Join the call with 2 in it'), findsOneWidget);
       expect(find.byType(HangoutChat), findsNothing);
       // On the way in it says so, in the line the call then opens out of.
@@ -2094,7 +2097,6 @@ void main() {
       // contacts, the archive with its number, Settings) floating along the list's foot, as on the Mac. It
       // had stood up in a strip of its own at the window's right.
       expect(find.text('Choose a conversation'), findsOneWidget);
-      expect(find.text('Or start a new chat from the bar under the list.'), findsOneWidget);
       // Over the words, the logo that turns and not the still mark on its tile (test/ui/shell/pane_logo_test.dart).
       expect(find.descendant(of: find.byKey(const ValueKey('shell-pane')), matching: find.byKey(const ValueKey('pane-logo'))), findsOneWidget);
       expect(find.descendant(of: find.byKey(const ValueKey('shell-pane')), matching: find.byType(GhostLogo)), findsNothing);

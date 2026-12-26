@@ -844,7 +844,7 @@ class _ChoiceSheet extends StatelessWidget implements UsagePage {
                                     ? Text(c.label.t, style: pageText(t, t.fontSize('md'), weight: 'medium', color: ink))
                                     : Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                                         Text(c.label.t, style: pageText(t, t.fontSize('md'), weight: 'medium', color: ink)),
-                                        Text(c.hint!.t, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
+                                        Text(c.hint!.t, maxLines: 3, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
                                       ]),
                               ),
                             ]),
@@ -904,7 +904,7 @@ class _ChoiceSheet extends StatelessWidget implements UsagePage {
                               Flexible(
                                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                                   Text(choice.label.t, style: pageText(t, 16, color: ink)),
-                                  if (choice.hint != null) Text(choice.hint!.t, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, 13, color: state.pressed ? c.onHighlight : c.inkSoft)),
+                                  if (choice.hint != null) Text(choice.hint!.t, maxLines: 3, overflow: TextOverflow.ellipsis, style: pageText(t, 13, color: state.pressed ? c.onHighlight : c.inkSoft)),
                                 ]),
                               ),
                             ]),

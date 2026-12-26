@@ -116,7 +116,7 @@ void main() {
     // Privacy's switches over the relays: masking, unmasked here.
     expect(find.text('Privacy'), findsOneWidget);
     expect(find.byKey(const ValueKey('privacy-mask')), findsOneWidget);
-    expect(find.text('Not masked'), findsOneWidget);
+    expect(tester.widget<GlacierSwitch>(find.byKey(const ValueKey('privacy-mask-switch'))).checked, isFalse);
     expect(tester.getTopLeft(find.byKey(const ValueKey('privacy-mask'))).dy, lessThan(tester.getTopLeft(find.byKey(const ValueKey('relay-card-map'))).dy), reason: 'above the map');
     for (final r in officialRelays) {
       expect(find.byKey(ValueKey('relay-web-${r.code}')), findsOneWidget, reason: r.code);
@@ -215,7 +215,7 @@ void main() {
       for (final r in officialRelays) {
         expect(find.byKey(ValueKey('relay-web-${r.code}')), findsOneWidget, reason: r.code);
       }
-      expect(find.text('Using Seattle · 189 of 190 links between the relays up'), findsOneWidget);
+      expect(find.text('Using Seattle'), findsOneWidget);
       // Each relay's name inside the picture.
       final box = tester.getRect(find.byType(RelayWeb));
       for (final r in officialRelays) {

@@ -17,7 +17,7 @@ import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/plugins/workspace_access.dart';
 import 'package:ghost_messaging/ui/inbox/inbox_ui.dart';
 import 'package:ghost_messaging/ui/workspace/workspace_tools.dart';
-import 'package:ghost_messaging/ui/workspace/workspace_screen.dart' show WorkspaceScreen, showWorkspaceMenu;
+import 'package:ghost_messaging/ui/workspace/workspace_screen.dart' show WorkspaceChatTile, WorkspaceScreen, showWorkspaceMenu;
 import 'package:ghost_messaging/ui/workspace/workspace_pages.dart' show DiscordThreadDirectory, WorkspacePluginHost, workspaceMessageChoices;
 
 import '../../inbox/inbox_account_helper_test.dart' show FakeHelper, msg, settle;
@@ -259,9 +259,9 @@ void main() {
     await tester.runAsync(settle);
     await tester.pump();
     expect(helper.asked.where((r) => r['op'] == 'thread_directory').single['team'], 'T1');
-    expect(find.text('Help · New post in Discord'), findsOneWidget);
-    expect(find.text('Notes · Archived'), findsOneWidget);
-    expect(find.text('Private · Locked'), findsOneWidget);
+    for (final (name, line) in [('Help', 'New post in Discord'), ('Notes', 'Archived'), ('Private', 'Locked')]) {
+      expect(find.descendant(of: find.ancestor(of: find.text(name), matching: find.byType(WorkspaceChatTile)), matching: find.text(line)), findsOneWidget);
+    }
     expect(find.textContaining('Malformed'), findsNothing);
     n.setSynced('T1', false);
     await tester.pump();
@@ -285,7 +285,7 @@ void main() {
     await pumpScreen(tester, await loadSheet(tester), WorkspaceScreen(network: n, workspace: 'T1'), app);
     await tester.runAsync(settle);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Saved sources'));
+    await tester.tap(find.text('Saved messages'));
     await tester.pumpAndSettle();
     expect(find.byType(SavedSources), findsOneWidget);
     expect(find.text('#general · Bookmark T1-C'), findsOneWidget);
@@ -293,7 +293,7 @@ void main() {
     expect(find.textContaining('Bookmark T2-C'), findsNothing);
     await tester.tap(find.text('Remove'));
     await tester.pump();
-    expect(find.text('No saved sources'), findsOneWidget);
+    expect(find.text('No saved messages'), findsOneWidget);
     expect(n.sources.list('tool', n.id, 'aa', 'T1'), isEmpty);
     expect(n.sources.list('tool', n.id, 'bb', 'T2'), hasLength(1));
     n.flush();
@@ -386,7 +386,7 @@ void main() {
     final opening = host.openSource(item.handle);
     await tester.pumpAndSettle();
     expect(host.removeSource(item.handle), WorkspaceResult.completed);
-    await tester.tap(find.text('Open source'));
+    await tester.tap(find.text('Open original'));
     await tester.pumpAndSettle();
     expect(await opening, WorkspaceResult.cancelled);
     expect(find.byType(InboxChatScreen), findsNothing);
@@ -406,7 +406,7 @@ void main() {
     expect(item.change, SelectedChange.saved);
     final opening = host.openSource(item.handle);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Open source'));
+    await tester.tap(find.text('Open original'));
     for (var i = 0; i < 12; i++) {
       await tester.pump(const Duration(milliseconds: 50));
     }
@@ -717,7 +717,7 @@ void main() {
       await settle();
     });
     await click(tester, 'Pin here');
-    expect(find.text('Source unavailable.'), findsOneWidget);
+    expect(find.text('The original message is unavailable.'), findsOneWidget);
     expect(WorkspaceCollection.read(app, plugin).single.pins, isEmpty);
     expect(n.sources.list(WorkspaceCollection.key(plugin), n.id, 'aa', 'T1'), isEmpty);
     await tester.pumpWidget(const SizedBox());
@@ -744,7 +744,7 @@ void main() {
       }
       if (left) {
         expect(find.byType(InboxChatScreen), findsNothing);
-        expect(find.text('Source unavailable.'), findsOneWidget);
+        expect(find.text('This chat is unavailable'), findsOneWidget);
         expect(find.text('Unavailable channel'), findsOneWidget);
         await click(tester, 'Remove');
         expect(WorkspaceCollection.read(app, plugin).single.channels, isEmpty);

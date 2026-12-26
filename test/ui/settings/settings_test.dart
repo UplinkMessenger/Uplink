@@ -84,17 +84,10 @@ void main() {
       expect(find.text('Ultra · Ollama'), findsOneWidget);
       expect(find.textContaining('Download 16.7 GB'), findsOneWidget);
     }
-    await tester.tap(find.text('High').last);
-    await tester.pumpAndSettle();
-    expect(find.textContaining('more CPU, memory and battery'), findsOneWidget);
-    await tester.tap(find.text('Cancel').last);
-    await tester.pumpAndSettle();
+    // What a larger model costs is said beside it, and choosing it asks nothing more.
+    expect(find.textContaining('Uses more CPU, memory and battery'), findsWidgets);
     expect(q.summaryOverride, isNull);
-    await tester.tap(quality);
-    await tester.pumpAndSettle();
     await tester.tap(find.text('High').last);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Use Qwen3.5 4B anyway'));
     for (var i = 0; i < 50 && q.summaryOverride == null; i++) {
       await tester.pump(const Duration(milliseconds: 40));
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
@@ -103,11 +96,11 @@ void main() {
     expect(q.active, QwenModel.qwen25);
     expect(q.summaryModel, QwenModel.qwen35Four);
     expect(find.descendant(of: quality, matching: find.text('High')), findsOneWidget);
-    final action = find.byKey(const ValueKey('qwen-action-qwen35Four'));
-    await Scrollable.ensureVisible(tester.element(action), alignment: .5);
+    final row = find.byKey(const ValueKey('qwen-qwen35Four'));
+    await Scrollable.ensureVisible(tester.element(row), alignment: .5);
     await tester.pump();
-    expect(action.hitTestable(), findsOneWidget);
-    await tester.tap(find.text('Use'));
+    expect(find.descendant(of: row, matching: find.text('Use')), findsOneWidget);
+    await tester.tap(find.descendant(of: row, matching: find.text('Qwen3.5 4B')));
     for (var i = 0; i < 50 && q.active != QwenModel.qwen35Four; i++) {
       await tester.pump(const Duration(milliseconds: 40));
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));

@@ -418,7 +418,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
               WorkspaceQuickRow(key: const ValueKey('workspace-people'), icon: Lucide.users, label: 'People'.t, onPress: () => openWorkspacePage(context, WorkspaceMembersPage(network: _n, workspace: ws.id), 'people:${ws.key}')),
             if (_n case final AccountHelper helper)
               if (helper.sources.forOwner(helper.id, ws.me, ws.id).isNotEmpty)
-                WorkspaceQuickRow(icon: Lucide.bookmark, label: 'Saved sources',
+                WorkspaceQuickRow(icon: Lucide.bookmark, label: 'Saved messages'.t,
                     onPress: () => push<void>(context, (_) => SavedSources(network: helper, team: ws))),
             for (final p in spacePacks(app))
               WorkspaceQuickRow(icon: p.icon, label: p.name, onPress: () {
@@ -822,8 +822,7 @@ class WorkspaceChatTile extends StatelessWidget {
   final int mentions;
   final bool muted;
   final bool selected;
-  final VoidCallback onPress;
-  final VoidCallback? onMenu;
+  final VoidCallback? onPress, onMenu;
 
   @override
   Widget build(BuildContext context) {

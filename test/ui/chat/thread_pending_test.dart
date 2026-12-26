@@ -266,7 +266,9 @@ void main() {
       state = 'sent';
       Sms.instance.changes.add(9);
       await settle(tester);
-      expect(find.text('Sent · ${messageWhen(at)}'), findsOneWidget);
+      expect(find.textContaining('Sent'), findsNothing, reason: 'the ticks say it');
+      expect(find.byWidgetPredicate((w) => w is Semantics && w.properties.label == 'sent'), findsOneWidget);
+      if (kind == 'sms') expect(find.text(messageWhen(at)), findsOneWidget);
       for (final text in texts) {
         expect(find.ancestor(of: text, matching: faint), findsNothing);
       }

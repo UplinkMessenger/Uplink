@@ -13,6 +13,7 @@ import 'package:ghost_messaging/me/me.dart';
 import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/standalone/chats.dart';
+import 'package:ghost_messaging/ui/people/add_friend_drawer.dart';
 import 'package:ghost_messaging/ui/people/username_friends.dart';
 
 import '../support/fake_friends.dart';
@@ -410,6 +411,43 @@ void main() {
     expect(t.c.intros.chatPeer(id), isNull);
   });
 
+  testWidgets('with nothing asked yet, Contacts has no row for them and Add a friend leads to them', (tester) async {
+    final t = _Trio();
+    await tester.runAsync(t.start);
+    final store = MemoryMeStore()..set('me_username', 'alice');
+    await tester.runAsync(() => Me.instance.start(store, ValueNotifier(0), () => null));
+    addTearDown(() => tester.runAsync(() => Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null)));
+    ListPhone([]).install();
+    late BuildContext page;
+    await pumpScreen(
+      tester,
+      await loadSheet(tester),
+      Builder(
+        builder: (context) {
+          page = context;
+          return UsernameFriends(buddies: t.a.book);
+        },
+      ),
+      AppState(),
+    );
+    final row = find.byKey(const ValueKey('introductions'));
+    expect(row, findsNothing);
+    unawaited(showAddFriendDrawer(page, buddies: t.a.book));
+    await settle(tester);
+    expect(row, findsOneWidget);
+    await tester.enterText(find.byType(EditableText), '@k');
+    await settle(tester);
+    expect(row, findsNothing, reason: 'out of the way of what is typed');
+    await tester.enterText(find.byType(EditableText), '');
+    await settle(tester);
+    await tester.tap(row);
+    await settle(tester);
+    expect(find.byType(AddFriendDrawer), findsNothing);
+    expect(find.byType(IntroductionsPage), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 6));
+  });
+
   for (final size in [const Size(340, 680), const Size(1200, 800)]) {
     testWidgets('Contacts, review and two private decisions at ${size.width}', (tester) async {
       final sheet = await loadSheet(tester);
@@ -417,15 +455,18 @@ void main() {
       final t = _Trio();
       await tester.runAsync(t.start);
       Future<void> show(_Person p) async {
+        // Among the requests in Contacts while there is an introduction; else from Add a friend.
+        final row = p.intros.items.isNotEmpty;
         await tester.pumpWidget(const SizedBox.shrink());
         await pumpScreen(
           tester,
           sheet,
-          ListView(children: [UsernameFriends(buddies: p.book)]),
+          row ? ListView(children: [UsernameFriends(buddies: p.book)]) : IntroductionsPage(buddies: p.book),
           AppState(),
           size: size,
           platform: size.width > 600 ? 'desktop' : 'mobile',
         );
+        if (!row) return;
         await tester.tap(find.byKey(const ValueKey('introductions')));
         await settle(tester);
       }

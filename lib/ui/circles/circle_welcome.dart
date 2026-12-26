@@ -45,7 +45,6 @@ List<Widget> circleWelcomeSection(BuildContext context, Circle c, {required Valu
     if (!edit) ...[SettingsCallout(child: Text('Whoever has Change the circle sets ${c.name}\'s welcome.')), SizedBox(height: t.space(4))],
     PaneSection(
       title: 'Welcome message',
-      description: const Tr('Shown to each new member at the top of the welcome space, which the circle opens on for them. Write {name} where their name goes.'),
       children: [
         SettingRow(
           key: const ValueKey('circle-welcome-text'),
@@ -114,8 +113,8 @@ List<Widget> circleWelcomeSection(BuildContext context, Circle c, {required Valu
     ),
     gap,
     PaneSection(
-      title: 'Read-only spaces · ${readOnly.length}',
-      description: const Tr('Only the owner and admins can post in these: announcements, rules, system messages. The relay holds everyone else to it too. Make a space read-only in its settings.'),
+      title: 'Read-only spaces',
+      description: const Tr('Only the owner and admins can post in these. Make a space read-only in its settings.'),
       children: [
         if (readOnly.isEmpty) const SettingRowBox(child: Tr('None yet.')),
         for (final s in readOnly)
@@ -372,7 +371,7 @@ class ReadOnlyAdminLine extends StatelessWidget {
       child: Row(children: [
         AppIcon(Lucide.megaphone, size: 13, color: t.color('app-ink-3')),
         SizedBox(width: t.space(1) + 2),
-        Expanded(child: Text('Read-only: only admins post here, everyone else reads', style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3')))),
+        Expanded(child: Tr('Only admins can post here', style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3')))),
       ]),
     );
   }

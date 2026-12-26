@@ -13,6 +13,7 @@ import '../common/boned.dart';
 import '../../analytics/analytics.dart';
 import '../../art/app_icon.dart';
 import '../../inbox/inbox.dart';
+import '../../kit/semantic_colors.dart';
 import '../../kit/settings_kit.dart';
 import '../../sms.dart';
 import '../common/common.dart';
@@ -44,6 +45,10 @@ class _GroupDrawerState extends State<GroupDrawer> {
   GroupDetails? _g;
   String? _problem;
   bool _busy = false;
+
+  /// The timer's choices are open under its row; leaving is being asked about in its own.
+  bool _timers = false, _leaving = false;
+  final _leaveRow = GlobalKey();
   final _title = TextEditingController();
   final _about = TextEditingController();
 
@@ -146,13 +151,10 @@ class _GroupDrawerState extends State<GroupDrawer> {
     ]);
   }
 
-  /// The disappearing-message timer's choices, the one set now ticked.
-  void _timer() {
-    final g = _g!;
-    showChoices(context, title: 'Messages sent after this disappear for everyone after', choices: [
-      for (final (seconds, words) in disappearingTimers)
-        Choice(words, seconds == g.timer ? Lucide.check : Lucide.clock, () => _change(GroupChange(timer: seconds), seconds == 0 ? 'Disappearing messages off' : 'Messages disappear after ${words.toLowerCase()}')),
-    ]);
+  void _setTimer(int seconds, String words) {
+    setState(() => _timers = false);
+    if (seconds == _g!.timer) return;
+    _change(GroupChange(timer: seconds), seconds == 0 ? 'Disappearing messages off' : 'Messages disappear after ${words.toLowerCase()}');
   }
 
   /// A member's menu: only what the network and the group's rules let this person do to them, and copying their
@@ -186,11 +188,12 @@ class _GroupDrawerState extends State<GroupDrawer> {
     ]);
   }
 
-  void _leave() {
-    final g = _g!;
-    showChoices(context, title: 'Leave ${g.title}? You won\'t get its messages, and someone in it would have to add you back.', choices: [
-      Choice('Leave the group', Lucide.logOut, () => _change(const GroupChange(leave: true), 'You left ${g.title}'), danger: true),
-    ]);
+  /// Asks in the row itself whether to leave. It is the drawer's last, so what it asks is brought into sight.
+  void _askToLeave() {
+    setState(() => _leaving = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_leaveRow.currentContext case final row? when row.mounted) Scrollable.ensureVisible(row, alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd);
+    });
   }
 
   @override
@@ -248,13 +251,17 @@ class _GroupDrawerState extends State<GroupDrawer> {
   List<Widget> _sections(BuildContext context, GroupDetails g) {
     final t = context.tokens;
     final edit = g.canEditInfo;
-    Widget person(GroupPerson p, {String? note}) => SettingRow(
-          icon: Avatar(people: [Person(address: '${widget.network.id}:${p.id}', name: p.name)], size: 32),
-          label: p.me ? '${p.name} (you)' : p.name,
-          hint: Text([if (p.owner) 'Owner' else if (p.admin) 'Admin', ?note, ?p.number].join(' · ').ifEmpty('Member')),
-          pressIsMenu: true,
-          onPress: g.canSetAdmins || g.canRemovePeople || p.number != null ? () => _person(p) : null,
-        );
+    Widget person(GroupPerson p) {
+      final about = [if (p.owner) 'Owner'.t else if (p.admin) 'Admin'.t, ?p.number].join(' · ');
+      return SettingRow(
+        icon: Avatar(people: [Person(address: '${widget.network.id}:${p.id}', name: p.name)], size: 32),
+        label: p.me ? '${p.name} (you)' : p.name,
+        hint: about.isEmpty ? null : Text(about),
+        pressIsMenu: true,
+        onPress: g.canSetAdmins || g.canRemovePeople || p.number != null ? () => _person(p) : null,
+      );
+    }
+
     final admins = [...g.people.where((p) => p.owner || p.admin), ...g.people.where((p) => !p.owner && !p.admin)];
     return [
       // The face and the name.
@@ -294,9 +301,17 @@ class _GroupDrawerState extends State<GroupDrawer> {
             SettingRow(
               icon: const AppIcon(Lucide.clock, size: 18),
               label: 'Disappearing messages',
+              hint: _timers ? const Tr('Messages sent after this disappear for everyone after') : null,
               value: Text(timerWords(g.timer)),
-              onPress: edit ? _timer : null,
+              onPress: edit ? () => setState(() => _timers = !_timers) : null,
             ),
+          if (_timers && edit)
+            for (final (seconds, words) in disappearingTimers)
+              SettingRow(
+                key: ValueKey('group-timer-$seconds'),
+                label: words,
+                control: Pick(checked: seconds == g.timer, label: words, onPress: () => _setTimer(seconds, words)),
+              ),
         ],
       ),
       PaneSection(
@@ -306,8 +321,8 @@ class _GroupDrawerState extends State<GroupDrawer> {
           for (final p in admins) person(p),
         ],
       ),
-      if (g.pending.isNotEmpty) PaneSection(title: 'Invited', children: [for (final p in g.pending) person(p, note: 'Invited')]),
-      if (g.requesting.isNotEmpty) PaneSection(title: 'Asking to join', children: [for (final p in g.requesting) person(p, note: 'Asking to join')]),
+      if (g.pending.isNotEmpty) PaneSection(title: 'Invited', children: [for (final p in g.pending) person(p)]),
+      if (g.requesting.isNotEmpty) PaneSection(title: 'Asking to join', children: [for (final p in g.requesting) person(p)]),
       if (g.can(GroupFeature.announcementsOnly) || g.can(GroupFeature.editInfoRule) || g.can(GroupFeature.addPeopleRule))
         PaneSection(
           title: 'Who can',
@@ -332,7 +347,27 @@ class _GroupDrawerState extends State<GroupDrawer> {
               toast(context, 'Invite link copied');
             },
           ),
-        if (g.can(GroupFeature.leave)) SettingRow(icon: AppIcon(Lucide.logOut, size: 18, color: t.colorOf('#dd3a30')), label: 'Leave the group', onPress: _leave),
+        if (g.can(GroupFeature.leave))
+          SettingRow(
+            key: _leaveRow,
+            icon: AppIcon(Lucide.logOut, size: 18, color: t.danger),
+            label: 'Leave the group',
+            hint: _leaving ? const Tr('You won\'t get its messages, and someone in it would have to add you back.') : null,
+            layout: SettingRowLayout.stacked,
+            control: !_leaving
+                ? null
+                : Wrap(spacing: t.space(5), children: [
+                    SettingsWord(
+                      key: const ValueKey('group-leave'),
+                      color: t.danger,
+                      weight: 'semibold',
+                      onPressed: () => _change(const GroupChange(leave: true), 'You left ${g.title}'),
+                      child: const Tr('Leave'),
+                    ),
+                    SettingsWord(color: t.color('app-ink'), weight: 'semibold', onPressed: () => setState(() => _leaving = false), child: const Tr('Cancel')),
+                  ]),
+            onPress: _leaving ? null : _askToLeave,
+          ),
       ]),
     ];
   }
@@ -342,8 +377,4 @@ class _GroupDrawerState extends State<GroupDrawer> {
         label: label,
         control: GlacierSwitch(checked: on, disabled: !can, onCheckedChange: can ? set : null, ariaLabel: label),
       );
-}
-
-extension on String {
-  String ifEmpty(String other) => isEmpty ? other : this;
 }

@@ -418,8 +418,8 @@ void showCircleGroupingMenu(BuildContext context, Circle c, String name) {
   ]);
 }
 
-/// A space's menu in a circle: open, and for whoever may change the circle, its settings, rename, grouping, kind,
-/// arrange and delete.
+/// A space's menu in a circle: open, and for whoever may change the circle, its settings, rename, grouping, arrange
+/// and delete.
 void showCircleSpaceMenu(BuildContext context, Circle c, CircleSpaceView s) {
   final circles = Circles.instance;
   final canEdit = circles.can(c, CirclePerm.spaces);
@@ -452,8 +452,6 @@ void showCircleSpaceMenu(BuildContext context, Circle c, CircleSpaceView s) {
     if (canEdit) ...[
       Choice('Rename', Lucide.pencil, () => askCircleWords(context, title: 'Rename ${s.name}', initial: s.name, then: (name) => circles.updateSpace(c, s.seed, name: name))),
       Choice('Grouping', Lucide.listTree, () => askCircleWords(context, title: 'Grouping for ${s.name}', initial: s.section ?? '', hint: 'Spaces in the same grouping are listed together. Leave it empty for none.', then: (h) => circles.updateSpace(c, s.seed, section: h.isEmpty ? null : h, clearSection: h.isEmpty))),
-      for (final k in spaceKindsOffered)
-        if (k != s.kind) Choice('Make it ${spaceKindTitle(k).toLowerCase()}', spaceKindIcon(k), () => circles.updateSpace(c, s.seed, kind: k), hint: spaceKindBlurb(k)),
       Choice('Arrange spaces', Lucide.gripVertical, () => push<void>(context, (_) => ArrangeCircleSpacesScreen(seed: c.seed))),
       Choice('Delete space', Lucide.trash2, () => confirmRemoveCircleSpace(context, c, s.space), danger: true),
     ],
@@ -474,7 +472,7 @@ void confirmLeaveCircle(BuildContext context, Circle c) {
 
 /// The Circles tab's row for [circle], drawn as a conversation's (ConversationRow), so it has the same card, the same
 /// Dial-Up transcript line, its newest activity's time, an unread dot and who is talking: its face, its name, and
-/// "3 spaces · Maya is talking" or its newest message.
+/// "Maya is talking", its newest message, or how many spaces it has where nothing was said yet.
 class CircleRow extends StatelessWidget {
   const CircleRow({super.key, required this.circle, this.onPress, this.onLongPress, this.selected = false});
   final Circle circle;
@@ -489,7 +487,6 @@ class CircleRow extends StatelessWidget {
     var unread = 0;
     var mentioned = false;
     final inVoice = circles.inVoice(circle);
-    final count = '${circle.spaces.length} ${circle.spaces.length == 1 ? 'space' : 'spaces'}';
     // The newest message in any of its spaces, and which space it was in.
     HangoutMessage? newest;
     VoiceChannel? where;
@@ -507,13 +504,13 @@ class CircleRow extends StatelessWidget {
     String line;
     if (inVoice.isNotEmpty) {
       final names = inVoice.take(3).map(voice.nameOf).join(', ');
-      line = '$count · ${inVoice.length == 1 ? talkingAlone(names) : '$names talking'}';
+      line = inVoice.length == 1 ? talkingAlone(names) : '$names talking';
     } else if (newest != null) {
       final me = voice.hangoutFor(where!)?.me;
       final who = newest.from == me ? 'You' : (newest.name.isNotEmpty ? newest.name : voice.nameOf(newest.from));
       line = '${where.name} · $who: ${newest.summary}';
     } else {
-      line = count;
+      line = '${circle.spaces.length} ${circle.spaces.length == 1 ? 'space' : 'spaces'}';
     }
     final c = Conversation(
       id: -(circle.seed.hashCode & 0x3fffffff) - 1,

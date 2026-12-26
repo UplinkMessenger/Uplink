@@ -11,7 +11,6 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/claude/assistant.dart';
 import 'package:ghost_messaging/claude/claude_dm.dart';
 import 'package:ghost_messaging/claude/claude_network.dart';
-import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/claude/local_models.dart';
 import 'package:ghost_messaging/claude/uplink_project.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
@@ -234,11 +233,9 @@ void main() {
           size: size,
           theme: wide ? 'dark' : 'light',
         );
-        // The same Uplink starters as Claude and Codex, in Local AI's own green.
-        for (final starter in UplinkStarter.values) {
-          expect(find.byKey(ValueKey('starter-${starter.name}')), findsOneWidget);
-        }
-        final mark = tester.widget<AppIcon>(find.descendant(of: find.byKey(const ValueKey('starter-plugin')), matching: find.byType(AppIcon)).first);
+        // The same Uplink starters as Claude and Codex, behind their chip; the mark in Local AI's own green.
+        expect(find.byKey(const ValueKey('uplink-prompts')), findsOneWidget);
+        final mark = tester.widget<ClaudeMark>(find.descendant(of: find.byType(AssistantTasks), matching: find.byType(ClaudeMark)));
         expect(mark.color, wide ? const Color(0xFF34C48A) : const Color(0xFF168364));
         expect(assistantColor(Assistant.local), localGreen);
         if (autoUpdateGoldenFiles) await expectLater(find.byType(WidgetsApp), matchesGoldenFile('../build/local-splash-$wide.png'));

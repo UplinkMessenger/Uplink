@@ -939,8 +939,6 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     if (last != null) {
       final who = last.from == me ? 'You' : (last.name.isNotEmpty ? last.name : voice.nameOf(last.from));
       snippet = '$who: ${last.summary}';
-    } else if (inCall > 0) {
-      snippet = '$inCall in voice · Join any time';
     } else {
       snippet = loading ? '' : voice.heldHangout(v)?.historyUnavailable == true ? 'Waiting for the relay server…'.t : 'No messages yet';
     }
@@ -959,7 +957,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
       key: ValueKey('space-row-${v.room}'),
       conversation: c,
       typing: SidebarTyping.space(v),
-      loadingPreview: loading && inCall == 0,
+      loadingPreview: loading,
       timed: last != null || voice.lastActive(v) != null,
       unreadCount: unread,
       mentioned: !loading && voice.mentionsIn(v) > 0,
@@ -969,7 +967,10 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
       badge: AppIcon(spaceKindIcon(v.kind), size: 12, strokeWidth: 2.4, wash: false, color: t.color(inCall > 0 ? 'app-ink' : 'app-ink-2')),
       onPress: () => _openVoice(v),
       // Snoozed from its menu as a conversation is (GMFB-36).
-      onLongPress: () => showHangoutMenu(context, v, onOpen: () => _openVoice(v), more: [if (!widget.archived) _snoozeChoice(Snoozed.space(v.room), v.name)]),
+      onLongPress: () => showHangoutMenu(context, v, onOpen: () => _openVoice(v), more: [
+        if (!widget.archived) _snoozeChoice(Snoozed.space(v.room), v.name),
+        Choice('Leave space', Lucide.logOut, () => confirmLeaveHangout(context, v)),
+      ]),
     );
   }
 
@@ -1272,7 +1273,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     final end = rows.lastIndexWhere(pinned);
     for (final (i, row) in rows.indexed) {
       if (i == start) yield heading('Pinned'.t);
-      if (i == end + 1) yield heading('Recent'.t);
+      if (start >= 0 && i == end + 1) yield heading('Recent'.t);
       yield row;
     }
   }
@@ -2187,18 +2188,15 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
             final v = rows[at] as VoiceChannel;
             final archived = Voice.instance.archived(v);
             if (!archived) ChatMapWarmup.instance.spaceInView(v.room);
-            // Slid as a conversation is: left
-            // archives, further deletes (asked first), right leaves (asked first).
+            // Slid left as a conversation is: archived, further deleted (asked first). To the right a conversation is
+            // pinned, which a space can't be: leaving it is in its menu.
             return SwipeActions(
               key: ValueKey('swipe-space-${v.room}'),
               enabled: !_selecting,
               archiveLabel: archived ? 'Unarchive' : 'Archive',
               archiveIcon: archived ? Lucide.archiveRestore : Lucide.archive,
-              pinLabel: 'Leave',
-              pinIcon: Lucide.logOut,
               onArchive: () => setState(() => Voice.instance.archive(v, !archived)),
               onDelete: () => confirmDeleteHangout(context, v),
-              onPin: () => confirmLeaveHangout(context, v),
               card: card,
               // Selected only while the pane beside the list shows it: a space opened before and left for another chat
               // stays Voice's viewing one, and was drawn as open with that chat beside it.
@@ -2882,6 +2880,10 @@ class ConversationRow extends StatelessWidget {
     return notes ?? (NotesDoc.ready ? NotesDoc.instance : null);
   }
 
+  /// Texts to this number go sealed (Uplink's own encryption), as those to most numbers don't. What is written to a
+  /// username or a group of friends always is, and has no mark for it.
+  bool get _sealedTexts => conversation.encrypted && conversation.groupId == null && !conversation.people.any((p) => p.address.startsWith('@'));
+
   /// How many of the note's lines its preview may be tall: Ghost.md's dense card's (its own default is 6.2).
   static const double notePeekLines = 4.2;
 
@@ -2992,8 +2994,7 @@ class ConversationRow extends StatelessWidget {
                             Flexible(child: Text(c.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.graphite ? t.lenOf('0.875rem') : t.fontSize('md'), weight: unread ? 'bold' : 'semibold', color: t.color('app-ink')))),
                             ?nameBadge,
                             ?typing,
-                            // Texts with this person go sealed (Uplink's own encryption).
-                            if (c.encrypted) ...[
+                            if (_sealedTexts) ...[
                               SizedBox(width: t.space(1)),
                               Semantics(label: 'Encrypted', child: AppIcon(Lucide.lock, size: 12, strokeWidth: 2.4, wash: false, color: t.color('app-ink-3'))),
                             ],
@@ -3180,7 +3181,7 @@ class ConversationRow extends StatelessWidget {
                           ?nameBadge,
                           ?typing,
                           if (badge != null) ...[const SizedBox(width: 4), SizedBox.square(dimension: 14, child: FittedBox(child: badge))],
-                          if (c.encrypted) ...[const SizedBox(width: 4), Semantics(label: 'Encrypted', child: AppIcon(Lucide.lock, size: 12, strokeWidth: 2.4, wash: false, color: soft))],
+                          if (_sealedTexts) ...[const SizedBox(width: 4), Semantics(label: 'Encrypted', child: AppIcon(Lucide.lock, size: 12, strokeWidth: 2.4, wash: false, color: soft))],
                         ]),
                       ),
                       if (c.pinned) ...[const SizedBox(width: 4), AppIcon(Lucide.pin, size: 13, color: soft)],

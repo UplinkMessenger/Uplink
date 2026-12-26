@@ -1,6 +1,6 @@
 # Search and automate with Command-K
 
-Open the palette with **⌘K** or **Ctrl K**. Graphite puts the filters under the search field. In the classic menu, choose **Quick filters and saved searches**. The existing shortcuts for people (`@`), spaces (`#`) and commands (`>`) still work.
+Open the palette with **⌘K** or **Ctrl K**. Graphite puts the kinds under the search field, and the filters under those once something is typed or a kind is chosen. In the classic menu, choose **Quick filters and saved searches**. The existing shortcuts for people (`@`), spaces (`#`) and commands (`>`) still work.
 
 [Quick filters](images/command-palette-preview.png) · [Live counts](images/command-palette-counts.png) · [Personal tags](images/command-palette-tags.png)
 
@@ -37,7 +37,7 @@ Open **Saved searches → Reminders** or **TL;DR** to return to the original ite
 
 ## Coverage and timing
 
-Global search starts with the newest phone conversation snippets and drafts, up to 30 locally available messages per connected chat or space, and local file listings. **Recent only** toggles extended coverage up to 200 cached messages per connected chat and 300 per space. **Search this chat** can load up to 300 messages from a phone thread. Tagged phone results and collections can recover older items from the device’s thread cache. Removed or unavailable items may disappear from results.
+Global search starts with the newest phone conversation snippets and drafts, up to 30 locally available messages per connected chat or space, and local file listings. **Search older messages** extends that, while it is lit, to up to 200 cached messages per connected chat and 300 per space. **Search this chat** can load up to 300 messages from a phone thread. Tagged phone results and collections can recover older items from the device’s thread cache. Removed or unavailable items may disappear from results.
 
 Saved searches, personal tags, reminders and rule history are local to this device and profile. The app saves the query and filter labels plus opaque item references. It does not copy result bodies into the search library. Automatic rules check recent data while Uplink is active and unlocked. In-app reminders surface on the next active session if the app was closed. Scoped and extended searches run on command. No rule sends a message or marks the source as read.
 

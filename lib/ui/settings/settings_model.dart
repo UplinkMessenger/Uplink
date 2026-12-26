@@ -573,7 +573,7 @@ List<Widget> settingsPartsPage(BuildContext context, SettingsModel model, List<S
     if (widgets.isEmpty) continue;
     // The first part already has the page header. Keep a search anchor
     // without inserting a second header or an empty gap before the preview.
-    if (out.isEmpty || p.english == title || p.id == 'sounds' || p.id == 'receipts' || p.id == 'usage') {
+    if (out.isEmpty || p.english == title || p.id == 'sounds' || p.id == 'receipts' || p.id == 'usage' || p.id == 'both-here') {
       out.add(SettingsFindableMark(key: ValueKey('settings-part-${p.id}'), name: p.label, child: widgets.first));
       out.addAll(widgets.skip(1));
     } else {

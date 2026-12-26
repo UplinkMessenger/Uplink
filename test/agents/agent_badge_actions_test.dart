@@ -17,6 +17,7 @@ import 'package:ghost_messaging/ui/chat/flat_line.dart';
 import 'package:ghost_messaging/ui/calls/hangout_screen.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
+import 'package:glacier/glacier.dart' show GlacierContext;
 
 import '../support/list_harness.dart';
 import '../support/open_space_fakes.dart' show FakeHub, FakeRoute;
@@ -25,11 +26,7 @@ Finder _row(String label) => find.byWidgetPredicate((w) => w is SettingRow && w.
 
 Finder _value(String label, String text) => find.descendant(of: _row(label), matching: find.text(text));
 
-BoxDecoration _lineWash(WidgetTester t, Finder line) => t
-    .widgetList<Container>(find.descendant(of: line, matching: find.byType(Container)))
-    .map((w) => w.decoration)
-    .whereType<BoxDecoration>()
-    .firstWhere((d) => d.border is BorderDirectional);
+Color? _lineWash(WidgetTester t, Finder line) => t.widget<Container>(find.descendant(of: line, matching: find.byType(Container)).first).color;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -129,12 +126,8 @@ void main() {
     final avatar = t.widget<Avatar>(find.descendant(of: face, matching: find.byType(Avatar)));
     expect(avatar.people.single.address, 'space:${agent.principalId}');
     expect(avatar.people.single.name, 'Lee Woods');
-    final wash = _lineWash(t, find.byType(FlatLine));
-    expect(wash.color, codexBlue.withValues(alpha: .05));
+    expect(_lineWash(t, find.byType(FlatLine)), codexBlue.withValues(alpha: .05));
     expect(Directionality.of(t.element(find.byType(FlatLine))), TextDirection.rtl);
-    final border = wash.border! as BorderDirectional;
-    expect(border.start.color, codexBlue.withValues(alpha: .55));
-    expect(border.end, BorderSide.none);
     await t.tap(face);
     await settle(t);
     expect(find.text('Delegated on behalf of Lee Woods'), findsOneWidget);
@@ -165,10 +158,8 @@ void main() {
     expect(line.mentionsMe, isTrue);
     expect(line.accentTint, claudeClay);
     expect(find.byKey(const ValueKey('claude-mark')), findsOneWidget);
-    final wash = _lineWash(t, find.byType(FlatLine));
     expect(Directionality.of(t.element(find.byType(FlatLine))), TextDirection.ltr);
-    expect((wash.border! as BorderDirectional).start.width, 3);
-    expect(wash.color, isNot(claudeClay.withValues(alpha: .05)));
+    expect(_lineWash(t, find.byType(FlatLine)), t.element(find.byType(FlatLine)).tokens.color('app-accent').withValues(alpha: .10));
     expect(find.text('on behalf of Lee'), findsOneWidget);
     await t.tap(find.byType(AgentDelegationChip));
     await settle(t);

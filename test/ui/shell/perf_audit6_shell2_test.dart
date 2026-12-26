@@ -478,7 +478,7 @@ void main() {
         shell.openWorkspace(n, n.workspaces.single, bare: true);
         await settle(tester);
         expect((marked(0), marked(1)), (false, false), reason: which);
-        tester.widget<WorkspaceChatTile>(tile(1)).onPress();
+        tester.widget<WorkspaceChatTile>(tile(1)).onPress!();
         await tester.pump();
         expect((marked(0), marked(1)), (false, true), reason: '$which, in its first frame');
         await settle(tester);

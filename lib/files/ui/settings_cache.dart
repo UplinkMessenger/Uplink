@@ -64,11 +64,11 @@ class FileCachePane extends StatefulWidget implements PaneFindable {
   List<(String, String)> get findable => [
     ('Cache usage'.t, ''),
     ('Total cached'.t, ''),
-    ('Downloaded files'.t, 'Local copies of files you opened or downloaded.'.t),
-    ('Partial streams'.t, 'Temporary media chunks from streaming.'.t),
+    ('Downloaded files'.t, ''),
+    ('Parts of streamed videos and music'.t, ''),
     ('Automatic cleanup'.t, ''),
-    ('Size limit'.t, 'Maximum local file cache size before older cached files are removed.'.t),
-    ('Expire after'.t, 'Remove cached copies after this many days since last written.'.t),
+    ('Size limit'.t, ''),
+    ('Expire after'.t, ''),
   ];
 
   @override
@@ -175,11 +175,11 @@ class _FileCachePaneState extends State<FileCachePane> {
       context,
       title: (downloads
               ? 'Clear downloaded files from cache? This removes local cached copies on this device. Opening them again may require a connection. Messages and saved files are not deleted.'
-              : 'Clear partial streams from cache? This removes temporary streamed media data on this device. Opening them again may require a connection. Messages and saved files are not deleted.')
+              : 'Clear the parts of streamed videos and music kept on this device? Opening them again may require a connection. Messages and saved files are not deleted.')
           .t,
       choices: [
         Choice(
-          (downloads ? 'Clear downloaded files' : 'Clear partial streams').t,
+          (downloads ? 'Clear downloaded files' : 'Clear').t,
           Lucide.trash2,
           () => unawaited(_clear(group)),
           danger: true,
@@ -230,7 +230,7 @@ class _FileCachePaneState extends State<FileCachePane> {
       if (!mounted || !identical(manager, _manager)) return;
       final error = (group == DiskGroup.downloads
               ? 'Could not clear downloaded files. Try again.'
-              : 'Could not clear partial streams. Try again.')
+              : 'Some cached files could not be removed.')
           .t;
       setState(() {
         _usage = refreshed;
@@ -284,7 +284,7 @@ class _FileCachePaneState extends State<FileCachePane> {
       showChoices(
         context,
         title:
-            'Apply this cache limit now? Cached files and partial streams over the new limit may be removed immediately. Opening them again may require a connection. Messages and saved files are not deleted.'
+            'Apply this cache limit now? Cached files over the new limit may be removed right away. Opening them again may require a connection. Messages and saved files are not deleted.'
                 .t,
         choices: [
           Choice('Apply limit'.t, Lucide.check, () => unawaited(_applyLimits(next)), danger: true),
@@ -391,7 +391,7 @@ class _FileCachePaneState extends State<FileCachePane> {
         PaneSection(
           title: 'Cache usage',
           description: const Tr(
-            'Local copies of files and partial streams kept on this device. Clearing them does not delete messages or saved files; opening them again may require a connection.',
+            'Copies of files kept on this device. Clearing them does not delete messages or saved files; opening them again may require a connection.',
           ),
           children: [
             SettingRow(
@@ -413,7 +413,6 @@ class _FileCachePaneState extends State<FileCachePane> {
               key: const ValueKey('cache-downloads'),
               icon: const AppIcon(Lucide.download, size: 18),
               label: 'Downloaded files',
-              hint: const Tr('Local copies of files you opened or downloaded.'),
               value: usageValue(usage?.downloads, '96 MB'),
               control: RowAction(
                 key: const ValueKey('cache-clear-downloads'),
@@ -425,8 +424,7 @@ class _FileCachePaneState extends State<FileCachePane> {
             SettingRow(
               key: const ValueKey('cache-streams'),
               icon: const AppIcon(Lucide.film, size: 18),
-              label: 'Partial streams',
-              hint: const Tr('Temporary media chunks from streaming.'),
+              label: 'Parts of streamed videos and music',
               value: usageValue(usage?.streams, '32 MB'),
               control: RowAction(
                 key: const ValueKey('cache-clear-streams'),
@@ -444,14 +442,13 @@ class _FileCachePaneState extends State<FileCachePane> {
             'Choose optional limits for local cached files. Enabling or tightening a limit may remove cached files right away.',
           ),
           footer: const Tr(
-            'Partial streams also have a built-in safety cap of 1 GiB and 14 days. Automatic cleanup never deletes messages or saved files.',
+            'Parts of streamed videos and music are kept for 14 days at most, up to 1 GiB. Automatic cleanup never deletes messages or saved files.',
           ),
           children: [
             SettingRow(
               key: const ValueKey('cache-limit'),
               icon: const AppIcon(Lucide.gauge, size: 18),
               label: 'Size limit',
-              hint: const Tr('Maximum local file cache size before older cached files are removed.'),
               value: policyValue(limits == null ? null : fileCacheLimitLabel(limits.limitMiB), 'Off'),
               disabled: !interactive || limits == null,
               onPress: _pickLimit,
@@ -460,7 +457,6 @@ class _FileCachePaneState extends State<FileCachePane> {
               key: const ValueKey('cache-expiry'),
               icon: const AppIcon(Lucide.clock, size: 18),
               label: 'Expire after',
-              hint: const Tr('Remove cached copies after this many days since last written.'),
               value: policyValue(limits == null ? null : fileCacheExpiryLabel(limits.days), 'Off'),
               disabled: !interactive || limits == null,
               onPress: _pickExpiry,

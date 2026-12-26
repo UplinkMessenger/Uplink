@@ -19,7 +19,7 @@ import 'package:glacier/glacier.dart';
 import '../chat/thread_aside.dart' show threadMenu;
 import '../people/profile_card.dart' show showProfile, ProfileSubject;
 import '../common/boned.dart';
-import '../chat/skeleton.dart' show Bone, Skeleton, SkeletonPicture;
+import '../chat/skeleton.dart' show SkeletonPicture;
 
 import '../look/interaction_motion.dart';
 import '../../kit/gradient_fill.dart';
@@ -164,20 +164,19 @@ class _CirclePageState extends State<CirclePage> {
     final ink2 = pictured ? const Color(0xE6FFFFFF) : t.color('app-ink-3');
     const shade = [Shadow(color: Color(0x99000000), blurRadius: 6)];
     final line = view.loadingSpaces ? 'Loading spaces…'.t : [
-      '${view.spaces.length} ${view.spaces.length == 1 ? 'space' : 'spaces'}',
       if (view.online > 0) '${view.online} on now',
       if (live > 0) '$live talking',
     ].join(' · ');
     return GhostPage(
       title: c.name,
-      subtitle: line,
+      subtitle: line.isEmpty ? null : line,
       onTitle: _openMenu,
       onBack: view.onBack,
       titleLeading: TitleBarMark(icon: circleIconOf(c.icon), child: CircleFace.of(c, size: 18)),
       titleWidget: GlacierPressable(
         onPressed: _openMenu,
         onLongPress: view.onMenu,
-        semanticLabel: '${c.name}, $line, options',
+        semanticLabel: [c.name, if (line.isNotEmpty) line, 'options'].join(', '),
         builder: (context, state) => t.spaceTree
             ? TreeTitle(c.name, line, key: _title, pictured: pictured, highlighted: state.pressed)
             : Row(children: [
@@ -800,11 +799,7 @@ class CircleSpaceTile extends StatelessWidget {
                 Text('', style: pageText(t, t.fontSize('xs'))),
             ]),
           ),
-          // The compact tree has one line. Keep its name and hit target
-          // in place while the unread badge and thread summaries load.
-          if (loading && compact)
-            const Skeleton(label: null, child: Bone(width: 24, height: 8))
-          else if (space.unread > 0) ...[
+          if (space.unread > 0) ...[
             SizedBox(width: t.space(2)),
             if (t.spaceTree) UnreadBadge(count: space.unread, mentioned: space.mentions > 0, color: t.color('app-graphite-count'), compact: true)
             else UnreadBadge(count: space.unread, mentioned: space.mentions > 0, color: highlit ? d.onHighlight : t.color('app-accent'), ink: highlit ? d.highlight : t.color('app-on-accent'), square: bevel),

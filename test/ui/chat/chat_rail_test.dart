@@ -1255,6 +1255,7 @@ void main() {
         await settle(tester);
         expect(find.text(summary), findsOneWidget);
         expect(tester.widget<Text>(find.text(summary)).maxLines, 8);
+        expect(tester.widget<Text>(find.text(summary)).semanticsLabel, 'On-device summary. $summary');
         expect(tester.getCenter(card), center);
         expect(tester.getRect(card).right, lessThan(tester.getRect(rail).left));
         if (autoUpdateGoldenFiles) await expectLater(find.byType(WidgetsApp), matchesGoldenFile('../build/chat-rail/summary.png'));
@@ -1265,7 +1266,7 @@ void main() {
         await mouse.moveTo(const Offset(10, 10));
         await settle(tester);
         final folded = find.byKey(const ValueKey('chat-fold-msg-12'));
-        expect(find.descendant(of: folded, matching: find.text(summary)), findsOneWidget);
+        expect(tester.widget<Text>(find.descendant(of: folded, matching: find.text(summary))).semanticsLabel, 'On-device summary. $summary');
         if (autoUpdateGoldenFiles) await expectLater(find.byType(WidgetsApp), matchesGoldenFile('../build/chat-rail/folded.png'));
 
         final m = marks.value[24];

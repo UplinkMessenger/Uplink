@@ -132,6 +132,36 @@ void main() {
     }
   });
 
+  testWidgets('one found while the window is in use waits for a page to open or the window to come to the front', (tester) async {
+    await open(tester);
+    final notice = UpdateNotice.instance;
+    final under = find.byType(AppShell);
+    final at = tester.getRect(under);
+    notice.debugHear(const UpdateState(phase: 'ready', available: '0.14.13'));
+    await settle(tester);
+    expect(banner, findsNothing);
+    expect(tester.getRect(under), at, reason: 'nothing moves under the pointer');
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await settle(tester);
+    expect(find.text('Uplink 0.14.13 is ready'), findsOneWidget);
+    // What stands there already goes on by itself.
+    notice.debugHear(const UpdateState(phase: 'ready', available: '0.14.14'));
+    await settle(tester);
+    expect(find.text('Uplink 0.14.14 is ready'), findsOneWidget);
+
+    notice.dismiss(AppState.of(tester.element(under)));
+    await settle(tester);
+    expect(banner, findsNothing);
+    notice.debugHear(const UpdateState(phase: 'ready', available: '0.14.15'));
+    await settle(tester);
+    expect(banner, findsNothing);
+    UpdateWatch().didPush(PageRouteBuilder<void>(pageBuilder: (_, _, _) => const SizedBox()), null);
+    await settle(tester);
+    expect(find.text('Uplink 0.14.15 is ready'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('a narrow window: its whole width, the name left out, everything on one line', (tester) async {
     await open(tester, size: const Size(400, 700));
     await say(tester, ready);

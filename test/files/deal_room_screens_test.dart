@@ -233,7 +233,8 @@ void main() {
     await show(tester, DealShareScreen(channel: space, files: files, store: store, title: 'Series A', rooms: rooms));
     expect(find.text('2 files · ${fileSize(50213)}'), findsOneWidget);
     await tester.enterText(find.byKey(const ValueKey('deal-title')).last, '  Data room  ');
-    await tapIn(tester, 'deal-life-never', Pick);
+    await tapIn(tester, 'deal-life-never', Text);
+    expect(tester.widget<Pick>(find.descendant(of: find.byKey(const ValueKey('deal-life-never')), matching: find.byType(Pick))).checked, isTrue, reason: 'pressed anywhere on its row');
     await tapIn(tester, 'deal-watermark', GlacierSwitch);
     await tapIn(tester, 'deal-downloads', GlacierSwitch);
     await tapText(tester, 'Make the link');

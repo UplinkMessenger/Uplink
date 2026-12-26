@@ -18,7 +18,6 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import '../common/boned.dart';
 import '../../kit/semantic_colors.dart';
 import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
@@ -97,7 +96,6 @@ class RelayWeb extends StatelessWidget {
         final circled = theirs.placed;
         final hub = tidyRelayAddress(n.hubUrl) ?? n.hubUrl;
         final links = rs.links;
-        final up = links.where((l) => l.up).length;
         bool tall(double width) => !_small && !trueShape && width < 520;
         final map = Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -170,16 +168,10 @@ class RelayWeb extends StatelessWidget {
               ),
               ),
             ),
-            if (!_small) SizedBox(height: t.space(3)),
-            if (!_small)
-              bonedWhile(!rs.asked, label: 'Asking each relay how it stands…', Text(
-                [
-                  if (here != null) 'Using {city}'.tf({'city': here.city}),
-                  '{up} of {all} links between the relays up'.tf({'up': up, 'all': officialRelays.length * (officialRelays.length - 1) ~/ 2}),
-                ].join(' · '),
-                key: const ValueKey('relay-web-said'),
-                style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')),
-              )),
+            if (!_small && here != null) ...[
+              SizedBox(height: t.space(3)),
+              Text('Using {city}'.tf({'city': here.city}), key: const ValueKey('relay-web-said'), style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
+            ],
           ],
         );
         if (!_small || overview) return map;

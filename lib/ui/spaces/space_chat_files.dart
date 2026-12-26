@@ -27,6 +27,7 @@ import '../../appearance/backgrounds.dart';
 import '../../files/files_store.dart';
 import '../../kit/picture_decode.dart' show fittedPicture;
 import '../../kit/settings_type.dart';
+import '../../l10n/words.dart';
 import '../../platform_info.dart';
 import '../../chat/stickers.dart';
 import '../../voice/hangout.dart';
@@ -516,7 +517,7 @@ class SpaceOutgoing extends StatelessWidget {
                   SizedBox(width: t.space(1)),
                   _Link(label: 'Don\'t send', onPressed: onDiscard),
                 ])
-              : Text(waiting != null ? 'Waiting: $waiting' : (pct == 0 ? 'Sending…' : 'Sending · $pct%'), style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
+              : Text(waiting != null ? 'Waiting: $waiting' : 'Sending…'.t, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
         ),
       ]),
     ));

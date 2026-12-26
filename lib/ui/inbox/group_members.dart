@@ -6,8 +6,8 @@
 /// supergroup's 200 most recent), the foot says how many of how many.
 ///
 /// What a person's role in the group lets them change (making someone an admin, removing them, adding people) stays in
-/// the group's drawer, from a long press on the chat's name (lib/ui/inbox/group_drawer.dart); a press on someone here opens
-/// that drawer.
+/// the group's drawer, from a long press on the chat's name (lib/ui/inbox/group_drawer.dart). A press on someone here opens
+/// their profile, or that drawer where the network has none.
 library;
 
 import 'package:flutter/widgets.dart';
@@ -101,7 +101,7 @@ class _GroupMembersListState extends State<GroupMembersList> {
           padding: EdgeInsetsDirectional.fromSTEB(side, t.space(3), side, t.space(4)),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Padding(padding: EdgeInsetsDirectional.fromSTEB(t.space(2), t.space(2), t.space(2), 0), child: DrawerHeading('${'Members'.t} — 6')),
-            for (var i = 0; i < 6; i++) GroupMemberRow(network: widget.network, person: GroupPerson(id: 'bone-$i', name: boneWords(13, i)), onPress: () {}),
+            for (var i = 0; i < 6; i++) GroupMemberRow(network: widget.network, person: GroupPerson(id: 'bone-$i', name: boneWords(13, i)), onDetails: () {}),
             SizedBox(height: t.space(3)),
           ]),
         ),
@@ -128,7 +128,7 @@ class _GroupMembersListState extends State<GroupMembersList> {
               key: ValueKey('group-member-${p.id}'),
               network: widget.network,
               person: p,
-              onPress: () {
+              onDetails: () {
                 Navigator.of(context).pop();
                 showGroupDrawer(context, widget.network, widget.chatId);
               },
@@ -152,22 +152,29 @@ class _GroupMembersListState extends State<GroupMembersList> {
 /// Someone in the group: their face, their name with "You" after one's own, and their number where the network
 /// shares it.
 class GroupMemberRow extends StatelessWidget {
-  const GroupMemberRow({super.key, required this.network, required this.person, required this.onPress});
+  const GroupMemberRow({super.key, required this.network, required this.person, required this.onDetails});
   final InboxNetwork network;
   final GroupPerson person;
-  final VoidCallback onPress;
+
+  /// Opens the group's own drawer in place of this one.
+  final VoidCallback onDetails;
+
+  /// Their profile in place of the drawer. From the navigator, as the row goes with the drawer.
+  void _profile(BuildContext context) {
+    final navigator = Navigator.of(context)..pop();
+    showProfile(navigator.context, ProfileSubject.on(network, id: person.id, name: person.name));
+  }
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final p = person;
+    final p = person, profile = network.hasProfiles && person.id.isNotEmpty;
     return GlacierPressable(
-      onPressed: onPress,
+      onPressed: profile ? () => _profile(context) : onDetails,
       onLongPress: () => showChoices(context, title: person.name, choices: [
-        if (network.hasProfiles && person.id.isNotEmpty)
-          Choice('View profile', Lucide.userRound, () => showProfile(context, ProfileSubject.on(network, id: person.id, name: person.name))),
+        if (profile) Choice('View profile', Lucide.userRound, () => _profile(context)),
         copyChoice('Copy name', person.name),
-        Choice('Group details', Lucide.users, onPress),
+        Choice('Group details', Lucide.users, onDetails),
       ]),
       semanticLabel: [p.name, if (p.me) 'You'.t, if (p.owner) 'Owner'.t else if (p.admin) 'Admin'.t, if (p.number != null) p.number!].join(', '),
       builder: (context, state) => Container(

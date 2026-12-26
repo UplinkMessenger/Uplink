@@ -4,6 +4,7 @@ import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:glacier/glacier.dart' show GlacierSwitch;
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/net/added_relays.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
@@ -154,10 +155,11 @@ void main() {
   testWidgets('the IP switch changes the same network shown in the relay card', (tester) async {
     final original = Net.instance.masked;
     await draw(tester);
-    expect(find.text('Not masked'), findsOneWidget);
+    GlacierSwitch mask() => tester.widget(keyed('privacy-mask-switch'));
+    expect(mask().checked, isFalse);
     await press(tester, keyed('privacy-mask-switch'));
     expect(net.masked, isTrue);
-    expect(find.text('Masked'), findsOneWidget);
+    expect(mask().checked, isTrue);
     expect(Net.instance.masked, original);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 6));

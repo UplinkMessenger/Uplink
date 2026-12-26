@@ -218,7 +218,6 @@ void main() {
         await t.longPress(jo);
       }
       await settle(t);
-      expect(find.text('In the call'), findsOneWidget);
       expect(find.text('Whisper'), findsOneWidget);
     });
   }

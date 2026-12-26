@@ -386,13 +386,12 @@ void main() {
       }
     }
 
-    testWidgets('friends on Uplink first, marked, then the contacts; a search narrows both', (tester) async {
+    testWidgets('friends on Uplink first, then the contacts; a search narrows both', (tester) async {
       await open(tester);
       final order = [for (final name in ['Maya Chen', 'Riley Fox', 'Sam Ortiz', 'Theo Park', 'Alex Rivera', 'Bea Okafor', 'Callum Reid', 'Dana Whit']) tester.getTopLeft(find.text(name)).dy];
       expect(order, [...order]..sort(), reason: 'friends (by username and by number) by name, then the contacts');
       expect(find.text('On Uplink'), findsOneWidget);
       expect(find.text('Contacts · invited by text'), findsOneWidget);
-      expect(find.byType(GhostLogo), findsNWidgets(4), reason: 'the mark beside each on the app');
       expect(find.bySemanticsLabel(RegExp(r'^Theo Park, on Uplink')), findsOneWidget);
       expect(find.text('In the space'), findsOneWidget, reason: 'Riley is in it');
       await tester.enterText(find.byType(EditableText), 'bea');
@@ -506,7 +505,7 @@ void main() {
     testWidgets('a friend by number drawn as a friend, saying a text opens in the app; one who is a username friend is listed once', (tester) async {
       await bare(tester, buddyOf: (_) => null);
       expect(find.text('+15550100155 · text, opens in the app'), findsOneWidget);
-      expect(find.text('+15550100155 · by text'), findsNothing, reason: '"by text" is for contacts not on the app');
+      expect(find.text('+15550100155'), findsNothing, reason: 'a number alone is for contacts not on the app');
       await tester.pumpWidget(const SizedBox());
 
       // Theo's number is Maya's install: one row, Maya's, sent it in the app.
@@ -630,7 +629,7 @@ void main() {
 
     testWidgets('its rows are a context menu\'s, in size and weight', (tester) async {
       await page(tester);
-      final name = tester.widget<Text>(find.text('Maya Chen')).style!, under = tester.widget<Text>(find.text('@maya · in the app')).style!;
+      final name = tester.widget<Text>(find.text('Maya Chen')).style!, under = tester.widget<Text>(find.text('@maya')).style!;
       final heading = tester.widget<Text>(find.text('On Uplink')).style!;
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await settle(tester);

@@ -242,6 +242,28 @@ class _DiscordArchivePageState extends State<DiscordArchivePage> {
     if (opened != null && mounted) setState(() => _entries.remove(row['id']));
   }
 
+  Widget _row(Tokens t, Map<String, Object?> row) => Padding(
+        padding: EdgeInsets.symmetric(vertical: t.space(2)),
+        child: Row(
+          children: [
+            Expanded(child: Text('${row['name']}', maxLines: 2, overflow: TextOverflow.ellipsis)),
+            SizedBox(width: t.space(2)),
+            if (row['can_reopen'] == true)
+              WorkspaceButton(
+                key: ValueKey('reopen-${row['id']}'),
+                small: true,
+                onPressed: () => _reopen(row),
+                child: Text(row['locked'] == true ? 'Reopen locked thread' : 'Reopen'),
+              )
+            else
+              Text(
+                row['locked'] == true ? 'Locked' : 'Read only',
+                style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')),
+              ),
+          ],
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     final n = widget.network;
@@ -280,30 +302,9 @@ class _DiscordArchivePageState extends State<DiscordArchivePage> {
                 ],
               ),
               SizedBox(height: t.space(3)),
-              for (final row in _entries.values)
-                Padding(
-                  padding: EdgeInsets.symmetric(vertical: t.space(2)),
-                  child: Row(
-                    children: [
-                      Expanded(child: Text('${row['name']}', maxLines: 2, overflow: TextOverflow.ellipsis)),
-                      SizedBox(width: t.space(2)),
-                      if (row['can_reopen'] == true)
-                        WorkspaceButton(
-                          key: ValueKey('reopen-${row['id']}'),
-                          small: true,
-                          onPressed: () => _reopen(row),
-                          child: Text(row['locked'] == true ? 'Reopen locked thread' : 'Reopen'),
-                        )
-                      else
-                        Text(
-                          row['locked'] == true ? 'Locked' : 'Read only',
-                          style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')),
-                        ),
-                    ],
-                  ),
-                ),
-              if (_loading)
-                const Center(child: Text('Loading archived threads…'))
+              for (final row in _entries.values) _row(t, row),
+              if (_loading && _entries.isEmpty)
+                BonedList(count: 6, row: (context, i) => _row(t, {'id': 'bone-$i', 'name': boneWords(18, i), 'can_reopen': true}))
               else if (_error != null) ...[
                 Text(_error!),
                 Center(
@@ -311,7 +312,7 @@ class _DiscordArchivePageState extends State<DiscordArchivePage> {
                 ),
               ] else if (_cursor.isNotEmpty)
                 Center(
-                  child: WorkspaceButton(onPressed: _load, child: const Text('Load more')),
+                  child: WorkspaceButton(onPressed: _loading ? null : _load, child: const Text('Load more')),
                 )
               else if (_entries.isEmpty)
                 const Text('No archived threads here.'),

@@ -548,6 +548,14 @@ void main() {
         CircleSettingsPage(seed: c.seed, section: CircleSettingsSection.members),
         size: wide,
       );
+      expect(find.text('Admins'), findsNothing, reason: 'five people need no filter');
+      Circles.instance.noteSeen(c, {for (var i = 10; i < 20; i++) 'a$i': 'Guest $i'});
+      await pump(
+        tester,
+        CircleSettingsPage(seed: c.seed, section: CircleSettingsSection.members),
+        size: wide,
+        key: 'fifteen',
+      );
       await tap(tester, find.text('Admins').last);
       expect(key('circle-person-${cast.sam}'), findsNothing);
       expect(key('circle-person-${cast.maya.id}'), findsOneWidget);

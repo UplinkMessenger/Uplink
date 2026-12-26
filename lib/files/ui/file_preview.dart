@@ -16,7 +16,6 @@ import 'package:glacier/glacier.dart';
 import '../../ui/chat/media_menu.dart';
 import '../../analytics/analytics.dart';
 import '../../art/app_icon.dart';
-import '../../appearance/backgrounds.dart' show strongFill;
 import '../file_platform.dart';
 import '../files_store.dart';
 import '../media_inside.dart' show NotPlayable;
@@ -30,7 +29,6 @@ import '../../ui/common/boned.dart';
 import '../../ui/circles/circle_face.dart' show TitleBarMark;
 import '../../ui/common/common.dart';
 import '../../ui/dialup/bevel.dart';
-import '../../ui/dialup/retro_button.dart';
 import '../../ui/calls/recording_float.dart' show showRecordingPlayback;
 import '../../ui/calls/video_engine.dart';
 import '../../ui/calls/video_screen.dart';
@@ -373,20 +371,28 @@ class _FilePreviewScreenState extends State<FilePreviewScreen> {
 
   Widget _body(BuildContext context, Tokens t, SpaceFile f) {
     if (_error != null) {
-      return _note(t, _error!.offline ? Lucide.wifiOff : Lucide.circleAlert, _error!.message, action: _Pill(label: 'Try again', icon: Lucide.refreshCw, onPressed: () => setState(_bring)));
+      return _note(t, _error!.offline ? Lucide.wifiOff : Lucide.circleAlert, _error!.message, action: FilePill(label: 'Try again', icon: Lucide.refreshCw, onPressed: () => setState(_bring)));
     }
     if (_streamed && f.kind == FileKind.audio) return _AudioPlayer(key: ValueKey('stream ${f.id}'), file: f, stream: () => _store.stream(widget.channel, widget.file));
     if (_tooBig) return _other(t, f, '', note: 'Too big to show in a browser (${fileSize(f.size)}). Download it, or open it in Uplink on a phone or a computer.');
     final path = _path;
     if (path == null) {
       final coming = _store.downloading(f);
+      final bar = SizedBox(width: 220, child: GlacierProgressBar(value: (coming?.progress ?? 0) * 100, indeterminate: coming == null, ariaLabel: 'Getting it'));
+      // The small copy stands where the picture will, at the size it will have.
+      if (f.kind == FileKind.image && f.thumb != null && FileKind.drawsAsPicture(f.name, f.mime)) {
+        return Stack(key: const ValueKey('picture-coming'), fit: StackFit.expand, children: [
+          FileTilePicture(file: f, fit: BoxFit.contain),
+          Align(alignment: Alignment.bottomCenter, child: Padding(padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + t.space(4)), child: bar)),
+        ]);
+      }
       return Center(
         child: Padding(
           padding: EdgeInsets.all(t.space(6)),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             FileFace(file: f, size: 72),
             SizedBox(height: t.space(4)),
-            SizedBox(width: 220, child: GlacierProgressBar(value: (coming?.progress ?? 0) * 100, indeterminate: coming == null, ariaLabel: 'Getting it')),
+            bar,
             SizedBox(height: t.space(2)),
             Text(coming == null ? 'Getting it…' : '${fileSize(coming.done)} of ${fileSize(f.size)}', style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
           ]),
@@ -409,7 +415,7 @@ class _FilePreviewScreenState extends State<FilePreviewScreen> {
                   _bytes != null ? MemoryImage(_bytes!) : FileImage(File(path)))),
                 fit: BoxFit.contain,
                 frameBuilder: (_, child, frame, _) => frame == null
-                    ? AspectRatio(aspectRatio: 4 / 3, child: f.thumb == null ? const SkeletonPicture() : FileTilePicture(file: f, fit: BoxFit.contain))
+                    ? (f.thumb == null ? const AspectRatio(aspectRatio: 4 / 3, child: SkeletonPicture()) : FileTilePicture(file: f, fit: BoxFit.contain))
                     : child,
                 errorBuilder: (_, _, _) => _other(t, f, path),
               ),
@@ -445,7 +451,7 @@ class _FilePreviewScreenState extends State<FilePreviewScreen> {
         _ => false,
       };
 
-  /// Anything not shown here: its mark, name and size, and the ways to open it elsewhere.
+  /// Anything not shown here: its mark, and the ways to open it elsewhere. Its name and size are the page's title.
   Widget _other(Tokens t, SpaceFile f, String path, {bool play = false, String? note}) {
     final ending = play ? null : programEndingOf(path, f.name);
     final runs = !play && (ending != null || programInside(path));
@@ -454,10 +460,6 @@ class _FilePreviewScreenState extends State<FilePreviewScreen> {
           padding: EdgeInsets.all(t.space(6)),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             FileFace(file: f, size: 96),
-            SizedBox(height: t.space(4)),
-            Text(f.name, textAlign: TextAlign.center, style: pageText(t, t.fontSize('lg'), weight: 'semibold', color: t.color('app-ink'))),
-            SizedBox(height: t.space(1)),
-            Text('${f.kind.label} · ${fileSize(f.size)}', style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
             SizedBox(height: t.space(5)),
             // A program or a script (programEndingOf) is never opened from here: anyone in the space could have
             // added it. It says what it is, by its real ending, and can be shown in its folder or saved.
@@ -473,52 +475,20 @@ class _FilePreviewScreenState extends State<FilePreviewScreen> {
               SizedBox(height: t.space(4)),
             ],
             Wrap(spacing: t.space(2), runSpacing: t.space(2), alignment: WrapAlignment.center, children: [
-              if (play && _recording != null) _Pill(label: 'Open in the mixer', icon: Lucide.slidersHorizontal, strong: true, onPressed: () => openRecordingFile(context, _recording!, path, f)),
+              if (play && _recording != null) FilePill(label: 'Open in the mixer', icon: Lucide.slidersHorizontal, strong: true, onPressed: () => openRecordingFile(context, _recording!, path, f)),
               if (play)
-                _Pill(label: 'Play', icon: Lucide.play, strong: _recording == null, onPressed: () => Navigator.of(context).push(videoRoute(VideoScreen(path: path, title: f.name, poster: f.thumb))))
+                FilePill(label: 'Play', icon: Lucide.play, strong: _recording == null, onPressed: () => Navigator.of(context).push(videoRoute(VideoScreen(path: path, title: f.name, poster: f.thumb))))
               // Never in a browser: a file opened in a tab of the app's address could be a page whose script reads
               // what the app keeps there (docs/network/open-network.md, part 6). It is downloaded instead.
               else if (!runs && FilePlatform.canOpen)
-                _Pill(label: 'Open', icon: Lucide.externalLink, strong: true, onPressed: () => FilePlatform.open(path, f.name)),
-              if (FilePlatform.canSave) _Pill(label: saveFileLabel, icon: LucideMore.download, onPressed: () => fileAction(context, widget.channel, f, _store, (p) => FilePlatform.save(p, f.name, f.mime), doneWords: true)),
-              if (FilePlatform.canShare) _Pill(label: 'Share', icon: Lucide.share2, onPressed: () => FilePlatform.share(path, f.name, f.mime)),
-              if (FilePlatform.canReveal) _Pill(label: FilePlatform.revealWord, icon: Lucide.folderOpen, onPressed: () => FilePlatform.reveal(path)),
+                FilePill(label: 'Open', icon: Lucide.externalLink, strong: true, onPressed: () => FilePlatform.open(path, f.name)),
+              if (FilePlatform.canSave) FilePill(label: saveFileLabel, icon: LucideMore.download, onPressed: () => fileAction(context, widget.channel, f, _store, (p) => FilePlatform.save(p, f.name, f.mime), doneWords: true)),
+              if (FilePlatform.canShare) FilePill(label: 'Share', icon: Lucide.share2, onPressed: () => FilePlatform.share(path, f.name, f.mime)),
+              if (FilePlatform.canReveal) FilePill(label: FilePlatform.revealWord, icon: Lucide.folderOpen, onPressed: () => FilePlatform.reveal(path)),
             ]),
           ]),
         ),
       );
-  }
-}
-
-/// A button of the preview (Open, Save, Share, Try again): an icon and a word; the [strong] one is the main action.
-class _Pill extends StatelessWidget {
-  const _Pill({required this.label, required this.icon, required this.onPressed, this.strong = false});
-  final String label;
-  final LucideIcon icon;
-  final VoidCallback onPressed;
-  final bool strong;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    if (isBevelChrome(t)) return RetroButton(onPressed: onPressed, icon: icon, label: label, primary: strong);
-    // The strong one in the screen's one strong fill, as Upload's (teal in Mist, not a near-black beside the accent).
-    final (strongColour, onStrong) = strongFill(t);
-    final fill = strong ? strongColour : t.color('app-paper-2');
-    final ink = strong ? onStrong : t.color('app-ink');
-    return GlacierPressable(
-      onPressed: onPressed,
-      semanticLabel: label,
-      builder: (context, state) => Container(
-        padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(2) + 2),
-        decoration: BoxDecoration(color: fill.withValues(alpha: state.buttonOpacity(.85)), borderRadius: BorderRadius.circular(t.radius('full'))),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          AppIcon(icon, size: 16, color: ink, wash: false),
-          SizedBox(width: t.space(2)),
-          Text(label, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: ink)),
-        ]),
-      ),
-    );
   }
 }
 
@@ -691,8 +661,6 @@ class _AudioPlayerState extends State<_AudioPlayer> {
           constraints: const BoxConstraints(maxWidth: 420),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             FileBadge(kind: FileKind.audio, size: 96),
-            SizedBox(height: t.space(4)),
-            Text(widget.file.name, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('lg'), weight: 'semibold', color: t.color('app-ink'))),
             SizedBox(height: t.space(5)),
             if (_problem != null)
               Text(_problem!, textAlign: TextAlign.center, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')))

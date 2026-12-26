@@ -278,7 +278,7 @@ void main() {
   }
 
   for (final dark in [false, true]) {
-  testWidgets('the card has a banner, a portrait and badges in a tray and by name (${dark ? 'dark' : 'light'})', (tester) async {
+  testWidgets('the card has a banner, a portrait and its badges once, by name (${dark ? 'dark' : 'light'})', (tester) async {
     SpecialBadges.instance.reset();
     addTearDown(SpecialBadges.instance.reset);
     final h = await SpaceHarness.load(tester);
@@ -297,10 +297,9 @@ void main() {
       expect(face.top, lessThan(banner.bottom));
       expect(face.bottom, greaterThan(banner.bottom));
     }
-    expect(find.byKey(const ValueKey('profile-badge-tray')), findsOneWidget);
     expect(find.byKey(const ValueKey('profile-badge-founder')), findsOneWidget);
     expect(find.byKey(const ValueKey('profile-badge-bughunter')), findsOneWidget);
-    expect(find.text('Founder'), findsOneWidget, reason: 'by name in the panel');
+    expect(find.text('Founder'), findsOneWidget);
     expect(find.text('Bug hunter'), findsOneWidget);
     await h.again(tester, 'profile-badges-card', dark: dark);
     await tester.pump(const Duration(seconds: 1));

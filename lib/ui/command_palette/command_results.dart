@@ -248,13 +248,7 @@ class _Hit {
       return _Hit(row, _Kind.spaces, location);
     }
     if (circle != null) return _Hit(row, _Kind.spaces, 'Circle'.t, note: circle.channels.map((v) => v.name).take(6).join(' · '));
-    final hint = switch (row.id) {
-      'do:new-message' => 'Choose a person'.t,
-      'go:settings' => 'Uplink preferences'.t,
-      'go:files' => 'Files and attachments'.t,
-      _ => row.command.detail ?? (row.id.startsWith('go:') ? 'Go to'.t : row.command.keywords ?? 'Quick actions'.t),
-    };
-    return _Hit(row, _Kind.actions, hint);
+    return _Hit(row, _Kind.actions, row.command.detail ?? '');
   }
 
   static _Hit inbox(InboxNetwork network, InboxChat c, BuildContext context) {

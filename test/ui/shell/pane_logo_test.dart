@@ -115,13 +115,12 @@ void main() {
     await open(tester, const Size(800, 360));
     await filmShown(tester, film);
     final box = tester.getRect(logo), room = tester.getRect(pane);
-    final last = tester.getRect(find.text('Or start a new chat from the bar under the list.'));
     expect(box.height, lessThan(340 / LoadingLogo.shape));
     expect(box.height, greaterThan(160), reason: 'still a logo');
     expect(box.width / box.height, closeTo(LoadingLogo.shape, 0.001), reason: 'the same shape, made smaller');
     expect(box.top, greaterThan(room.top));
     expect(tester.getRect(words).top, greaterThanOrEqualTo(box.bottom));
-    expect(last.bottom, lessThan(room.bottom), reason: 'the words under it are all in the pane');
+    expect(tester.getRect(words).bottom, lessThan(room.bottom), reason: 'the words under it are all in the pane');
     final drawn = await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single);
     drawn.keep('build/themes/pane-logo/short.png');
     expect(tester.takeException(), isNull);

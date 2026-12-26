@@ -41,7 +41,6 @@ List<Widget> shortcutsPane(BuildContext context, SettingsModel m) {
         SettingRow(
           icon: _icon(Lucide.mic),
           label: 'Push to talk',
-          hint: const Tr('Hold a key to talk in calls'),
           control: GlacierSwitch(checked: keys.pushToTalk, onCheckedChange: keys.setPushToTalk, ariaLabel: 'Push to talk'),
         ),
       ],

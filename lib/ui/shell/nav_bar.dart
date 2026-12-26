@@ -15,16 +15,13 @@ import '../motion/roll.dart' show RailCount;
 
 /// One place the navigation pill goes to: one ring.
 class NavItem {
-  const NavItem({required this.id, required this.icon, required this.label, this.short, this.count = 0, this.menu, this.mark, this.logo = false, this.disabled = false});
+  const NavItem({required this.id, required this.icon, required this.label, this.short, this.count = 0, this.menu, this.mark, this.logo = false});
   final String id;
   final LucideIcon icon;
 
   /// Drawn on its ring in place of [icon], where one icon would not say it: given how large the icon would be. Connect's
   /// changes from app to app (lib/ui/inbox/connect_logos.dart).
   final Widget Function(double size)? mark;
-
-  /// Whether this destination is visible but unavailable in the rail flyout.
-  final bool disabled;
 
   /// [icon] is a logo (Home, Uplink's mark): drawn bare, as wide as the ring's room, with no ring round it, shown or not.
   final bool logo;

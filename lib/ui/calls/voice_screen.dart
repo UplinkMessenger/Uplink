@@ -1586,10 +1586,11 @@ class _PersonSheet extends StatelessWidget implements UsagePage {
                           Expanded(
                             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                               Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('lg'), weight: 'bold', color: t.color('app-ink'))),
-                              Text(
-                                me ? 'You' : gone ? 'Left the call' : m!.guest ? 'Guest, from a link' : (m.username == null ? 'In the call' : '@${m.username}'),
-                                style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')),
-                              ),
+                              if (!me && (gone || m!.guest || m.username != null))
+                                Text(
+                                  gone ? 'Left the call' : m!.guest ? 'Guest, from a link' : '@${m.username}',
+                                  style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')),
+                                ),
                             ]),
                           ),
                         ]),
@@ -1611,7 +1612,7 @@ class _PersonSheet extends StatelessWidget implements UsagePage {
                             key: const ValueKey('sheet-pin'),
                             icon: AppIcon(CallPin.inCall(session) == id ? Lucide.pinOff : Lucide.pin, size: 18),
                             label: CallPin.inCall(session) == id ? 'Unpin' : 'Pin',
-                            hint: Text(CallPin.inCall(session) == id ? 'Back among the others.' : (me ? 'Keep your picture large. Only you see it that way.' : 'Keep their picture large. Only you see it that way.')),
+                            hint: CallPin.inCall(session) == id ? null : Text(me ? 'Keep your picture large. Only you see it that way.' : 'Keep their picture large. Only you see it that way.'),
                             onPress: () {
                               CallPin.toggle(session, id);
                               Navigator.of(context).pop();
@@ -1629,7 +1630,7 @@ class _PersonSheet extends StatelessWidget implements UsagePage {
                           // that pops up when tapping on a video"): the other side of a phone, or another of a
                           // computer's (GMFB-68).
                           if (session.canFlipCamera)
-                            SettingRow(key: const ValueKey('sheet-flip'), icon: AppIcon(Lucide.refreshCw, size: 18), label: 'Flip camera', hint: const Tr('Front or back'), onPress: () => unawaited(session.flipCamera()))
+                            SettingRow(key: const ValueKey('sheet-flip'), icon: AppIcon(Lucide.refreshCw, size: 18), label: 'Flip camera', onPress: () => unawaited(session.flipCamera()))
                           else if (session.video && !session.screen && RtcMedia.choosesCamera)
                             SettingRow(
                               key: const ValueKey('sheet-camera'),
@@ -1791,14 +1792,14 @@ class _DevicePillState extends State<DevicePill> {
   bool _open = false;
   List<MediaDeviceInfo> _devices = const [];
 
-  void _setOpen(bool open) {
-    setState(() => _open = open);
-    if (open) _load();
-  }
-
-  Future<void> _load() async {
-    final found = await RtcMedia.devices(widget.kind);
-    if (mounted) setState(() => _devices = found);
+  /// Opens once the devices are known, so that no row comes in under the finger.
+  Future<void> _setOpen(bool open) async {
+    final found = open ? await RtcMedia.devices(widget.kind) : _devices;
+    if (!mounted) return;
+    setState(() {
+      _open = open;
+      _devices = found;
+    });
   }
 
   @override
@@ -1869,7 +1870,7 @@ class _DevicePillState extends State<DevicePill> {
           ),
           children: [
             GlacierMenuLabel(child: Text(camera ? 'Camera' : (input ? 'Microphone' : 'Speaker or headset'))),
-            row('', input ? 'The system\'s own' : 'The system\'s own'),
+            row('', 'System default'.t),
             // The Mac's "default" is the system's own, the row above.
             for (final d in _devices)
               if (d.deviceId != 'default') row(d.deviceId, d.label.isEmpty ? 'A device' : d.label),
@@ -1914,7 +1915,10 @@ class SpaceLiveBar extends StatelessWidget {
             child: BackdropFilter(
               enabled: !_glacierPlain,
               filter: ui.ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-              child: Container(
+              child: GlacierPressable(
+                onPressed: onJoin,
+                semanticLabel: 'Join voice',
+                builder: (context, state) => Container(
                 padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(1), t.space(1), t.space(1)),
                 foregroundDecoration: BoxDecoration(border: Border.all(color: t.color('glacier-border-subtle'), width: t.len('glacier-hairline')), borderRadius: radius),
                 decoration: BoxDecoration(color: t.colorOf('color-mix(in srgb, var(--glacier-bg) 82%, transparent)'), borderRadius: radius),
@@ -1928,10 +1932,8 @@ class SpaceLiveBar extends StatelessWidget {
                     child: Text(inIt.length == 1 ? '${v.nameOf(inIt.first)} in voice' : '${inIt.length} in voice', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-ink'))),
                   ),
                   SizedBox(width: t.space(2)),
-                  GlacierPressable(
-                    onPressed: onJoin,
-                    semanticLabel: 'Join voice',
-                    builder: (context, state) => Container(
+                  ExcludeSemantics(
+                    child: Container(
                       padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1) + 2),
                       decoration: BoxDecoration(color: fill.withValues(alpha: state.buttonOpacity(.85)), borderRadius: radius),
                       child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -1942,7 +1944,7 @@ class SpaceLiveBar extends StatelessWidget {
                     ),
                   ),
                 ]),
-              ),
+              )),
             ),
           ),
         );

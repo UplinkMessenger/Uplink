@@ -254,7 +254,7 @@ void main() {
     });
 
     test('the add-friend screen, an add-me link on a relay of one\'s own, a friend\'s card and a call say what is true', () {
-      expect(addFriendWords('matt'), 'Type their username. For someone on another relay, add the relay after it: @name@their.relay. You\'re @matt.');
+      expect(addFriendWords(), 'For someone on another relay, type @name@their.relay');
       expect(addUnreachedWords('maya@relay.example'), 'Found @maya@relay.example, but your relay doesn\'t pass messages to theirs yet. The request is kept, and sent again by itself for two weeks.');
       expect(addUnreachedWords('maya@relay.example', 'their relay would not take it'), 'Found @maya@relay.example, but their relay would not take it. The request is kept, and sent again by itself for two weeks.');
       final link = addMeElsewhereWords('wss://relay.example.com/hub', 'maya');

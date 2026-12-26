@@ -37,7 +37,7 @@ class _Offline extends Fake implements HttpClient {
 }
 
 /// Share feedback over the compose box (lib/ui/settings/feedback_tab.dart): nothing until a few
-/// messages have been sent, then Help us improve Uplink, Share feedback and a cross, and once put away never again.
+/// messages have been sent, then a strip that is Share feedback's button and a cross, and once put away never again.
 void main() {
   Future<SpaceHarness> load(WidgetTester tester) async {
     final h = await SpaceHarness.load(tester);
@@ -79,7 +79,6 @@ void main() {
     expect(tab, findsNothing, reason: 'four messages: not yet');
     await send(tester, 1);
     expect(tab, findsOneWidget);
-    expect(find.text('Help us improve Uplink'), findsOneWidget);
     expect(find.text('Share feedback'), findsOneWidget);
     final strip = tester.getRect(tab), field = tester.getRect(find.text('Message'));
     expect(strip.top, lessThan(field.top - 30), reason: 'its strip stands above the box');
@@ -109,7 +108,10 @@ void main() {
     addTearDown(tester.view.reset);
     await h.shoot(tester, page(), 'feedback-tab-open', size: SpaceHarness.phone);
     await send(tester, FeedbackNudge.after);
-    await tester.tap(find.byKey(const ValueKey('feedback-tab-open')));
+    // The whole strip is the button, not the words in it alone.
+    final strip = tester.getRect(find.byKey(const ValueKey('feedback-tab-open'))), words = tester.getRect(find.text('Share feedback'));
+    expect(strip.width, greaterThan(tester.getRect(tab).width - 60));
+    await tester.tapAt(Offset(strip.right - 8, words.center.dy));
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
     expect(find.byKey(const ValueKey('feedback-drawer')), findsOneWidget);

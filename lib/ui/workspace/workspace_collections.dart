@@ -6,6 +6,7 @@ import '../../inbox/account_helper.dart';
 import '../../inbox/inbox.dart';
 import '../../inbox/workspaces.dart';
 import '../../kit/settings_type.dart';
+import '../../l10n/words.dart';
 import '../../plugins/pack/pack_plugin.dart';
 import '../../plugins/workspace_collections.dart';
 import '../../plugins/registry.dart';
@@ -128,8 +129,8 @@ class _SpacesPageState extends State<SpacesPage> {
       toast(
         context,
         result == WorkspaceResult.cancelled
-            ? 'Remove a saved source first.'
-            : 'Source unavailable.',
+            ? 'Remove a saved message first. You can keep up to 50.'.t
+            : 'The original message is unavailable.'.t,
       );
     }
   }
@@ -159,7 +160,7 @@ class _SpacesPageState extends State<SpacesPage> {
       },
     );
     if (result != WorkspaceResult.completed) {
-      toast(context, 'Source unavailable.');
+      toast(context, dest.ref.message.isEmpty ? 'This chat is unavailable'.t : 'The original message is unavailable.'.t);
     }
   }
 
@@ -174,7 +175,7 @@ class _SpacesPageState extends State<SpacesPage> {
     String text, {
     VoidCallback? tap,
     VoidCallback? remove,
-    Color? colour,
+    Widget? mark,
   }) {
     final label = Text(
       text,
@@ -188,12 +189,10 @@ class _SpacesPageState extends State<SpacesPage> {
       padding: const EdgeInsets.symmetric(vertical: 5),
       child: Row(
         children: [
-          if (colour != null)
-            Container(
-              width: 5,
-              height: 30,
-              margin: const EdgeInsets.only(right: 10),
-              color: colour,
+          if (mark != null)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(end: 10),
+              child: mark,
             ),
           Expanded(
             child: tap == null
@@ -211,6 +210,18 @@ class _SpacesPageState extends State<SpacesPage> {
       ),
     );
   }
+
+  /// A space's icon, on a round ground of the colour chosen for it.
+  Widget mark(WorkspaceCollection space) => Container(
+    width: 32,
+    height: 32,
+    alignment: Alignment.center,
+    decoration: BoxDecoration(
+      shape: BoxShape.circle,
+      color: Color(colours[space.colour % colours.length]).withValues(alpha: .24),
+    ),
+    child: Text(space.icon, style: pageText(context.tokens, 15)),
+  );
 
   Widget heading(String title) => Padding(
     padding: const EdgeInsets.only(top: 20, bottom: 8),
@@ -272,8 +283,8 @@ class _SpacesPageState extends State<SpacesPage> {
                   ),
                 for (final item in spaces)
                   line(
-                    '${item.icon}  ${item.name} · ${item.channels.length} channels',
-                    colour: Color(colours[item.colour % colours.length]),
+                    item.name,
+                    mark: mark(item),
                     tap: () => setState(() {
                       selected = item;
                       mode = '';
@@ -294,10 +305,7 @@ class _SpacesPageState extends State<SpacesPage> {
                   ),
                   button('Customise', () => edit('Settings')),
                 ]),
-                line(
-                  '${s.icon}  ${s.name}',
-                  colour: Color(colours[s.colour % colours.length]),
-                ),
+                line(s.name, mark: mark(s)),
                 if (mode == 'Settings') ...[
                   group([
                     for (final icon in icons)
@@ -345,7 +353,7 @@ class _SpacesPageState extends State<SpacesPage> {
                     ),
                 ] else if (mode == 'Delete') ...[
                   line(
-                    'Delete this space, its notes and tasks? Original channels and saved sources are kept.',
+                    'Delete this space, its notes and tasks? Original channels and saved messages are kept.'.t,
                   ),
                   group([
                     button(

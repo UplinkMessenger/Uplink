@@ -458,7 +458,7 @@ class _PluginsPageState extends State<PluginsPage> {
   double? _paneWidth;
 
   /// What the Marketplace says of plugins from other developers, in a line under the chips while All or From
-  /// developers is chosen: why none show, or that some are still being checked. On an iPhone, that there are none.
+  /// developers is chosen: why none show. On an iPhone, that there are none.
   Widget? _catalogLine(Tokens t) {
     final m = widget.market;
     if (m == null || !widget.head || (_shelf != null && _shelf != _store)) return null;
@@ -477,7 +477,6 @@ class _PluginsPageState extends State<PluginsPage> {
         _ => line('This version of Uplink can\'t check plugins from other developers. Update it to see them.', const ValueKey('market-catalog-problem')),
       };
     }
-    if (m.checking > 0) return line('Checking ${m.checking} ${m.checking == 1 ? 'plugin' : 'plugins'} from other developers…', const ValueKey('market-catalog-checking'));
     return null;
   }
 
@@ -532,6 +531,7 @@ class _PluginsPageState extends State<PluginsPage> {
           wide: wide,
           selected: open == p,
           adding: p is ListingPlugin && (m?.adding(p.pack.id) ?? false),
+          settled: shelf == _added,
         );
 
     Widget cards(List<GhostPlugin> plugins) {
@@ -547,20 +547,17 @@ class _PluginsPageState extends State<PluginsPage> {
       return MarketGrid(minWidth: t.lenOf(isBevelChrome(t) ? '20rem' : '14rem'), most: narrowed ? 2 : 4, children: [for (final p in plugins) card(p)]);
     }
 
-    Widget shelfOf(String title, List<GhostPlugin> plugins, {String? meta, LucideIcon? icon, Key? key}) => Padding(
+    Widget shelfOf(String title, List<GhostPlugin> plugins, {LucideIcon? icon, Key? key}) => Padding(
           key: key,
           padding: EdgeInsets.only(top: gap),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             if (catalog)
               Padding(
                 padding: const EdgeInsetsDirectional.fromSTEB(9, 0, 9, 6),
-                child: Row(children: [
-                  Expanded(child: PaneCaps(title)),
-                  if (meta != null) Text(meta, style: pageText(t, 12, color: t.color('app-ink-3'))),
-                ]),
+                child: PaneCaps(title),
               )
             else
-              MarketHeading(title: title, meta: meta, icon: icon),
+              MarketHeading(title: title, icon: icon),
             cards(plugins),
           ]),
         );
@@ -570,7 +567,7 @@ class _PluginsPageState extends State<PluginsPage> {
           key: const ValueKey('plugins-shelf-circles'),
           padding: EdgeInsets.only(top: gap),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            MarketHeading(title: 'For circles', meta: '${plugins.length}', icon: Lucide.circleDot),
+            const MarketHeading(title: 'For circles', icon: Lucide.circleDot),
             Padding(
               padding: EdgeInsets.only(bottom: t.space(3)),
               child: Text(
@@ -613,13 +610,13 @@ class _PluginsPageState extends State<PluginsPage> {
         final notLoading = [for (final d in InstalledPlugins.instance.dev) if (!d.running) d];
         if (inDevelopment.isEmpty && notLoading.isEmpty) return [nothing('Nothing loaded yet. Load one in Settings › Developer › Plugins in development.', every: false)];
         return [
-          if (inDevelopment.isNotEmpty) shelfOf('In development', inDevelopment, meta: '${inDevelopment.length}', key: const ValueKey('plugins-shelf-dev')),
+          if (inDevelopment.isNotEmpty) shelfOf('In development', inDevelopment, key: const ValueKey('plugins-shelf-dev')),
           if (notLoading.isNotEmpty)
             Padding(
               key: const ValueKey('plugins-shelf-dev-broken'),
               padding: EdgeInsets.only(top: gap),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                MarketHeading(title: 'Not loading', meta: '${notLoading.length}'),
+                const MarketHeading(title: 'Not loading'),
                 PaneSection(children: [
                   for (final d in notLoading)
                     SettingRow(
@@ -644,9 +641,9 @@ class _PluginsPageState extends State<PluginsPage> {
       final sync = Padding(padding: EdgeInsets.only(top: gap), child: pluginSyncSection(context, AppState.of(context)));
       if (found.isEmpty) return [nothing(searching ? 'Nothing called “$query”.' : 'Nothing added yet.', every: false), sync];
       return [
-        if (on.isNotEmpty) shelfOf(catalog ? 'On this device' : 'Added', on, meta: '${on.length}', key: const ValueKey('plugins-shelf-added')),
-        if (onCircles.isNotEmpty) shelfOf('For circles', onCircles, meta: '${onCircles.length}', icon: Lucide.circleDot, key: const ValueKey('plugins-shelf-added-circles')),
-        if (stopped.isNotEmpty) shelfOf('Not running', stopped, meta: '${stopped.length}', key: const ValueKey('plugins-shelf-stuck')),
+        if (on.isNotEmpty) shelfOf(catalog ? 'On this device' : 'Added', on, key: const ValueKey('plugins-shelf-added')),
+        if (onCircles.isNotEmpty) shelfOf('For circles', onCircles, icon: Lucide.circleDot, key: const ValueKey('plugins-shelf-added-circles')),
+        if (stopped.isNotEmpty) shelfOf('Not running', stopped, key: const ValueKey('plugins-shelf-stuck')),
         sync,
       ];
     }
@@ -663,7 +660,6 @@ class _PluginsPageState extends State<PluginsPage> {
             if (inDevelopment.isNotEmpty) _dev: 'In development'.t,
             for (final category in shelves) category.name: category.label.t,
           },
-          count: found.length,
           onChange: (value) => setState(() {
             _shelf = value;
             _open = null;
@@ -686,8 +682,7 @@ class _PluginsPageState extends State<PluginsPage> {
       ?line,
     ];
 
-    // The Marketplace's list is being read, or its plugins checked: their cards are told of by the line above, and no
-    // shelf is called empty before it is known.
+    // The Marketplace's list is being read, or its plugins checked: no shelf is called empty before it is known.
     final market = widget.market;
     if (found.isEmpty && shelf != _added && !marketOnIphone && market?.loadingListings == true) {
       // The app's own plugins' cards stand in for them.
@@ -722,25 +717,26 @@ class _PluginsPageState extends State<PluginsPage> {
           child: Semantics(container: true, label: 'Featured plugins'.t, child: PluginSpotlight(cards: picks.map(card).toList())),
         ));
       }
-      if (community.isNotEmpty) {
-        parts.add(shelfOf('User submitted', community, meta: '${community.length}', key: ValueKey(searching && personal.isEmpty ? 'plugins-shelf-found' : 'plugins-shelf-user-submitted')));
-      }
       if (personal.isNotEmpty) {
         parts.add(Padding(
           key: ValueKey(searching ? 'plugins-shelf-found' : 'plugins-shelf-discover'),
           padding: EdgeInsets.only(top: picks.isEmpty ? gap : 24),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            if (picks.isNotEmpty || community.isNotEmpty) MarketHeading(title: 'More plugins'.t),
+            if (picks.isNotEmpty) MarketHeading(title: 'More plugins'.t),
             cards(personal),
           ]),
         ));
       }
       if (circles.isNotEmpty) parts.add(circleShelf(circles));
+      // Last, since they come once each is checked: nothing that is there already moves for them.
+      if (community.isNotEmpty) {
+        parts.add(shelfOf('User submitted', community, key: ValueKey(searching && personal.isEmpty ? 'plugins-shelf-found' : 'plugins-shelf-user-submitted')));
+      }
       return parts;
     }
 
     if (searching) {
-      parts.add(shelfOf('Found', found, meta: '${found.length}', icon: Lucide.search, key: const ValueKey('plugins-shelf-found')));
+      parts.add(shelfOf('Found', found, icon: Lucide.search, key: const ValueKey('plugins-shelf-found')));
       return parts;
     }
 
@@ -775,8 +771,8 @@ class _PluginsPageState extends State<PluginsPage> {
       final mine = [for (final p in added) if (!_forCircles(p)) p, ...stuck];
       final global = [for (final p in every) if (!_forCircles(p)) p];
       final discover = [for (final p in global) if (!_isOn(p, store) && p is! StuckPackPlugin) p];
-      if (mine.isNotEmpty) parts.add(shelfOf('Added', mine, meta: '${mine.length - stuck.length} of ${global.length}', key: const ValueKey('plugins-shelf-added')));
-      if (discover.isNotEmpty) parts.add(shelfOf(m == null ? 'Discover' : 'More to add', discover, meta: '${discover.length}', key: const ValueKey('plugins-shelf-discover')));
+      if (mine.isNotEmpty) parts.add(shelfOf('Added', mine, key: const ValueKey('plugins-shelf-added')));
+      if (discover.isNotEmpty) parts.add(shelfOf(m == null ? 'Discover' : 'More to add', discover, key: const ValueKey('plugins-shelf-discover')));
       if (circled.isNotEmpty) parts.add(circleShelf(circled));
       return parts;
     }
@@ -792,7 +788,7 @@ class _PluginsPageState extends State<PluginsPage> {
       _dev => 'In development',
       _ => PluginShelf.values.byName(shelf).label,
     };
-    parts.add(shelfOf(title, found, meta: '${found.length}', key: ValueKey('plugins-shelf-$shelf')));
+    parts.add(shelfOf(title, found, key: ValueKey('plugins-shelf-$shelf')));
     return parts;
   }
 
@@ -826,42 +822,37 @@ class _PluginsPageState extends State<PluginsPage> {
 /// A single filter keeps long shelf names and translated labels out of the
 /// tab strip. The full list is available to keyboard and touch users alike.
 class _CatalogFilter extends StatelessWidget {
-  const _CatalogFilter({required this.value, required this.categories, required this.count, required this.onChange});
+  const _CatalogFilter({required this.value, required this.categories, required this.onChange});
   final String? value;
   final Map<String?, String> categories;
-  final int count;
   final ValueChanged<String?> onChange;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    return Row(children: [
-      Expanded(child: Align(
-        alignment: AlignmentDirectional.centerStart,
-        child: GlacierPressable(
-          key: const ValueKey('market-categories'),
-          onPressed: () => showChoices(context, title: 'Categories'.t, choices: [
-            for (final item in categories.entries)
-              Choice(item.value, value == item.key ? Lucide.check : pluginIcon, () => onChange(item.key)),
-          ]),
-          builder: (context, state) => GlacierFocusRing(
-            visible: state.focused, radius: 7,
-            child: Container(
-              constraints: BoxConstraints(minHeight: t.attrs['platform'] == 'desktop' ? 34 : 44),
-              padding: const EdgeInsets.symmetric(horizontal: 9),
-              decoration: BoxDecoration(borderRadius: BorderRadius.circular(7), color: state.pressed ? t.color('app-paper-2') : null),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Flexible(child: Text(categories[value] ?? categories[null]!, style: pageText(t, 14, weight: 'medium'))),
-                const SizedBox(width: 6),
-                AppIcon(settingsDesktop(t) ? settingsOutline(Lucide.chevronDown) : Lucide.chevronDown, size: 16, strokeWidth: 1.8, color: t.color('app-ink-3'), wash: false),
-              ]),
-            ),
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: GlacierPressable(
+        key: const ValueKey('market-categories'),
+        onPressed: () => showChoices(context, title: 'Categories'.t, choices: [
+          for (final item in categories.entries)
+            Choice(item.value, value == item.key ? Lucide.check : pluginIcon, () => onChange(item.key)),
+        ]),
+        builder: (context, state) => GlacierFocusRing(
+          visible: state.focused, radius: 7,
+          child: Container(
+            constraints: BoxConstraints(minHeight: t.attrs['platform'] == 'desktop' ? 34 : 44),
+            padding: const EdgeInsets.symmetric(horizontal: 9),
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(7), color: state.pressed ? t.color('app-paper-2') : null),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Flexible(child: Text(categories[value] ?? categories[null]!, style: pageText(t, 14, weight: 'medium'))),
+              const SizedBox(width: 6),
+              AppIcon(settingsDesktop(t) ? settingsOutline(Lucide.chevronDown) : Lucide.chevronDown, size: 16, strokeWidth: 1.8, color: t.color('app-ink-3'), wash: false),
+            ]),
           ),
         ),
-      )),
-      Text('$count ${count == 1 ? 'plugin' : 'plugins'}', style: pageText(t, 12, color: t.color('app-ink-3'))),
-      const SizedBox(width: 9),
-    ]);
+      ),
+    );
   }
 }
 
@@ -937,7 +928,6 @@ Widget pluginDetailOf(
     onSwitch: onSwitch ?? (on) => registry.setOn(plugin, store, on),
     summary: added ? summaryOf?.call(context, plugin) : null,
     settings: added ? (settingsOf?.call(context, plugin) ?? const []) : const [],
-    hasSettings: registry.settingsOf(plugin).isNotEmpty || plugin.settingsPage != null,
     onClose: onClose,
     finder: finder,
     seek: seek,

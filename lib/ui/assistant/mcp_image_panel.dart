@@ -227,14 +227,36 @@ class _McpImagePanelState extends State<McpImagePanel> {
   final _field = GlobalKey<EditableTextState>();
   late McpImageKind _kind = widget.initial;
   String? _busy, _error;
-  bool _connected = false;
+
+  /// The account is taken to be connected until it is known, as it nearly always is; nothing is made before then.
+  /// [McpImagePanel.settings] is about the connection itself, and waits.
+  late bool _connected = !widget.settings;
+  bool _checked = false;
   Uint8List? _picture;
 
   @override
   void initState() {
     super.initState();
-    _run('Checking connection…', () async {
-      _connected = await widget.session.connected();
+    if (widget.settings) {
+      _run('Checking connection…', () async => _connected = await widget.session.connected());
+    } else {
+      unawaited(_check());
+    }
+  }
+
+  Future<void> _check() async {
+    var connected = false;
+    String? error;
+    try {
+      connected = await widget.session.connected();
+    } catch (_) {
+      error = McpImageProblem.network.message;
+    }
+    if (!mounted) return;
+    setState(() {
+      _connected = connected;
+      _checked = true;
+      _error = error;
     });
   }
 
@@ -576,7 +598,7 @@ class _McpImagePanelState extends State<McpImagePanel> {
     );
     final button = _button(
       'Generate ${_kind.label.toLowerCase()}',
-      _prompt.text.trim().isEmpty ? null : _generate,
+      !_checked || _prompt.text.trim().isEmpty ? null : _generate,
       primary: true,
       icon: Lucide.wandSparkles,
       id: 'mcp-image-generate',

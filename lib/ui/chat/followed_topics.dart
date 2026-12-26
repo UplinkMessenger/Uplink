@@ -21,7 +21,9 @@ import '../../voice/hangout.dart' show HangoutMessage;
 import '../../voice/recorder.dart' show CallRecorder, Recording;
 import '../../voice/scribe.dart' show CallScribe, SaidLine;
 import '../../voice/voice.dart' show VoiceChannel;
+import '../common/boned.dart';
 import '../common/common.dart';
+import '../common/skeleton.dart' show Skeleton;
 import '../calls/hangout_screen.dart' show HangoutScreen;
 import '../calls/recording_float.dart' show showRecordingPlayback;
 import '../inbox/inbox_ui.dart' show InboxChatScreen;
@@ -301,6 +303,56 @@ class _Body extends StatelessWidget {
   );
 }
 
+/// The ground a message or a call's line stands on.
+class _Card extends StatelessWidget {
+  const _Card({required this.child});
+  final Widget child;
+
+  /// [count] of them while they are read, as a message is drawn.
+  static Widget bones(BuildContext context, int count) {
+    final t = context.tokens;
+    return Skeleton(
+      label: 'Checking sources…',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 12,
+        children: [
+          for (var i = 0; i < count; i++)
+            Boned.part(
+              child: _Card(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(boneWords(20, i), style: pageText(t, t.fontSize('md'), weight: 'semibold')),
+                    _Note(boneWords(16, i + 2)),
+                    const SizedBox(height: 8),
+                    Text(boneWords(48, i + 4), style: pageText(t, t.fontSize('md'), height: 1.4)),
+                    const SizedBox(height: 10),
+                    _Action('Open original'.t, () {}, icon: Lucide.arrowUp),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: t.color('app-paper-2'),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: t.color('app-rule')),
+      ),
+      child: child,
+    );
+  }
+}
+
 class _Timeline extends StatefulWidget {
   const _Timeline(this.store, this.name);
   final FollowedTopics store;
@@ -415,16 +467,19 @@ class _TimelineState extends State<_Timeline> {
     );
   }
 
+  Widget _pause(FollowedTopic topic) => Align(
+    alignment: AlignmentDirectional.centerStart,
+    child: _Action(
+      topic.suggest ? 'Pause suggestions'.t : 'Resume suggestions'.t,
+      () => widget.store.suggestions(widget.name, !topic.suggest),
+      detail: _status(_suggestions, topic),
+    ),
+  );
+
   Widget _quote(TopicSource s, {String? heading, bool edited = false, bool select = false, bool suggested = false}) {
     final t = context.tokens;
     final at = messageWhen(DateTime.fromMillisecondsSinceEpoch(s.ref.at));
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: t.color('app-paper-2'),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: t.color('app-rule')),
-      ),
+    return _Card(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -569,7 +624,7 @@ class _TimelineState extends State<_Timeline> {
         changes.where((h) => h.ref.version == _review).firstOrNull ?? (!confirmed && pair.length != 2 ? changes.firstOrNull : null);
     final compact = (topic?.refs.length == 2 && (confirmed || pair.length == 2)) || (topic?.refs.length == 1 && review != null);
     return GhostPage(
-      title: 'Followed topic',
+      title: widget.name,
       actions: [
         IconTap(
           icon: Lucide.refreshCw,
@@ -584,17 +639,9 @@ class _TimelineState extends State<_Timeline> {
       body: topic == null
           ? const _Unavailable()
           : rows == null
-          ? const Center(child: Tr('Checking sources…'))
+          ? _Body([_pause(topic), _Card.bones(context, topic.refs.length.clamp(1, 4))])
           : _Body([
-              Text(widget.name, style: pageText(t, t.fontSize('lg'), weight: 'bold')),
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: _Action(
-                  topic.suggest ? 'Pause suggestions'.t : 'Resume suggestions'.t,
-                  () => widget.store.suggestions(widget.name, !topic.suggest),
-                  detail: _status(_suggestions, topic),
-                ),
-              ),
+              _pause(topic),
               if (review != null) ...[
                 Text(
                   'Possible change · {kind}'.tf({'kind': review.flag!}),

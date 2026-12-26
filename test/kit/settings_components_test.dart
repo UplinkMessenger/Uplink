@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/kit/settings_kit.dart';
+import 'package:glacier/glacier.dart' show GlacierSwitch;
 
 import '../support/list_harness.dart';
 import '../support/settings_actions.dart';
@@ -82,6 +83,48 @@ void main() {
     expect(find.text('Done'), findsOneWidget);
     expect(presses, 1);
     expect(tester.binding.transientCallbackCount, 0);
+  });
+  testWidgets('a row with a switch or a ring is pressed anywhere on it, and only the switch or the ring is named', (tester) async {
+    final semantics = tester.ensureSemantics();
+    var on = false, busy = false, menus = 0;
+    String? chosen;
+    late StateSetter set;
+    await drawSettings(
+      tester,
+      StatefulBuilder(builder: (context, setState) {
+        set = setState;
+        return PaneSection(children: [
+          SettingRow(
+            label: 'Read-only',
+            hint: const Text('Admins write here'),
+            onMenu: () => menus++,
+            control: GlacierSwitch(checked: on, disabled: busy, ariaLabel: 'Read-only', onCheckedChange: (v) => setState(() => on = v)),
+          ),
+          SettingRow(label: 'Off', disabled: true, control: GlacierSwitch(checked: on, onCheckedChange: (v) => fail('off'))),
+          SettingRow(label: 'Dutch', control: Pick(checked: chosen == 'nl', label: 'Dutch', onPress: () => setState(() => chosen = 'nl'))),
+        ]);
+      }),
+    );
+    expect(find.byType(SettingsIcon), findsNothing, reason: 'no arrow: it leads nowhere');
+    await press(tester, find.text('Admins write here'));
+    expect(on, isTrue);
+    await press(tester, find.byType(GlacierSwitch).first);
+    expect(on, isFalse, reason: 'the switch itself flips it once, not twice');
+    await tester.longPress(find.text('Read-only'));
+    await settle(tester);
+    expect((on, menus), (false, 1));
+    await press(tester, find.text('Dutch'));
+    expect(chosen, 'nl');
+    await tester.tap(find.text('Off'), warnIfMissed: false);
+    // Waiting for an answer, the switch is the same one: it doesn't start over where it stands.
+    final state = tester.state(find.byType(GlacierSwitch).first);
+    set(() => busy = true);
+    await tester.pump();
+    expect(tester.state(find.byType(GlacierSwitch).first), same(state));
+    await press(tester, find.text('Admins write here'));
+    expect(on, isFalse);
+    expect(tester.getSemantics(find.byType(GlacierSwitch).first).label, 'Read-only');
+    semantics.dispose();
   });
   testWidgets('a disabled word ignores presses and empty panes offer their action', (tester) async {
     var created = false;

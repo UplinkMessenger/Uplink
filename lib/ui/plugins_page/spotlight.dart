@@ -235,14 +235,13 @@ Widget? _source(Tokens t, PluginCard c) => c.plugin.source == PluginSource.built
         child: Builder(builder: (context) => pluginSourceLine(context, c.plugin, labels: true, ink: t.color('app-ink-2'))!),
       );
 
-Widget _action(Tokens t, PluginCard c, {bool inverse = false}) => Adding(adding: c.adding, added: c.added, color: inverse ? const Color(0xffffffff) : PluginHues.of(t, c.plugin.hue).start, child: _act(t, c, inverse: inverse));
+Widget _action(Tokens t, PluginCard c, {bool inverse = false}) => c.unmarked
+    ? const SizedBox.shrink()
+    : Adding(adding: c.adding, added: c.added, color: inverse ? const Color(0xffffffff) : PluginHues.of(t, c.plugin.hue).start, child: _act(t, c, inverse: inverse));
 
 Widget _act(Tokens t, PluginCard c, {bool inverse = false}) {
   final p = c.plugin;
   if (p is StuckPackPlugin) return AppIcon(Lucide.circleAlert, size: 18, color: t.color('app-danger'));
-  if (c.added && p.home == FeatureHome.connections) {
-    return MarketButton(key: ValueKey('plugins-added-${p.id}'), label: 'Manage', look: MarketButtonLook.ring, onPress: c.onOpen);
-  }
   if (c.added) {
     final ink = inverse ? const Color(0xffffffff) : t.color('app-ink-2');
     return Semantics(

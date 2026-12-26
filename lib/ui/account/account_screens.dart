@@ -1629,7 +1629,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
         ),
       PaneSection(
         title: 'Signed in on these devices',
-        description: const Tr('Each one is your account. Remove one you no longer have. A browser is signed out within a few minutes, or as soon as it is next opened; a phone or a computer the next time it starts. A browser, an iPhone or a computer of its own then deletes everything of your account from itself, its other networks\' sign-ins and call recordings included. An Android phone, or a computer linked to one, is signed out and forgets your recovery words and its keys for circles and forward secrecy, and keeps its username, friends and conversations.'),
+        description: const Tr('Remove one you no longer have. The next time it opens it is signed out, and deletes your account from itself, its call recordings and sign-ins to other networks too. An Android phone, or a computer linked to one, keeps its friends and conversations, but forgets your recovery words and keys.'),
         footer: _problem != null ? _problemText(context, _problem) : null,
         children: [
           if (_list == null && _problem == null) ...BonedRow.many(3, icon: _icon(Lucide.laptop), label: 14, hint: 28, press: true, said: 'Asking the relay server…'),
@@ -1658,9 +1658,6 @@ class _DevicesScreenState extends State<DevicesScreen> {
         _gap(context),
         SettingsCallout(child: Text('${Account.instance.store.choice('history_note', '')}. Your conversations with friends go to each device signed in on your account, once. If you don\'t know that device, remove it and change your password.')),
       ],
-      _gap(context),
-      // Every device signed in is connected at once since the hub keeps each of a name's devices (services/relay/lib/hub.dart).
-      const SettingsCallout(child: Tr('Every device signed in is connected as your account at once, and each gets what is sent to you. Each browser you sign in on, and each private window, is a device of its own here until it signs out or you remove it; an account has room for 20.')),
     ]);
   }
 }

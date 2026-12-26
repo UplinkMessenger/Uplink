@@ -633,7 +633,7 @@ String sealedWords(String hubUrl) {
 // --- Language ---------------------------------------------------------------------------------------------------------
 
 /// Settings › Language (GMFB-32, lib/l10n/words.dart): Automatic (the device's own where the app has it) or one of
-/// the twenty, each named in itself, the one in use ticked.
+/// the twenty, each named in itself.
 List<Widget> _language(BuildContext context, SettingsModel m) {
   final app = m.app;
   final chosen = app.choice(Words.key, Words.automatic);
@@ -641,13 +641,11 @@ List<Widget> _language(BuildContext context, SettingsModel m) {
         key: ValueKey('language-$code'),
         label: name,
         hint: hint == null ? null : Text(hint),
-        value: chosen == code ? AppIcon(Lucide.check, size: 18, color: context.tokens.color('app-ink')) : null,
-        onPress: () => app.set(Words.key, code),
+        control: Pick(checked: chosen == code, label: name, onPress: () => app.set(Words.key, code)),
       );
   return [
     PaneSection(
-      title: 'Language',
-      footer: Text(languageHint(Words.instance.language)),
+      footer: Words.instance.language == 'en' ? null : const Tr('What the app puts together as it goes, like a name or a count, stays in English for now.'),
       children: [
         row(Words.automatic, 'Automatic'.t, hint: Words.languages[Words.meant(Words.automatic)]),
         for (final e in Words.languages.entries) row(e.key, e.value),
@@ -821,22 +819,12 @@ String _summaryHint(Qwen q) {
   return '{name} can increase CPU and memory use. Automatic is recommended.'.tf({'name': name});
 }
 
-void _selectSummary(BuildContext context, QwenModel model, {bool ollama = false}) {
+Future<void> _useOllama(BuildContext context) async {
   final q = Qwen.instance;
-  if (model == QwenModel.qwen25) {
-    unawaited(q.useForSummaries(model));
-    return;
+  await q.useOllamaForSummaries();
+  if (context.mounted && !q.usingOllama) {
+    toast(context, 'Start Ollama with Qwen 3.5 27B installed.'.t, tone: GlacierToastTone.danger);
   }
-  showChoices(context, title: 'Larger models can use more CPU, memory and battery for background summaries. We recommend Automatic.'.t, choices: [
-    Choice('Cancel'.t, Lucide.x, () {}),
-    Choice('Use {name} anyway'.tf({'name': ollama ? 'Ollama' : model.label}), Lucide.triangleAlert, () async {
-      if (!ollama) return q.useForSummaries(model);
-      await q.useOllamaForSummaries();
-      if (context.mounted && !q.usingOllama) {
-        toast(context, 'Start Ollama with Qwen 3.5 27B installed.'.t, tone: GlacierToastTone.danger);
-      }
-    }),
-  ]);
 }
 
 SettingRow _summaryLanguageRow(BuildContext context, AppState app) {
@@ -866,15 +854,15 @@ void _chooseQuality(BuildContext context) {
         hint: _automaticHint),
     for (final model in QwenModel.values.where((m) => m.supportedHere))
       Choice(_qualityName(model), !q.usingOllama && q.summaryOverride == model ? Lucide.check : q.stateOf(model) == QwenState.ready ? Lucide.brain : Lucide.download,
-          () => _selectSummary(context, model),
+          () => unawaited(q.useForSummaries(model)),
           hint: [
             model.label,
             if (q.stateOf(model) != QwenState.ready) 'Download {size}'.tf({'size': fileSize(model.bytes)}),
-            if (model == QwenModel.qwen35TwentySeven) 'High memory use'.t,
+            if (model != QwenModel.qwen25) 'Uses more CPU, memory and battery'.t,
           ].join(' · ')),
     if (QwenModel.qwen35TwentySeven.supportedHere)
       Choice('Ultra · Ollama'.t, q.usingOllama ? Lucide.check : Lucide.brain,
-          () => _selectSummary(context, QwenModel.qwen35TwentySeven, ollama: true),
+          () => unawaited(_useOllama(context)),
           hint: 'Use your installed Qwen 3.5 27B. High memory use.'.t),
   ]);
 }
@@ -906,21 +894,19 @@ SettingRow _modelRow(BuildContext context, QwenModel model) {
     QwenState.failed => 'Try again'.t,
     _ => partial > 0 ? 'Resume'.t : 'Download'.t,
   };
+  final offered = Qwen.deviceRunsIt && !active && !(model.summaryOnly && model == q.summaryOverride && !q.usingOllama);
   return SettingRow(
     key: ValueKey('qwen-${model.name}'),
     label: model.label,
     icon: _icon(active ? Lucide.circleCheck : Lucide.brain),
     disabled: state == QwenState.unsupported || (q.busy && !downloading),
+    onPress: !offered || downloading ? null : () => unawaited(
+      model.summaryOnly || q.forSummaries(model) ? q.useForSummaries(model) : installed ? q.use(model) : q.download(model)),
     hint: Text([if (!downloading && partial == 0) size, detail, ?q.errorFor(model)?.t].join(' · ')),
     value: Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
-      if (Qwen.deviceRunsIt && !active && !(model.summaryOnly && model == q.summaryOverride && !q.usingOllama))
-        RowAction(
-          key: ValueKey('qwen-action-${model.name}'),
-          onPress: downloading ? q.stop : model.summaryOnly || q.forSummaries(model)
-              ? () => _selectSummary(context, model)
-              : () => unawaited(installed ? q.use(model) : q.download(model)),
-          child: Text(action),
-        ),
+      if (offered)
+        // Stop is a press of its own, so that a stray one on the row doesn't end a download.
+        downloading ? RowAction(key: ValueKey('qwen-stop-${model.name}'), onPress: q.stop, child: Text(action)) : Text(action),
       if (installed || (!downloading && partial > 0))
         IconTap(
           key: ValueKey('qwen-delete-${model.name}'),
@@ -1002,11 +988,6 @@ List<Widget> _messageMarks(BuildContext context, SettingsModel m) {
 /// What the Language row says it is set to: Automatic, or the language chosen, named in itself.
 String languageWords(String choice) => choice == Words.automatic || !Words.languages.containsKey(choice) ? 'Automatic'.t : Words.languages[choice]!;
 
-/// Under the Language row: what changes, and what stays English.
-String languageHint(String language) => language == 'en'
-    ? 'The words of the app. Automatic follows your device\'s language where the app has it.'.t
-    : 'The words of the app. What it puts together as it goes, like a name or a count, stays in English for now.'.t;
-
 // --- Encryption -------------------------------------------------------------------------------------------------------
 
 /// Settings › Encryption: what it is and isn't, finding people who have the app, where it stands with each person,
@@ -1020,13 +1001,8 @@ List<Widget> _encryption(BuildContext context, SettingsModel m) {
       };
   return [
     PaneSection(
-      title: 'What it is',
+      description: const Tr('With someone who also has Uplink, your texts go sealed so only your two phones can read them. Not your carrier, and not another app on either phone.'),
       children: [
-        SettingRow(
-          icon: _icon(Lucide.lock),
-          label: 'Encrypted texts',
-          hint: const Tr('With someone who also has Uplink, your texts go sealed so only your two phones can read them. Not your carrier, and not another app on either phone.'),
-        ),
         SettingRow(
           icon: _icon(Lucide.info),
           label: 'What it doesn\'t cover',
@@ -1439,13 +1415,11 @@ List<Widget> _updates(BuildContext context, SettingsModel m) {
   final u = m.update;
   return [
     PaneSection(
-      title: 'Updates',
       footer: bonedWhile(m.waiting('update'), Text(updateLine(u))),
       children: [
         bonedWhile(m.waiting('update'), SettingRow(
           icon: _icon(Lucide.download),
           label: 'Automatic updates',
-          hint: Text('New versions from ${_host(u)}, downloaded and installed by the app.'),
           control: GlacierSwitch(
             checked: u.auto,
             ariaLabel: 'Automatic updates',
@@ -1636,15 +1610,15 @@ List<Widget> _about(BuildContext context, SettingsModel m) {
       children: [
         SettingRow(icon: _icon(Lucide.ghost), label: 'Version', value: Text(m.update.current.isEmpty ? appVersion : m.update.current), onPress: StoreBuild.on ? null : () => versionTapped(context, m.app, check: Sms.instance.updateCheck)),
         // The release notes again (lib/ui/shell/whats_new.dart).
-        if (!StoreBuild.on) SettingRow(icon: _icon(Lucide.sparkles), label: 'What\'s new', hint: const Tr('What the last update brought.'), onPress: () => showWhatsNew(context)),
+        if (!StoreBuild.on) SettingRow(icon: _icon(Lucide.sparkles), label: 'What\'s new', onPress: () => showWhatsNew(context)),
         // No walkthrough to watch again: there is none since 2026-12-12. Texts are turned on in Settings › Texts.
         // satellite.im/docs, in the browser.
-        SettingRow(icon: _icon(Lucide.bookOpen), label: 'Help and docs', hint: const Tr('How everything works, step by step, at uplinkmessenger.com/docs.'), onPress: openDocs),
+        SettingRow(icon: _icon(Lucide.bookOpen), label: 'Help and docs', onPress: openDocs),
         // The privacy policy and the terms, which App Review asks an app with accounts and people's own words to show
         // (5.1.1, 1.2): in the App Store build, where About is the iPhone's too.
         if (StoreBuild.on) ...[
           SettingRow(icon: _icon(Lucide.shieldCheck), label: 'Privacy policy', hint: const Tr('What is sealed, what the server sees, and how to report and block, at uplinkmessenger.com/docs/privacy.'), onPress: () => openDocs('privacy')),
-          SettingRow(icon: _icon(Lucide.fileText), label: 'Terms of use', hint: const Tr('What you agree to by using Uplink, at uplinkmessenger.com/docs/terms.'), onPress: () => openDocs('terms')),
+          SettingRow(icon: _icon(Lucide.fileText), label: 'Terms of use', onPress: () => openDocs('terms')),
         ],
         if (!StoreBuild.on)
         SettingRow(

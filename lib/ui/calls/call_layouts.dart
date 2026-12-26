@@ -1332,7 +1332,7 @@ class _Rung extends StatelessWidget {
 
 /// Alone in the call, whatever the layout: you (your camera's picture where it is on), that you are waiting, and a
 /// way to bring people in. As much of that as the room holds, so nothing is cut and nothing scrolls: the picture
-/// shrinks first, then the line under the title goes, then the button, then the picture.
+/// shrinks first, then goes, then the button does.
 class _Alone extends StatelessWidget {
   const _Alone({required SpaceCall call, required this.room, required this.whole}) : spaceCall = call;
   final SpaceCall spaceCall;
@@ -1345,29 +1345,21 @@ class _Alone extends StatelessWidget {
     final call = spaceCall;
     final me = call.me;
     final title = onceThrough(call, Text('Waiting for others to join', key: const ValueKey('call-waiting'), textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'semibold', color: t.color('app-ink'))));
-    final sub = onceThrough(call, Text('Invite people, and they\'ll show up here as they join.', textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))));
     final invite = call.onInvite == null ? null : _InvitePill(onPressed: () => call.onInvite!(context));
-    // The heights as drawn at the text size chosen (a line is about 1.5 times its size), with a little to spare; the
-    // line under the title is two where the room is narrow for its words.
-    final scaler = MediaQuery.textScalerOf(context);
-    final md = scaler.scale(t.fontSize('md')), sm = scaler.scale(t.fontSize('sm'));
-    final titleH = md * 1.6, subH = sm * 1.6 * (math.min(room.width, 620) < 360 * sm / t.fontSize('sm') ? 2 : 1), inviteH = invite == null ? 0.0 : 40.0 + t.space(4);
+    // The heights as drawn at the text size chosen (a line is about 1.5 times its size), with a little to spare.
+    final titleH = MediaQuery.textScalerOf(context).scale(t.fontSize('md')) * 1.6, inviteH = invite == null ? 0.0 : 40.0 + t.space(4);
     final step = t.space(4);
     final video = me.video && (me.stream != null || CallPeople.debugPicture != null);
     Widget picture(double h) => video
         ? SizedBox(width: math.min(room.width, h * tileAspect).floorToDouble(), height: h.floorToDouble(), child: Seat(id: me.id, child: _PersonTile(key: const ValueKey('call-tile-me'), call: call, person: me, whole: whole)))
         // The rings reach 1.85 times the face's radius: the room round a face is theirs.
         : SizedBox(width: math.min(room.width, h * tileAspect), height: h, child: Seat(id: me.id, grows: false, child: Center(child: _Face(call: call, person: me, size: (h / 1.85).clamp(24.0, 96.0)))));
-    final words = [title, SizedBox(height: t.space(1)), sub];
-    final wordsH = titleH + t.space(1) + subH;
     List<Widget> body;
-    final left = room.height - wordsH - inviteH - step;
+    final left = room.height - titleH - inviteH - step;
     if (left >= 72) {
-      body = [picture(math.min(left, video ? 360.0 : 178.0)), SizedBox(height: step), ...words, if (invite != null) ...[SizedBox(height: t.space(4)), invite]];
-    } else if (room.height >= wordsH + inviteH) {
-      body = [...words, if (invite != null) ...[SizedBox(height: t.space(4)), invite]];
-    } else if (room.height >= wordsH) {
-      body = words;
+      body = [picture(math.min(left, video ? 360.0 : 178.0)), SizedBox(height: step), title, if (invite != null) ...[SizedBox(height: t.space(4)), invite]];
+    } else if (room.height >= titleH + inviteH) {
+      body = [title, if (invite != null) ...[SizedBox(height: t.space(4)), invite]];
     } else if (room.height >= titleH) {
       body = [title];
     } else {

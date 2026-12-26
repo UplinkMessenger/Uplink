@@ -449,7 +449,7 @@ class _PeekState extends State<_Peek> {
                 if (specialBadgesOf(me.special).isNotEmpty) _badgePick(t),
               ]),
               usernameKey: const ValueKey('profile-peek-username'),
-              subtitle: [me.username == null ? 'No username yet'.t : '@${me.username}', 'Uplink', profileModeLabel(mode).t].join(' · '),
+              subtitle: [me.username == null ? 'No username yet'.t : '@${me.username}', profileModeLabel(mode).t].join(' · '),
               onClose: widget.close,
               leading: PanoramaButton(
                 key: const ValueKey('profile-peek-banner-change'),

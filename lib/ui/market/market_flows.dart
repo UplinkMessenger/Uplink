@@ -28,7 +28,6 @@ import '../../sms.dart';
 import '../../voice/channels.dart' show Voice;
 import '../common/boned.dart';
 import '../common/common.dart';
-import '../plugins_page/market_parts.dart' show MarketButton, MarketButtonLook;
 import '../plugins_page/plugin_art.dart';
 import '../plugins_page/plugins_page.dart' show pluginsHere, pluginMatches;
 import 'market_forms.dart' show MarketLengthLimit;
@@ -311,8 +310,7 @@ class _MarketUpdatesPageState extends State<MarketUpdatesPage> {
             padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(2), t.space(4), t.space(8) + MediaQuery.paddingOf(context).bottom),
             children: [
               if (ups.isEmpty && m.loadingListings)
-                PaneSection(children: BonedRow.many(3, face: t.lenOf('1.85rem'), label: 16, hint: 12,
-                    control: const MarketButton(label: 'Update', look: MarketButtonLook.ring, onPress: null)))
+                PaneSection(children: BonedRow.many(3, face: t.lenOf('1.85rem'), label: 16, hint: 12, value: 6, press: true))
               else if (ups.isEmpty)
                 Padding(
                   padding: EdgeInsets.all(t.space(4)),
@@ -329,7 +327,9 @@ class _MarketUpdatesPageState extends State<MarketUpdatesPage> {
                         '${u.installed.version} → ${u.listing.version}',
                         if ((u.listing.pack.whatsNew ?? '').isNotEmpty) u.listing.pack.whatsNew!,
                       ].join('\n')),
-                      control: MarketButton(label: m.adding(u.installed.id) ? 'Updating…' : 'Update', look: MarketButtonLook.ring, onPress: m.adding(u.installed.id) || _all ? null : () => updateStorePack(context, u.listing, market: m)),
+                      value: Text(m.adding(u.installed.id) ? 'Updating…'.t : 'Update'.t),
+                      reserveChevron: true,
+                      onPress: m.adding(u.installed.id) || _all ? null : () => updateStorePack(context, u.listing, market: m),
                     ),
                 ]),
                 if (query.isEmpty && ups.length > 1 && quiet.isNotEmpty)

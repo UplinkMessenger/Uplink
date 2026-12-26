@@ -29,7 +29,7 @@ void main() {
     expect(talk(at), talk(at));
   });
 
-  testWidgets('the number, the day and how much was said, once with motion and then at rest', (tester) async {
+  testWidgets('the number, the day and the month, once with motion and then at rest', (tester) async {
     final sheet = await loadSheet(tester);
     Widget at(DateTime day, String chat) => DayChapter(
       chat: chat, now: now, color: const Color(0xffd08060),
@@ -39,7 +39,7 @@ void main() {
 
     await show(at(DateTime(2026, 12, 22), 'a'));
     expect(find.text('Today'), findsOneWidget);
-    expect(find.text('Tuesday, December  ·  8 messages'), findsOneWidget);
+    expect(find.text('Tuesday, December'), findsOneWidget);
     await tester.pumpAndSettle();
     expect(find.text('22'), findsOneWidget);
     await show(at(DateTime(2026, 12, 22), 'a'));
@@ -47,7 +47,7 @@ void main() {
 
     await show(at(DateTime(2025, 3, 4), 'a'));
     expect(find.text('Tuesday'), findsOneWidget);
-    expect(find.text('March 2025  ·  8 messages'), findsOneWidget);
+    expect(find.text('March 2025'), findsOneWidget);
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });

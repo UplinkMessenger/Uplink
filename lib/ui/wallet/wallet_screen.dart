@@ -205,6 +205,7 @@ class _WalletScreenState extends State<WalletScreen> with WidgetsBindingObserver
     final v2 = Me.instance.chain;
     final chain = OwnChain.chain, mon = WalletAsset.nativeOf(chain);
     final test = chain == WalletChain.monadTestnet;
+    final held = balanceFor(mon);
     // This wallet's Stardust on the explorer, where Stardust is on the chain: off an iPhone (StardustHere), as the
     // explorer's rows always were.
     final explorer = (stardust != null || v2 != null) && StardustHere.spends ? StardustV2.instance.onChain.holdingsPage(address) : null;
@@ -232,7 +233,15 @@ class _WalletScreenState extends State<WalletScreen> with WidgetsBindingObserver
           SettingRowBox(
             child: Center(child: Padding(padding: EdgeInsets.symmetric(vertical: t.space(2)), child: QrView(key: const ValueKey('wallet-own-qr'), data: address, size: 184, radius: isBevelChrome(t) ? 0 : 14, label: 'Your wallet address, as a QR code'))),
           ),
-          SettingRow(key: const ValueKey('wallet-own-mon'), icon: CoinIcon(mon, size: 22), label: 'MON', hint: Text(test ? 'Monad\'s test coin, worth nothing. Pays each transfer\'s fee.'.t : 'Monad\'s own coin. Pays each transfer\'s fee.'.t), value: _held(t, mon), onPress: _readAgain),
+          SettingRow(
+            key: const ValueKey('wallet-own-mon'),
+            icon: CoinIcon(mon, size: 22),
+            label: 'MON',
+            hint: Text(ownFundWords(test: test)),
+            value: _held(t, mon),
+            // Pressed to read it again, only where it couldn't be read.
+            onPress: held.read && held.held == null ? _readAgain : null,
+          ),
           // Stardust v2, where the chain is the only ledger: the token the relay names, as it says this wallet holds it.
           // There is nothing to withdraw or deposit: it is in the wallet already.
           if (linkedElsewhere)
@@ -285,20 +294,6 @@ class _WalletScreenState extends State<WalletScreen> with WidgetsBindingObserver
       const PostBalancesSection(),
       // The token, the bridge and this wallet's Stardust on the explorer: off an iPhone, as moving Stardust is.
       if (explorer != null && !linkedElsewhere) ...[SizedBox(height: t.space(5)), StardustChainLinks(chain: StardustV2.instance.onChain, address: address, open: widget.open)],
-      SizedBox(height: t.space(5)),
-      PaneSection(
-        title: 'Add MON',
-        children: [
-          SettingRow(
-            key: const ValueKey('wallet-own-fund'),
-            icon: AppIcon(Lucide.arrowDownToLine, size: 18),
-            label: 'Send MON to your address',
-            hint: Text(ownFundWords(test: test)),
-            value: const Tr('Copy'),
-            onPress: () => walletCopy(context, address, 'Address copied'.t),
-          ),
-        ],
-      ),
       SizedBox(height: t.space(5)),
       PaneSection(
         title: 'Another wallet',

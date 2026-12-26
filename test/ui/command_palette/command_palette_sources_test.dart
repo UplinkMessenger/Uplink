@@ -374,10 +374,13 @@ void main() {
     await tap(t, by('filter-files'));
     await type(t, '.png');
     expect(labels(), unorderedEquals(['Lavender.png', 'Fern.png']));
+    bool? lit() => t.widget<Semantics>(find.ancestor(of: by('coverage'), matching: find.byWidgetPredicate((w) => w is Semantics && w.properties.toggled != null))).properties.toggled;
     await tap(t, by('coverage'));
-    expect(find.text('Extended cache'), findsOneWidget);
+    expect(find.text('Search older messages'), findsOneWidget);
+    expect(lit(), isTrue);
     await tap(t, by('coverage'));
-    expect(find.text('Recent only'), findsOneWidget);
+    expect(find.text('Search older messages'), findsOneWidget);
+    expect(lit(), isFalse);
     await tap(t, button('Clear search'));
     expect(labels(), contains('Species.txt'));
     await key(t, LogicalKeyboardKey.backspace);
@@ -407,6 +410,8 @@ void main() {
 
   testWidgets('Filter menus recover from unavailable values and can be cleared independently', (t) async {
     await open(t);
+    expect(by('pick-tag'), findsNothing, reason: 'the filters come with a search or a kind');
+    await tap(t, by('filter-messages'));
     await tap(t, by('pick-tag'));
     expect(labels(), contains('No tags yet'));
     await key(t, LogicalKeyboardKey.backspace);
@@ -1012,6 +1017,7 @@ void main() {
   testWidgets('Automatic chat categories filter messages without invoking a plugin command', (t) async {
     PluginRegistry.instance = PluginRegistry([_ListTool()]);
     await open(t);
+    await tap(t, by('filter-messages'));
     await tap(t, by('pick-tag'));
     expect(labels(), ['Trips']);
     await key(t, LogicalKeyboardKey.enter);

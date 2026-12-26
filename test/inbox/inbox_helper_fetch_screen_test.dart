@@ -113,6 +113,10 @@ void main() {
     final sheet = await loadSheet(tester);
     addInboxSettings();
     addTearDown(() => SettingsSources.remove(inboxSettingsSections));
+    await pumpScreen(tester, sheet, const SettingsSectionScreen('connections', key: ValueKey('connections')), app);
+    final row = find.byKey(const ValueKey('connection-signal'));
+    expect(row, findsOneWidget);
+    expect(find.descendant(of: row, matching: find.text('Setup needed')), findsNothing, reason: 'one that is off needs nothing yet');
     await pumpScreen(tester, sheet, const SettingsSectionScreen('inbox-signal'), app);
     expect(find.byKey(const ValueKey('helper-fetching')), findsNothing);
     expect(find.text('Not in this build'), findsNothing, reason: 'a helper this computer can fetch is not one the build lacks');

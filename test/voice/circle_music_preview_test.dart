@@ -115,10 +115,10 @@ void main() {
     }
 
     expect((await row([])).conversation.snippet, 'General · You: Latest');
-    expect((await row(['a'])).conversation.snippet, '2 spaces · Someone is talking');
+    expect((await row(['a'])).conversation.snippet, 'Someone is talking');
     final full = await row(['a', 'b', 'c', 'd']);
     expect(full.live, 4);
-    expect(full.conversation.snippet, '2 spaces · Someone, Someone, Someone talking');
+    expect(full.conversation.snippet, 'Someone, Someone, Someone talking');
   });
 
   test('the default quick join leaves no pending call while disconnected', () async {

@@ -207,14 +207,19 @@ void main() {
     await settle(tester);
     expect(net.changes.last.announcementsOnly, isTrue);
 
-    // Leaving, asked first: the drawer closes.
+    // Leaving, asked first in its own row, which can be put back: the drawer closes.
     await tester.pump(const Duration(seconds: 6));
     await tester.ensureVisible(find.text('Leave the group'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Leave the group'));
     await settle(tester);
-    await tester.pump(const Duration(seconds: 6));
-    await tester.tap(find.text('Leave the group').last);
+    expect(find.textContaining('would have to add you back'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await settle(tester);
+    expect(find.byKey(const ValueKey('group-leave')), findsNothing);
+    await tester.tap(find.text('Leave the group'));
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('group-leave')));
     await settle(tester);
     expect(net.changes.last.leave, isTrue);
     expect(find.byType(GroupDrawer), findsNothing);

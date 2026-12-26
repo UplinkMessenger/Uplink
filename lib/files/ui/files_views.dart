@@ -337,7 +337,7 @@ extension _FileViews on _FilesSpaceScreenState {
           style: pageText(t, t.fontSize(stacked ? 'md' : 'lg'), weight: 'semibold'),
         ),
         SizedBox(height: t.space(1)),
-        Text('${f.kind.label} · ${fileSize(f.size)}', style: muted),
+        Text([f.kind.label, fileSize(f.size), if (_store.downloading(f) == null && _store.cachedSeen(f) != null) 'On this device'.t].join(' · '), style: muted),
         SizedBox(height: t.space(2)),
         LayoutBuilder(
           builder: (context, box) => Row(

@@ -431,9 +431,8 @@ class SoulsSheet extends StatelessWidget implements UsagePage {
                   InviteCodeCard(key: const ValueKey('souls-invite'), onOpenPass: invite),
                   SizedBox(height: t.space(4)),
                 ],
-                // Earned by reporting bugs and inviting friends, sent to a friend from a chat, spent in the shop
-                // (none in the App Store
-                // build, lib/store_build.dart).
+                // Earned by reporting bugs and inviting friends, spent in the shop (none in the App Store build,
+                // lib/store_build.dart). Sent to a friend from + in a chat with them (lib/ui/people/souls_send.dart).
                 Row(key: const ValueKey('souls-ways'), crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Expanded(
                     child: SoulsWay(
@@ -451,16 +450,6 @@ class SoulsSheet extends StatelessWidget implements UsagePage {
                       label: 'Invite'.t,
                       tip: 'Invite friends'.t,
                       onPressed: invite,
-                    ),
-                  ),
-                  // Since GMFB-39 some can be sent to a friend (lib/ui/people/souls_send.dart), from + in a chat with them.
-                  Expanded(
-                    child: SoulsWay(
-                      key: const ValueKey('souls-send'),
-                      icon: Lucide.send,
-                      label: 'Send'.t,
-                      tip: 'Press + in a chat to send a friend Stardust'.t,
-                      onPressed: () => toast(context, 'Press + in a chat to send a friend Stardust'.t),
                     ),
                   ),
                   if (!StoreBuild.on)

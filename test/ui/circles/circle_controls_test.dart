@@ -12,7 +12,6 @@ import 'package:ghost_messaging/ui/spaces/automod_screens.dart';
 import 'package:ghost_messaging/ui/circles/blend_ui.dart';
 import 'package:ghost_messaging/ui/circles/circle_paid.dart';
 import 'package:ghost_messaging/ui/circles/circle_relays_ui.dart';
-import 'package:ghost_messaging/ui/circles/local_relay_switch.dart';
 import 'package:ghost_messaging/ui/circles/members_drawer.dart';
 import '../../support/host_support.dart';
 import '../../support/list_harness.dart';
@@ -51,7 +50,7 @@ void main() {
         child: CircleHostRow(circle: circle, host: host, offers: offers),
       ),
     );
-    final toggle = find.descendant(of: find.byType(LocalRelaySwitch), matching: find.byType(GlacierSwitch));
+    final toggle = find.byKey(const ValueKey('circle-host-switch'));
     expect(find.text('Host on this device'), findsOneWidget);
     expect(tester.widget<GlacierSwitch>(toggle).checked, isFalse);
     expect(tester.widget<GlacierSwitch>(toggle).disabled, isFalse);

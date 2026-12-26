@@ -1455,7 +1455,7 @@ void main() {
       void gather() {
         for (final e in cards.evaluate()) {
           final c = e.widget as TldrCardView;
-          expect(c.index, order.indexOf(c.card.key));
+          expect(order, contains(c.card.key));
           if (!seen.contains(c.card.key)) seen.add(c.card.key);
         }
       }

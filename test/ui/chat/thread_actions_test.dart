@@ -839,6 +839,16 @@ void main() {
     await close(t);
   });
 
+  testWidgets('a screen reader is told which of a chat\'s messages went by the internet', (t) async {
+    final told = find.byWidgetPredicate((w) => w is Text && (w.semanticsLabel ?? '').startsWith('Sent over the internet, '));
+    await open(t, lines: [{..._line('Good news', state: 'delivered'), 'via': 'net'}]);
+    expect(t.getSemantics(told).label, contains('Sent over the internet, '));
+    await close(t);
+    await open(t, lines: [_line('Good news', state: 'delivered')]);
+    expect(told, findsNothing);
+    await close(t);
+  });
+
   testWidgets('image plugin offers carrier pictures and opens a reaction draft without sending', (t) async {
     pictureDirectory();
     await open(t,app: chatWithImagePlugin(),lines: [_line('Good news', mine:false,id:1)]);
@@ -1352,8 +1362,8 @@ void main() {
   for (final (status, button, operation, confirm) in [
     ('', 'Add friend', 'add', ''),
     ('invited', 'Accept friend request', 'accept', ''),
-    ('asked', 'Friend request sent', 'remove', 'Take back'),
-    ('yes', 'Friends', 'remove', 'Remove friend'),
+    ('asked', 'Take back friend request', 'remove', 'Take back'),
+    ('yes', 'Remove friend', 'remove', 'Remove friend'),
   ]) {
     for (final refused in [false, true]) {
       testWidgets('chat settings sends only the confirmed $button action and handles refusal ($refused)', (t) async {

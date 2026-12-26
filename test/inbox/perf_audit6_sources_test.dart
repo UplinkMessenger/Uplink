@@ -1267,10 +1267,10 @@ void main() {
       }
 
       // Something of the server saved to come back to: its line is on the page.
-      expect(find.text('Saved sources'), findsNothing);
+      expect(find.text('Saved messages'), findsNothing);
       n.sources.save('tool', WorkspaceRef.capture(n, id(1), message: n.messagesOf(id(1)).single)!, 'Hello');
       await tester.pump(const Duration(milliseconds: 16));
-      expect(find.text('Saved sources'), findsOneWidget);
+      expect(find.text('Saved messages'), findsOneWidget);
       n.aside = false;
 
       // The whole server muted for a while. The mute runs out by itself: the next word from anywhere shows it.
