@@ -5,7 +5,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/compute/native_search.dart' as native;
 import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/files/files_store.dart' show FilesStore, SpaceFile;
@@ -37,6 +36,7 @@ import 'package:ghost_messaging/voice/voice.dart' show SpaceKind, VoiceChannel;
 import 'package:ghost_messaging/vpn/vpn.dart';
 import 'package:glacier/glacier.dart';
 
+import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 import '../../support/space_call_harness.dart' show SpaceHarness;
 
@@ -184,7 +184,7 @@ void main() {
     ]));
     await tester.runAsync(buddies.start);
     Buddies.instance = buddies;
-    Circles.instance.join(_circle);
+    await Circles.instance.join(_circle);
     final state = AppState()..setTheme(graphite ? 'dark' : 'light');
     if (graphite) {
       state.set(NavStyle.pref, NavStyle.rail.name);
@@ -622,24 +622,6 @@ void main() {
     expect(_palette.rows, isEmpty);
   });
 
-  testWidgets('classic results disappear on native failure and recover on the next edit', (tester) async {
-    final shell = await open(tester);
-    shell.quickSwitch();
-    await settle(tester);
-    await type(tester, 'Mina');
-    expect(_one('c:2'), isNotNull);
-    native.debugRejectPalette = true;
-    addTearDown(() => native.debugRejectPalette = false);
-    await type(tester, 'Min');
-    expect(_palette.rows, isEmpty);
-    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-    await settle(tester);
-    expect(shell.paletteOpen, isTrue);
-    native.debugRejectPalette = false;
-    await type(tester, 'Mina');
-    expect(_one('c:2'), isNotNull);
-  });
-
   testWidgets('typed: people, circles, spaces, friends and contacts by name, a name that starts with it first; then what answers among the rest', (tester) async {
     final shell = await open(tester);
     shell.quickSwitch();
@@ -945,7 +927,7 @@ void main() {
     final h = await SpaceHarness.load(tester);
     Future<void> shot(String name, {String? typed, bool dark = false, TextDirection? direction}) async {
       phone = ListPhone(_phone())..install();
-      Circles.instance.join(_circle);
+      await Circles.instance.join(_circle);
       final app = AppState()..setTheme(dark ? 'dark' : 'light');
       await pumpScreen(tester, h.sheet, KeyedSubtree(key: ValueKey(name), child: const AppShell()), app, size: const Size(1280, 800), platform: 'desktop', direction: direction);
       await settle(tester);

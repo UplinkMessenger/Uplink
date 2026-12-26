@@ -1102,7 +1102,7 @@ void main() {
         platform: 'desktop',
       );
       expect(_tile, findsOneWidget);
-      expect(CallFloat.instance.onCallPage, isFalse);
+      expect(CallFloat.instance.shown, isTrue);
       expect(CallFloat.instance.picture.toString(), 'CallPicture(camera:a)');
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
       await mouse.addPointer(location: Offset.zero);
@@ -1169,9 +1169,8 @@ void main() {
         h.sheet,
         Center(
           child: Builder(
-            builder: (context) => VoiceRow(
-              channel: film,
-              onPress: () {
+            builder: (context) => GestureDetector(
+              onTap: () {
                 Navigator.of(context).push(
                   PageRouteBuilder<void>(
                     pageBuilder: (_, _, _) => CallPageMark(
@@ -1180,21 +1179,27 @@ void main() {
                   ),
                 );
               },
+              child: Text(film.name),
             ),
           ),
         ),
         AppState(),
         size: SpaceHarness.computer,
       );
-      expect(find.textContaining("You're in"), findsOneWidget);
+      // Followed, as the floating picture's layer follows it.
+      void followed() {}
+      CallFloat.instance.addListener(followed);
+      addTearDown(() => CallFloat.instance.removeListener(followed));
+      await _settle(tester);
+      expect(CallFloat.instance.shown, isTrue);
       await tester.tap(find.text(film.name));
       await _settle(tester);
-      expect(CallFloat.instance.onCallPage, isTrue);
+      expect(CallFloat.instance.shown, isFalse, reason: 'the call\'s page is on the screen');
       await _press(tester, MiniWords.enter);
       expect(find.text(MiniWords.cant), findsOneWidget);
       await _press(tester, FloatWords.popOut);
-      expect(find.byType(VoiceRow), findsOneWidget);
-      expect(CallFloat.instance.onCallPage, isFalse);
+      expect(find.text(film.name), findsOneWidget);
+      expect(CallFloat.instance.shown, isTrue);
       expect(Voice.instance.session, s);
     });
 
@@ -1481,7 +1486,7 @@ void main() {
     await tester.pump(const Duration(seconds: 7));
   });
 
-  testWidgets('the waiting room drops its invitation and then its subtitle in a shallow pane', (tester) async {
+  testWidgets('the waiting room drops its line in a shallow pane', (tester) async {
     final h = await SpaceHarness.load(tester);
     final call = h.call(people: 0, withChat: false);
     for (final height in [80.0, 36.0, 12.0]) {
@@ -1498,7 +1503,6 @@ void main() {
         AppState(),
       );
       expect(find.byKey(const ValueKey('call-alone')), findsOneWidget);
-      expect(find.textContaining('Invite people, and'), height >= 80 ? findsOneWidget : findsNothing);
       expect(find.byKey(const ValueKey('call-waiting')), height >= 36 ? findsOneWidget : findsNothing);
       expect(tester.takeException(), isNull);
     }

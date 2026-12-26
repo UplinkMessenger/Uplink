@@ -18,6 +18,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart' show sha256;
+import 'package:uplink_crypto/crypto.dart';
 
 import '../../net/hub_link.dart';
 import 'wc_crypto.dart';
@@ -313,7 +314,7 @@ class WcRelay {
   void _deliver(Map d) {
     final topic = d['topic'], message = d['message'], tag = d['tag'];
     if (topic is! String || message is! String || !_topics.containsKey(topic)) return;
-    final mark = '$topic:${WcCrypto.hex(sha256.convert(utf8.encode(message)).bytes.sublist(0, 12))}';
+    final mark = '$topic:${NetCrypto.hex(sha256.convert(utf8.encode(message)).bytes.sublist(0, 12))}';
     if (!_seen.add(mark)) return;
     _seenOrder.add(mark);
     if (_seenOrder.length > 400) _seen.remove(_seenOrder.removeAt(0));

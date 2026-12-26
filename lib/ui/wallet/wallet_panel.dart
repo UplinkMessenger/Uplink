@@ -402,34 +402,36 @@ class _WalletPanelScreenState extends State<WalletPanelScreen> with WidgetsBindi
           ),
         ],
       ),
+      if (open.isNotEmpty) ...[
+        _heading(t, open.length == 1 ? '$name asks you for' : '$name asks you for ${open.length} payments'),
+        _card(t, [for (final r in open) _requestRow(t, r)]),
+      ],
       for (final c in wallet.chains) ...[
         _heading(t, c.name, lead: NetworkIcon(c, size: 16)),
         _card(t, [for (final a in wallet.assetsOn(c)) _coinRow(t, a)]),
       ],
-      _heading(
-        t,
-        'With $name',
-        end: totals.waiting == 0
-            ? null
-            : Text(
-                totals.waiting == 1 ? '1 on its way' : '${totals.waiting} on their way',
-                key: const ValueKey('wallet-panel-waiting'),
-                style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3')),
-              ),
-      ),
-      IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: t.space(2),
-          children: [
-            _tile(t, key: const ValueKey('wallet-panel-sent'), icon: Lucide.arrowUp, color: _ActionColors.send, title: 'You sent', totals: totals.sent),
-            _tile(t, key: const ValueKey('wallet-panel-received'), icon: Lucide.arrowDown, color: _ActionColors.request, title: 'You received', totals: totals.received),
-          ],
+      if (totals.sent.isNotEmpty || totals.received.isNotEmpty || totals.waiting > 0) ...[
+        _heading(
+          t,
+          'With $name',
+          end: totals.waiting == 0
+              ? null
+              : Text(
+                  totals.waiting == 1 ? '1 on its way' : '${totals.waiting} on their way',
+                  key: const ValueKey('wallet-panel-waiting'),
+                  style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3')),
+                ),
         ),
-      ),
-      if (open.isNotEmpty) ...[
-        _heading(t, open.length == 1 ? '$name asks you for' : '$name asks you for ${open.length} payments'),
-        _card(t, [for (final r in open) _requestRow(t, r)]),
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: t.space(2),
+            children: [
+              _tile(t, key: const ValueKey('wallet-panel-sent'), icon: Lucide.arrowUp, color: _ActionColors.send, title: 'You sent', totals: totals.sent),
+              _tile(t, key: const ValueKey('wallet-panel-received'), icon: Lucide.arrowDown, color: _ActionColors.request, title: 'You received', totals: totals.received),
+            ],
+          ),
+        ),
       ],
       if (mineOpen.isNotEmpty)
         Padding(

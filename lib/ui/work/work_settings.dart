@@ -42,12 +42,13 @@ Future<void> openWorkAccounts(BuildContext context, WorkService service) async {
   await push<void>(context, (_) => WorkAccountsPage(service: service));
 }
 
-/// "Harbor, Uplink", or how it stands where there is none.
-String _accountsLine(AppState app, WorkService s) {
+/// "Harbor, Uplink", or what is missing without one; null where nothing is.
+String? _accountsLine(AppState app, WorkService s) {
+  if (s == WorkService.github && !WorkHere.gitHub(app)) return 'GitHub link previews are off.'.t;
   final work = WorkHere.of(app);
   final names = s == WorkService.github ? [for (final a in GitHub.forUser(app.choice('acct_address', '')).accounts) '@${a.login}'] : [for (final a in work.of(s)) a.name];
   if (s == WorkService.github && names.isEmpty) return 'Public repositories only'.t;
-  return names.isEmpty ? 'Not connected'.t : names.join(', ');
+  return names.isEmpty ? null : names.join(', ');
 }
 
 String workAppsSummary(AppState app) {
@@ -186,7 +187,7 @@ class _Accounts extends StatelessWidget {
               key: ValueKey('work-app-${s.name}'),
               icon: WorkMark(s, size: 26),
               label: s.label,
-              hint: Text(s == WorkService.github && !WorkHere.gitHub(app) ? 'GitHub link previews are off.'.t : _accountsLine(app, s), maxLines: 1, overflow: TextOverflow.ellipsis),
+              hint: switch (_accountsLine(app, s)) { null => null, final line => Text(line, maxLines: 1, overflow: TextOverflow.ellipsis) },
               value: work.of(s).any(work.expired) ? WorkPill(const WorkState('Sign in again', WorkTone.attention)) : null,
               control: s == WorkService.github && !WorkHere.gitHub(app)
                   ? RowAction(
@@ -315,7 +316,7 @@ class _WorkAccountsPageState extends State<WorkAccountsPage> {
                     hint: a.who.isEmpty || a.who == a.name ? null : Text(a.who),
                     value: work.expired(a)
                         ? RowAction(disabled: _busy, onPress: () => setState(() => _renewing = a), child: Tr('Sign in again'))
-                        : WorkPill(const WorkState('Answering', WorkTone.good)),
+                        : null,
                     control: RowAction(disabled: _busy, onPress: () => _signOut(work, a), child: Tr('Sign out')),
                   ),
               ],

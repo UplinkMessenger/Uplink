@@ -2,10 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
-import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
-import 'package:pointycastle/digests/sha256.dart';
+import 'package:uplink_crypto/crypto.dart';
 
 import 'office_runtime.dart';
 
@@ -336,8 +335,7 @@ class GoogleChat extends GoogleChatConnection {
   void _keep() => _app?.set(_sessionKey, jsonEncode({'refresh': _refresh, 'me': _me, 'email': _email, 'scopes': _granted.toList()}));
 
   /// The S256 challenge of a PKCE [verifier].
-  static String challengeOf(String verifier) =>
-      base64Url.encode(SHA256Digest().process(Uint8List.fromList(ascii.encode(verifier)))).replaceAll('=', '');
+  static String challengeOf(String verifier) => base64Url.encode(NetCrypto.sha256(ascii.encode(verifier))).replaceAll('=', '');
 
   /// [length] random characters from those a PKCE verifier may hold (RFC 7636's unreserved set).
   static String _randomWord(int length) {

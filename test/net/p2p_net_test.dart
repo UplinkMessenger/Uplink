@@ -7,11 +7,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/account/account.dart';
 import 'package:uplink_crypto/account_crypto.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/friends/buddies.dart' show Buddy;
 import 'package:ghost_messaging/friends/friends.dart';
 import 'package:ghost_messaging/me/me.dart' show AppMeStore, Me;
 import 'package:uplink_routes/carrier.dart';
 import 'package:uplink_crypto/crypto.dart';
-import 'package:uplink_crypto/forward_secrecy.dart' show FsStore, MemoryFsStore;
+import 'package:uplink_crypto/stores.dart' show FsStore, MemoryFsStore;
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/kept_files.dart';
 import 'package:ghost_messaging/net/ledger.dart';
@@ -20,11 +21,13 @@ import 'package:ghost_messaging/net/p2p/card.dart';
 import 'package:ghost_messaging/net/p2p/node.dart';
 import 'package:ghost_messaging/net/p2p/node_factory.dart' show p2pCoreHere;
 import 'package:ghost_messaging/net/p2p/p2p.dart';
+import 'package:ghost_messaging/standalone/chats.dart';
 import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_relay/hub.dart';
 import 'package:ghost_relay/relay.dart';
 
 import '../support/direct_world.dart' show HandEnd, LinkWords, PlainCarrier;
+import '../support/fake_friends.dart' show Own;
 import '../support/fake_p2p.dart';
 
 /// The direct route as the app holds it (lib/net/net.dart): there only where the build has the core
@@ -426,14 +429,14 @@ void main() {
     expect(Net.instance.board!.carriers.map((c) => c.id), ['hub', 'p2p', 'sms']);
   });
 
-  // GMFB-21's copies (lib/friends/friends.dart, copyKind) went by the relay alone. With the relay away they now go
+  // GMFB-21's copies (native/core/src/friends/copies.rs) went by the relay alone. With the relay away they now go
   // straight to the account's other device.
   test('a copy of a friend\'s words reaches the account\'s own other device directly when the relay can\'t be reached', () async {
     // An account on this install: its words where the install keeps its keys, which make the key its devices share.
     final words = AccountCrypto.newWords();
     secrets['account_words'] = words.join(' ');
     final mineKey = Me.mineKeyOf(words);
-    // Sam as a friend by username, as the phone's records say (UsernameChats.states): by the install his key makes.
+    // Sam as a friend by username, as the phone's records say (FriendDirectory.states): by the install his key makes.
     e2e.add({'address': '@sam', 'state': 'on', 'friend': 'yes', 'id': sam.id});
     Net.p2pNode = () => node;
     final hub = PlainCarrier('hub');
@@ -441,10 +444,14 @@ void main() {
     await Net.instance.start(app, carriers: [hub]);
     final p2p = Net.instance.p2p!;
     await _until(() => p2p.loaded && p2p.card != null, 'what the direct network keeps was read');
+    final chats = UsernameChats.app = UsernameChats(buddies: () => [Buddy.fromJson(buddy('sam', sam, 'yes'))!]);
+    await chats.open();
     await Friends.instance.start(app);
     addTearDown(() async {
       await Friends.instance.shutdown();
       Friends.instance = null;
+      await chats.close();
+      UsernameChats.app = null;
     });
 
     // The account's other device: a node of its own, whose card it tells through the account's own name.
@@ -472,7 +479,7 @@ void main() {
     final packet = Packet.parse(taken().single)!;
     expect([packet.from, packet.sealed], [me.id, true]);
     final copy = Envelope.decode(NetCrypto.open(mineKey, packet.payload)!)!;
-    expect(copy.kind, Friends.copyKind);
+    expect(copy.kind, Own.copy);
     expect([copy.body['a'], copy.body['t'], copy.body['i'], copy.body['o']], ['@sam', 'see you at 7', words_.id, false]);
     expect(hub.to, hasLength(byRelay), reason: 'nothing went by the relay, which was away');
     expect(node.pathTo(other.nodeId!)!.kind, P2pPathKind.direct);
@@ -510,9 +517,15 @@ void main() {
     theirs.allow(p2p.nodeId!, {P2pChannel.packets});
     final ends = <HandEnd>[];
     theirs.opened.listen((s) => ends.add(HandEnd(s, linkKey: LinkWords.linkKey(keyWith(sam)), account: sam.id, node: theirs.nodeId!, them: me.id)));
+    var told = 0;
+    void tell() => told++;
+    Friends.instance.port.changed.addListener(tell);
     expect(await p2p.carrier.send(Peer(id: sam.id, key: keyWith(sam)), Packet.wrap(from: me.id, sealed: true, payload: NetCrypto.seal(keyWith(sam), Envelope(kind: 'ping', ack: false).encode()))), Handed.passed);
     expect(ends.single.proved, isTrue);
     expect(Friends.instance.online, isTrue);
+    await pumpEventQueue();
+    expect(told, isPositive, reason: 'what waits for an answer goes that way now');
+    Friends.instance.port.changed.removeListener(tell);
   });
 
   // The second review: hub_device travels in backed-up choices, so a backup restored onto another device gave the two

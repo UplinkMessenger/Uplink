@@ -9,7 +9,7 @@
 #     and `dart compile exe bin/relay.dart` + `--help` smoke check.
 #   - Uplink Admin and Uplink Relay are UplinkMessenger/admin and UplinkMessenger/relay-app, with checks of their own there.
 #   - Affected packages (`packages/*`): full suites with no test exclusions; `uplink_notes` and `uplink_voice` (with verified
-#     Homebrew `ffmpeg`/`ffprobe`) run on `macos-26`; pure-Dart `uplink_crypto` and `uplink_plugin_kit` use Dart 3.11.6.
+#     Homebrew `ffmpeg`/`ffprobe`) run on `macos-26`; pure-Dart `uplink_plugin_kit` uses Dart 3.11.6.
 #   - Native P2P (`native/p2p`): `cargo test --release --locked` and `cargo build --release --locked` using `rust-toolchain.toml`.
 #
 # See docs/development/ci.md for the full matrix, SDK pins, and security model.
@@ -46,7 +46,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       app: ${{ steps.detect.outputs.app }}
-      compute: ${{ steps.detect.outputs.compute }}
+      core: ${{ steps.detect.outputs.core }}
       relay: ${{ steps.detect.outputs.relay }}
       p2p: ${{ steps.detect.outputs.p2p }}
       has_packages: ${{ steps.detect.outputs.has_packages }}
@@ -115,7 +115,7 @@ jobs:
               return False
 
           app_paths = (
-              "android/", "assets/", "hook/", "integration_test/", "ios/", "lib/", "linux/", "macos/", "shaders/",
+              "android/", "assets/", "native/core/", "integration_test/", "ios/", "lib/", "linux/", "macos/", "shaders/",
               "test/", "test_driver/", "web/", "windows/", "pubspec.yaml", "pubspec.lock", "analysis_options.yaml",
           )
           root_app_paths = (
@@ -127,7 +127,6 @@ jobs:
           run_relay = any_prefix(("services/relay/", ".github/workflows/relay.yml"))
           run_p2p = run_app or any_prefix((
               "native/p2p/",
-              "packages/uplink_crypto/test/vectors/",
               "test/vectors/",
               ".github/workflows/p2p-core.yml",
           ))
@@ -152,22 +151,13 @@ jobs:
                   "triggers": ("packages/uplink_icons/", "packages/glacier/"),
               },
               {
-                  "name": "uplink_crypto",
-                  "dir": "packages/uplink_crypto",
-                  "os": "ubuntu-24.04",
-                  "sdk": "dart",
-                  "test": True,
-                  "brew": "",
-                  "triggers": ("packages/uplink_crypto/",),
-              },
-              {
                   "name": "uplink_plugin_kit",
                   "dir": "packages/uplink_plugin_kit",
                   "os": "ubuntu-24.04",
                   "sdk": "dart",
                   "test": True,
                   "brew": "",
-                  "triggers": ("packages/uplink_plugin_kit/", "packages/uplink_crypto/"),
+                  "triggers": ("packages/uplink_plugin_kit/",),
               },
               {
                   "name": "uplink_routes",
@@ -176,7 +166,7 @@ jobs:
                   "sdk": "flutter",
                   "test": True,
                   "brew": "",
-                  "triggers": ("packages/uplink_routes/", "packages/uplink_crypto/"),
+                  "triggers": ("packages/uplink_routes/",),
               },
               {
                   "name": "uplink_voice",
@@ -209,12 +199,8 @@ jobs:
 
           outputs = {
               "app": b(run_app),
-              "compute": b(any_prefix((
-                  "native/uplink_compute/", "hook/", "lib/compute/",
-                  "lib/standalone/", "lib/files/", "lib/topics/",
-                  "test/native_compute/", "lib/ai/qwen_files_io.dart",
-                  "test/standalone/native_history_test.dart", "test/topics/native_topics_test.dart",
-                  "test/files/native_thumbnail_test.dart", "test/compute/compute_asset_test.dart",
+              "core": b(any_prefix((
+                  "native/core/", "test/core/", "test/browser/core_test.dart", "tool/lib/update_chunks.mjs",
                   "pubspec.yaml", "pubspec.lock", ".github/workflows/pr-ci.yml",
               ))),
               "relay": b(run_relay),
@@ -276,16 +262,6 @@ jobs:
 
       - name: Analyze app and tests
         run: flutter analyze --no-pub --no-fatal-infos lib test
-
-      - name: Exercise the desktop updater and file reader with the bundled Rust library
-        run: |
-          (cd native/uplink-update && cargo build --locked --release --lib)
-          flutter test --no-pub --dart-define="UPLINK_UPDATE_TEST_LIBRARY=$GITHUB_WORKSPACE/native/uplink-update/target/release/libuplink_update.so" test/desktop/desk_update_chunks_test.dart test/files/files_sha_test.dart
-
-      - name: Verify message ranking and the packaged search library
-        run: |
-          (cd native/uplink_compute && cargo test --release --locked)
-          flutter test --no-pub test/compute/message_worker_test.dart test/compute/palette_engine_test.dart
 
   app-test:
     name: App tests (${{ matrix.shard }}/4)
@@ -349,26 +325,22 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  windows-compute:
-    name: Windows native compute
+  # The core's own tests are in its repository (UplinkMessenger/core), on Linux, Windows and a Mac.
+  core:
+    name: Release chunk maps
     needs: changes
-    if: needs.changes.outputs.compute == 'true'
-    runs-on: windows-latest
+    if: needs.changes.outputs.core == 'true'
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      # The parts kept in repositories of their own, at the commits this one pins (docs/development/repos.md).
-      - run: git submodule update --init --depth 1 -- native packages services
-      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+      - run: git submodule update --init --depth 1 -- native/core
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          channel: stable
-          cache: true
-      - run: flutter pub get --enforce-lockfile
-      - name: Verify the bundled DLL and compare native results with Dart
-        run: flutter test --no-pub test/compute/compute_asset_test.dart test/standalone/native_history_test.dart test/topics/native_topics_test.dart test/files/native_thumbnail_test.dart test/native_compute
+          workspaces: native/core
+      - run: node --test tool/ci/update_chunks.test.mjs
 
   mac-native:
     name: Mac file channels, media, TDLib and CommonCrypto
@@ -389,9 +361,9 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get --enforce-lockfile
-      - name: Verify the bundled compute library and compare native results with Dart
-        if: needs.changes.outputs.compute == 'true'
-        run: flutter test --no-pub test/compute/compute_asset_test.dart test/standalone/native_history_test.dart test/topics/native_topics_test.dart test/files/native_thumbnail_test.dart test/native_compute
+      - name: Verify what the core sealed before, by the library Flutter builds
+        if: needs.changes.outputs.core == 'true'
+        run: flutter test --no-pub test/core
       - name: Verify the published library against the app's pin
         run: flutter test --no-pub tool/ci/prepare_tdlib_test.dart
       - name: Verify the bundled media frameworks
@@ -732,12 +704,6 @@ jobs:
         with:
           workspaces: native/p2p
 
-      - name: Check the native update engine and release map compatibility
-        working-directory: native/uplink-update
-        run: |
-          cargo test --locked --all-features
-          node --test ../../tool/ci/update_chunks.test.mjs
-
       - name: Run release tests
         run: cargo test --release --locked
 
@@ -754,7 +720,7 @@ jobs:
 
   summary:
     name: PR CI Gate
-    needs: [changes, app-analyze, app-test, windows-compute, mac-native, browser, ui-coverage, benchmark, relay, packages, p2p]
+    needs: [changes, app-analyze, app-test, core, mac-native, browser, ui-coverage, benchmark, relay, packages, p2p]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -762,7 +728,7 @@ jobs:
       RES_CHANGES: ${{ needs.changes.result }}
       RES_APP_ANALYZE: ${{ needs.app-analyze.result }}
       RES_APP_TEST: ${{ needs.app-test.result }}
-      RES_WINDOWS_COMPUTE: ${{ needs.windows-compute.result }}
+      RES_CORE: ${{ needs.core.result }}
       RES_MAC: ${{ needs.mac-native.result }}
       RES_BROWSER: ${{ needs.browser.result }}
       RES_UI: ${{ needs.ui-coverage.result }}
@@ -782,7 +748,7 @@ jobs:
           for pair in \
             "app-analyze:$RES_APP_ANALYZE" \
             "app-test:$RES_APP_TEST" \
-            "windows-compute:$RES_WINDOWS_COMPUTE" \
+            "core:$RES_CORE" \
             "mac-native:$RES_MAC" \
             "browser:$RES_BROWSER" \
             "ui-coverage:$RES_UI" \

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_link.dart';
 import 'package:ghost_messaging/wallet/chains.dart';
 import 'package:ghost_messaging/wallet/rpc.dart';
@@ -241,7 +242,7 @@ class FakeWallet {
   void pair(String uri) {
     final u = Uri.parse(uri);
     _pairTopic = u.path.split('@').first;
-    _pairKey = WcCrypto.unhex(u.queryParameters['symKey']!);
+    _pairKey = NetCrypto.unhex(u.queryParameters['symKey']!);
     relay._subscribed(_party, _pairTopic!);
   }
 
@@ -254,11 +255,11 @@ class FakeWallet {
       proposal = j;
       if (!approve) return _say(topic, _pairKey!, {'id': j['id'], 'jsonrpc': '2.0', 'error': {'code': 5000, 'message': 'User rejected.'}}, 1120);
       final private = WcCrypto.randomBytes(32);
-      final theirs = WcCrypto.unhex(((j['params'] as Map)['proposer'] as Map)['publicKey'] as String);
+      final theirs = NetCrypto.unhex(((j['params'] as Map)['proposer'] as Map)['publicKey'] as String);
       sessionKey = WcCrypto.deriveSymKey(private, theirs);
       sessionTopic = WcCrypto.topicOf(sessionKey!);
       relay._subscribed(_party, sessionTopic!);
-      final public = WcCrypto.hex(X25519.publicKey(private));
+      final public = NetCrypto.hex(X25519.publicKey(private));
       _say(topic, _pairKey!, {'id': j['id'], 'jsonrpc': '2.0', 'result': {'relay': {'protocol': 'irn'}, 'responderPublicKey': public}}, 1101);
       _say(sessionTopic!, sessionKey!, {
         'id': 1764000000000111,

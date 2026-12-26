@@ -9,7 +9,6 @@ import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
 import android.os.Binder
-import android.os.Build
 import java.security.MessageDigest
 
 /**
@@ -21,7 +20,7 @@ import java.security.MessageDigest
  * above the keys to tap in.
  *
  * Nothing is kept for this. When the keyboard asks, the texts that arrived in the last [KEEP_MS] are looked through
- * for codes ([Notifier.otp], the same finder as the notification's Copy button) and the codes alone are answered:
+ * for codes ([Core.signInCode], the same finder as the notification's Copy button) and the codes alone are answered:
  * never the words, never who sent them.
  */
 object Codes {
@@ -41,7 +40,7 @@ object Codes {
         val out = ArrayList<Held>()
         for ((words, at) in texts.sortedByDescending { it.second }) {
             if (now - at >= KEEP_MS || at > now + 60_000L) continue
-            val code = Notifier.otp(words) ?: continue
+            val code = Core.signInCode(words) ?: continue
             if (out.none { it.code == code }) out += Held(code, at)
             if (out.size == MAX) break
         }
@@ -55,7 +54,7 @@ object Codes {
 
     /** A text with a code in it has arrived: a keyboard that is watching asks again. */
     fun arrived(context: Context, words: String) {
-        if (!on(context) || Notifier.otp(words) == null) return
+        if (!on(context) || Core.signInCode(words) == null) return
         try { context.contentResolver.notifyChange(uri(context), null) } catch (_: Exception) {}
     }
 }
@@ -80,14 +79,9 @@ class CodesProvider : ContentProvider() {
 
         private fun debuggable(context: Context) = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
 
-        @Suppress("DEPRECATION")
         private fun certificates(pm: PackageManager, pkg: String): List<String> = runCatching {
-            val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                val info = pm.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES).signingInfo ?: return emptyList()
-                if (info.hasMultipleSigners()) info.apkContentsSigners else info.signingCertificateHistory
-            } else {
-                pm.getPackageInfo(pkg, PackageManager.GET_SIGNATURES).signatures
-            }
+            val info = pm.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES).signingInfo ?: return emptyList()
+            val signatures = if (info.hasMultipleSigners()) info.apkContentsSigners else info.signingCertificateHistory
             signatures.orEmpty().map { sig -> MessageDigest.getInstance("SHA-256").digest(sig.toByteArray()).joinToString("") { "%02x".format(it) } }
         }.getOrDefault(emptyList())
     }

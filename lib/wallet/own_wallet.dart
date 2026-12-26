@@ -17,7 +17,6 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:uplink_crypto/account_crypto.dart';
-import 'package:uplink_crypto/aside.dart';
 import 'chains.dart';
 import 'eth_tx.dart';
 import 'rpc.dart';
@@ -64,14 +63,8 @@ class OwnWallet {
   /// The wallet [seed] (BIP-39's, 64 bytes) makes.
   static OwnWallet fromSeed(List<int> seed) => OwnWallet._(AccountCrypto.derive(seed, path));
 
-  /// The wallet [words] make, worked out aside (BIP-39's 2048 rounds and BIP-32's steps); null where they are not
-  /// recovery words.
-  static Future<OwnWallet?> fromWords(List<String> words) async {
-    if (!AccountCrypto.validWords(words)) return null;
-    final w = List<String>.of(words);
-    final key = await runAside(() => AccountCrypto.derive(AccountCrypto.seedOf(w), path));
-    return OwnWallet._(key);
-  }
+  /// The wallet [words] make; null where they are not recovery words.
+  static OwnWallet? fromWords(List<String> words) => AccountCrypto.validWords(words) ? fromSeed(AccountCrypto.seedOf(words)) : null;
 
   /// Zeroes the key: nothing more can be signed with it.
   void forget() {

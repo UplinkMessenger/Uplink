@@ -225,9 +225,9 @@ class PieceChoice {
 /// all new users until we turn it off" and "make it so gifts can be given async without updating too". Only offered to
 /// someone who has it; anyone who wears one is drawn in it for everyone, as with any piece.
 enum CosmeticPack {
-  alpha('alpha', 'Alpha cosmetic pack', 'Alpha pack', 'assets/cosmetics/packs/alpha.jpg');
+  alpha('alpha', 'Alpha cosmetic pack', 'Alpha pack');
 
-  const CosmeticPack(this.badge, this.label, this.short, this.picture);
+  const CosmeticPack(this.badge, this.label, this.short);
 
   /// Its id: the special badge that gives it, and what the relay calls it when it gives it.
   final String badge;
@@ -236,14 +236,8 @@ enum CosmeticPack {
   /// Its name on a locked piece in the picker.
   final String short;
 
-  /// What is shown as it is given (lib/ui/look/pack_gift.dart).
-  final String picture;
-
   /// Whether someone with [packs] (Me.packs: their badges and the packs the relay gave them) has it.
   bool heldBy(Iterable<String> packs) => packs.contains(badge);
-
-  /// The packs someone with [packs] has.
-  static List<CosmeticPack> of(Iterable<String> packs) => [for (final p in values) if (p.heldBy(packs)) p];
 }
 
 /// Every piece this build knows: the Space Station set, the pieces made with Lovart and the name effects the app draws

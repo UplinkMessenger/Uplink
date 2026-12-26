@@ -8,12 +8,12 @@ import 'package:ghost_messaging/net/official_relays.dart';
 import 'package:ghost_messaging/ui/common/boned.dart';
 import 'package:ghost_messaging/ui/settings/settings.dart' show SettingsSectionScreen;
 import 'package:ghost_messaging/ui/network/vpn_pill.dart';
-import 'package:ghost_messaging/vpn/tunnel.dart';
 import 'package:ghost_messaging/vpn/vpn.dart';
 import 'package:ghost_messaging/wallet/wallet.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../support/list_harness.dart';
+import '../../support/relays.dart';
 import '../../support/vpn_harness.dart';
 import '../../support/wallet_harness.dart';
 
@@ -34,8 +34,7 @@ void main() {
     authority = FakeAuthority();
     authority.nodes.last['full'] = true;
     tunnel = FakeVpnTunnel();
-    Future<({int ms, Map<String, Object?>? mesh})?> ask(OfficialRelay r) async => (ms: r.code == 'ewr' ? 42 : 120, mesh: null);
-    relays = OfficialRelays(ask: ask);
+    relays = StandingRelays((r) => r.code == 'ewr' ? 42 : 120);
   });
 
   tearDown(() async {

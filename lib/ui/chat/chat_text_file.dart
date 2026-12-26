@@ -255,7 +255,19 @@ class _ChatTextFileState extends State<ChatTextFile> {
             FutureBuilder<String?>(
               future: _known != null ? null : _preview ??= _peek(),
               builder: (context, snapshot) {
-                final text = _known ?? (snapshot.connectionState == ConnectionState.done ? snapshot.data : null);
+                final read = snapshot.connectionState == ConnectionState.done, style = pageText(t, t.fontSize('sm'), mono: code, height: 1.45, color: ink);
+                // The words' room while they are read: as many lines as a file this long may have, five at most.
+                if (_known == null && !read && f._canPreview) {
+                  final lines = f.size == 0 ? 5 : (f.size / 32).ceil().clamp(1, 5);
+                  return Boned(
+                    label: null,
+                    child: Padding(
+                      padding: EdgeInsets.all(t.space(3)),
+                      child: Text([for (var i = 0; i < lines; i++) boneWords(28, i)].join('\n'), maxLines: lines, overflow: TextOverflow.ellipsis, style: style),
+                    ),
+                  );
+                }
+                final text = _known ?? (read ? snapshot.data : null);
                 if (text == null || text.isEmpty) return const SizedBox.shrink();
                 return GlacierPressable(
                   semanticLabel: 'Open $name',
@@ -268,7 +280,7 @@ class _ChatTextFileState extends State<ChatTextFile> {
                             text,
                             maxLines: 5,
                             overflow: TextOverflow.ellipsis,
-                            style: pageText(t, t.fontSize('sm'), mono: code, height: 1.45, color: ink),
+                            style: style,
                           ),
                   ),
                 );

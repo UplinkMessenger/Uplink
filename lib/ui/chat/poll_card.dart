@@ -53,13 +53,11 @@ class PollCard extends StatelessWidget {
           padding: EdgeInsets.all(t.space(3)),
           decoration: BoxDecoration(color: t.color('app-paper-2'), borderRadius: BorderRadius.circular(t.radius('lg')), border: Border.all(color: t.color('app-rule'))),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-            Row(children: [
-              AppIcon(LucideMore.chartColumn, size: 14, color: soft),
-              SizedBox(width: t.space(1) + 2),
-              Text(spec.multi ? 'Poll · choose any' : 'Poll · choose one', style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: soft)),
-            ]),
-            SizedBox(height: t.space(2)),
-            Text(message.text, style: pageText(t, t.fontSize('md'), weight: 'semibold', color: ink, height: 1.3)),
+            if (spec.multi) ...[
+              Text('Choose any'.t, style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: soft)),
+              SizedBox(height: t.space(2)),
+            ],
+            Text(message.text, semanticsLabel: '${'Poll'.t}. ${message.text}', style: pageText(t, t.fontSize('md'), weight: 'semibold', color: ink, height: 1.3)),
             SizedBox(height: t.space(3)),
             if (spec.shown)
               _Ballot(room: room, message: message, tally: tally, onPress: may ? press : null)
@@ -82,12 +80,11 @@ class PollCard extends StatelessWidget {
               key: ValueKey('poll-${message.id}-voters'),
               style: pageText(t, t.fontSize('xs'), color: soft),
             ),
-            // Said before you answer, and not after.
             if (spec.shown && may)
-              Unfold(from: Alignment.topCenter, child: tally.mine.isNotEmpty ? null : Padding(
+              Padding(
                 padding: EdgeInsets.only(top: t.space(1)),
                 child: Tr('Everyone here sees who chose what.', style: pageText(t, t.fontSize('xs'), color: soft)),
-              )),
+              ),
           ]),
         );
       },
@@ -181,10 +178,11 @@ class _BallotState extends State<_Ballot> with SingleTickerProviderStateMixin {
                       SizedBox(width: t.space(2)),
                       RollText('${tally.counts[i]}', align: TextAlign.end, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: tally.counts[i] == lead && lead > 0 ? ink : t.color('app-ink-3'))),
                     ])),
-                    Unfold(from: Alignment.topCenter, child: tally.counts[i] == 0 ? null : Padding(
+                    // Its room is there before anyone stands in it, so no vote moves the answers under it.
+                    Padding(
                       padding: EdgeInsets.only(top: t.space(1) + 2),
-                      child: _line(t, i, fit, pad, ground, lead),
-                    )),
+                      child: SizedBox(height: face + pad * 2, child: tally.counts[i] == 0 ? null : _line(t, i, fit, pad, ground, lead)),
+                    ),
                   ]),
                 ),
               ),

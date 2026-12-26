@@ -15,7 +15,9 @@ import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/mention_alerts.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
+import 'package:glacier/glacier.dart' show GlacierContext;
 
+import '../support/circle_records.dart';
 import '../support/list_harness.dart' show settle;
 import '../support/space_call_harness.dart';
 
@@ -96,7 +98,7 @@ void main() {
       roles: [CircleRole.make('Hosts'), CircleRole.make('Guests')], everyone: {CirclePerm.write},
     )).signedBy(keys.id, keys.public, KeysSigner(keys).sign));
     final c = Circle(seed: room.channel.circle!, owner: owner, manifest: m!, mine: true);
-    circles.join(c);
+    await circles.join(c);
     circles.noteSeen(c, {_maya: 'Maya', _kevin: 'Kevin'});
     await room.open();
     await h.shoot(tester, GhostPage(title: '# general', body: HangoutChat(room: room)), 'space-commands');
@@ -232,11 +234,11 @@ void main() {
         ]);
     await room.open();
     await h.shoot(tester, GhostPage(title: '# general', body: HangoutChat(room: room)), 'space-mentions-drawn');
-    // The row that mentions you has the accent's bar, on the side its words start from; the other has none.
-    final marked = find.ancestor(of: _drawn('@Me can you look at this?'), matching: find.byWidgetPredicate((w) => w is Container && w.decoration is BoxDecoration && (w.decoration as BoxDecoration).border is BorderDirectional && ((w.decoration as BoxDecoration).border as BorderDirectional).start.width == 3));
-    expect(marked, findsOneWidget);
-    final plain = find.ancestor(of: _drawn('Ask @Maya Chen too'), matching: find.byWidgetPredicate((w) => w is Container && w.decoration is BoxDecoration && (w.decoration as BoxDecoration).border is BorderDirectional && ((w.decoration as BoxDecoration).border as BorderDirectional).start.width == 3));
-    expect(plain, findsNothing);
+    // The row that mentions you is on a wash of the accent; the other is not.
+    final wash = tester.element(find.byType(HangoutChat)).tokens.color('app-accent').withValues(alpha: 0.10);
+    Finder washed(String words) => find.ancestor(of: _drawn(words), matching: find.byWidgetPredicate((w) => w is Container && w.color == wash));
+    expect(washed('@Me can you look at this?'), findsOneWidget);
+    expect(washed('Ask @Maya Chen too'), findsNothing);
     // Maya's name in Kevin's words is a mention, read as one.
     final rich = tester.widget<Text>(_drawn('Ask @Maya Chen too'));
     final spans = <InlineSpan>[];

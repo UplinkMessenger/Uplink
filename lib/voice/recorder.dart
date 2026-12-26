@@ -27,8 +27,7 @@ import 'dart:convert';
 import 'dart:io';
 import '../analytics/analytics.dart';
 import '../platform_info.dart';
-import 'package:uplink_crypto/aside.dart';
-import '../compute/native_compute.dart' show nativeMixPcm;
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -46,8 +45,8 @@ import 'package:uplink_voice/recording_video.dart';
 import 'scribe.dart';
 import 'voice.dart';
 
-// What a recording is, its meter and mixer, and the mix (Recording, RecordingMeter, RecordingMix, RecordingDesk, mixPcm):
-// in the uplink_voice package since 2026-12-10, and still answered here for the app's own imports.
+// What a recording is, its meter and its mixer (Recording, RecordingMeter, RecordingMix, RecordingDesk): in the
+// uplink_voice package, and answered here for the app's own imports. The core makes the mix (native/core/src/recording.rs).
 export 'package:uplink_voice/recording.dart';
 
 /// What is being recorded now.
@@ -585,10 +584,7 @@ class CallRecorder extends ChangeNotifier implements RecordingDesk {
       final paths = [for (final k in keys) '${t.dir}/${_safe(k)}.pcm'];
       final mix = '${t.dir}/mix.pcm';
       // The mix as its faders, mutes and solos were moved while it recorded; each voice's own track as recorded.
-      final moved = [for (final k in keys) this.mix.points(k)];
-      await runAside(() {
-        if (!nativeMixPcm(paths, mix, gains: moved)) mixPcm(paths, mix, gains: moved);
-      });
+      await core.mixVoices(voices: [for (final (i, k) in keys.indexed) (path: paths[i], gains: this.mix.points(k), alone: null)], header: 0, out: mix);
       folder().createSync(recursive: true);
       final out = '${folder().path}/${t.id}.mp4';
       final names = ['Everyone', for (final k in keys) t.names[k]!];

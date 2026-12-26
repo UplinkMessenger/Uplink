@@ -7,7 +7,6 @@ import 'summary_language.dart';
 import 'summary_pacer.dart';
 import 'summary_sync.dart';
 import 'summary_prompt.dart';
-import '../topics/chat_topics.dart' show topicFromSummary;
 import '../perf/profile.dart';
 import '../l10n/words.dart';
 import '../platform_info.dart';
@@ -23,7 +22,7 @@ typedef AiLine = ({bool mine, String who, String text, int at});
 ///
 /// - On an Android phone, replies by ML Kit's Smart Reply (android/.../SmartReplies.kt: a few megabytes inside the
 ///   app, on every phone, English only) and summaries by Gemini Nano where the phone has it (Summaries.kt).
-/// - On a Mac or an iPhone, both by Apple Intelligence's own model (macos/Runner/LocalAi.swift, macOS and iOS 26 on,
+/// - On a Mac or an iPhone, both by Apple Intelligence's own model (apple/LocalAi.swift, macOS and iOS 26 on,
 ///   where Apple Intelligence is on).
 /// - Without an available provider: [replies] and [summarize] answer null and
 ///   lib/plugins/replies.dart keeps to its own replies, worked out from the words.
@@ -83,13 +82,9 @@ class LocalAi {
             for (final m in (args['messages'] as List).cast<Map>()) '${m['mine'] == true ? 'You' : (m['who'] as String? ?? '').isEmpty ? 'Them' : m['who']}: ${m['text']}',
           ].join('\n'), wanted: wanted),
         'summarize' => qwen.summarize(args['text'] as String, kind: SummaryKind.values.byName(args['kind'] as String), wanted: wanted),
-        'topic' => qwen.topic(args['text'] as String, earlier: (args['earlier'] as List).cast<String>()),
         _ => 'available',
       };
     }
-    // A phone whose own model only sums up (Gemini Nano): the topic is drawn from its summary. (A Mac's or an iPhone's
-    // Apple Intelligence is asked for it itself, below.)
-    if (method == 'topic' && !Sms.remote) return _topicFromSummary(args);
     if (_useApple && method != 'status') {
       final next = _turn.then((_) => wanted?.call() == false ? Future<Object?>.value() : _profileSystem(method, args));
       _turn = next.then<void>((_) {}, onError: (Object _) {});
@@ -124,8 +119,6 @@ class LocalAi {
       _here = true;
       return r;
     } on MissingPluginException {
-      // A Mac's or an iPhone's side from before it named topics answers the rest still.
-      if (method == 'topic') return _topicFromSummary(args);
       _here = false;
       return null;
     } catch (_) {
@@ -150,12 +143,6 @@ class LocalAi {
   Future<String?> review(String instructions, String text) async {
     if (!appleDevice) return null;
     return await _call('review', {'instructions': instructions, 'text': text}) as String?;
-  }
-
-  Future<String?> _topicFromSummary(Map<String, Object?> args) async {
-    final text = args['text'] as String;
-    final said = await _call('summarize', {'text': text, 'kind': 'conversation', if (SummaryLanguage.code.isNotEmpty) 'language': SummaryLanguage.code}) as String?;
-    return said == null ? null : topicFromSummary(said, text, earlier: (args['earlier'] as List).cast<String>());
   }
 
   /// Where the model for summaries stands here: "available", "downloading", "downloadable" or "unavailable".
@@ -254,22 +241,6 @@ class LocalAi {
       if (!current()) return ProfileEnd.changedModel;
     }
     return ProfileEnd.completed;
-  }
-
-  /// What a part of a conversation ([text], its lines as [summarize] reads them) is about, in one to three words, for
-  /// the chat's map (lib/topics/chat_topics.dart): one of [earlier] (the chat's topics so far, oldest first) where it is back
-  /// on one of them. Null where the device has no model or it can't say. Not kept here: the map keeps its own.
-  Future<String?> topic(String text, {List<String> earlier = const []}) async {
-    if (text.trim().isEmpty) return null;
-    try {
-      final target = SummaryLanguage.code;
-      final r = await _call('topic', {'text': text, 'earlier': earlier, if (target.isNotEmpty) 'language': target});
-      if (target != SummaryLanguage.code) return null;
-      final s = (r as String?)?.trim();
-      return s == null || s.isEmpty ? null : s;
-    } catch (_) {
-      return null;
-    }
   }
 
   /// [make]'s answer kept under [key]; a failed one is dropped so it can be asked again.

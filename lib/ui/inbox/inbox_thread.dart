@@ -20,6 +20,7 @@ import '../../inbox/inbox.dart';
 import '../../inbox/threads.dart';
 import '../common/common.dart';
 import '../chat/composer_box.dart' show KeyboardFoot;
+import '../chat/skeleton.dart' show SkeletonChat;
 import 'inbox_ui.dart';
 import '../chat/thread_aside.dart';
 import '../calls/watched.dart' show DrawnFor;
@@ -172,7 +173,10 @@ class _InboxThreadViewState extends State<InboxThreadView> with WidgetsBindingOb
   ({String root, List<InboxMessage> among, List<InboxMessage> replies})? _found;
 
   final _composer = GlobalKey<InboxComposerState>();
-  bool _loading = false, _failed = false;
+
+  /// Slack is asked for a thread's replies as it opens, so they are on their way from the first frame.
+  late bool _loading = _asks;
+  bool _failed = false;
   bool _showLater = false;
   String _cursor = '', _read = '';
   String get _key => '${_n.id}:${widget.chatId}:${widget.root.id}';
@@ -188,9 +192,11 @@ class _InboxThreadViewState extends State<InboxThreadView> with WidgetsBindingOb
     WidgetsBinding.instance.addPostFrameCallback((_) => _visible());
   }
 
-  Future<void> _fetch() async {
+  bool get _asks => _n is AccountHelper && _n.id == 'slack';
+
+  Future<void> _fetch({bool first = false}) async {
     final n = _n;
-    if (n is! AccountHelper || n.id != 'slack' || _loading) return;
+    if (n is! AccountHelper || !_asks || _loading && !first) return;
     setState(() {
       _loading = true;
       _failed = false;
@@ -237,7 +243,7 @@ class _InboxThreadViewState extends State<InboxThreadView> with WidgetsBindingOb
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         _visible();
-        _fetch();
+        _fetch(first: true);
       }
     });
     // Its newest reply first: drawn from its foot up (ThreadList), a thread opens at what was said last.
@@ -366,6 +372,24 @@ class _InboxThreadViewState extends State<InboxThreadView> with WidgetsBindingOb
                           who(replies[i - 1]) != who(m) ||
                           m.date.difference(replies[i - 1].date).inMinutes >= 5,
                     ),
+                  // Those it is said to have, where none is held yet.
+                  if (_loading && replies.isEmpty && root.replyCount > 0)
+                    SkeletonChat(
+                      label: 'Loading replies…',
+                      shrink: true,
+                      most: root.replyCount.clamp(1, 3),
+                      row: (context, b) => InboxLine(
+                        network: _n,
+                        chatId: widget.chatId,
+                        message: InboxMessage(id: b.id, text: b.text, date: b.at, mine: b.mine, sender: b.mine ? '' : b.name),
+                        first: b.first,
+                        myId: '',
+                        inThread: true,
+                        onMenu: () {},
+                        onReact: (_) {},
+                        onEditedTap: () {},
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -373,13 +397,11 @@ class _InboxThreadViewState extends State<InboxThreadView> with WidgetsBindingOb
               Center(
                 child: WorkspaceButton(small: true, onPressed: _showMore, child: const Text('Show newer replies')),
               ),
-            if (_loading)
-              const Center(child: Text('Loading replies…'))
-            else if (_failed || _cursor.isNotEmpty)
+            if (_failed || _cursor.isNotEmpty)
               Center(
                 child: WorkspaceButton(
                   small: true,
-                  onPressed: _fetch,
+                  onPressed: _loading ? null : _fetch,
                   child: Text(_failed ? 'Could not load replies · Retry' : 'Load more replies'),
                 ),
               ),

@@ -12,13 +12,14 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:ghost_relay/market_team_protocol.dart';
+
 import '../net/hub_carrier.dart' show NetSigner;
 import '../net/net.dart';
 import '../platform_info.dart';
 import '../plugins/pack/pack.dart' show InstalledPlugins, PackIssue, PackLimits, PackRevocation, packHere, packIdPattern, sha256Hex;
 import '../web/http.dart' show pageHttp;
 import 'market_models.dart';
-import 'team_protocol.dart';
 import 'team_uplink.dart';
 import '../wallet/wallet.dart' show WalletError;
 import '../analytics/analytics.dart';

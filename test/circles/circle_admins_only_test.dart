@@ -22,6 +22,7 @@ import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart';
 
+import '../support/circle_records.dart';
 import '../support/list_harness.dart' show settle;
 import '../support/space_call_harness.dart';
 
@@ -136,8 +137,8 @@ void main() {
 
   Future<CircleManifest> manifest({Map<String, Map<String, CircleOverride>> overrides = const {}}) async {
     final ownerKey = NetCrypto.hex(owner.public);
-    final grants = {admin.id: NetCrypto.hex(NetCrypto.sign(owner, CircleManifest.grantMessage(ownerKey, admin.id)))};
-    final gs = NetCrypto.hex(NetCrypto.sign(owner, CircleManifest.grantsMessage(ownerKey, 1, grants)));
+    final grants = {admin.id: NetCrypto.hex(NetCrypto.sign(owner, grantMessage(ownerKey, admin.id)))};
+    final gs = NetCrypto.hex(NetCrypto.sign(owner, grantsMessage(ownerKey, 1, grants)));
     final base = CircleManifest(owner: ownerKey, version: 1, name: 'Public', hue: 'indigo', spaces: [general, lounge, stage], adminGrants: grants, grantsVersion: 1, grantsSig: gs);
     return _sign(overrides.isEmpty ? base : base.next(extra: base.withOverrides(overrides)), owner);
   }
@@ -146,7 +147,7 @@ void main() {
     final m = (await tester.runAsync(manifest))!;
     final c = Circle(seed: 'c4' * 32, owner: m.owner, manifest: m);
     Circles.instance.signerOverride = KeysSigner(as);
-    Circles.instance.join(c);
+    await Circles.instance.join(c);
     return Circles.instance.bySeed(c.seed)!;
   }
 
@@ -171,8 +172,7 @@ void main() {
     // Only a space with a call is ever admins-only.
     expect(CircleSpace(seed: 'b4' * 32, name: 'notes', kind: SpaceKind.text, extra: const {'adm': true}).adminsOnly, isFalse);
     // Round its JSON, signed, the flag kept.
-    final back = CircleManifest.fromJson(jsonDecode(jsonEncode(m.toJson())))!;
-    expect(back.trustedFor(m.owner), isTrue);
+    final back = recordOf(jsonDecode(jsonEncode(m.toJson())))!;
     expect(back.spaces.firstWhere((s) => s.seed == stage.seed).adminsOnly, isTrue);
   });
 
@@ -335,7 +335,7 @@ void main() {
       expect(find.text('Settings'), findsOneWidget);
       expect(find.text('Make the call private, and more'), findsOneWidget);
       await tap(tester, find.text('Settings'));
-      expect(find.byKey(const ValueKey('space-settings-head')), findsOneWidget);
+      expect(find.byKey(const ValueKey('space-rename')), findsOneWidget);
       expect(find.byKey(const ValueKey('space-settings-call')), findsOneWidget);
       expect(find.byKey(const ValueKey('space-admins-only')), findsOneWidget);
       expect(find.byKey(const ValueKey('space-settings-chat')), findsOneWidget);
@@ -344,7 +344,7 @@ void main() {
       await tap(tester, find.descendant(of: find.byKey(const ValueKey('space-admins-only')), matching: find.byType(GlacierSwitch)));
       await until(tester, on);
       expect(on(), isTrue, reason: 'made private from its own page');
-      expect(find.byKey(const ValueKey('space-settings-locked')), findsOneWidget, reason: 'its lock shown by its name');
+      expect(tester.widget<GlacierSwitch>(find.descendant(of: find.byKey(const ValueKey('space-admins-only')), matching: find.byType(GlacierSwitch))).checked, isTrue, reason: 'the switch says so');
       if (autoUpdateGoldenFiles) await h.again(tester, 'space-settings-voice-private');
       // Its permissions by role, a page of their own.
       await tap(tester, find.byKey(const ValueKey('space-settings-perms')));
@@ -359,9 +359,6 @@ void main() {
       sheet = (await tester.runAsync(() => loadTokenSheet(more: const ['assets/css/ink.css', 'assets/css/app.css'])))!;
       installSettingsStyles(sheet);
       final c = await join(tester, owner);
-      // Opening one gives the circle a key of its own first.
-      Circles.instance.keys = CircleKeys.fresh();
-      addTearDown(() => Circles.instance.keys = null);
       CircleSpace? web() => Circles.instance.bySeed(c.seed)!.spaces.where((s) => s.webOpen).firstOrNull;
       await pump(tester, SpaceSettingsPage(seed: c.seed, spaceSeed: general.seed), size: const Size(412, 860), key: 'web');
       final toggle = find.descendant(of: find.byKey(const ValueKey('space-web')), matching: find.byType(GlacierSwitch));
@@ -399,7 +396,7 @@ void main() {
       await tester.longPress(find.byKey(ValueKey('circle-space-${general.seed}')));
       await settle(tester);
       await tap(tester, find.text('Settings'));
-      expect(find.byKey(const ValueKey('space-settings-head')), findsOneWidget);
+      expect(find.byKey(const ValueKey('space-rename')), findsOneWidget);
       expect(find.byKey(const ValueKey('space-settings-call')), findsNothing);
       expect(find.byKey(const ValueKey('space-admins-only')), findsNothing);
       expect(find.byKey(const ValueKey('space-read-only')), findsOneWidget);

@@ -18,6 +18,7 @@ import '../chat/skeleton.dart' show SkeletonPicture;
 import '../../kit/picture_decode.dart';
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
+import '../../chat/typing.dart' show typingWords;
 import '../../analytics/analytics.dart' show UsagePage;
 import '../../kit/semantic_colors.dart';
 import '../../inbox/account_helper.dart';
@@ -663,7 +664,7 @@ class _WorkspaceProfilePageState extends State<WorkspaceProfilePage> {
     final status = [if (p.statusEmoji.isNotEmpty) slackEmoji(p.statusEmoji), if (p.statusText.isNotEmpty) p.statusText].join(' ');
     final local = localTimeIn(p.tz);
     return GhostPage(
-      title: p.name,
+      title: 'Profile'.t,
       body: ListView(
         padding: EdgeInsets.only(bottom: t.space(8) + MediaQuery.paddingOf(context).bottom),
         children: [
@@ -675,7 +676,7 @@ class _WorkspaceProfilePageState extends State<WorkspaceProfilePage> {
           SizedBox(height: t.space(1)),
           Center(
             child: Text(
-              [if (p.handle.isNotEmpty) '@${p.handle}', on ? 'Active'.t : 'Away'.t].join(' · '),
+              [if (p.handle.isNotEmpty) '@${p.handle}', if (on) 'Active'.t].join(' · '),
               style: pageText(t, t.fontSize('xs'), color: on ? t.online : t.color('app-ink-3')),
             ),
           ),
@@ -758,9 +759,8 @@ class _DiscordThreadDirectoryState extends State<DiscordThreadDirectory> {
           builder: (context, snap) {
             if (!current() || snap.hasError) return const Center(child: Text('Server unavailable.'));
             final entries = snap.data;
-            if (entries == null) return const Center(child: Text('Loading threads…'));
             final rows = <Widget>[];
-            for (final e in entries) {
+            for (final e in entries ?? const <Map<String, Object?>>[]) {
               final id = '${e['id']}';
               if (!RegExp(r'^\d+$').hasMatch(id)) continue;
               final chat = 'guild:${team.id}:$id';
@@ -770,65 +770,71 @@ class _DiscordThreadDirectoryState extends State<DiscordThreadDirectory> {
               final title = '${e['name']}';
               final parent = 'guild:${team.id}:${e['parent']}';
               final reopen = n.discordThreadActions && archived && e['can_reopen'] == true;
-              final label = switch (e['kind']) {
-                'forum' => e['can_post'] == true ? 'New post in Discord' : 'Forum in Discord',
-                _ when reopen => locked ? 'Reopen locked thread' : 'Reopen',
-                _ when locked => 'Locked',
-                _ when archived => 'Archived',
-                _ => 'Thread',
+              final line = switch (e['kind']) {
+                'forum' => e['can_post'] == true ? 'New post in Discord'.t : 'Forum in Discord'.t,
+                _ when reopen => locked ? 'Reopen locked thread'.t : 'Reopen'.t,
+                _ when locked => 'Locked'.t,
+                _ when archived => 'Archived'.t,
+                _ => '',
               };
               rows.add(
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: WorkspaceButton(
-                    onPressed: n.discordThreadActions && archived && !reopen
-                        ? null
-                        : () async {
-                            if (!current()) return;
-                            if (reopen) {
-                              final opened = await _askDiscordThread(context, n, parent, archived: e);
-                              if (mounted && opened != null && current()) {
-                                final updated = n.threadDirectory(team.id);
-                                setState(() {
-                                  data = updated;
-                                });
-                              }
-                              return;
+                WorkspaceChatTile(
+                  key: ValueKey('directory-$id'),
+                  network: n.id,
+                  icon: Lucide.messageSquare,
+                  name: title,
+                  line: line,
+                  onPress: n.discordThreadActions && archived && !reopen
+                      ? null
+                      : () async {
+                          if (!current()) return;
+                          if (reopen) {
+                            final opened = await _askDiscordThread(context, n, parent, archived: e);
+                            if (mounted && opened != null && current()) {
+                              final updated = n.threadDirectory(team.id);
+                              setState(() {
+                                data = updated;
+                              });
                             }
-                            if (!forum && !archived && (!locked || n.discordThreadActions) && n.channelOf(chat)?.member == true) {
-                              openWorkspaceChat(context, n, chat, title: title);
-                              return;
-                            }
-                            Sms.instance.openLink('https://discord.com/channels/${team.id}/$id');
-                          },
-                    child: Flexible(child: Text('$title · $label', overflow: TextOverflow.ellipsis)),
-                  ),
+                            return;
+                          }
+                          if (!forum && !archived && (!locked || n.discordThreadActions) && n.channelOf(chat)?.member == true) {
+                            openWorkspaceChat(context, n, chat, title: title);
+                            return;
+                          }
+                          Sms.instance.openLink('https://discord.com/channels/${team.id}/$id');
+                        },
                 ),
               );
               if (forum && n.discordThreadActions && e['can_browse_threads'] == true) {
                 rows.add(
-                  WorkspaceButton(
-                    small: true,
-                    onPressed: () => openWorkspacePage(
+                  WorkspaceChatTile(
+                    network: n.id,
+                    icon: Lucide.archive,
+                    name: 'Archived posts in {title}'.tf({'title': title}),
+                    onPress: () => openWorkspacePage(
                       context,
                       DiscordArchivePage(network: n, parent: chat, title: title, includePrivate: false),
                       'archives:$chat',
                     ),
-                    child: Flexible(child: Text('Archived posts in $title', overflow: TextOverflow.ellipsis)),
                   ),
                 );
               }
             }
+            Widget said(String words) => Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: Text(words));
             return ListView(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.symmetric(vertical: 16),
               children: [
-                Text(
+                said(
                   n.discordThreadActions
                       ? 'For older threads, choose Archived threads in the channel menu.'
                       : 'Known threads and forums in this server. Replying in Discord can reopen an archived thread.',
                 ),
                 const SizedBox(height: 12),
-                if (rows.isEmpty) const Text('No threads or forums available.'),
+                if (entries == null)
+                  BonedList(count: 8, row: (context, i) => WorkspaceChatTile(network: n.id, icon: Lucide.messageSquare, name: boneWords(12, i), onPress: () {}))
+                else if (rows.isEmpty)
+                  said('No threads or forums available.'.t),
                 ...rows,
               ],
             );
@@ -1347,18 +1353,16 @@ class WorkspaceChatBar extends StatelessWidget {
     final typing = w.typingIn(chatId);
     final place = workspaceChatPlace(network, chatId);
     final plugins = place == null ? const <Widget>[] : PluginRegistry.instance.widgetsIn(Slots.workspaceAboveComposer, context, place, AppStore(AppState.of(context)));
-    final words = switch (typing.length) {
-      0 => '',
-      1 => '${typing[0]} is typing…',
-      2 => '${typing[0]} and ${typing[1]} are typing…',
-      _ => 'Several people are typing…'.t,
-    };
     return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       ...plugins,
-      if (words.isNotEmpty)
+      // Its line is there while nobody types too, so the chat over it stays where it is as they begin and stop.
+      if (workspaceCanWrite(network, chatId))
         Padding(
-          padding: EdgeInsets.only(bottom: t.space(1), left: t.space(1)),
-          child: Text(words, key: const ValueKey('workspace-typing'), maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
+          padding: EdgeInsetsDirectional.only(bottom: t.space(1), start: t.space(1)),
+          child: ExcludeSemantics(
+            excluding: typing.isEmpty,
+            child: Text(typing.isEmpty ? '\u00a0' : typingWords(typing), key: const ValueKey('workspace-typing'), maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
+          ),
         ),
       if (ch != null && !ch.member && !ch.archived)
         Container(
@@ -1388,7 +1392,7 @@ class WorkspaceChatBar extends StatelessWidget {
       else if (ch != null && ch.slowmode > 0)
         Padding(
           key: const ValueKey('workspace-slowmode'),
-          padding: EdgeInsets.only(bottom: t.space(1), left: t.space(1)),
+          padding: EdgeInsetsDirectional.only(bottom: t.space(1), start: t.space(1)),
           child: Text('Slowmode: one message every ${slowmodeWords(ch.slowmode)}', style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
         ),
     ]);
@@ -1528,7 +1532,7 @@ class WorkspacePluginHost implements PluginHost, WorkspaceActions {
     final item = _items.where((i)=>i.ref.handle==handle).firstOrNull;
     final ref = selectedHandle == handle ? selected : item?.ref;
     if (ref==null || item?.change==SelectedChange.deleted) return WorkspaceResult.stale;
-    return _confirm(ref,WorkspaceEffect.openSource,'Open source',(){
+    return _confirm(ref,WorkspaceEffect.openSource,'Open original'.t,(){
       if (item!=null && !_items.contains(item)) return false;
       push<void>(context,(_)=>InboxChatScreen(network:_helper!,chatId:ref.chat,source:ref.message.isEmpty ? null : ref));
       return true;

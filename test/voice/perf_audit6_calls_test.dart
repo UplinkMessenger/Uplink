@@ -43,6 +43,7 @@ import 'package:ghost_messaging/voice/watch_together.dart';
 import 'package:glacier/glacier.dart';
 
 import '../support/call_crowd.dart';
+import '../support/circle_records.dart';
 import '../support/list_harness.dart';
 import '../support/space_call_harness.dart';
 
@@ -279,7 +280,7 @@ VoiceSession _joined(VoiceChannel channel, Iterable<String> others, {bool micLiv
 Future<({HangoutRoom room, List<HangoutRoom> here, List<HangoutRoom> elsewhere, VoiceSession session, AppState app})> _window(WidgetTester tester) async {
   ListPhone([for (var i = 1; i < 9; i++) ListPhone.conversation(i, '+1555123000$i', 'See you at $i', name: 'Friend $i')]).install();
   final hub = _Hub();
-  Circles.instance.join(_circle);
+  await Circles.instance.join(_circle);
   final me = NetKeys.generate();
   Voice.instance.testRoute = _Route(hub, me.id);
   final keys = [for (var i = 0; i < 12; i++) NetKeys.generate()];
@@ -939,8 +940,9 @@ void main() {
 
     testWidgets('what the circle it is in says: a role\'s colour, and a plugin on for everyone', (tester) async {
       final lounge = CircleSpace(seed: '9b' * 32, name: 'Lounge');
-      final first = CircleManifest(owner: '', version: 1, name: 'Night Owls', spaces: [lounge]);
-      Circles.instance.join(Circle(seed: '9' * 64, owner: '', manifest: first));
+      final me = KeysSigner(NetKeys.generate()), key = NetCrypto.hex(me.publicKey), circles = Circles.instance..signerOverride = me;
+      addTearDown(() => circles.signerOverride = null);
+      await circles.join(Circle(seed: '9' * 64, owner: key, mine: true, manifest: await CircleManifest(owner: key, version: 1, name: 'Night Owls', spaces: [lounge]).signedBy(me.id, me.publicKey, me.sign)));
       Circle now() => Circles.instance.bySeed('9' * 64)!;
       final c = await page(tester, channel: now().channelOf(lounge));
       final watch = WatchTogether.instance;
@@ -951,15 +953,15 @@ void main() {
         ..start(film, c.session.channel);
       await over(tester);
       expect(find.byType(WatchingLine), findsNothing, reason: 'not on in this circle');
-      void put(Map<String, Object?> extra) => Circles.instance.putForTest(Circle(seed: now().seed, owner: '', manifest: now().manifest.next(extra: extra)));
-      put(now().manifest.withPlugin('watch', on: true));
+      expect(await circles.setPlugin(now(), 'watch', on: true), isTrue);
       await over(tester);
       expect(find.byType(WatchingLine), findsOneWidget);
       watch.stop();
       final leads = CircleRole.make('Leads', hue: 'rose');
       final rose = circleHueInk(tester.element(find.text('Sam Ortiz')).tokens, 'rose');
       expect(inkOf(tester, 'Sam Ortiz'), isNot(rose));
-      put(now().manifest.withRoles(roles: [leads], assignments: {c.other.me: [leads.id]}));
+      expect(await circles.saveRole(now(), leads), isTrue);
+      expect(await circles.setRolesOf(now(), c.other.me, [leads.id]), isTrue);
       await tester.pump();
       expect(inkOf(tester, 'Sam Ortiz'), rose);
       // A circle says something of itself for much else: none of it is the call's.

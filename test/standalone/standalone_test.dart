@@ -4,10 +4,14 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:uplink_crypto/crypto.dart';
+import 'package:ghost_messaging/friends/friends.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/standalone/chat_notice.dart';
-import 'package:ghost_messaging/standalone/chats.dart';
 import 'package:ghost_messaging/standalone/standalone.dart';
+import 'package:uplink_crypto/packet.dart';
+
+import '../support/chat_words.dart';
+import '../support/fake_friends.dart';
 
 /// An iPhone of its own (lib/standalone): who
 /// it is, the friends it reaches and the key each pair seals with, and the conversations it keeps.
@@ -23,75 +27,15 @@ void main() {
   setUp(() => root = Directory.systemTemp.createTempSync('standalone'));
   tearDown(() => root.deleteSync(recursive: true));
 
+  final installed = <String, StandaloneCalls>{};
   Future<StandaloneCalls> install(String name) async {
-    final c = StandaloneCalls(Directory('${root.path}/$name'), keychain: false);
+    await installed[name]?.chats.close();
+    final c = installed[name] = StandaloneCalls(Directory('${root.path}/$name'), keychain: false);
     await c.load();
     return c;
   }
 
   Map<String, Object> buddy(String username, Map me, String state) => {'u': username, 'i': me['id'] as String, 'k': me['key'] as String, 'n': '', 'b': '', 's': state, 'a': 0};
-
-  test('an old client can open, edit and return the current conversations and preferences', () async {
-    final first = await install('legacy');
-    final state = File('${root.path}/legacy/standalone.json');
-    first.chats.textOut('@alice', 'earlier');
-    await first.flushed();
-    final identity = await first.invokeMethod<Map>('netIdentity');
-    final directory = jsonEncode([buddy('alice', identity!, 'yes')]);
-    state.writeAsStringSync(jsonEncode({'prefs': {'before': 'yes'}, 'buddies': directory, ...first.chats.toJson()}));
-    // An unfinished copy must never replace the combined record.
-    final side = File('${state.path}.history')..writeAsStringSync('partial migration');
-    final next = await install('legacy');
-    await Future.wait([
-      for (var i = 0; i < 80; i++)
-        next.invokeMethod('netTextIn', {'address': '@alice', 'body': 'incoming $i', 'at': i + 10}),
-    ]);
-    await next.flushed();
-    await next.invokeMethod('setPref', {'key': 'theme', 'value': 'dark'});
-    await next.flushed();
-
-    // The previous reader only knows this file and these four fields.
-    final kept = jsonDecode(state.readAsStringSync()) as Map;
-    expect(kept.keys, unorderedEquals(['prefs', 'buddies', 'threads', 'next']));
-    expect(kept['prefs'], {'before': 'yes', 'theme': 'dark'});
-    expect(kept['buddies'], directory);
-    final old = UsernameChats(save: () {}, buddies: () => [])..load(kept);
-    expect(old.threads.values.single.rows, hasLength(81));
-    final id = old.textOut('@alice', 'written after downgrade');
-    expect(id, kept['next']);
-    state.writeAsStringSync(jsonEncode({'prefs': {'theme': 'light'}, 'buddies': directory, ...old.toJson()}));
-    final again = await install('legacy');
-    expect(again.chats.threads.values.single.rows, hasLength(82));
-    expect(again.chats.threads.values.single.rows.map((r) => r.body), containsAll(['earlier', 'incoming 79', 'written after downgrade']));
-    expect(await again.invokeMethod('prefs'), containsPair('theme', 'light'));
-    expect(await again.invokeMethod('netIdentity'), identity);
-    await again.wipe();
-    expect(side.existsSync(), isFalse);
-  });
-
-  test('a split snapshot is validated and folded back before a downgrade', () async {
-    final first = await install('split');
-    final state = File('${root.path}/split/standalone.json');
-    final side = File('${state.path}.history');
-    first.chats.textOut('@alice', 'from the split build');
-    await first.flushed();
-    final header = jsonEncode({'prefs': {'theme': 'dark'}, 'buddies': '[]', 'history': 1});
-    state.writeAsStringSync(header);
-    await expectLater(install('split'), throwsStateError);
-    side.writeAsStringSync('broken');
-    await expectLater(install('split'), throwsFormatException);
-    expect(state.readAsStringSync(), header);
-    expect(side.readAsStringSync(), 'broken');
-    side.writeAsStringSync(jsonEncode(first.chats.toJson()));
-    final restored = await install('split');
-    expect(restored.chats.threads.values.single.rows.single.body, 'from the split build');
-    expect(side.existsSync(), isFalse);
-    final legacy = jsonDecode(state.readAsStringSync()) as Map;
-    expect(legacy.containsKey('history'), isFalse);
-    expect(legacy['threads'], first.chats.toJson()['threads']);
-    expect(legacy['next'], first.chats.toJson()['next']);
-    expect(legacy['prefs'], {'theme': 'dark'});
-  });
 
   test('who it is stays who it is', () async {
     final a = await install('a');
@@ -124,10 +68,10 @@ void main() {
 
   test('a friend\'s words, kept and shown as a conversation, newest first; pinned ones come too', () async {
     final a = await install('a');
-    await a.invokeMethod('netTextIn', {'address': '@bee', 'body': 'first', 'at': 1000});
-    await a.invokeMethod('netTextIn', {'address': '@bee', 'body': 'second', 'at': 2000});
-    final out = await a.invokeMethod<int>('netTextOut', {'address': '@cee', 'body': 'to cee'});
-    await a.invokeMethod('netTextState', {'id': out, 'state': 'delivered'});
+    await a.chats.textIn('@bee', 'first', 1000);
+    await a.chats.textIn('@bee', 'second', 2000);
+    final out = await a.chats.textOut('@cee', 'to cee');
+    await a.chats.textState(out, ChatState.delivered);
     final page = Map<String, Object?>.from((await a.invokeMethod<Map>('conversationsPage', {'limit': 1, 'offset': 0, 'pinned': true}))!);
     final items = [for (final c in page['items'] as List) Conversation.from(c as Map)];
     expect(items.single.people.single.address, '@cee', reason: 'the newest');
@@ -164,8 +108,28 @@ void main() {
     });
     final a = await install('a'), b = await install('b');
     await a.invokeMethod('buddiesKeep', {'json': jsonEncode([{...buddy('bee', (await b.invokeMethod<Map>('netIdentity'))!, 'yes'), 'n': 'Bee'}])});
-    await a.invokeMethod('netTextIn', {'address': '@bee', 'body': 'first', 'at': 1000});
-    await a.invokeMethod('netTextIn', {'address': '@bee', 'body': '**second**', 'at': 2000});
+    final port = FakePort('@matt', chats: a.chats)..stand('@bee', friend: 'yes');
+    final friends = Friends(port);
+    addTearDown(friends.shutdown);
+    await friends.start();
+    // A message comes, from Bee or as a copy from another device of the account, and is said if it is to be.
+    Future<void> hear(String body, int at, {bool fresh = true}) async {
+      if (fresh) {
+        port.arriveAgain('@bee', Envelope(kind: 'text', at: at, body: {'t': body}));
+      } else {
+        port.arriveFrom('mine', '', Envelope(kind: Own.copy, body: {'a': '@bee', 't': body, 'i': 'copy-$at', 'at': at, 'o': false}));
+      }
+      await pumpEventQueue();
+    }
+
+    /// Another device of the account has read it up to then.
+    Future<void> readThere(int at) async {
+      port.arriveFrom('mine', '', Envelope(kind: Own.read, body: {'r': {'@bee': at}}));
+      await pumpEventQueue();
+    }
+
+    await hear('first', 1000);
+    await hear('**second**', 2000);
     final bee = (await a.invokeMethod<int>('threadFor', {'addresses': ['@bee']}))!;
     expect(said, hasLength(2));
     expect(said.last['thread'], bee);
@@ -177,23 +141,23 @@ void main() {
     await a.invokeMethod('markRead', {'thread': bee});
     expect(gone, [bee]);
     // Read on another of the account's devices: gone here too, and only where that read it all.
-    await a.invokeMethod('netTextIn', {'address': '@bee', 'body': 'third', 'at': 3000});
-    await a.invokeMethod('netTextIn', {'address': '@bee', 'body': 'fourth', 'at': 4000});
+    await hear('third', 3000);
+    await hear('fourth', 4000);
     expect([for (final l in said.last['lines'] as List) (l as Map)['body']], ['third', 'fourth'], reason: 'what was read is not said again');
-    await a.invokeMethod('netReadKeep', {'address': '@bee', 'at': 3000});
+    await readThere(3000);
     expect(gone, [bee], reason: 'the newest is still unread');
-    await a.invokeMethod('netReadKeep', {'address': '@bee', 'at': 4000});
+    await readThere(4000);
     expect(gone, [bee, bee]);
 
     // A muted conversation says nothing, nor does a copy of what the account has read already, nor the conversation
     // open in front of the person.
     final before = said.length;
-    await a.invokeMethod('netTextIn', {'address': '@bee', 'body': 'an old copy', 'at': 3500, 'fresh': false});
+    await hear('an old copy', 3500, fresh: false);
     await a.invokeMethod('setOpenThread', {'thread': bee});
-    await a.invokeMethod('netTextIn', {'address': '@bee', 'body': 'seen as it comes', 'at': 5000});
+    await hear('seen as it comes', 5000);
     await a.invokeMethod('setOpenThread', {'thread': -1});
     await a.invokeMethod('threadFlag', {'name': 'muted', 'thread': bee, 'on': true});
-    await a.invokeMethod('netTextIn', {'address': '@bee', 'body': 'unheard', 'at': 6000});
+    await hear('unheard', 6000);
     expect(said, hasLength(before));
     await a.flushed();
     await b.flushed();
@@ -204,7 +168,7 @@ void main() {
     ChatNotice.after = Duration.zero;
     addTearDown(ChatNotice.resetTiming);
     final a = await install('a');
-    await a.invokeMethod('netTextIn', {'address': '@bee', 'body': 'first', 'at': 1000});
+    await a.chats.textIn('@bee', 'first', 1000);
     final bee = (await a.invokeMethod<int>('threadFor', {'addresses': ['@bee']}))!;
     expect(Conversation.from((await a.invokeMethod<Map>('conversation', {'thread': bee}))!).unread, isTrue);
     await a.invokeMethod('markRead', {'thread': bee});
@@ -216,7 +180,7 @@ void main() {
   test('wiped: the conversations, who it is and every secret gone; a note kept for the welcome; nothing written after', () async {
     final a = await install('a');
     final before = (await a.invokeMethod<Map>('netIdentity'))!['id'];
-    await a.invokeMethod('netTextIn', {'address': '@bee', 'body': 'a canary nobody else wrote', 'at': 1000});
+    await a.chats.textIn('@bee', 'a canary nobody else wrote', 1000);
     await a.invokeMethod('setPref', {'key': 'circles_joined_at', 'value': '{"${'5e' * 32}":1}'});
     await a.invokeMethod('secretKeep', {'name': 'account_words', 'value': 'twelve words'});
     await a.invokeMethod('secretKeep', {'name': 'circle_keys', 'value': 'keys'});
@@ -231,7 +195,7 @@ void main() {
       'prefs': {StandaloneCalls.noteKey: 'removed'},
     });
     // Nothing asked after it is written: the app is about to start again.
-    await a.invokeMethod('netTextIn', {'address': '@bee', 'body': 'after', 'at': 2000});
+    await a.chats.textIn('@bee', 'after', 2000);
     await a.invokeMethod('secretKeep', {'name': 'circle_keys', 'value': 'again'});
     await a.flushed();
     expect(File('${dir.path}/secret-circle_keys.key').existsSync(), isFalse);
@@ -261,12 +225,12 @@ void main() {
 
   test('what was read and makes no sense is kept aside, and the app starts without writing over it', () async {
     final a = await install('a');
-    await a.invokeMethod('netTextIn', {'address': '@bee', 'body': 'kept', 'at': 1000});
+    await a.chats.textIn('@bee', 'kept', 1000);
     await a.flushed();
     final dir = Directory('${root.path}/a');
     File('${dir.path}/standalone.json').writeAsStringSync('{"prefs": {"theme": "da');
     final again = await install('a');
-    expect(await again.invokeMethod<List>('conversations'), isEmpty);
+    expect(await again.invokeMethod<List>('conversations'), hasLength(1), reason: 'the conversations are not in it');
     final aside = [for (final f in dir.listSync().whereType<File>()) if (f.path.contains('standalone.json.unreadable-')) f];
     expect(aside, hasLength(1));
     expect(aside.single.readAsStringSync(), '{"prefs": {"theme": "da');

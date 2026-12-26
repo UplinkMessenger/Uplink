@@ -7,13 +7,13 @@ library;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
 import '../art/app_icon.dart';
 import '../kit/settings_type.dart';
 import '../sms.dart';
 import '../ui/common/common.dart';
-import 'codes.dart';
 
 /// One thing to do with a message.
 @immutable
@@ -148,7 +148,7 @@ String whenLabel(DateTime at, bool allDay, DateTime now) {
 /// The things to do with [text], in the order their buttons stand.
 List<MessageAction> actionsIn(String text, DateTime now, {bool fromContact = true}) {
   final out = <MessageAction>[];
-  final code = signInCode(text);
+  final code = core.signInCode(text);
   if (code != null) out.add(MessageAction('code', 'Copy $code', code));
   final track = trackingIn(text);
   if (track != null) out.add(MessageAction('track', 'Track ${track.carrier}', track.url));

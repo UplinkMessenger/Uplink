@@ -6,6 +6,7 @@ import 'package:ghost_messaging/discord_clone/archive.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
 import '../support/archive_fake.dart';
+import '../support/circle_records.dart';
 
 // The Discord archive (lib/discord_clone/archive.dart): written as sealed chunks and an index into one file store,
 // named in the circle's manifest, and read back a chunk at a time from the newest.

@@ -1,5 +1,5 @@
 //
-// Since 0.13.26 each device moves itself to the relay nearest to it (lib/net/auto_relay.dart), and a relay never
+// Since 0.13.26 each device moves itself to the relay nearest to it (lib/net/official_relays.dart), and a relay never
 // passes what an account sends its own name to another relay (services/relay/lib/hub.dart: `to != from.id`). So a phone on one
 // of Uplink's relays and a computer on another shared nothing: the copies of every message, the read marks and the
 // catching up each sat in a mailbox on a relay the other device never signs in on. Seen on the live relays on
@@ -136,7 +136,7 @@ void main() {
     for (var i = 0; i < 300 && desk.heard.isEmpty; i++) {
       await Future<void>.delayed(const Duration(milliseconds: 10));
     }
-    expect(desk.heard, ['hello from the phone'], reason: 'kept by ${[for (final r in [w.ewr, w.yto, w.box]) '${r.url}: ${r.hub.heldFor(phone.id)} for its name, ${r.hub.keptIn('ro:${OwnRoom.namesOf(mine, phone.keys.public).room}')} in its room'].join(', ')} (${d.handed})');
+    expect(desk.heard, ['hello from the phone'], reason: 'kept by ${[for (final r in [w.ewr, w.yto, w.box]) '${r.url}: ${r.hub.heldFor(phone.id)} for its name, ${r.hub.keptIn('ro:${phone.own.room}')} in its room'].join(', ')} (${d.handed})');
     expect(desk.came.last.device, 'phone', reason: 'and which of the account\'s devices sent it');
     // What the relay keeps for the account's name stayed on New Jersey, as ever: it came by the room.
     expect([desk.came.last.via, w.box.hub.keptIn('ro:${phone.own.room}')], [OwnRoom.liveId, greaterThanOrEqualTo(1)]);

@@ -5,7 +5,6 @@ import 'package:flutter/foundation.dart';
 
 import 'package:uplink_crypto/crypto.dart';
 import '../net/hub_carrier.dart';
-import 'seal_check.dart' show sealsAtOnce, signSeal;
 import 'space_seals.dart';
 
 /// A packet waiting for a circle/blend key (`:u`) or for async author signing (`:s`).
@@ -167,11 +166,11 @@ class HangoutOutbox {
     return out;
   }
 
-  /// Signs [what] (synchronously when [sealsAtOnce] and [KeysSigner] with an empty queue, else queued asynchronously
+  /// Signs [what] (synchronously by a [KeysSigner] with an empty queue, else queued asynchronously
   /// via `:s`), notifies [_onSealed] with the resulting seal, and hands the frame to [_onDeliver].
   void signAndDeliver(Map<String, Object?> what, {bool keep = false, bool reaction = false}) {
     final s = _sealer();
-    if (sealsAtOnce && s is KeysSigner && _signing.isEmpty) {
+    if (s is KeysSigner && _signing.isEmpty) {
       String? seal;
       try {
         final bytes = _bytesOf(what);
@@ -210,11 +209,11 @@ class HangoutOutbox {
           try {
             final bytes = s == null ? null : _bytesOf(w.what);
             if (bytes != null) {
-              seal = SpaceSeals.pack(s!.publicKey, await signSeal(s, bytes).timeout(signingMost));
+              seal = SpaceSeals.pack(s!.publicKey, await s.sign(bytes).timeout(signingMost));
               out = {...w.what, 'sl': seal};
               if (_needsSdkSeal(out)) {
                 final f = SpaceSeals.sdkFields(out, s.publicKey);
-                out = SpaceSeals.sdkPacket(out, f, await signSeal(s, SpaceSeals.sdkBytes(room, '${out['t']}', f)).timeout(signingMost));
+                out = SpaceSeals.sdkPacket(out, f, await s.sign(SpaceSeals.sdkBytes(room, '${out['t']}', f)).timeout(signingMost));
               }
             }
           } catch (_) {}

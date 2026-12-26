@@ -1,4 +1,4 @@
-import '../automod/automod.dart' show automodCheckName;
+import 'package:ghost_relay/automod/automod.dart' show automodCheckName;
 import 'dart:async';
 import '../l10n/words.dart';
 import '../platform_info.dart';
@@ -13,10 +13,9 @@ import 'own_links.dart';
 import 'picture_make.dart';
 import 'pictures.dart';
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_crypto/account_crypto.dart' show AccountCrypto;
-import '../account/apple_seed.dart';
 import '../app_state.dart';
-import 'package:uplink_crypto/aside.dart';
 import '../invites/invite_seal.dart' show WaitingInvite;
 import '../invites/text_invites.dart';
 import '../inbox/curl_sync.dart';
@@ -30,7 +29,6 @@ import 'name_chain.dart';
 import '../net/hub_carrier.dart';
 import '../net/net.dart';
 import '../net/official_relays.dart';
-import '../plugins/codes.dart' show signInCode;
 import '../plugins/plugin_sync.dart';
 import '../sms.dart' show Sms;
 import '../analytics/analytics.dart';
@@ -149,7 +147,7 @@ String showNumber(String number) =>
 /// once that is changed, Ghost Messaging until then and from a relay someone else runs. Either is ours.
 String? ownCodeIn(String text) {
   final words = text.toLowerCase();
-  return words.contains('uplink') || words.contains('ghost') ? signInCode(text) : null;
+  return words.contains('uplink') || words.contains('ghost') ? core.signInCode(text) : null;
 }
 
 /// What a handle is kept and watched by on the server: a hash, so its lists name nobody (the server's
@@ -873,12 +871,8 @@ class Me extends ChangeNotifier {
   String get goodListsKey => _goodListsKey.isNotEmpty && _goodListsKey == _app?.choice('kept_key', '') ? _goodListsKey : '';
   String _goodListsKey = '';
 
-  /// Whether what the relay keeps was found sealed with another key than this device's.
-  bool get listsLocked => _listsLocked;
-  bool _listsLocked = false;
   void _listsOpened(bool opened) {
     final was = goodListsKey;
-    _listsLocked = !opened;
     _goodListsKey = opened ? _app?.choice('kept_key', '') ?? '' : '';
     if (goodListsKey != was) onListsKey?.call();
   }
@@ -892,7 +886,6 @@ class Me extends ChangeNotifier {
     if (app == null || !RegExp(r'^[0-9a-f]{64}$').hasMatch(hex) || goodListsKey.isNotEmpty || app.choice('kept_key', '') == hex) return false;
     app.keep(listsKeyBefore, app.choice('kept_key', ''));
     app.set('kept_key', hex);
-    _listsLocked = false;
     return true;
   }
 
@@ -935,24 +928,6 @@ class Me extends ChangeNotifier {
 
   Uint8List? _curlKeyCache;
 
-  // Inbox sync and copies to our other devices often ask for the same
-  // account at launch. Share only the in-flight work. Each caller still
-  // reads the current credentials and derives its own purpose-specific key.
-  ({List<String> words, Future<Uint8List> work})? _deriving;
-
-  static Future<Uint8List> _readSeed(List<String> words) =>
-      runAside(() => macAccountSeed(words) ?? AccountCrypto.seedOf(words));
-
-  Future<Uint8List> _accountSeed(List<String> words) {
-    final pending = _deriving;
-    if (pending != null && listEquals(pending.words, words)) return pending.work;
-    final work = _readSeed(words).whenComplete(() {
-      if (identical(_deriving?.words, words)) _deriving = null;
-    });
-    _deriving = (words: words, work: work);
-    return work;
-  }
-
   /// Counted up each time the key is forgotten: a read of the words that began before makes no key ([_curlKey]).
   int _curlKeyReads = 0;
 
@@ -971,24 +946,20 @@ class Me extends ChangeNotifier {
     if (!AccountCrypto.validWords(words)) return null;
     // Forgotten while the words were being read ([forgetCurlKey]): they are of before, and nothing is made of them.
     if (reads != _curlKeyReads) return null;
-    final seed = await _accountSeed(words);
-    // Or while they were stretched.
-    if (reads != _curlKeyReads) return null;
     // Made meanwhile by another who asked: one is kept, and every asker given it.
-    return _curlKeyCache ??= _curlFromSeed(seed);
+    return _curlKeyCache ??= curlKeyOf(words);
   }
 
   /// The account blob's key for the account words [words] (tidied and valid): the one [_curlKey] keeps, on its own for
   /// a test of what is sealed with it (test/plugins/plugin_sync_test.dart).
-  static Uint8List curlKeyOf(List<String> words) => _curlFromSeed(AccountCrypto.seedOf(words));
-  static Uint8List _curlFromSeed(Uint8List seed) => AccountCrypto.hkdf(seed, 'ghost-account v1', 'ghost curl v1');
+  static Uint8List curlKeyOf(List<String> words) => AccountCrypto.hkdf(AccountCrypto.seedOf(words), 'ghost-account v1', 'ghost curl v1');
 
   /// Whether this device has the account's blob key and the relay to keep it on: an Uplink account is signed in to here.
   /// Plugin sync (lib/plugins/plugin_sync.dart) does nothing without it.
   Future<bool> curlReady() async => await _curlKey() != null;
 
-  /// The key this account's devices seal the copies of their conversations to each other with (GMFB-21; Friends
-  /// copyKind): from the account's words, as the blob's is, so every device signed in to the account has it and
+  /// The key this account's devices seal the copies of their conversations to each other with (GMFB-21): from the
+  /// account's words, as the blob's is, so every device signed in to the account has it and
   /// nobody else does. Null where no account is signed in to here. A page in a browser keeps no words, only this key,
   /// made from them as it signed in ([mineSecret], lib/account/account.dart); and so does a computer that is its
   /// phone's identity, handed the key by the phone (lib/friends/handover.dart).
@@ -1003,16 +974,14 @@ class Me extends ChangeNotifier {
       final words = AccountCrypto.tidyWords(typed);
       if (!AccountCrypto.validWords(words)) return null;
       if (reads != _curlKeyReads) return null;
-      final seed = await _accountSeed(words);
-      return reads == _curlKeyReads ? _mineFromSeed(seed) : null;
+      return mineKeyOf(words);
     } catch (_) {
       return null;
     }
   }
 
-  /// [mineKey] for the account words [words], for a test.
-  static Uint8List mineKeyOf(List<String> words) => _mineFromSeed(AccountCrypto.seedOf(words));
-  static Uint8List _mineFromSeed(Uint8List seed) => AccountCrypto.hkdf(seed, 'ghost-account v1', 'ghost mine v1');
+  /// [mineKey] for the account words [words].
+  static Uint8List mineKeyOf(List<String> words) => AccountCrypto.hkdf(AccountCrypto.seedOf(words), 'ghost-account v1', 'ghost mine v1');
 
   /// Where a page in a browser keeps [mineKey] in the words' place. It can't be turned back into the words, and opens
   /// none of the account's other keys; but it opens the copies the account's devices pass each other of what is said
@@ -1024,7 +993,6 @@ class Me extends ChangeNotifier {
   void forgetCurlKey() {
     _resetRequests();
     _curlKeyReads++;
-    _deriving = null;
     _curlKeyCache = null;
   }
 
@@ -1429,7 +1397,7 @@ class Me extends ChangeNotifier {
   // The
   // profile was put in place on a device once, as it signed in (Account.apply), and each kept its own after: friends
   // were told a change, the account's other devices never. Now each change made here is stamped by its part and told
-  // to them (Buddies.profileKind), and a newer part one of them tells is taken in ([takeOwn]).
+  // to them, and a newer part one of them tells is taken in ([takeOwn]).
 
   /// A callsign changed on one device and a bio edited on another both survive.
   static const ownParts = ['words', 'picture', 'banner', 'callsign'];
@@ -1544,8 +1512,8 @@ class Me extends ChangeNotifier {
 
   /// The profile's words and callsign are kept on the relay
   /// too, in the account's sealed slot beside the synced sign-ins and plugins. The account's devices tell each other a
-  /// change (Buddies.profileKind), but only one that is on at that moment hears it; this is what a device that was
-  /// away, or signed in later, finds. Newer there is taken here ([takeOwn]); newer here is written there. Nothing where
+  /// change, but only one that is on at that moment hears it; this is what a device that was away, or signed in later,
+  /// finds. Newer there is taken here ([takeOwn]); newer here is written there. Nothing where
   /// no account is signed in to here or the relay can't be reached; a slot that can't be opened is never written over.
   Future<void> syncOwnWords() async {
     final generation = _generation;
@@ -1589,10 +1557,7 @@ class Me extends ChangeNotifier {
   }
 
   /// Three to twenty letters, numbers, dots or underscores (the server's `Handles.goodName`).
-  static bool goodUsername(String name) {
-    final n = tidyHandle(name);
-    return RegExp(r'^[a-z0-9][a-z0-9._]{2,19}$').hasMatch(n) && !n.contains('..');
-  }
+  static bool goodUsername(String name) => core.usernameFits(name);
 
   /// Claims [name] for this install. Throws [MeError] where it is taken or the server cannot be reached.
   Future<void> claimUsername(String name) async {
@@ -1701,12 +1666,8 @@ class Me extends ChangeNotifier {
     // A name that came with a move to new keys, and one frozen while two new keys claim it (services/relay/lib/handles.dart,
     // stage 2 of docs/security/compromise-recovery.md): the moves are taken where they check (lib/net/moves.dart); a frozen name
     // finds nobody until one claimant gives it up.
-    if (got['move'] != null) Moves.instance.take(got['move']);
-    if (got['moves'] is List) {
-      for (final m in got['moves'] as List) {
-        Moves.instance.take(m);
-      }
-    }
+    final moves = [?got['move'], if (got['moves'] case final List all) ...all];
+    if (moves.isNotEmpty) await Moves.instance.takeAll(moves);
     if (got['contested'] == true) {
       // Frozen while two new keys claim it: nobody, whatever the chain still names (the old keys, retired).
       return null;
@@ -1858,8 +1819,8 @@ class Me extends ChangeNotifier {
   }
 
   /// Which username this install's key holds on the relay, as the relay keeps it: the name's hash ([nameKeyOf]), or
-  /// null for none. What the name watch holds its own username to (lib/net/name_watch.dart): a username given up or
-  /// changed on another device, a new key, or another relay are this answering otherwise, not the relay lying.
+  /// null for none. What the watch on names holds its own username to (native/core/src/people/name_watch.rs): a
+  /// username given up or changed on another device, a new key, or another relay are this answering otherwise, not the relay lying.
   Future<String?> heldName() async => (await _held())?.k;
 
   /// The same, with the name's letters where the relay has them (one from before it said them has none). Asked once

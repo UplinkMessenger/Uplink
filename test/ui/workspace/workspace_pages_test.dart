@@ -108,7 +108,9 @@ void main() {
   testWidgets('typing stays in this channel and disappears when membership ends', (t) async {
     await started(t);
     await ui.pumpScreen(t, await ui.loadSheet(t), chat(), AppState());
-    expect(find.byKey(const ValueKey('workspace-typing')), findsNothing);
+    // Its room is kept while nobody types.
+    final line = find.byKey(const ValueKey('workspace-typing')), room = t.getSize(line);
+    expect(find.descendant(of: line, matching: find.textContaining('typing')), findsNothing);
     for (final user in ['U2', 'U3', 'U4']) {
       helper.event({'ev': 'typing', 'chat': 'T1-C1', 'from': user});
       await heard(t);
@@ -117,6 +119,7 @@ void main() {
       if (user == 'U2') expect(find.text('${typing.first} is typing…'), findsOneWidget);
       if (user == 'U3') expect(find.text('${typing.first} and ${typing.last} are typing…'), findsOneWidget);
       if (user == 'U4') expect(find.text('Several people are typing…'), findsOneWidget);
+      expect(t.getSize(line).height, room.height);
     }
     helper.event({'ev': 'left', 'chat': 'T1-C1'});
     await heard(t);

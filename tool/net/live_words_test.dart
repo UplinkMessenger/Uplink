@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -8,6 +7,8 @@ import 'package:ghost_messaging/invites/invite_relay.dart';
 import 'package:uplink_routes/carrier.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
+
+import '../../test/support/relay_words.dart';
 
 /// Circles' invite words on a relay that is really there (services/relay/lib/invite_words.dart, lib/circles/invite_word.dart):
 ///
@@ -47,7 +48,7 @@ void main() {
     final body = await utf8.decodeStream(res);
     client.close();
     stdout.writeln('GET /word/… answered ${res.statusCode}${res.statusCode == 200 ? '' : ' (the site\'s /word/ route is not deployed yet)'}');
-    if (res.statusCode == 200) expect(openInviteWord(word, (jsonDecode(body) as Map)['b'] as String), link);
+    if (res.statusCode == 200) expect(await openInviteWord(word, (jsonDecode(body) as Map)['b'] as String), link);
 
     await expectLater(theirs.drop(word), throwsA(isA<InviteRelayError>()));
     await mine.drop(word);

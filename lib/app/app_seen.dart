@@ -25,7 +25,7 @@ class AppSeen {
   /// What is shown is **read** only while this is so:
   /// a conversation left open in a window behind others, or on a phone in a pocket, used to mark everything that came
   /// into it read as it came, with nobody looking, and now that a read is told to every device of the account
-  /// (Friends.readKind) it would be read everywhere. Stricter than [now], which a window behind another still is.
+  /// (Friends.noteRead) it would be read everywhere. Stricter than [now], which a window behind another still is.
   static final ValueNotifier<bool> front = ValueNotifier(true);
 
   /// Whether the app is in front in [state]. Where nothing says (a test with no app to follow), it is.

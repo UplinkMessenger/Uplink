@@ -14,6 +14,15 @@ import 'package:ghost_messaging/plugins/translate.dart';
 SyncedPlugin on(int at, {String? v}) => SyncedPlugin(on: true, at: at, version: v);
 SyncedPlugin off(int at, {String? v}) => SyncedPlugin(on: false, at: at, version: v);
 
+/// [whole] sealed with the account's key, as Me.curlKeep seals it.
+Uint8List _seal(List<int> key, Map<String, Object?> whole) => NetCrypto.seal(key, utf8.encode(jsonEncode(whole)));
+
+/// The list in a blob sealed with [key]; null where it doesn't open with that key.
+Map<String, SyncedPlugin>? _open(List<int> key, List<int> sealed) {
+  final clear = NetCrypto.open(key, sealed);
+  return clear == null ? null : PluginSyncList.parse((jsonDecode(utf8.decode(clear)) as Map)['plugins']);
+}
+
 /// The relay's one blob per account, kept sealed as the relay keeps it: it never sees the list.
 class FakeRelay {
   FakeRelay(this.key);
@@ -66,7 +75,7 @@ class FakeDevice implements PluginSyncHost {
 
   @override
   Future<void> keep(Map<String, Object?> whole) async {
-    relay.sealed = PluginSyncList.seal(relay.key, whole);
+    relay.sealed = _seal(relay.key, whole);
     relay.writes++;
   }
 
@@ -184,23 +193,23 @@ void main() {
       final whole = PluginSyncList.blobWith(kept, list);
       expect(whole['entries'], kept['entries'], reason: 'the extension\'s entries are kept as they were');
       expect(whole['v'], 1);
-      final sealed = PluginSyncList.seal(key, whole);
+      final sealed = _seal(key, whole);
       expect(utf8.decode(sealed, allowMalformed: true).contains('netwhatsapp'), isFalse, reason: 'the relay can\'t read it');
 
       // Another device of the same account derives the same key from the same words.
       final again = Me.curlKeyOf(AccountCrypto.tidyWords(words.join(' ')));
-      expect(PluginSyncList.open(again, sealed), list);
+      expect(_open(again, sealed), list);
     });
 
     test('another account\'s key opens nothing', () {
-      final sealed = PluginSyncList.seal(key, PluginSyncList.blobWith(null, {'spam': on(1)}));
+      final sealed = _seal(key, PluginSyncList.blobWith(null, {'spam': on(1)}));
       final other = Me.curlKeyOf(AccountCrypto.wordsOf(List.filled(16, 9)));
-      expect(PluginSyncList.open(other, sealed), isNull);
+      expect(_open(other, sealed), isNull);
     });
 
     test('a blob with no list yet (only the cURL entries) reads as an empty list', () {
-      final sealed = PluginSyncList.seal(key, {'v': 1, 'entries': <String, Object?>{}});
-      expect(PluginSyncList.open(key, sealed), isEmpty);
+      final sealed = _seal(key, {'v': 1, 'entries': <String, Object?>{}});
+      expect(_open(key, sealed), isEmpty);
     });
   });
 
@@ -209,7 +218,7 @@ void main() {
     setUp(() => relay = FakeRelay(Me.curlKeyOf(AccountCrypto.wordsOf(List.filled(16, 3)))));
 
     test('the profiler ignores legacy remote switches and stays local on seed and toggle', () async {
-      relay.sealed = PluginSyncList.seal(relay.key, PluginSyncList.blobWith(null, {'performance': on(100)}));
+      relay.sealed = _seal(relay.key, PluginSyncList.blobWith(null, {'performance': on(100)}));
       final a = device(relay);
       a.plugins.addAll({'performance': false, 'translate': false});
       a.explicit.addAll(a.plugins.keys);
@@ -432,7 +441,7 @@ void main() {
     });
 
     test('a sync writes only where the list changed, and keeps the cURL entries', () async {
-      relay.sealed = PluginSyncList.seal(relay.key, {'v': 1, 'entries': {'messenger': {'cookies': {'c_user': '1'}, 'at': 3}}});
+      relay.sealed = _seal(relay.key, {'v': 1, 'entries': {'messenger': {'cookies': {'c_user': '1'}, 'at': 3}}});
       final a = device(relay);
       a.plugins['translate'] = true;
       a.press('translate', true);

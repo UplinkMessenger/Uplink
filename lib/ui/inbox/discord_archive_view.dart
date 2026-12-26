@@ -9,10 +9,10 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
+import 'package:ghost_relay/automod/automod.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
-import '../../automod/automod.dart';
 import '../../circles/circles.dart';
 import '../../discord_clone/app_side.dart';
 import '../../discord_clone/archive.dart';

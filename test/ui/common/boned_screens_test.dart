@@ -105,7 +105,7 @@ void main() {
         await pumpScreen(tester, sheet, WalletHome(wallet: w, open: (_) async => true), AppState(), size: size, direction: way);
         expect(w.loaded, isFalse);
         expect(find.text('Not connected'), findsNothing, reason: 'not said before it is known');
-        const keys = ['holdings', 'networks', 'stardust', 'action-deposit', 'action-withdraw', 'action-send', 'action-request', 'action-activity'];
+        const keys = ['holdings', 'stardust', 'action-deposit', 'action-withdraw', 'action-send', 'action-activity'];
         Map<String, Rect> places() => {for (final k in keys) if (find.byKey(ValueKey('wallet-home-$k')).evaluate().isNotEmpty) k: tester.getRect(find.byKey(ValueKey('wallet-home-$k')))};
         final bones = places();
         expect(bones.length, keys.length);

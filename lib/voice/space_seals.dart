@@ -4,10 +4,10 @@ import 'dart:typed_data';
 
 import '../chat/mentions.dart';
 import 'package:uplink_crypto/crypto.dart';
-import 'package:uplink_crypto/p256_check.dart';
-import 'seal_check.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
-export 'seal_check.dart' show SealJob;
+/// One signature to check: whose it should be, what was signed, and the signature.
+typedef SealJob = core.Signed;
 
 /// Each author's signature on what they say in a space's chat: a message, an edit, a deletion, a vote, a reaction.
 ///
@@ -133,7 +133,7 @@ class SpaceSeals {
     if (t is! String || sg is! String || k is! String || !RegExp(r'^[0-9a-f]{128}$').hasMatch(sg) || !RegExp(r'^0[23][0-9a-f]{64}$').hasMatch(k)) return null;
     final head = '{"t":"$t","sg":"$sg",';
     if (!said.startsWith(head) || NetCrypto.idOf(NetCrypto.unhex(k)) != from) return null;
-    return (key: NetCrypto.unhex(k), bytes: utf8.encode('ghost-hangout signed v1|$room|$t|{${said.substring(head.length)}'), sig: NetCrypto.unhex(sg));
+    return (by: NetCrypto.unhex(k), message: utf8.encode('ghost-hangout signed v1|$room|$t|{${said.substring(head.length)}'), signature: NetCrypto.unhex(sg));
   }
 
   /// [j] as canonical JSON: a map's keys in order (by UTF-16 code units), nothing between the parts, a string with
@@ -237,20 +237,19 @@ class SpaceSeals {
   static SealJob? job(Object? seal, String by, Uint8List bytes) {
     final s = unpack(seal);
     if (s == null || NetCrypto.idOf(s.key) != by) return null;
-    return (key: s.key, bytes: bytes, sig: s.sig);
+    return (by: s.key, message: bytes, signature: s.sig);
   }
 
   // --- checking ----------------------------------------------------------------------------------------------------
 
-  /// What checks seals, for a test that counts them or wants them checked some other way; null: the app's own
-  /// ([checkSeals]: P-256 in Dart, a batch of them on an isolate of its own, or the browser's own in a browser).
-  static Future<List<bool>> Function(List<SealJob> jobs)? checker;
+  /// What checks seals: the core, but for a test that counts them or wants them checked some other way.
+  static Future<List<bool>> Function(List<SealJob> jobs) checker = core.verifyAll;
 
   /// How many seals have been checked (not answered from [_known]), for a test.
   static int checked = 0;
 
   /// Whether each of [jobs] holds: checked a batch at a time, apart from whatever asks, so that what a relay hands over
-  /// at once (a room's month) goes to an isolate in a few lots rather than one by one on the screen's.
+  /// at once (a room's month) goes to the core in a few lots rather than one by one.
   static Future<List<bool>> check(List<SealJob> jobs) {
     if (jobs.isEmpty) return Future.value(const []);
     final done = Completer<List<bool>>();
@@ -297,10 +296,10 @@ class SpaceSeals {
         final jobs = todo.values.toList();
         List<bool> got;
         try {
-          got = await (checker ?? checkSeals)(jobs);
+          got = await checker(jobs);
         } catch (_) {
-          // Not having been able to look isn't having found anything wrong: looked at here instead.
-          got = [for (final j in jobs) P256.verify(j.key, j.bytes, j.sig)];
+          // It couldn't be asked, which says nothing of the seals: one at a time then.
+          got = [for (final j in jobs) NetCrypto.verify(j.by, j.message, j.signature)];
         }
         checked += jobs.length;
         for (final (i, k) in todo.keys.indexed) {
@@ -319,7 +318,7 @@ class SpaceSeals {
   static final Map<String, bool> _known = {};
   static const mostKnown = 4096;
 
-  static String _keyOf(SealJob j) => '${base64Encode(j.sig)}|${base64Encode(NetCrypto.sha256([...j.key, ...j.bytes]))}';
+  static String _keyOf(SealJob j) => '${base64Encode(j.signature)}|${base64Encode(NetCrypto.sha256([...j.by, ...j.message]))}';
 
   /// Forgets what was checked: for a test that changes [checker].
   static void forget() => _known.clear();

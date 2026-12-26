@@ -9,7 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:uplink_routes/carrier.dart';
 import 'package:uplink_crypto/crypto.dart';
-import 'package:uplink_crypto/forward_secrecy.dart' show MemoryFsStore;
+import 'package:uplink_crypto/stores.dart' show MemoryFsStore;
 import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/net/p2p/node.dart';
 import 'package:ghost_messaging/net/p2p/node_factory.dart';

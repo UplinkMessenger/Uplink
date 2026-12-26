@@ -80,7 +80,7 @@ class HandoverCode {
       if (b.length != 33 + 32) return null;
       final key = Uint8List.fromList(b.sublist(0, 33));
       // A point on the curve, or nothing can be agreed with it.
-      if (NetCrypto.agree(NetKeys.generate(), key) == null) return null;
+      if (!NetCrypto.isPoint(key)) return null;
       return HandoverCode(key: key, secret: Uint8List.fromList(b.sublist(33)), relay: relay);
     } catch (_) {
       return null;

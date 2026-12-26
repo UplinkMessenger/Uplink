@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:meta/meta.dart' show visibleForTesting;
+import 'package:uplink_crypto/crypto.dart';
 
 import '../files/file_kinds.dart' show readsHeic;
 import '../files/file_platform.dart';
@@ -749,9 +750,6 @@ class LinkCalls implements SmsCalls, CapableCalls {
         // Never a program, whoever asks (FilePlatform.open).
         await FilePlatform.open('${a['path']}', '${a['name'] ?? a['path']}');
         return null;
-      case 'emoji':
-        await MacPlatform.emoji();
-        return null;
       case 'sendSticker':
         final sticker = a['picture'] as Uint8List;
         final sent = (await link.request('sendSticker', {'key': _name(), 'addresses': a['addresses'], 'name': a['name'], 'upload': await _handOver(sticker)})) as Map;
@@ -1213,14 +1211,14 @@ class LinkCalls implements SmsCalls, CapableCalls {
   }
 
   /// A name for something sent, so the phone sends it once however many times it is asked.
-  String _name() => DeskCrypto.hex(DeskCrypto.randomBytes(12));
+  String _name() => NetCrypto.hex(NetCrypto.randomBytes(12));
 
   /// Hands [bytes] over under one upload ID. A phone advertising putWindow
   /// can process two pieces at a time after accepting the first.
   Future<String> _handOver(Uint8List bytes) async {
     if (bytes.isEmpty) throw const PhoneError('There is nothing in that to send');
     if (bytes.length > mostBytes) throw PhoneError('That is too large to send (${mostBytes ~/ (1024 * 1024)} MB at most)');
-    final id = DeskCrypto.hex(DeskCrypto.randomBytes(8));
+    final id = NetCrypto.hex(NetCrypto.randomBytes(8));
     final window = _caps.contains('putWindow') && bytes.length > 2 * piece;
     Future<int> put(int at) async {
       final end = math.min(bytes.length, at + piece);

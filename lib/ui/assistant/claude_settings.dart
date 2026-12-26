@@ -18,7 +18,6 @@ import '../common/boned.dart';
 import '../../art/app_icon.dart';
 import '../../circles/claude.dart' show ClaudeError, ClaudeHost;
 import '../../claude/assistant.dart';
-import '../../claude/claude_dm.dart';
 import 'assistant_tasks.dart';
 import 'local_picker.dart';
 import '../../claude/claude_network.dart';
@@ -274,23 +273,19 @@ class _ClaudeSettingsPaneState extends State<ClaudeSettingsPane> {
             key: ValueKey('${assistant.name}-clear'),
             icon: _icon(Lucide.trash2),
             label: 'Clear the chat on this device'.t,
-            onPress: tasks.isEmpty ? null : n.dm.clear,
+            onPress: tasks.isEmpty
+                ? null
+                : () => showChoices(
+                      context,
+                      title: 'Clear every task and its replies from this device? Your other devices keep theirs.'.t,
+                      choices: [Choice('Clear', Lucide.trash2, n.dm.clear, danger: true)],
+                    ),
           ),
         ],
       ),
     ]);
   }
 }
-
-/// The task's state in a word, for a screen reader and the list.
-String claudeStatusWords(ClaudeTaskStatus s) => switch (s) {
-      ClaudeTaskStatus.waiting => 'Waiting for a computer'.t,
-      ClaudeTaskStatus.running => 'Working'.t,
-      ClaudeTaskStatus.asking => 'Waiting for your answer'.t,
-      ClaudeTaskStatus.done => 'Done'.t,
-      ClaudeTaskStatus.failed => 'Failed'.t,
-      ClaudeTaskStatus.stopped => 'Stopped'.t,
-    };
 
 /// The page the computer's Anthropic API key is given on. Anthropic is asked whether the key is good before it is
 /// kept, in this computer's keychain.

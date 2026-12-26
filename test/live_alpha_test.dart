@@ -16,6 +16,7 @@ import 'package:ghost_messaging/net/official_relays.dart';
 import 'package:ghost_messaging/ui/circles/alpha_invite.dart' show alphaInviteWord;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
+import 'support/circle_records.dart';
 
 /// The relay check in the real alpha testers' circle. One user for
 /// each of Uplink's relays, "Relay Madrid" and so on with the username relay.mad, each on its own relay, all members of
@@ -53,12 +54,11 @@ void main() {
           idFile.writeAsStringSync(jsonEncode({'k': NetCrypto.hex(keys.scalar), 'relay': r.code, 'made': DateTime.now().toUtc().toIso8601String()}));
           await Process.run('chmod', ['600', idFile.path]);
         }
-        final circleKeys = CircleKeys(secrets: FilesFsStore(Directory('${dir.path}/keys')..createSync()), device: _deviceOf(dir));
-        await circleKeys.load();
+        final keptKeys = await _keysIn(dir).read(CircleKeys.secretsName) ?? '';
         final name = 'Relay ${r.city}';
         final hub = HubCarrier(url: r.hub, signer: KeysSigner(keys));
         unawaited(hub.start());
-        people.add((relay: r, name: name, keys: keys, hub: hub, circles: Circles.forTest(signer: KeysSigner(keys), route: HubVoiceRoute(hub), keys: circleKeys, name: name)));
+        people.add((relay: r, name: name, keys: keys, hub: hub, circles: Circles.forTest(signer: KeysSigner(keys), route: HubVoiceRoute(hub), keys: keptKeys, name: name)));
       }
       await _until(() => people.every((p) => p.hub.state.value == CarrierState.up), const Duration(seconds: 30), () => 'not up: ${[for (final p in people) if (p.hub.state.value != CarrierState.up) '${p.relay.code} ${p.hub.problem ?? p.hub.state.value.name}'].join(', ')}');
       print('all ${people.length} connected');
@@ -75,7 +75,7 @@ void main() {
       expect(link, isNotNull, reason: 'no circle holds the invite word $alphaInviteWord');
       final seed = Circle.fromLink(link!)!.seed;
       for (final p in people) {
-        p.circles.join(Circle.fromLink(link)!);
+        await p.circles.join(Circle.fromLink(link)!);
       }
       // Its General chat: the text space named General, a blend or not (Alpha Testers' is a blend with Deep Space
       // Shipping, which CircleWelcome.generalSpace passes over, since it greets nowhere a blend's other circle reads).
@@ -83,13 +83,16 @@ void main() {
       // Its manifest heard, and its key handed to each (by an owner's or admin's device that is up).
       bool holds(Circles c) {
         final k = c.keys;
-        return generalOf(c.bySeed(seed)) != null && (k == null || !k.lacking(seed));
+        return generalOf(c.bySeed(seed)) != null && !k.lacking(seed);
       }
 
       final t0 = DateTime.now();
       await _until(() => people.every((p) => holds(p.circles)), const Duration(seconds: 120),
           () => 'without the circle\'s key or its General chat: ${[for (final p in people) if (!holds(p.circles)) p.relay.code].join(', ')} (is one of the owner\'s or admins\' devices up?)');
       print('all hold the circle\'s key, ${DateTime.now().difference(t0).inMilliseconds} ms');
+      for (final p in people) {
+        await _keysIn(Directory('${kept.path}/${p.relay.code}')).write(CircleKeys.secretsName, p.circles.keptKeys);
+      }
 
       // Each opens its General chat.
       final circle = people.first.circles.bySeed(seed)!;
@@ -148,13 +151,7 @@ void main() {
 }
 
 /// The device name a kept user's circle keys go by, made once and kept beside them.
-String _deviceOf(Directory dir) {
-  final f = File('${dir.path}/device');
-  if (f.existsSync()) return f.readAsStringSync().trim();
-  final d = NetCrypto.hex(NetCrypto.randomBytes(16));
-  f.writeAsStringSync(d);
-  return d;
-}
+FilesFsStore _keysIn(Directory dir) => FilesFsStore(Directory('${dir.path}/keys')..createSync());
 
 Future<void> _until(bool Function() done, Duration within, String Function() why) async {
   final end = DateTime.now().add(within);

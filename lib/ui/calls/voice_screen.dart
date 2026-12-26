@@ -46,7 +46,6 @@ import '../chat/flat_line.dart' show pictureOfSpace;
 import '../../me/me.dart' show Me;
 import '../circles/new_circle.dart' show SpaceKindCards;
 import 'hangout_screen.dart';
-import '../spaces/space_groups_ui.dart';
 import '../space_designs/space_design.dart';
 import '../spaces/space_invite.dart';
 import 'screen_share.dart';
@@ -222,12 +221,6 @@ class _ChannelRow extends StatelessWidget implements PaneRow {
             ),
     );
   }
-}
-
-/// Puts [c]'s link on the clipboard: anyone with it can join from a browser (website/public/join).
-void copyInvite(BuildContext context, VoiceChannel c) {
-  Clipboard.setData(ClipboardData(text: c.link));
-  toast(context, 'Invite link copied. Anyone with it can join ${c.name} from a browser.');
 }
 
 /// The channel you're in: a picture for each who has video on, then everyone as a list, each face rippling
@@ -1187,92 +1180,6 @@ class RingCard extends StatelessWidget {
         );
 }
 
-/// A voice channel among the conversations: a card like a
-/// conversation's, who is in it now (live, in green) or when it last had anyone, and a press to hop in.
-class VoiceRow extends StatelessWidget {
-  const VoiceRow({super.key, required this.channel, required this.onPress});
-  final VoiceChannel channel;
-  final VoidCallback onPress;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    final v = Voice.instance;
-    final face = t.lenOf('3rem');
-    final green = t.online;
-    final here = v.session?.channel.room == channel.room;
-    final inIt = here ? ['me', ...v.session!.members.keys] : v.inChannel(channel);
-    final live = inIt.isNotEmpty;
-    final last = v.lastActive(channel);
-    final who = here
-        ? (inIt.length == 1 ? 'You\'re in · just you' : 'You\'re in · ${inIt.where((i) => i != 'me').map(v.nameOf).join(', ')}')
-        : live
-            ? inIt.map(v.nameOf).join(', ')
-            : 'Nobody here · hop in any time';
-    // Held, or pressed with the other button: a hangout's menu.
-    void menu() {
-      if (channel.hangout) {
-        showHangoutMenu(context, channel, onOpen: onPress);
-      } else {
-        // A group's own space: it can still be put in one of the Spaces tab's groups.
-        showChoices(context, title: channel.name, choices: [
-          Choice('Open', LucideMore.headphones, onPress),
-          Choice('Move to group…', Lucide.folder, () => pickSpaceGroup(context, channel)),
-        ]);
-      }
-    }
-
-    return GestureDetector(
-      behavior: HitTestBehavior.deferToChild,
-      onLongPress: menu,
-      onSecondaryTap: menu,
-      child: GlacierPressable(
-      onPressed: onPress,
-      semanticLabel: '${channel.name}, space, ${live ? '${inIt.length} in it' : 'nobody in it'}',
-      builder: (context, state) => Padding(
-        padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.lenOf('0.1875rem')),
-        child: Container(
-          decoration: BoxDecoration(
-            color: t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'),
-            borderRadius: BorderRadius.circular(t.lenOf('1rem')),
-            border: Border.all(color: here ? green : const Color(0x00000000), width: 2),
-          ),
-          padding: EdgeInsets.symmetric(horizontal: t.space(3) - 2, vertical: t.space(3) - 2),
-          child: Row(children: [
-            Container(
-              width: face,
-              height: face,
-              decoration: BoxDecoration(shape: BoxShape.circle, color: live ? green.withValues(alpha: 0.16) : t.color('app-paper-3')),
-              alignment: Alignment.center,
-              child: AppIcon(channel.group != null ? Lucide.users : LucideMore.headphones, size: 20, wash: false, color: live ? green : t.color('app-ink-2')),
-            ),
-            SizedBox(width: t.space(3)),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [
-                  Expanded(child: Text(channel.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: live ? 'bold' : 'semibold', color: t.color('app-ink')))),
-                  SizedBox(width: t.space(2)),
-                  if (live)
-                    Row(mainAxisSize: MainAxisSize.min, children: [
-                      Container(width: 7, height: 7, decoration: BoxDecoration(shape: BoxShape.circle, color: green)),
-                      SizedBox(width: t.space(1)),
-                      Text('Live', style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: green)),
-                    ])
-                  else if (last != null)
-                    Text(listWhen(last), style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
-                ]),
-                SizedBox(height: t.lenOf('0.15rem')),
-                Text(who, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color(live ? 'app-ink-2' : 'app-ink-3'))),
-              ]),
-            ),
-          ]),
-        ),
-      ),
-    ),
-    );
-  }
-}
-
 /// The call you're in, as a banner in the sidebar just above the dock: a beating green dot, the channel, how long and
 /// who is talking, their faces rippling, and mute and leave. Pressed, it opens the call.
 ///
@@ -1679,10 +1586,11 @@ class _PersonSheet extends StatelessWidget implements UsagePage {
                           Expanded(
                             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                               Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('lg'), weight: 'bold', color: t.color('app-ink'))),
-                              Text(
-                                me ? 'You' : gone ? 'Left the call' : m!.guest ? 'Guest, from a link' : (m.username == null ? 'In the call' : '@${m.username}'),
-                                style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')),
-                              ),
+                              if (!me && (gone || m!.guest || m.username != null))
+                                Text(
+                                  gone ? 'Left the call' : m!.guest ? 'Guest, from a link' : '@${m.username}',
+                                  style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')),
+                                ),
                             ]),
                           ),
                         ]),
@@ -1704,7 +1612,7 @@ class _PersonSheet extends StatelessWidget implements UsagePage {
                             key: const ValueKey('sheet-pin'),
                             icon: AppIcon(CallPin.inCall(session) == id ? Lucide.pinOff : Lucide.pin, size: 18),
                             label: CallPin.inCall(session) == id ? 'Unpin' : 'Pin',
-                            hint: Text(CallPin.inCall(session) == id ? 'Back among the others.' : (me ? 'Keep your picture large. Only you see it that way.' : 'Keep their picture large. Only you see it that way.')),
+                            hint: CallPin.inCall(session) == id ? null : Text(me ? 'Keep your picture large. Only you see it that way.' : 'Keep their picture large. Only you see it that way.'),
                             onPress: () {
                               CallPin.toggle(session, id);
                               Navigator.of(context).pop();
@@ -1722,7 +1630,7 @@ class _PersonSheet extends StatelessWidget implements UsagePage {
                           // that pops up when tapping on a video"): the other side of a phone, or another of a
                           // computer's (GMFB-68).
                           if (session.canFlipCamera)
-                            SettingRow(key: const ValueKey('sheet-flip'), icon: AppIcon(Lucide.refreshCw, size: 18), label: 'Flip camera', hint: const Tr('Front or back'), onPress: () => unawaited(session.flipCamera()))
+                            SettingRow(key: const ValueKey('sheet-flip'), icon: AppIcon(Lucide.refreshCw, size: 18), label: 'Flip camera', onPress: () => unawaited(session.flipCamera()))
                           else if (session.video && !session.screen && RtcMedia.choosesCamera)
                             SettingRow(
                               key: const ValueKey('sheet-camera'),
@@ -1884,14 +1792,14 @@ class _DevicePillState extends State<DevicePill> {
   bool _open = false;
   List<MediaDeviceInfo> _devices = const [];
 
-  void _setOpen(bool open) {
-    setState(() => _open = open);
-    if (open) _load();
-  }
-
-  Future<void> _load() async {
-    final found = await RtcMedia.devices(widget.kind);
-    if (mounted) setState(() => _devices = found);
+  /// Opens once the devices are known, so that no row comes in under the finger.
+  Future<void> _setOpen(bool open) async {
+    final found = open ? await RtcMedia.devices(widget.kind) : _devices;
+    if (!mounted) return;
+    setState(() {
+      _open = open;
+      _devices = found;
+    });
   }
 
   @override
@@ -1962,7 +1870,7 @@ class _DevicePillState extends State<DevicePill> {
           ),
           children: [
             GlacierMenuLabel(child: Text(camera ? 'Camera' : (input ? 'Microphone' : 'Speaker or headset'))),
-            row('', input ? 'The system\'s own' : 'The system\'s own'),
+            row('', 'System default'.t),
             // The Mac's "default" is the system's own, the row above.
             for (final d in _devices)
               if (d.deviceId != 'default') row(d.deviceId, d.label.isEmpty ? 'A device' : d.label),
@@ -2007,7 +1915,10 @@ class SpaceLiveBar extends StatelessWidget {
             child: BackdropFilter(
               enabled: !_glacierPlain,
               filter: ui.ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-              child: Container(
+              child: GlacierPressable(
+                onPressed: onJoin,
+                semanticLabel: 'Join voice',
+                builder: (context, state) => Container(
                 padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(1), t.space(1), t.space(1)),
                 foregroundDecoration: BoxDecoration(border: Border.all(color: t.color('glacier-border-subtle'), width: t.len('glacier-hairline')), borderRadius: radius),
                 decoration: BoxDecoration(color: t.colorOf('color-mix(in srgb, var(--glacier-bg) 82%, transparent)'), borderRadius: radius),
@@ -2021,10 +1932,8 @@ class SpaceLiveBar extends StatelessWidget {
                     child: Text(inIt.length == 1 ? '${v.nameOf(inIt.first)} in voice' : '${inIt.length} in voice', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-ink'))),
                   ),
                   SizedBox(width: t.space(2)),
-                  GlacierPressable(
-                    onPressed: onJoin,
-                    semanticLabel: 'Join voice',
-                    builder: (context, state) => Container(
+                  ExcludeSemantics(
+                    child: Container(
                       padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1) + 2),
                       decoration: BoxDecoration(color: fill.withValues(alpha: state.buttonOpacity(.85)), borderRadius: radius),
                       child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -2035,7 +1944,7 @@ class SpaceLiveBar extends StatelessWidget {
                     ),
                   ),
                 ]),
-              ),
+              )),
             ),
           ),
         );

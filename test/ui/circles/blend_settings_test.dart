@@ -15,6 +15,7 @@ import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:glacier/glacier.dart' show GlacierSwitch, TokenSheet;
 
+import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 import '../../support/space_call_harness.dart';
 
@@ -226,6 +227,18 @@ void main() {
       await press(tester, find.text('Call it back'));
       await waitFor(tester, () => circles.blends.hostOf(seed)!.host.waiting.isEmpty);
       expect(waiting, findsNothing);
+    });
+
+    testWidgets('a waiting invite\'s menu takes the place of the drawer it was pressed in', (tester) async {
+      await setupPair(tester);
+      ListPhone(const []).install();
+      await show(tester, const SizedBox(key: ValueKey('entry')));
+      showInviteCircle(tester.element(key('entry')), host, seed, circles: circles);
+      await settle(tester);
+      await press(tester, key('invite-circle-waiting-${invite.id}'));
+      expect(find.byType(InviteCircleList), findsNothing);
+      await press(tester, find.text('Show the link'));
+      expect(find.bySemanticsLabel('The invite link, as a QR code'), findsOneWidget);
     });
 
     testWidgets('a new QR code and copied link use the same invitation', (tester) async {
@@ -452,13 +465,13 @@ void main() {
 
     testWidgets('beveled invitations switch between banners, active cards and waiting rows', (tester) async {
       await setupPair(tester);
-      final friend = CircleInvite(guest, 'Maya', DateTime.now(), fresh: true);
+      final other = (await Circles.forTest(signer: KeysSigner(NetKeys.generate())).make(name: 'Moths'))!;
       final offer = circles.blends.offer(invite.link, from: 'Sam')!;
       await bevel(tester, CircleInviteBanner(circles: circles));
       expect(key('blend-offer-banner-${offer.id}'), findsOneWidget);
       await tester.tap(key('blend-offer-banner-open'));
       await settle(tester);
-      circles.invites = [friend];
+      final friend = (await circles.offer(other, from: 'Maya'))!;
       await bevel(tester, CircleInviteBanner(circles: circles));
       expect(key('circle-invite-banner-${friend.seed}'), findsOneWidget);
       await tester.tap(key('circle-invite-banner-open'));

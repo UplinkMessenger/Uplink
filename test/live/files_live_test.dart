@@ -16,7 +16,6 @@
 /// let go at once.
 library;
 
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -25,7 +24,6 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
-import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/files/deal_link.dart';
 import 'package:ghost_messaging/files/drive.dart';
 import 'package:ghost_messaging/files/files_api.dart';
@@ -39,6 +37,10 @@ import 'package:ghost_messaging/site.dart' show backendHost, siteUrl, webAppHost
 import 'package:ghost_messaging/files/chat_uploads.dart' show OutgoingFile;
 import 'package:ghost_messaging/voice/voice.dart';
 
+import '../support/chunk_seal.dart';
+import '../support/circle_devices.dart';
+import '../support/circle_records.dart';
+import '../support/open_space_fakes.dart' show FakeHub;
 import '../support/website.dart';
 import 'live_kit.dart';
 
@@ -133,7 +135,7 @@ Uint8List openDealFile(Map f, Uint8List sealed) {
   var at = 0;
   for (var i = 0; i < n; i++) {
     final want = (i < n - 1 ? chunk : total - (n - 1) * chunk) + 16;
-    final opened = FileSeal.openChunk(key, prefix, f['b'] as String, i, i == n - 1, Uint8List.sublistView(sealed, at, at + want));
+    final opened = openChunk(key, prefix, f['b'] as String, i, i == n - 1, Uint8List.sublistView(sealed, at, at + want));
     expect(opened, isNotNull, reason: 'chunk $i of ${f['n']} opens with the key in the link');
     out.add(opened!);
     at += want;
@@ -149,29 +151,6 @@ Future<List<int>> _rest(FilesApi api, String blob, int start, int end) async {
     out.add(piece);
   }
   return out.takeBytes();
-}
-
-/// The hub's rooms in this test alone: for a circle made here, whose keys are what is tested, not its rooms.
-class _LocalRoute implements VoiceRoute {
-  _LocalRoute(this.me);
-  @override
-  final String me;
-  @override
-  Future<List<String>> join(String room, String token) async => const [];
-  @override
-  void leave(String room) {}
-  @override
-  void send(String room, Uint8List bytes) {}
-  @override
-  void look(String room, String token) {}
-  @override
-  void unlook(String room) {}
-  @override
-  Stream<RoomEvent> get events => const Stream.empty();
-  @override
-  Stream<({String room, String from, Uint8List bytes})> get packets => const Stream.empty();
-  @override
-  Stream<({String room, List<String> members})> get looks => const Stream.empty();
 }
 
 class _MemoryVault implements DealKeyVault {
@@ -422,7 +401,7 @@ void main() {
         head.add(piece);
       }
       expect(head.length, 100);
-      expect(FileSeal.openChunk(f.key, f.prefix, blob, 1, false, [...head.takeBytes(), ...await _rest(api, blob, FileSeal.chunk + FileSeal.tag + 100, 2 * (FileSeal.chunk + FileSeal.tag) - 1)]), data.sublist(FileSeal.chunk, 2 * FileSeal.chunk));
+      expect(openChunk(f.key, f.prefix, blob, 1, false, [...head.takeBytes(), ...await _rest(api, blob, FileSeal.chunk + FileSeal.tag + 100, 2 * (FileSeal.chunk + FileSeal.tag) - 1)]), data.sublist(FileSeal.chunk, 2 * FileSeal.chunk));
       expect(await a.delete(space, a.of(space).files[blob] ?? mine), isTrue);
     }, skip: unlessLive, timeout: const Timeout(Duration(minutes: 3)));
 
@@ -624,26 +603,26 @@ void main() {
     // the one put out still reaches the log on the relay but opens nothing written after.
     test('in a circle, under its keys: a member put out, holding the seed, reads nothing written after', () async {
       final eve = KeysSigner(NetKeys.generate());
-      final circles = Circles.forTest(signer: maya.signer, route: _LocalRoute(maya.id));
-      addTearDown(circles.clear);
-      final c = (await circles.make(name: 'Book club'))!;
+      final town = FakeHub(), mayas = deviceOf(maya.signer, town), sams = deviceOf(sam.signer, town), eves = deviceOf(eve, town);
+      final c = (await mayas.make(name: 'Book club'))!;
       final inCircle = VoiceChannel(seed: space.seed, name: space.name, kind: SpaceKind.files, owner: space.owner, circle: c.seed);
-      final mayaKeys = CircleKeys.fresh(), samKeys = CircleKeys.fresh(), eveKeys = CircleKeys.fresh();
-      Future<CircleInbox> inboxOf(CircleKeys k, NetSigner who) async => CircleKeys.inboxOf(c.seed, who.id, await k.inboxSaid(c.seed, who))!;
-      final one = (await mayaKeys.rotate(c, maya.signer, [await inboxOf(samKeys, sam.signer), await inboxOf(eveKeys, eve)]))!;
-      expect(samKeys.take(c, sam.id, one.single), isTrue);
-      expect(eveKeys.take(c, eve.id, one.single), isTrue);
-      final ma = device(maya, 'Maya')..circleKeys = mayaKeys;
-      final sa = device(sam, 'Sam')..circleKeys = samKeys;
-      final ev = FilesStore.forTest(base: filesBaseFor(relay('ewr')), signer: eve, data: Directory('${dir.path}/Eve'), name: 'Eve')..circleKeys = eveKeys;
+      await sams.join(copyOf(mayas, c.seed));
+      await eves.join(copyOf(mayas, c.seed));
+      await until(() => mayas.presentIn(c).length == 2, () => 'here: ${mayas.presentIn(c)}');
+      expect(await mayas.renewKeyNow(mayas.bySeed(c.seed)!), isTrue);
+      await until(() => sams.keyOf(c) == 1 && eves.keyOf(c) == 1, () => 'the first key is not handed out');
+      final ma = device(maya, 'Maya')..circleKeys = mayas.keys;
+      final sa = device(sam, 'Sam')..circleKeys = sams.keys;
+      final ev = FilesStore.forTest(base: filesBaseFor(relay('ewr')), signer: eve, data: Directory('${dir.path}/Eve'), name: 'Eve')..circleKeys = eves.keys;
       stores.add(ev);
       ma.upload(inCircle, [fileOf('before.txt', bytesOf(3000, 8)).path]);
       final before = await uploaded(ma, inCircle, 'before.txt');
       await ev.open(inCircle);
       expect(ev.of(inCircle).files.containsKey(before.id), isTrue, reason: 'Eve is in');
-      // Eve put out: a new key, handed to Sam only.
-      final two = (await mayaKeys.rotate(c, maya.signer, [await inboxOf(samKeys, sam.signer)]))!;
-      expect(samKeys.take(c, sam.id, two.single), isTrue);
+      // Eve put out, whose device hears nothing of it: a new key, handed to Sam only.
+      town.rooms[c.room]!.removeWhere((route) => route.me == eve.id);
+      expect(await mayas.removeMember(mayas.bySeed(c.seed)!, eve.id), isTrue);
+      await until(() => sams.keyOf(c) == 2, () => 'the second key is not handed to Sam');
       ma.upload(inCircle, [fileOf('after.txt', bytesOf(4000, 9)).path]);
       final after = await uploaded(ma, inCircle, 'after.txt');
       await sa.open(inCircle);

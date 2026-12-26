@@ -9,6 +9,7 @@ import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
+import '../support/circle_records.dart';
 
 /// Removing someone from a circle:
 /// the owner or an admin says so in the circle's signed manifest; the person's own app leaves it, and every member's
@@ -77,7 +78,7 @@ Future<void> _until(bool Function() ok) async {
   }
 }
 
-Circle _copy(Circle c) => Circle.fromJson(jsonDecode(jsonEncode(c.toJson())))!;
+Circle _copy(Circle c) => circleOf(jsonDecode(jsonEncode(c.toJson())))!;
 
 void main() {
   test('the owner removes a member: their app leaves the circle, and an admin may remove neither the owner nor an admin', () async {
@@ -87,9 +88,9 @@ void main() {
     final c = (await mine.make(name: 'Book club'))!;
     expect(await mine.grantAdmin(c, admin.id), isTrue);
     final theirs = Circles.forTest(signer: KeysSigner(admin), route: _Route(hub, admin.id));
-    theirs.join(_copy(mine.bySeed(c.seed)!));
+    await theirs.join(_copy(mine.bySeed(c.seed)!));
     final samDevice = Circles.forTest(signer: KeysSigner(sam), route: _Route(hub, sam.id));
-    samDevice.join(_copy(mine.bySeed(c.seed)!));
+    await samDevice.join(_copy(mine.bySeed(c.seed)!));
     await _until(() => theirs.bySeed(c.seed)!.manifest.canSign(admin.id) && samDevice.bySeed(c.seed)!.manifest.isSigned);
 
     final m = theirs.bySeed(c.seed)!.manifest;
@@ -121,7 +122,7 @@ void main() {
     final mine = Circles.forTest(signer: KeysSigner(owner), route: _Route(hub, owner.id));
     final c = (await mine.make(name: 'Book club'))!;
     final samDevice = Circles.forTest(signer: KeysSigner(sam), route: _Route(hub, sam.id));
-    samDevice.join(_copy(mine.bySeed(c.seed)!));
+    await samDevice.join(_copy(mine.bySeed(c.seed)!));
     await _until(() => samDevice.bySeed(c.seed)?.manifest.isSigned ?? false);
 
     // Kicked: Sam's app leaves and says so; he is not banned.
@@ -139,7 +140,7 @@ void main() {
     // Back by the link: the kick was before he came in again, so he stays.
     samDevice.removedFrom.value = null;
     await Future<void>.delayed(const Duration(milliseconds: 5));
-    samDevice.join(Circle.fromLink(mine.bySeed(c.seed)!.link)!);
+    await samDevice.join(Circle.fromLink(mine.bySeed(c.seed)!.link)!);
     await _until(() => samDevice.bySeed(c.seed)?.manifest.kicked.containsKey(sam.id) ?? false);
     await Future<void>.delayed(const Duration(milliseconds: 50));
     expect(samDevice.bySeed(c.seed), isNotNull, reason: 'kicked before he came back: he stays');
@@ -152,13 +153,13 @@ void main() {
     await _until(() => samDevice.bySeed(c.seed) == null);
     expect(samDevice.bySeed(c.seed), isNull);
     expect(mine.isOut(mine.bySeed(c.seed)!, sam.id), isTrue, reason: 'banned: not among its members');
-    samDevice.join(Circle.fromLink(mine.bySeed(c.seed)!.link)!);
+    await samDevice.join(Circle.fromLink(mine.bySeed(c.seed)!.link)!);
     await _until(() => samDevice.bySeed(c.seed) == null);
     expect(samDevice.bySeed(c.seed), isNull, reason: 'banned: his app leaves again as soon as it hears the circle');
 
     // Unbanned: he may come back.
     expect(await mine.removeMember(mine.bySeed(c.seed)!, sam.id, back: true), isTrue);
-    samDevice.join(Circle.fromLink(mine.bySeed(c.seed)!.link)!);
+    await samDevice.join(Circle.fromLink(mine.bySeed(c.seed)!.link)!);
     await _until(() => samDevice.bySeed(c.seed)?.manifest.removed.isEmpty == true && (samDevice.bySeed(c.seed)?.manifest.isSigned ?? false));
     await Future<void>.delayed(const Duration(milliseconds: 50));
     expect(samDevice.bySeed(c.seed), isNotNull);

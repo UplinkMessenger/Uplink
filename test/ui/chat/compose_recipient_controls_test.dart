@@ -44,6 +44,9 @@ void main() {
   late _Device device;
   final field = find.byType(EditableText);
   final next = find.text('Next');
+
+  /// The row that offers what was typed, and not the field it was typed in.
+  Finder row(String address) => find.descendant(of: find.byType(ListView), matching: find.text(address));
   setUp(() {
     final calls = Sms.calls;
     final inbox = Inbox.instance;
@@ -112,7 +115,7 @@ void main() {
     await tap(t, find.text('Alex'));
     await t.enterText(field, sam);
     await settle(t);
-    await tap(t, find.text('Send to $sam'));
+    await tap(t, row(sam));
     device.thread!.complete(9);
     await settle(t);
     expect(find.byType(ThreadScreen), findsNothing);
@@ -156,13 +159,13 @@ void main() {
     for (final invalid in ['+()', '12-']) {
       await t.enterText(field, invalid);
       await settle(t);
-      expect(find.text('Send to $invalid'), findsNothing);
+      expect(row(invalid), findsNothing);
       await tap(t, next);
       expect(device.requests, isEmpty);
     }
     await t.enterText(field, '(123)');
     await settle(t);
-    expect(find.text('Send to (123)'), findsOneWidget);
+    expect(row('(123)'), findsOneWidget);
     await close(t);
   });
   testWidgets('Compose uses the keyboard to choose a second recipient and carry the original draft', (t) async {
@@ -187,7 +190,7 @@ void main() {
     const email = 'luna@example.invalid';
     await t.enterText(field, email);
     await settle(t);
-    await tap(t, find.text('Send to $email'));
+    await tap(t, row(email));
     await tap(t, next);
     expect(device.requests, [
       [email],

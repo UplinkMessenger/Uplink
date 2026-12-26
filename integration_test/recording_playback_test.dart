@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:ghost_messaging/voice/recorder.dart';
 import 'package:ghost_messaging/voice/recording_playback.dart';
 import 'package:integration_test/integration_test.dart';
@@ -34,7 +35,7 @@ void main() {
       voices.add(p);
     }
     final mixed = '${dir.path}/mix.pcm';
-    mixPcm(voices, mixed);
+    await core.mixVoices(voices: [for (final path in voices) (path: path, gains: const [], alone: null)], header: 0, out: mixed);
     final out = '${CallRecorder.folder().path}/rec-playback-test.mp4';
     await CallRecorder.makeMp4([mixed, ...voices], out, ['Everyone', 'Matt', 'Maya', 'Theo'], work: dir.path);
     final r = Recording(id: 'rec-playback-test', path: out, space: 'general', at: DateTime.now(), seconds: 4, people: const ['Matt', 'Maya', 'Theo']);
@@ -97,7 +98,5 @@ Future<List<double>> _decodeMix(String path, String dir) async {
   const channel = MethodChannel('ghost/scribe');
   final raw = '$dir/mix-check.raw';
   final got = await channel.invokeMethod<Map>('decode', {'path': path, 'track': 0, 'out': raw});
-  final pcm = '$dir/mix-check.pcm';
-  toMono48k(raw, pcm, fromRate: (got!['rate'] as num).toInt(), channels: (got['channels'] as num).toInt());
-  return waveform(pcm);
+  return (await core.voiceWav(raw: raw, rate: (got!['rate'] as num).toInt(), channels: (got['channels'] as num).toInt(), wav: '$dir/mix-check.wav')).peaks;
 }

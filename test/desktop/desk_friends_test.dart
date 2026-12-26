@@ -63,6 +63,18 @@ void main() {
     b.dispose();
   });
 
+  test('a conversation opened on a paired computer leaves the phone\'s list as it is', () async {
+    final b = Buddies.instance;
+    await b.start();
+    final devices = await b.newDevicesOf('r1').toList();
+    await b.hideVouches(true);
+    await b.chooseMove(b.requests.single, 'r2');
+    await pumpEventQueue();
+    expect(devices, isEmpty);
+    expect(b.requests.single.username, 'riley');
+    b.dispose();
+  });
+
   testWidgets('the address book offers Add friend on a computer', (tester) async {
     final sheet = await loadSheet(tester);
     await pumpScreen(tester, sheet, const ContactsScreen(), AppState(), size: const Size(1100, 740));

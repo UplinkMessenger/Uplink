@@ -17,12 +17,11 @@ import '../dialup/bevel.dart';
 import '../dialup/retro_button.dart';
 import '../motion/motion.dart';
 
-/// A shelf's heading: its name, and a quiet word after it (how many).
+/// A shelf's heading: its name.
 class MarketHeading extends StatelessWidget {
-  const MarketHeading({super.key, required this.title, this.meta, this.icon});
+  const MarketHeading({super.key, required this.title, this.icon});
 
   final String title;
-  final String? meta;
   final LucideIcon? icon;
 
   @override
@@ -33,9 +32,9 @@ class MarketHeading extends StatelessWidget {
       child: Row(
         children: [
           if (icon != null) ...[AppIcon(icon!, size: 18, strokeWidth: 2.1, color: t.color('app-ink-2')), SizedBox(width: t.space(2))],
-          Semantics(header: true, child: Text(title, maxLines: 1, style: pageText(t, t.fontSize('lg'), weight: 'semibold', color: t.color('app-ink')))),
-          SizedBox(width: t.space(2)),
-          Expanded(child: meta == null ? const SizedBox.shrink() : Text(meta!, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')))),
+          Expanded(
+            child: Semantics(header: true, child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('lg'), weight: 'semibold', color: t.color('app-ink')))),
+          ),
         ],
       ),
     );

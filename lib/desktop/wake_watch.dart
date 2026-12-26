@@ -6,8 +6,8 @@ import 'package:uplink_routes/carrier.dart';
 /// its sleep was found by its own pings alone, up to some fifty seconds after the lid was opened, and what had come
 /// meanwhile showed only then.
 ///
-/// [look] is called by a timer that runs already ([CircleFallback.onTick], every [every]) and as the window is shown
-/// again. On time it does nothing, however often; a clock set back is passed over.
+/// [look] is called every [every] and as the window is shown again. On time it does nothing, however often; a clock set
+/// back is passed over.
 class WakeWatch {
   WakeWatch({required this.resume, required this.hub, this.every = const Duration(seconds: 10), DateTime Function()? now}) : _now = now ?? DateTime.now;
 

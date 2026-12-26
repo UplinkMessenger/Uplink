@@ -577,8 +577,8 @@ List<Widget> _aboutPage(BuildContext context, DeskSettings d, AppState app) {
     PaneSection(title: 'Uplink for $desktopName', children: [
       SettingRow(icon: _icon(Lucide.ghost), label: 'Version', value: Text(d.link.app), onPress: () => versionTapped(context, app, updateRow: 'Look for an update', check: d.updates?.installed == null ? null : d.updates!.check)),
       // The release notes again (lib/ui/shell/whats_new.dart).
-      SettingRow(icon: _icon(Lucide.sparkles), label: 'What\'s new', hint: const Tr('What the last update brought.'), onPress: () => showWhatsNew(context)),
-      SettingRow(icon: _icon(Lucide.bookOpen), label: 'Help and docs', hint: const Tr('How everything works, step by step, at uplinkmessenger.com/docs.'), onPress: openDocs),
+      SettingRow(icon: _icon(Lucide.sparkles), label: 'What\'s new', onPress: () => showWhatsNew(context)),
+      SettingRow(icon: _icon(Lucide.bookOpen), label: 'Help and docs', onPress: openDocs),
       // Only with a phone linked: a computer of its own sends and receives itself.
       if (d.link.phone != null) SettingRow(
         icon: _icon(LucideMore.smartphone),

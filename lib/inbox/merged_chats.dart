@@ -5,14 +5,14 @@ import 'package:flutter/foundation.dart';
 import 'dart:io' show Directory, File;
 
 import '../app_state.dart';
-import '../compute/native_compute.dart' show nativeChronology;
-import '../compute/palette.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
+import '../app/finding.dart';
 import '../files/files_store.dart';
 import '../files/received_file.dart';
 import '../friends/file_card.dart';
 import '../friends/friend_files.dart';
 import '../platform_info.dart';
-import '../standalone/chats.dart' show UsernameChats;
+import '../standalone/friend_directory.dart';
 import '../voice/voice.dart' show VoiceChannel;
 import '../friends/friends.dart';
 import '../sms.dart';
@@ -58,7 +58,7 @@ class MergedChats extends InboxNetwork {
     if (isFriend(address) && await Friends.instance.sendText(address, words)) return;
     // Usernames have no carrier destination. Never hand unsealed words
     // to the phone when the Uplink route fails or the friendship ends.
-    if (UsernameChats.isUsername(address)) throw StateError('This Uplink friend cannot be reached');
+    if (FriendDirectory.isUsername(address)) throw StateError('This Uplink friend cannot be reached');
     await Sms.instance.send([address], words);
   };
 
@@ -159,7 +159,7 @@ class MergedChats extends InboxNetwork {
   static String viaOf(String address) {
     if (!address.startsWith('text:')) return address.substring(0, address.indexOf(':'));
     final recipient = address.substring(5);
-    return UsernameChats.isUsername(recipient) || isFriend(recipient) ? 'uplink' : 'sms';
+    return FriendDirectory.isUsername(recipient) || isFriend(recipient) ? 'uplink' : 'sms';
   }
 
   /// What a member's place is called: its network's name, "Uplink", or "Text message".
@@ -175,7 +175,7 @@ class MergedChats extends InboxNetwork {
   /// finds the chat they are drawn in.
   bool answers(String person, String query) {
     return filterInbox(membersOf(person), query.toLowerCase(),
-        (m) => MatchFields((m.text?.title ?? m.chat!.title).toLowerCase())).isNotEmpty;
+        (m) => foundBy((m.text?.title ?? m.chat!.title).toLowerCase())).isNotEmpty;
   }
 
   static DateTime _dateOf(({String address, InboxNetwork? network, String chatId, InboxChat? chat, Conversation? text}) m) => m.text?.date ?? m.chat!.date;
@@ -392,18 +392,9 @@ class MergedChats extends InboxNetwork {
       }
     }
     // Oldest first, by when each was written; one network's own order kept where two share a moment.
-    final sorted = nativeChronology(all, (x) => x.date.microsecondsSinceEpoch);
-    if (sorted != null) {
-      _made[chatId] = (key, sorted);
-      return sorted;
-    }
-    final order = {for (final (i, x) in all.indexed) x.id: i};
-    all.sort((a, b) {
-      final c = a.date.compareTo(b.date);
-      return c != 0 ? c : order[a.id]!.compareTo(order[b.id]!);
-    });
-    _made[chatId] = (key, all);
-    return all;
+    final sorted = [for (final i in core.oldestFirst([for (final x in all) x.date.microsecondsSinceEpoch])) all[i]];
+    _made[chatId] = (key, sorted);
+    return sorted;
   }
 
   @override
@@ -618,7 +609,7 @@ class MergedChats extends InboxNetwork {
     if (n != null) return n.sendFiles(m.chatId, paths, caption: caption, voice: voice, sticker: sticker);
     // A conversation kept with the phone's messages: to a friend by username as a card of files, then the words; to a
     // number as a picture message with the words.
-    if (UsernameChats.isUsername(m.chatId)) {
+    if (FriendDirectory.isUsername(m.chatId)) {
       final destination = friendDestination(m.chatId);
       await sendFriendFiles(m.chatId, paths);
       if (caption.trim().isNotEmpty) {

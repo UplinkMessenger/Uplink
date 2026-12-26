@@ -1,7 +1,7 @@
 // The rail, on film.
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/ui/shell/rail_order.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../studio/fixtures.dart';
 import 'film.dart';
@@ -30,7 +30,7 @@ void main() {
 
   film('rail-folder', 'Unfold: a folder on the rail', (f) async {
     await f.open();
-    final folder = RailOrder.of(data.state).folders.first;
+    final folder = core.railFolders(data.state.choice('rail_order', '')).first;
     f.place(const Offset(150, 420));
     await f.shoot('rail-folder', const Rect.fromLTWH(0, 60, 240, 340), () async {
       await f.roll(200);

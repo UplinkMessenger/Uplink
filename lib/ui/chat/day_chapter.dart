@@ -145,7 +145,7 @@ class _DayChapterState extends State<DayChapter> with SingleTickerProviderStateM
               Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
                 Text(name, maxLines: 1, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: ink)),
                 SizedBox(width: t.space(2)),
-                Flexible(child: Text('$month  ·  $count', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3')))),
+                Flexible(child: Text(month, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3')))),
               ]),
               SizedBox(height: t.space(2)),
               SizedBox(height: 26, width: double.infinity, child: RepaintBoundary(child: CustomPaint(painter: _HoursPainter(_clock, _from, _to, ink: ink, color: widget.color, back: Directionality.of(context) == TextDirection.rtl)))),

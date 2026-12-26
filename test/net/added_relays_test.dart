@@ -5,129 +5,153 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/net/added_relays.dart';
 import 'package:ghost_messaging/net/circle_relay_places.dart';
-import 'package:ghost_messaging/net/hub_carrier.dart';
+import 'package:ghost_messaging/net/hub_link.dart';
 import 'package:ghost_messaging/net/net.dart' show Net;
 import 'package:ghost_messaging/net/relay_choice.dart';
 import 'package:ghost_messaging/net/official_relays.dart';
 import 'package:ghost_messaging/ui/network/added_relays_section.dart';
 import 'package:ghost_messaging/ui/network/relay_web.dart';
+import 'package:uplink_core/uplink_core.dart' show RelayAt;
 
+import '../support/relay_app.dart' show until;
+import '../support/relays.dart';
 import '../support/space_call_harness.dart';
 
 /// Relays added by hand (lib/net/added_relays.dart) and "Your relays" on Settings › Routes › Relay server
 /// (lib/ui/network/added_relays_section.dart).
+/// How many of them are kept.
+const _most = 20;
+
+class Unreachable implements Exception {
+  const Unreachable();
+  @override
+  String toString() => 'Nobody is there.';
+}
+
 void main() {
   /// A relay answers at any address but relay-down.example.com; linked with others where its name says so.
-  Future<RelayCheck> check(String url) async {
-    if (url.contains('relay-down')) return const RelayCheck.failed('No Uplink relay answered there.');
-    return RelayCheck.answered(const Duration(milliseconds: 42), relay: HubRelay(id: 'r', key: 'k', url: url, fed: url.contains('linked')));
-  }
+  Future<HubLink> dial(String url) async => url.contains('relay-down') ? throw const Unreachable() : greets(url, talks: url.contains('linked'));
 
-  AddedRelays make([String kept = '']) {
-    var store = kept;
-    return AddedRelays(read: () => store, write: (v) => store = v, check: check);
+  late RelaysApp app;
+  AddedRelays make({HubDial? at, String kept = '', DateTime Function()? now}) {
+    app = RelaysApp(dial: at ?? dial, kept: kept, now: now);
+    addTearDown(app.stop);
+    return app.added;
   }
 
   test('a relay is kept once one answers, tidied; official ones, unanswering ones and nonsense refused', () async {
-    var store = '';
-    final r = AddedRelays(read: () => store, write: (v) => store = v, check: check);
+    var now = DateTime(2026, 12, 6);
+    final r = make(
+      now: () => now,
+      at: (url) {
+        now = now.add(const Duration(milliseconds: 42));
+        return dial(url);
+      },
+    );
     expect(await r.add('linked.example.com'), isNull);
     expect(r.urls, ['wss://linked.example.com/hub']);
-    expect(store, '["wss://linked.example.com/hub"]', reason: 'kept with the app\'s choices as a JSON list');
+    expect(app.kept, '["wss://linked.example.com/hub"]', reason: 'kept with the app\'s choices as a JSON list');
     expect([r.statusOf(r.urls.first)!.ms, r.statusOf(r.urls.first)!.talks], [42, true]);
     expect(await r.add('wss://linked.example.com/hub'), isNull, reason: 'already there: not twice');
     expect(r.urls, hasLength(1));
-    expect(await r.add('relay-down.example.com'), 'No Uplink relay answered there.');
+    expect(await r.add('relay-down.example.com'), 'Couldn\'t connect: Nobody is there.');
     expect(await r.add('fra.deepspaceshipping.co'), contains('Uplink\'s own relays'));
     expect(await r.add('satellite.im'), contains('Uplink\'s own relays'));
     expect(await r.add('   '), contains('isn\'t a relay server\'s address'));
     expect(r.urls, ['wss://linked.example.com/hub']);
-    r.remove('wss://linked.example.com/hub');
-    expect([r.urls, store], [<String>[], '[]']);
+    await r.remove('wss://linked.example.com/hub');
+    expect([r.urls, app.kept], [<String>[], '[]']);
   });
 
   test('no more than the most; what is kept read back as it was, broken choices as none', () async {
     final r = make();
-    for (var i = 0; i < AddedRelays.most; i++) {
+    for (var i = 0; i < _most; i++) {
       expect(await r.add('r$i.example.com'), isNull);
     }
     expect(await r.add('one-more.example.com'), contains('Remove one'));
-    expect(make('not json').urls, isEmpty);
-    expect(make('{"a":1}').urls, isEmpty);
-    expect(make('["relay.example.com", "relay.example.com", 4]').urls, ['wss://relay.example.com/hub']);
+    Future<List<String>> keptAs(String kept) async {
+      final r = make(kept: kept);
+      await app.core.running.settled;
+      return r.urls;
+    }
+
+    expect(await keptAs('not json'), isEmpty);
+    expect(await keptAs('{"a":1}'), isEmpty);
+    expect(await keptAs('["relay.example.com", "relay.example.com", 4]'), ['wss://relay.example.com/hub']);
     expect(AddedRelays.hostOf('wss://relay.example.com/hub'), 'relay.example.com');
     expect(AddedRelays.hostOf('wss://relay.example.com:8443/hub'), 'relay.example.com:8443');
   });
 
   test('asked again while shown: one that stopped answering says so', () async {
     var down = false;
-    var store = '';
-    final r = AddedRelays(read: () => store, write: (v) => store = v, check: (u) async => down ? const RelayCheck.failed('gone') : check(u));
+    final r = make(at: (url) => down ? throw const Unreachable() : dial(url));
     await r.add('relay.example.com');
     down = true;
-    await r.refresh();
+    await app.look();
     final s = r.statusOf('wss://relay.example.com/hub')!;
     expect([s.up, s.ms], [false, null]);
     expect(addedRelayWords(s, inUse: false), 'Not answering');
     expect(addedRelayWords(null, inUse: true), 'In use · Asking…');
-    expect(addedRelayWords(AddedRelayStatus(up: true, ms: 42, talks: false, at: DateTime(2026)), inUse: false), 'Answers in 42 ms · Not linked with other relays');
+    expect(addedRelayWords(const RelayStatus(up: true, ms: 42), inUse: false), 'Answers in 42 ms · Not linked with other relays');
   });
 
   test('a relay checked in the background cannot undo concurrent additions or removals', () async {
-    var store = '';
-    final gate = Completer<RelayCheck>();
-    final relays = AddedRelays(read: () => store, write: (v) => store = v, check: (url) => url.contains('slow.') ? gate.future : check(url));
+    final gate = Completer<HubLink>();
+    final relays = make(at: (url) => url.contains('slow.') ? gate.future : dial(url));
     const old = 'wss://old.example.com/hub';
-    relays.remove(old);
+    unawaited(relays.remove(old));
     await relays.add(old);
     final pending = relays.add('slow.example.com');
-    relays.remove(old);
+    unawaited(relays.remove(old));
     await relays.add('fast.example.com');
-    gate.complete(await check('slow.example.com'));
+    gate.complete(greets('wss://slow.example.com/hub'));
     expect(await pending, isNull);
     expect(relays.urls, ['wss://fast.example.com/hub', 'wss://slow.example.com/hub']);
     expect(relays.statusOf(old), isNull);
   });
 
   test('two checks contending for the last relay slot cannot exceed the limit', () async {
-    var store = jsonEncode(List.generate(AddedRelays.most - 1, (i) => 'wss://r$i.example.com/hub'));
-    final gate = Completer<RelayCheck>();
-    final relays = AddedRelays(read: () => store, write: (v) => store = v, check: (url) => url.contains('slow.') ? gate.future : check(url));
+    final gate = Completer<HubLink>();
+    final relays = make(kept: jsonEncode(List.generate(_most - 1, (i) => 'wss://r$i.example.com/hub')), at: (url) => url.contains('slow.') ? gate.future : dial(url));
     final pending = relays.add('slow.example.com');
     await relays.add('fast.example.com');
-    gate.complete(await check('slow.example.com'));
+    gate.complete(greets('wss://slow.example.com/hub'));
     expect(await pending, contains('Remove one'));
-    expect(relays.urls, hasLength(AddedRelays.most));
+    expect(relays.urls, hasLength(_most));
     expect(relays.urls.last, 'wss://fast.example.com/hub');
     expect(relays.statusOf('wss://slow.example.com/hub'), isNull);
   });
 
   test('refresh ignores a relay removed or replaced while the reply was pending', () async {
-    var store = '';
-    final gate = Completer<RelayCheck>();
-    var hold = false;
-    final relays = AddedRelays(read: () => store, write: (v) => store = v, check: (url) => hold ? gate.future : check(url));
+    final gate = Completer<HubLink>();
+    var hold = false, held = 0;
+    final relays = make(at: (url) {
+      if (!hold) return dial(url);
+      held++;
+      return gate.future;
+    });
     const first = 'wss://first.example.com/hub', other = 'wss://other.example.com/hub';
     await relays.add(first);
     await relays.add(other);
     hold = true;
-    final pending = relays.refresh();
-    relays.remove(first);
-    relays.remove(other);
+    relays.closely.addListener(() {});
+    await until(() => held == 2, 'the two were not asked again');
+    unawaited(relays.remove(first));
+    unawaited(relays.remove(other));
     hold = false;
     await relays.add(other);
-    gate.complete(const RelayCheck.failed('old check'));
-    await pending;
+    gate.completeError(const Unreachable());
+    await Future<void>.delayed(Duration.zero);
+    await app.core.running.settled;
     expect(relays.statusOf(first), isNull);
     expect(relays.statusOf(other)?.up, isTrue);
   });
 
   for (final success in [true, false]) {
     testWidgets('keyboard submission preserves the next relay address (first answered $success)', (tester) async {
-      final gate = Completer<RelayCheck>();
+      final gate = Completer<HubLink>();
       final asked = <String>[];
-      var store = '';
-      final relays = AddedRelays(read: () => store, write: (s) => store = s, check: (url) {
+      final relays = make(at: (url) {
         asked.add(url);
         return gate.future;
       });
@@ -141,30 +165,26 @@ void main() {
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pump();
       expect(asked, ['wss://first.example.com/hub']);
-      gate.complete(success ? await check(asked.single) : const RelayCheck.failed('old error'));
+      success ? gate.complete(greets(asked.single)) : gate.completeError(const Unreachable());
       await tester.pump();
       expect(relays.urls, success ? asked : isEmpty);
       expect(find.text('second.example.com'), findsOneWidget);
-      expect(find.text('old error'), findsNothing);
+      expect(find.textContaining('Nobody is there'), findsNothing);
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 6));
     });
   }
 
   testWidgets('an interrupted relay check leaves the address available for a retry', (tester) async {
-    var store = '';
     var attempts = 0;
-    final relays = AddedRelays(read: () => store, write: (v) => store = v, check: (url) async {
-      if (++attempts == 1) throw StateError('connection interrupted');
-      return check(url);
-    });
+    final relays = make(at: (url) => ++attempts == 1 ? throw const Unreachable() : dial(url));
     final h = await SpaceHarness.load(tester);
     await h.shoot(tester, AddedRelaysBox(relays: relays), 'relay-check-retry', dir: '../build/relays');
     final field = find.byKey(const ValueKey('added-relay-address'));
     await tester.enterText(field, 'retry.example.com');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pump();
-    expect(find.text('No Uplink relay answered there.'), findsOneWidget);
+    expect(find.text('Couldn\'t connect: Nobody is there.'), findsOneWidget);
     expect(find.text('retry.example.com'), findsOneWidget);
     expect(relays.urls, isEmpty);
     await tester.tap(find.byKey(const ValueKey('added-relay-add')));
@@ -189,7 +209,14 @@ void main() {
 
   testWidgets('Your relays: each with how it answers, removed by its button, another added by its address', (tester) async {
     final h = await SpaceHarness.load(tester);
-    final relays = make();
+    var now = DateTime(2026, 12, 6);
+    final relays = make(
+      now: () => now,
+      at: (url) {
+        now = now.add(const Duration(milliseconds: 42));
+        return dial(url);
+      },
+    );
     await tester.runAsync(() => relays.add('linked.example.com'));
     final box = Padding(padding: const EdgeInsets.all(16), child: Align(alignment: Alignment.topCenter, child: AddedRelaysBox(relays: relays)));
     await h.shoot(tester, box, 'added-relays', size: const Size(420, 420), dir: '../build/relays');
@@ -222,37 +249,19 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
   });
 
-  test('a relay says where it is only as a city and a point on the earth', () {
-    final p = RelayPlace.from({'city': '  Reykjavík ', 'lat': 64.15, 'lon': -21.94})!;
-    expect([p.city, p.lat, p.lon], ['Reykjavík', 64.15, -21.94]);
-    expect(RelayPlace.from(null), isNull);
-    expect(RelayPlace.from({'city': '', 'lat': 1, 'lon': 1}), isNull);
-    expect(RelayPlace.from({'city': 'X', 'lat': 91, 'lon': 1}), isNull);
-    expect(RelayPlace.from({'city': 'X', 'lat': 1, 'lon': -181}), isNull);
-    expect(RelayPlace.from({'city': 'X', 'lat': '1', 'lon': 1}), isNull);
-    expect(RelayPlace.from({'city': 'x' * 61, 'lat': 1, 'lon': 1})!.city, hasLength(60), reason: 'a long name cut short');
-  });
-
   testWidgets('relays added by hand that say where they are: diamonds on the map, pressed to move to them', (tester) async {
     final h = await SpaceHarness.load(tester);
-    const reykjavik = RelayPlace(city: 'Reykjavík', lat: 64.15, lon: -21.94);
-    var store = '';
-    final added = AddedRelays(
-      read: () => store,
-      write: (v) => store = v,
-      check: (u) async => RelayCheck.answered(const Duration(milliseconds: 64), relay: HubRelay(id: 'r', key: 'k', url: u, fed: true), place: u.contains('ice') ? reykjavik : null),
-    );
+    const RelayAt reykjavik = (city: 'Reykjavík', lat: 64.15, lon: -21.94);
+    final added = make(at: (url) async => greets(url, talks: true, place: url.contains('ice') ? reykjavik : null));
     await tester.runAsync(() async {
       await added.add('ice.example.com');
       await added.add('nowhere.example.com');
     });
     expect(added.statusOf('wss://ice.example.com/hub')!.place?.city, 'Reykjavík', reason: 'kept from its greeting');
     expect(added.placed.map((a) => a.url), ['wss://ice.example.com/hub'], reason: 'one that says no place is not on the map');
-    Future<({int ms, Map<String, Object?>? mesh})?> ask(OfficialRelay r) async => (ms: 30, mesh: null);
-    final official = OfficialRelays(ask: ask);
-    await tester.runAsync(official.refresh);
+    final official = StandingRelays();
     // A circle's relay, hosted at home and reached through its official relay, says Charlotte; another says nothing.
-    const charlotte = RelayPlace(city: 'Charlotte', lat: 35.2271, lon: -80.8431);
+    const RelayAt charlotte = (city: 'Charlotte', lat: 35.2271, lon: -80.8431);
     final circles = CircleRelayPlaces(
       relays: () => [
         (name: 'c' * 32, addr: 'ghost-relay://${'c' * 32}?via=wss%3A%2F%2Fdeepspaceshipping.co%2Fhub', circle: 'Deep Space Shipping Co'),

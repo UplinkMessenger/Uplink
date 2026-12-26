@@ -42,8 +42,8 @@ void main() {
     final [owner, maya, sam] = await Person.all([('yto', 'Owner'), ('mad', 'Maya'), ('icn', 'Sam')]);
     final c = (await owner.circles.make(name: fresh('e2e messages circle')))!;
     await owner.inRoom(c);
-    maya.acceptInvite(owner.held(c), by: 'Owner');
-    sam.acceptInvite(owner.held(c), by: 'Owner');
+    await maya.acceptInvite(owner.held(c), by: 'Owner');
+    await sam.acceptInvite(owner.held(c), by: 'Owner');
     final o = await owner.chat(c), m = await maya.chat(c), s = await sam.chat(c);
 
     expect(o.send('the post'), isTrue);
@@ -111,7 +111,7 @@ void main() {
 
     // Lee comes in later, the others online: everything as it stands.
     final lee = await Person.up('sgp', 'Lee');
-    lee.acceptInvite(owner.held(c), by: 'Owner');
+    await lee.acceptInvite(owner.held(c), by: 'Owner');
     final l = await lee.chat(c);
     await took('Lee (sgp) finds it as it stands', () => until(() => shown(l).toString() == want.toString(), () => 'Lee ${shown(l)}', within: across));
 
@@ -120,7 +120,7 @@ void main() {
       await p.hub.stop();
     }
     final kai = await Person.up('nrt', 'Kai');
-    kai.acceptInvite(owner.held(c), by: 'Owner');
+    await kai.acceptInvite(owner.held(c), by: 'Owner');
     final k = await kai.chat(c);
     await took('Kai (nrt) finds it as it stands, from the relay alone', () => until(() => shown(k).toString() == want.toString(), () => 'Kai ${shown(k)}', within: across));
   }, skip: unlessLive, timeout: const Timeout(Duration(minutes: 6)));
@@ -129,8 +129,8 @@ void main() {
     final [owner, maya, sam] = await Person.all([('scl', 'Owner'), ('tlv', 'Maya'), ('waw', 'Sam')]);
     final c = (await owner.circles.make(name: fresh('e2e forged circle')))!;
     await owner.inRoom(c);
-    maya.acceptInvite(owner.held(c), by: 'Owner');
-    sam.acceptInvite(owner.held(c), by: 'Owner');
+    await maya.acceptInvite(owner.held(c), by: 'Owner');
+    await sam.acceptInvite(owner.held(c), by: 'Owner');
     final o = await owner.chat(c), m = await maya.chat(c), s = await sam.chat(c);
     expect(o.send('the owner\'s words'), isTrue);
     final theirs = await heard(m, 'the owner\'s words');
@@ -164,8 +164,8 @@ void main() {
     final [owner, maya, sam] = await Person.all([('ams', 'Owner'), ('bom', 'Maya'), ('sao', 'Sam')]);
     final c = (await owner.circles.make(name: fresh('e2e signed history circle')))!;
     await owner.inRoom(c);
-    maya.acceptInvite(owner.held(c), by: 'Owner');
-    sam.acceptInvite(owner.held(c), by: 'Owner');
+    await maya.acceptInvite(owner.held(c), by: 'Owner');
+    await sam.acceptInvite(owner.held(c), by: 'Owner');
     final o = await owner.chat(c), m = await maya.chat(c), s = await sam.chat(c);
 
     // Maya's words as her app signs them, said live and kept by no relay (as if its month were past, or the circle's
@@ -187,7 +187,7 @@ void main() {
     // Maya goes. Lee comes in later, on another relay: from those online, Maya's unkept words, by her signature.
     await maya.hub.stop();
     final lee = await Person.up('mex', 'Lee');
-    lee.acceptInvite(owner.held(c), by: 'Owner');
+    await lee.acceptInvite(owner.held(c), by: 'Owner');
     final l = await lee.chat(c);
     final got = await timed('Lee (mex) has Maya\'s unkept words from a device', () => heard(l, unkept));
     expect((got.from, SpaceSeals.signer(got.seal)), (maya.id, maya.id));
@@ -220,7 +220,7 @@ void main() {
     await owner.inRoom(c);
     final general = owner.held(c).spaces.firstWhere((x) => x.name == 'General').seed;
     expect(await owner.circles.setWelcome(owner.held(c), text: 'Welcome, {name}!', space: general), isTrue);
-    maya.acceptInvite(owner.held(c), by: 'Owner');
+    await maya.acceptInvite(owner.held(c), by: 'Owner');
     await maya.inRoom(c);
     final o = await owner.chat(c), m = await maya.chat(c);
     final joinsAtOwner = <CircleJoin>[], joinsAtMaya = <CircleJoin>[];
@@ -233,7 +233,7 @@ void main() {
 
     // Sam comes in by the link, from a third relay.
     final sam = await Person.up('ewr', 'Sam');
-    sam.joinLink(owner.held(c).link);
+    await sam.joinLink(owner.held(c).link);
     await sam.hasCircle(c, spaces: 2);
     await took('Maya is told Sam came', () => until(() => joinsAtMaya.any((j) => j.id == sam.id), () => 'told: Maya ${joinsAtMaya.map((j) => j.line)}', within: across));
     expect(joinsAtMaya.firstWhere((j) => j.id == sam.id).line, 'Sam joined ${c.name}');

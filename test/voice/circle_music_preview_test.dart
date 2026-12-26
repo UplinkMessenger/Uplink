@@ -13,6 +13,7 @@ import 'package:ghost_messaging/voice/spotify.dart';
 import 'package:ghost_messaging/voice/spotify_queue.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
+import '../support/circle_records.dart';
 import '../support/list_harness.dart';
 import '../support/space_call_harness.dart';
 import '../support/spotify_stand_ins.dart' show FakeHub, FakeMedia, FakeRoute;
@@ -25,7 +26,7 @@ void main() {
   late VoiceChannel lounge, general;
   late HangoutRoom local, remote;
 
-  setUp(() {
+  setUp(() async {
     final manifest = CircleManifest(
       owner: '',
       name: 'Community',
@@ -40,7 +41,7 @@ void main() {
       owner: '',
       manifest: manifest.next(extra: manifest.withPlugin('spotify', on: true)),
     );
-    circles.join(circle);
+    await circles.join(circle);
     lounge = circle.channelOf(circle.spaces.first);
     general = circle.channelOf(circle.spaces.last);
     final route = FakeRoute(FakeHub(), 'me');
@@ -115,10 +116,10 @@ void main() {
     }
 
     expect((await row([])).conversation.snippet, 'General · You: Latest');
-    expect((await row(['a'])).conversation.snippet, '2 spaces · Someone is talking');
+    expect((await row(['a'])).conversation.snippet, 'Someone is talking');
     final full = await row(['a', 'b', 'c', 'd']);
     expect(full.live, 4);
-    expect(full.conversation.snippet, '2 spaces · Someone, Someone, Someone talking');
+    expect(full.conversation.snippet, 'Someone, Someone, Someone talking');
   });
 
   test('the default quick join leaves no pending call while disconnected', () async {

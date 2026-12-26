@@ -5,7 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../account/account.dart';
 import '../net/net.dart';
 import '../sms.dart';
-import '../standalone/chats.dart';
+import '../standalone/friend_directory.dart';
 import '../standalone/standalone.dart';
 import 'link/link.dart' show PhoneLink;
 import 'remote.dart';
@@ -41,11 +41,10 @@ class DeskTexts implements SmsCalls, CapableCalls, OwnNetworkCalls {
   /// friends and their conversations, its choices, its microphone. One about a phone conversation or number is the
   /// phone's even so ([_phones]).
   static const ownCalls = {
-    'archive', 'archivedCount', 'blockedNumbers', 'buddiesKeep', 'buddiesKept', 'callNote', 'computers', 'contact', //
+    'archive', 'archivedCount', 'blockedNumbers', 'buddiesKeep', 'buddiesKept', 'callNote', 'contact', //
     'conversation', 'conversations', 'conversationsPage', 'deleteMessage', 'deleteThread', 'deleteThreads', 'deskList',
     'draft', 'friendSet', 'groups', 'identityExport', 'identityImport', 'identityForget', 'markRead', 'messages',
-    'netHistory', 'netHistoryKeep', 'netIdentity', 'netPeers', 'netReadKeep', 'netReadMarks', 'netSign',
-    'netSmsAvailable', 'netSmsDrain', 'netTextDrop', 'netTextIn', 'netTextOut', 'netTextState', 'openLink', 'ownNumber',
+    'netIdentity', 'netPeers', 'netSign', 'netSmsAvailable', 'netSmsDrain', 'openLink', 'ownNumber',
     'people', 'photo', 'pickImages', 'prefs', 'restartApp', 'searchContacts', 'secretKeep', 'secretRead', 'send',
     'setDraft', 'setOpenThread', 'setPref', 'status', 'threadFlag', 'threadFor', 'voiceCancel', 'voiceFinish',
     'voiceLength', 'voiceLevel', 'voiceStart', 'wipeHere',
@@ -55,17 +54,13 @@ class DeskTexts implements SmsCalls, CapableCalls, OwnNetworkCalls {
   /// account of the phone's own things (its number, its groups, the numbers it blocks).
   static const phoneOnly = {'ownNumber', 'groups', 'blockedNumbers'};
 
-  bool _isName(Object? address) => address is String && UsernameChats.isUsername(address);
+  bool _isName(Object? address) => address is String && FriendDirectory.isUsername(address);
 
   /// Whether [a] is about something of the phone's: a conversation the computer doesn't keep, a message it doesn't
   /// keep, or a phone number.
   bool _phones(String method, Map a) {
     final thread = (a['thread'] as num?)?.toInt();
     if (thread != null) return !own.chats.ownsThread(thread);
-    if (method == 'deleteMessage') {
-      final row = (a['id'] as num?)?.toInt();
-      return row != null && !own.chats.ownsRow(row);
-    }
     final address = a['address'];
     if (address is String) return !_isName(address);
     final addresses = a['addresses'];
@@ -99,7 +94,7 @@ class DeskTexts implements SmsCalls, CapableCalls, OwnNetworkCalls {
         final page = Map<String, Object?>.from((await _phoneOr('conversationsPage', arguments, const {'items': [], 'next': null}) as Map?) ?? const {});
         // The computer's own on the first lot: they are few, and the list sorts them in by date.
         if (((a['offset'] as num?)?.toInt() ?? 0) == 0) {
-          page['items'] = [...((page['items'] as List?) ?? const []), for (final t in own.chats.sorted(archived: a['archived'] == true)) own.chats.conversation(t)];
+          page['items'] = [...((page['items'] as List?) ?? const []), for (final chat in await own.chats.sorted(archived: a['archived'] == true)) own.chats.conversation(chat)];
         }
         return page;
       case 'archivedCount':
@@ -107,7 +102,7 @@ class DeskTexts implements SmsCalls, CapableCalls, OwnNetworkCalls {
       case 'searchContacts':
         return [...?(await _phoneOr('searchContacts', arguments, const []) as List?), ...?(await own.invokeMethod<List>('searchContacts', arguments))];
       case 'e2eList':
-        return [...UsernameChats.phoneRecords(await _phoneOr('e2eList', arguments, const []) as List?), ...?(await own.invokeMethod<List>('e2eList', arguments))];
+        return [...FriendDirectory.phoneRecords(await _phoneOr('e2eList', arguments, const []) as List?), ...?(await own.invokeMethod<List>('e2eList', arguments))];
       // Several conversations at once: each to the side that keeps it.
       case 'deleteThreads':
         final ids = [for (final id in (a['threads'] as List? ?? const [])) (id as num).toInt()];

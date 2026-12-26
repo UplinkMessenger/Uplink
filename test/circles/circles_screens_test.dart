@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -14,17 +13,17 @@ import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:uplink_crypto/packet.dart' show Envelope;
 import 'package:ghost_messaging/ui/circles/arrange_spaces.dart';
 import 'package:ghost_messaging/ui/circles/circle_face.dart';
-import 'package:ghost_messaging/ui/circles/circle_invite.dart';
 import 'package:ghost_messaging/ui/circles/circle_screen.dart';
 import 'package:ghost_messaging/ui/circles/circle_settings.dart';
 import 'package:ghost_messaging/ui/circles/circle_view.dart';
 import 'package:ghost_messaging/ui/circles/new_circle.dart';
 import 'package:ghost_messaging/files/ui/files_screen.dart';
 import 'package:ghost_messaging/ui/calls/hangout_screen.dart';
-import 'package:ghost_messaging/ui/people/invite_people.dart' show InvitePeopleSheet;
+import 'package:ghost_messaging/ui/people/invite_people.dart' show InvitePeopleSheet, InviteTarget;
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart';
 
+import '../support/circle_records.dart';
 import '../support/list_harness.dart';
 
 /// The circle screens (lib/ui/circles): making one, renaming it, a new space of
@@ -99,7 +98,7 @@ void main() {
     final keys = NetKeys.generate();
     final c = (await tester.runAsync(() => _ownCircle(keys)))!;
     Circles.instance.signerOverride = KeysSigner(keys);
-    Circles.instance.join(c);
+    await Circles.instance.join(c);
     addTearDown(() async {
       Circles.instance.signerOverride = null;
       await Circles.instance.clear();
@@ -145,7 +144,7 @@ void main() {
         buddies: buddies,
         make: ({required String name, String? hue, String icon = 'users', String? picture, List<CircleSpace>? spaces}) async {
           made = (name: name, hue: hue, icon: icon, spaces: spaces);
-          return result = Circle(seed: 'a' * 64, owner: '', manifest: CircleManifest.placeholder(owner: '', name: name, hue: hue ?? 'blue'));
+          return result = Circle(seed: 'a' * 64, owner: '', manifest: CircleManifest(owner: '', name: name, hue: hue ?? 'blue'));
         },
         share: (c, friends) async {
           shared = friends;
@@ -196,7 +195,7 @@ void main() {
     final c = await joinOwn(tester);
     final sheet = await loadSheet(tester);
     // On a phone the settings' sidebar is the first page, and each section opens over it.
-    await pumpScreen(tester, sheet, CircleSettingsScreen(seed: c.seed), AppState(), size: const Size(412, 1400));
+    await pumpScreen(tester, sheet, CircleSettingsPage(seed: c.seed), AppState(), size: const Size(412, 1400));
     expect(find.text('Circle settings'), findsOneWidget);
     final destinations = circleSettingsShown(c).map((s) => s.home).toSet();
     expect(destinations.map((s) => s.name), ['overview', 'members', 'spaces', 'invite', 'automod', 'plugins']);
@@ -449,19 +448,19 @@ void main() {
     expect(sent?.map((f) => f.id), ['f2']);
     expect(find.byType(InvitePeopleSheet), findsNothing, reason: 'put away once sent');
     await tester.pump(const Duration(seconds: 6));
-    expect(circleInviteWords(c), contains(c.link));
-    expect(jsonEncode(circleInviteWords(c)).toLowerCase(), isNot(contains('server')));
+    final words = InviteTarget.circle(c).words;
+    expect(words, contains(c.link));
+    expect(words.toLowerCase(), isNot(contains('server')));
     expect(tester.takeException(), isNull);
   });
 
   group('circle menus and invitations', () {
     final circles = Circles.instance;
     Finder key(String name) => find.byKey(ValueKey(name));
-    Future<BuildContext> entry(WidgetTester tester, {bool bevel = false}) async {
+    Future<BuildContext> entry(WidgetTester tester) async {
       ListPhone(const []).install();
       final sheet = await loadSheet(tester);
-      final tokens = bevel ? TokenSheet.kept([...sheet.rules, ...TokenSheet.parse(':root { --app-chrome-style: bevel; }').rules]) : sheet;
-      await pumpScreen(tester, tokens, const SizedBox(key: ValueKey('entry')), AppState(), size: const Size(620, 1250));
+      await pumpScreen(tester, sheet, const SizedBox(key: ValueKey('entry')), AppState(), size: const Size(620, 1250));
       return tester.element(key('entry'));
     }
 
@@ -472,120 +471,10 @@ void main() {
       await settle(tester);
     }
 
-    Future<void> showSheet(
-      WidgetTester tester,
-      BuildContext context,
-      Circle c, {
-      Buddies? buddies,
-      Future<List<Buddy>> Function(Circle, List<Buddy>)? send,
-      void Function(String)? compose,
-    }) async {
-      Navigator.of(context).push(
-        PageRouteBuilder<void>(
-          opaque: false,
-          pageBuilder: (_, _, _) =>
-              CircleInviteSheet(circle: c, send: send ?? (_, _) async => const [], compose: compose ?? (_) {}, buddies: buddies ?? _friends()),
-        ),
-      );
-      await settle(tester);
-      expect(find.byType(CircleInviteSheet), findsOneWidget);
-    }
-
     Future<void> words(WidgetTester tester, String name) async {
       await tester.enterText(find.byType(EditableText), name);
       await press(tester, key('words-save'));
     }
-
-    testWidgets('the invitation sheet keeps the selection after failed sends and closes on partial delivery', (tester) async {
-      final c = await joinOwn(tester);
-      final context = await entry(tester);
-      var attempts = 0;
-      await showSheet(
-        tester,
-        context,
-        c,
-        send: (circle, chosen) async {
-          expect(circle.seed, c.seed);
-          expect(chosen.map((f) => f.id), ['f1', 'f2']);
-          attempts++;
-          if (attempts == 1) throw StateError('offline');
-          if (attempts == 2) return chosen;
-          return [chosen.last];
-        },
-      );
-      final maya = key('circle-invite-friend-f1');
-      await press(tester, maya);
-      expect(find.text('Send invite'), findsOneWidget);
-      await press(tester, maya);
-      expect(find.text('Send invites'), findsOneWidget);
-      await press(tester, maya);
-      await press(tester, key('circle-invite-friend-f2'));
-      for (var i = 1; i <= 3; i++) {
-        expect(find.text('Send 2 invites'), findsOneWidget);
-        await press(tester, key('circle-invite-send'));
-        expect(attempts, i);
-        expect(find.byType(CircleInviteSheet), i < 3 ? findsOneWidget : findsNothing);
-        await tester.pump(const Duration(seconds: 6));
-      }
-    });
-
-    testWidgets('the beveled sheet sends one invitation or closes without sending', (tester) async {
-      final c = await joinOwn(tester);
-      final context = await entry(tester, bevel: true);
-      await showSheet(tester, context, c);
-      await tester.tap(find.text('Friends on Uplink'));
-      await settle(tester);
-      expect(find.byType(CircleInviteSheet), findsOneWidget);
-      await tester.tapAt(const Offset(2, 2));
-      await settle(tester);
-      expect(find.byType(CircleInviteSheet), findsNothing);
-      String? invited;
-      await showSheet(
-        tester,
-        context,
-        c,
-        send: (_, chosen) async {
-          invited = chosen.single.id;
-          return const [];
-        },
-      );
-      await press(tester, key('circle-invite-friend-f2'));
-      await press(tester, key('circle-invite-send'));
-      expect(invited, 'f2');
-      expect(find.byType(CircleInviteSheet), findsNothing);
-      await tester.pump(const Duration(seconds: 6));
-    });
-
-    testWidgets('QR, clipboard and text refer to the same circle and sharing closes the sheet', (tester) async {
-      final c = await joinOwn(tester);
-      final context = await entry(tester);
-      final phone = ListPhone(const [])..install();
-      await showSheet(tester, context, c);
-      await press(tester, key('circle-invite-qr'));
-      expect(tester.widget<QrView>(find.byType(QrView)).data, c.link);
-      await press(tester, key('circle-invite-qr'));
-      expect(find.byType(QrView), findsNothing);
-      await press(tester, key('circle-invite-copy'));
-      expect(phone.copied.single, c.link);
-      await tester.pump(const Duration(seconds: 6));
-      String? message;
-      await showSheet(tester, context, c, compose: (words) => message = words);
-      await press(tester, find.text('Text an invite'));
-      expect(message, circleInviteWords(c));
-      await showSheet(tester, context, c);
-      await press(tester, find.text('Share link…'));
-      expect(find.byType(CircleInviteSheet), findsNothing);
-    });
-
-    testWidgets('an empty friends list offers the add friend drawer', (tester) async {
-      final c = await joinOwn(tester);
-      final context = await entry(tester);
-      await showSheet(tester, context, c, buddies: Buddies(_KeptBuddies()));
-      expect(find.textContaining('No friends here yet'), findsOneWidget);
-      await press(tester, find.text('Add a friend'));
-      expect(find.byType(CircleInviteSheet), findsNothing);
-      expect(find.byType(EditableText), findsWidgets);
-    });
 
     testWidgets('adding, renaming and removing a grouping preserves its spaces', (tester) async {
       final c = await joinOwn(tester);

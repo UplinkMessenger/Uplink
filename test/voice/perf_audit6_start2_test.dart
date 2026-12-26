@@ -10,12 +10,11 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:ghost_messaging/app_state.dart';
-import 'package:uplink_crypto/aside.dart';
-import 'package:ghost_messaging/desktop/update_native.dart';
 import 'package:ghost_messaging/inbox/helper_store.dart';
 import 'package:ghost_messaging/market/market_models.dart' show CatalogEntry;
-import 'package:ghost_messaging/market/team_protocol.dart';
+import 'package:ghost_relay/market_team_protocol.dart';
 import 'package:ghost_messaging/market/team_uplink.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
@@ -43,8 +42,7 @@ import '../support/open_space_fakes.dart';
 //   start, on a device with no plugin from the Marketplace too (lib/plugins/pack/installed.dart). Now only a device with
 //   one waits, and a computer asks for the answer while it looks for its update.
 // - start23: on Windows and Linux each linked network's helper went through Dart's own SHA-256 before every start of it
-//   (lib/inbox/helper_store.dart). Now through the updates' library. Needs that library, as
-//   test/desktop/desk_update_chunks_test.dart does: `--dart-define=UPLINK_UPDATE_TEST_LIBRARY=<native/uplink-update's>`.
+//   (lib/inbox/helper_store.dart). Now through the core (native/core).
 // - start24: the Mac's and the iPhone's loops that read a file piece by piece kept every piece until they were done.
 //   What that held, and holds, is measured by tool/perf/read_memory.sh, which runs them.
 //
@@ -90,7 +88,7 @@ void main() {
         ..clearRead()
         ..testRoute = null
         ..testApp = null;
-      SpaceSeals.checker = null;
+      SpaceSeals.checker = core.verifyAll;
       history.dirForTest = null;
       dir.deleteSync(recursive: true);
     });
@@ -535,11 +533,8 @@ void main() {
         (File('$path.part')..parent.createSync(recursive: true)).writeAsBytesSync(helper);
       },
     );
-    final before = HelperStore.hashedInDart;
     final path = (await store.ensure('discord'))!;
     expect(await store.ensure('discord'), path);
-    perf('start23', 'a 26 MB helper fetched once and started again: times it is read through Dart\'s own SHA-256', HelperStore.hashedInDart - before, 'files');
-    expect(HelperStore.hashedInDart, before);
     expect(fetched, 1);
 
     // One byte of it changed, it isn't run: thrown away, and fetched again.
@@ -547,19 +542,7 @@ void main() {
     expect(await store.ensure('discord'), path);
     expect(fetched, 2);
     expect(File(path).readAsBytesSync(), helper);
-
-    final dart = <int>[], native = <int>[];
-    for (var i = 0; i < 7; i++) {
-      final clock = Stopwatch()..start();
-      expect(await _inDart(path), pin.sha256);
-      dart.add(clock.elapsedMicroseconds);
-      clock.reset();
-      expect(await nativeUpdateDigest(path), pin.sha256);
-      native.add(clock.elapsedMicroseconds);
-    }
-    perf('start23', 'a 26 MB helper read through Dart\'s own SHA-256, median of ${dart.length} (noisy, not a release build)', median(dart), 'ms');
-    perf('start23', 'a 26 MB helper read through the updates\' own SHA-256, median of ${native.length} (noisy, not a release build)', median(native), 'ms');
-  }, skip: !const bool.hasEnvironment('UPLINK_UPDATE_TEST_LIBRARY'));
+  });
 
   test('start24: the loops that read a file piece by piece let go of each piece', () {
     final loose = [
@@ -575,8 +558,6 @@ void main() {
 }
 
 /// As HelperStore reads one off the thread that draws, where nothing of the computer's does it.
-Future<String> _inDart(String path) => runAside(() async => '${await sha256.bind(File(path).openRead()).first}');
-
 /// The chain, as a device asks it who is on Team Uplink: how often it was asked, and an answer when it is told to.
 class _Chain {
   _Chain(this.answer, {this.failing = 0});

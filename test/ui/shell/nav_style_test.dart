@@ -17,6 +17,7 @@ import 'package:ghost_messaging/ui/shell/shell.dart';
 import 'package:ghost_messaging/voice/voice.dart' show SpaceKind;
 import 'package:glacier/glacier.dart';
 
+import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 
 /// One navigation on every page. Each style is pictured on a phone and a wide window, on the conversations and inside
@@ -73,7 +74,7 @@ void main() {
         store: MemoryMeStore()..kept['acct_address'] = '0x52908400098527886E0F7030069857D2E4169EE7',
         profiles: AppAccountProfiles(),
       );
-      Circles.instance.join(_owls);
+      await Circles.instance.join(_owls);
       final state = AppState()..set(NavStyle.pref, NavStyle.rail.name);
       await pumpScreen(tester, await loadSheet(tester), const AppShell(), state, size: size, platform: platform, theme: 'dark');
       await settle(tester);
@@ -108,8 +109,8 @@ void main() {
   for (final (size, at) in [('phone', const Size(412, 892)), ('wide', const Size(1000, 760))]) {
     for (final style in NavStyle.values) {
       testWidgets('${style.name} on a $size: the conversations and a circle', (tester) async {
-        Circles.instance.join(_owls);
-        Circles.instance.join(_alpha);
+        await Circles.instance.join(_owls);
+        await Circles.instance.join(_alpha);
         final state = AppState()..setTheme('light')..set(NavStyle.pref, style.name);
         final sheet = await loadSheet(tester);
         await pumpScreen(tester, sheet, const AppShell(), state, size: at);
@@ -218,7 +219,7 @@ void main() {
     expect(sides['desktop']!, greaterThan(sides['mobile']! * 0.75));
   });
   testWidgets('Graphite rail icons stay borderless and tips sit six pixels from the visible face', (tester) async {
-    Circles.instance.join(_owls);
+    await Circles.instance.join(_owls);
     final state = AppState()..set(NavStyle.pref, NavStyle.rail.name)..setTheme('dark');
     await pumpScreen(tester, await loadSheet(tester), const AppShell(), state, size: const Size(1000, 760), platform: 'desktop', theme: 'dark');
     final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
@@ -283,7 +284,7 @@ void main() {
 
   // Under Uplink's own look the rail's marks are round, their ring soft, and a circle's face has no line round it.
   testWidgets('the rail\'s marks are round with a soft ring, and a circle\'s face has no line', (tester) async {
-    Circles.instance.join(_owls);
+    await Circles.instance.join(_owls);
     final state = AppState()..setTheme('light')..set(NavStyle.pref, NavStyle.rail.name);
     final sheet = await loadSheet(tester);
     await pumpScreen(tester, sheet, const AppShell(), state, size: const Size(1000, 760), platform: 'desktop');

@@ -6,7 +6,7 @@
 /// microphone the system's, which the call follows (lib/ui/calls/headset_line.dart).
 ///
 /// - **Mac**: the call's speaker is a Bluetooth device running below 44.1 kHz (MusicOut.way in
-///   macos/Runner/MusicSink.swift, which the music without loss already asks: LosslessWhy.callHeadset), the call talks
+///   apple/MusicSink.swift, which the music without loss already asks: LosslessWhy.callHeadset), the call talks
 ///   through the system's own microphone and that is a Bluetooth device's, and the Mac has a microphone of its own
 ///   (MusicOut.ownMic): a mini or a Studio has none, and is told nothing.
 /// - **Windows**: not said, as Windows can't be asked. Windows 11 makes a headset one speaker that changes to its call

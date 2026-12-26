@@ -2,7 +2,7 @@ import '../../topics/chat_map_data.dart';
 import '../../vault/host.dart' show vaultPlugin;
 import '../../vault/vault_screen.dart' show openVault;
 import '../../chat/composer_handoff.dart';
-import '../../circles/circles.dart' show Circles, CirclePerm, CircleSystemNote, CircleWelcome, SystemNoteKind, slowModeLabel, slowModeLeft, spaceMayAttach, spaceMayWrite;
+import '../../circles/circles.dart' show Circles, CirclePerm, CircleSystemNote, SystemNoteKind, slowModeLabel, slowModeLeft, spaceMayAttach, spaceMayWrite;
 import 'package:flutter/foundation.dart' show listEquals, setEquals;
 import 'dart:async';
 import '../assistant/mcp_image_panel.dart';
@@ -199,14 +199,18 @@ class _NoRoomYet extends StatelessWidget {
         start: t.space(4),
         end: t.space(4),
         top: t.space(3),
-        child: Center(heightFactor: 1, child: ConnectingPill(key: const ValueKey('space-connecting'), title: 'Connecting to $name…', detail: 'Reaching the relay server')),
+        child: Center(heightFactor: 1, child: ConnectingPill(key: const ValueKey('space-connecting'), title: 'Connecting to $name…')),
       ),
     ]);
   }
 }
 
 class _HangoutScreenState extends State<HangoutScreen> with HoldsSpace<HangoutScreen> {
-  String _tab = 'people';
+  /// The people or the chat, as chosen; null until it is.
+  String? _tab;
+
+  /// Read as a chat, nobody being in voice: it stays the chat when somebody joins.
+  bool _reading = false;
 
   @override
   VoiceChannel get spaceToHold => widget.channel;
@@ -234,13 +238,13 @@ class _HangoutScreenState extends State<HangoutScreen> with HoldsSpace<HangoutSc
   }
 
   /// The call or the chat, on a phone: the people in the call, or the space's messages.
-  Widget _callOrChat(Tokens t) => Padding(
+  Widget _callOrChat(Tokens t, String shown) => Padding(
         padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(1), t.space(4), t.space(2)),
         child: GlacierSegmentedControl(
           fullWidth: true,
           size: GlacierSegmentedSize.md,
           ariaLabel: 'People or chat',
-          value: _tab,
+          value: shown,
           onValueChange: (x) => setState(() => _tab = x),
           options: [
             GlacierSegmentedOption(value: 'people', label: Semantics(label: 'People', child: AppIcon(Lucide.users, size: 18, wash: false))),
@@ -257,8 +261,7 @@ class _HangoutScreenState extends State<HangoutScreen> with HoldsSpace<HangoutSc
     final c = widget.channel;
     final shell = AppShell.maybeOf(context);
     final graphite = t.spaceTree && c.circle != null;
-    final detail = spaceHeaderLine(c, room);
-    final line = graphite && c.kind == SpaceKind.text && detail == c.kind.label ? 'Text space'.t : detail;
+    final line = spaceHeaderLine(c, room);
     final edit = room != null && room.canManage ? () => editSpaceAbout(context, room) : null;
     final VoidCallback? menu = c.circle == null ? () => showHangoutMenu(context, c) : null;
     final live = c.hasVoice && Voice.instance.inChannel(c).isNotEmpty;
@@ -271,7 +274,7 @@ class _HangoutScreenState extends State<HangoutScreen> with HoldsSpace<HangoutSc
     final showToggle = graphite && shell != null && AppShell.canToggleSideOf(context);
     final name = Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'semibold')),
-      Text(line, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
+      if (line.isNotEmpty) Text(line, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
     ]);
     final hasMenu = t.spaceTree && room != null && !room.outOfBlend;
     final heading = Row(children: [
@@ -280,8 +283,12 @@ class _HangoutScreenState extends State<HangoutScreen> with HoldsSpace<HangoutSc
         const SizedBox(width: 8),
       ],
       if (blend) BlendBadge(size: t.lenOf('2.1rem'), live: live)
-      else if (graphite) AppIcon(spaceKindIcon(c.kind), size: 19, color: live ? t.online : t.spaceIconInk(c.kind, selected: true), wash: false)
-      else SpaceKindBadge(kind: c.kind, size: t.lenOf('2.1rem'), live: live),
+      else Semantics(
+        label: line.isEmpty ? (c.kind == SpaceKind.text ? 'Text space'.t : c.kind.label.t) : null,
+        child: graphite
+            ? AppIcon(spaceKindIcon(c.kind), size: 19, color: live ? t.online : t.spaceIconInk(c.kind, selected: true), wash: false)
+            : SpaceKindBadge(kind: c.kind, size: t.lenOf('2.1rem'), live: live),
+      ),
       if (hasMenu)
         Flexible(child: ColoredBox(
           color: t.color('glacier-bg'),
@@ -289,7 +296,7 @@ class _HangoutScreenState extends State<HangoutScreen> with HoldsSpace<HangoutSc
             key: const ValueKey('space-title-menu'),
             onOpen: (anchor) => showChoices(context, anchor: anchor, title: c.name, choices: [
               ?ChatSearch.space(context, c, (key) => Snoozed.instance.showOnOpen(Snoozed.space(c.room), key)),
-              if (menu != null) Choice('Space settings', Lucide.settings, menu),
+              if (c.circle == null) Choice('Space settings', Lucide.settings, () => push(context, (_) => HangoutSettingsScreen(channel: c))),
               if (edit != null) Choice('Edit description', Lucide.penLine, edit),
               if (room.can(Perm.invite) && _circleInvites(c)) Choice('Invite people', Lucide.userPlus, () => showSpaceInvite(context, c)),
               Choice('Members', Lucide.users, () => showSpaceMembers(context, room)),
@@ -309,7 +316,7 @@ class _HangoutScreenState extends State<HangoutScreen> with HoldsSpace<HangoutSc
       headerStart: showToggle ? t.space(1) : null,
       actions: actions,
       // Dial-Up draws its own title bar and leaves titleWidget out: the line and the mark go there instead.
-      subtitle: line,
+      subtitle: line.isEmpty ? null : line,
       onTitle: graphite ? null : edit,
       titleLeading: TitleBarMark(icon: spaceKindIcon(c.kind), child: blend ? BlendBadge(size: 18, live: live) : SpaceKindBadge(kind: c.kind, size: 18, live: live)),
       // Held, or pressed with a mouse's other button, a space of one's own brings up its menu, as its row in the list
@@ -386,7 +393,7 @@ class _HangoutScreenState extends State<HangoutScreen> with HoldsSpace<HangoutSc
         final circle = Circles.instance.circleOf(widget.channel);
         Widget chatOver(double bottom) => room == null
             ? _NoRoomYet(channel: widget.channel, bottom: bottom)
-            : room.waitingForKey && (room.channel.blend || circle == null || circle.manifest.extra['pay'] == null ||
+            : room.waitingForKey && (room.channel.blend || circle == null || !circle.manifest.asksPay ||
                 Circles.instance.paidMay(circle.manifest, Circles.instance.signer?.id ?? ''))
                 // The circle's key changed and this device hasn't got the new one yet (GMFB-26): what is written waits.
                 ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -422,8 +429,7 @@ class _HangoutScreenState extends State<HangoutScreen> with HoldsSpace<HangoutSc
           return _page(room, actions: actions, body: chat);
         }
         if (s == null) {
-          // Out of the call: who is here, a way in, and the chat.
-          final here = room?.present.values.toList() ?? const <HangoutPerson>[];
+          // Out of the call: who is in it, a way in, and the chat.
           final inVoice = v.inChannel(widget.channel);
           // Dial-Up: on the window's silver, and who is in voice, as "People Here" under it lists them by name.
           final dialup = isDialup(context);
@@ -436,9 +442,9 @@ class _HangoutScreenState extends State<HangoutScreen> with HoldsSpace<HangoutSc
               if (inVoice.isNotEmpty) SizedBox(width: t.space(1)),
               Expanded(
                 child: inVoice.isEmpty && (room == null || room.loadingHistory)
-                    ? BonedText('3 here · nobody in voice', label: null, style: pageText(t, t.fontSize('sm')))
+                    ? BonedText('Nobody in voice'.t, label: null, style: pageText(t, t.fontSize('sm')))
                     : Text(
-                  inVoice.isEmpty ? (here.isEmpty || dialup ? 'Nobody in voice' : '${here.length} here · nobody in voice') : '${inVoice.length} connected · ${inVoice.map(v.nameOf).join(', ')}',
+                  inVoice.isEmpty ? 'Nobody in voice'.t : inVoice.map(v.nameOf).join(', '),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')),
@@ -450,27 +456,25 @@ class _HangoutScreenState extends State<HangoutScreen> with HoldsSpace<HangoutSc
           );
           // On a phone, with people talking in it: the call first, who is in it and Join, and the chat a tap away
           // (Matt, 2026-11-17: open "as a normal chat window when there are no people online and chatting", and
-          // "switch between the call and chat UI"). Nobody in it: the chat, as any conversation opens.
-          if (!wide && !dialup && inVoice.isNotEmpty) {
-            return _page(
-              room,
-              actions: actions,
-              body: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                _callOrChat(t),
-                Expanded(
-                  child: _tab == 'chat'
-                      ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [row, Expanded(child: chat)])
-                      : _WhoIsTalking(ids: inVoice, nameOf: (id) => (room?.present[id]?.name ?? '').isNotEmpty ? room!.present[id]!.name : v.nameOf(id), onJoin: () => _join(), busy: v.joining?.room == widget.channel.room),
-                ),
-              ]),
-            );
+          // "switch between the call and chat UI"). Nobody in it: the chat, as any conversation opens, and the chat it
+          // stays while it is read.
+          final talking = !wide && !dialup && inVoice.isNotEmpty;
+          if (inVoice.isEmpty && room != null && !room.loadingHistory) {
+            _reading = true;
+            _tab = null;
           }
+          final tab = _tab ?? (_reading ? 'chat' : 'people');
           return _page(
             room,
             actions: actions,
             body: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              dialup ? ColoredBox(color: DialupColors.of(t).chrome, child: row) : row,
-              Expanded(child: chat),
+              if (talking) _callOrChat(t, tab),
+              if (talking && tab == 'people')
+                Expanded(child: _WhoIsTalking(ids: inVoice, nameOf: (id) => (room?.present[id]?.name ?? '').isNotEmpty ? room!.present[id]!.name : v.nameOf(id), onJoin: () => _join(), busy: v.joining?.room == widget.channel.room))
+              else ...[
+                dialup ? ColoredBox(color: DialupColors.of(t).chrome, child: row) : row,
+                Expanded(child: chat),
+              ],
             ]),
           );
         }
@@ -509,7 +513,7 @@ class _HangoutScreenState extends State<HangoutScreen> with HoldsSpace<HangoutSc
           actions: actions,
           body: Stack(children: [
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              _callOrChat(t),
+              _callOrChat(t, _tab ?? 'people'),
               Expanded(child: _tab == 'chat' ? chat : OpenSpaceFloor(session: s, bottomInset: dockAt() + NavPill.clearance(t))),
             ]),
             if (_tab != 'chat') PositionedDirectional(start: 0, end: 0, bottom: dockAt(), child: Center(child: CallDock(session: s))),
@@ -609,15 +613,6 @@ class SpaceSplit extends StatefulWidget {
   /// The call's share of the pane, as dragged, under this name in the device's choices.
   static const pref = 'space_split_call';
 
-  /// Whether the chat under the call is shown, under this name in the device's choices: on unless it was put away with
-  /// the Chat button beside Leave. Put away, the call has the whole pane, and stays so for every space until the
-  /// button brings it back.
-  static const chatPref = 'space_split_chat';
-  ///
-  /// The button is Share screen now, so nothing puts the chat away any more and it is always shown: a device that had
-  /// it put away gets it back, and the choice it kept is no longer read.
-  static bool chatShown(AppState? app) => true;
-
   /// Two thirds, as Matt asked.
   static const share = 0.66;
 
@@ -648,20 +643,17 @@ class _SpaceSplitState extends State<SpaceSplit> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final app = AppState.maybeOf(context);
-    final shown = SpaceSplit.chatShown(app);
     return LayoutBuilder(builder: (context, box) {
       final high = box.maxHeight;
-      // With the chat put away the call has the whole pane, and there is no line to drag. The call stays the same
-      // first child either way, so nothing of it is made again as the chat goes and comes.
-      final top = shown ? SpaceSplit.callHeight(high, _share ?? _kept(app)) : high;
+      final top = SpaceSplit.callHeight(high, _share ?? _kept(app));
       final grip = SplitHandle.widthOf(context);
       return Stack(children: [
         Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           SizedBox(key: const ValueKey('space-split-call'), height: top, child: widget.callPage),
-          if (shown) Container(height: t.len('glacier-hairline'), color: t.color('app-rule')),
-          if (shown) Expanded(key: const ValueKey('space-split-chat'), child: widget.chat),
+          Container(height: t.len('glacier-hairline'), color: t.color('app-rule')),
+          Expanded(key: const ValueKey('space-split-chat'), child: widget.chat),
         ]),
-        if (shown) PositionedDirectional(
+        PositionedDirectional(
           key: const ValueKey('space-split-handle'),
           start: 0,
           end: 0,
@@ -724,14 +716,8 @@ class _WhoIsTalking extends StatelessWidget {
             ]),
           ),
         SizedBox(height: t.space(1)),
-        // The whole page is pressed; the call opens out of the line that says so.
-        Align(alignment: AlignmentDirectional.centerStart, child: Leaving(id: Places.join, child: busy
-            ? Row(mainAxisSize: MainAxisSize.min, children: [
-                const SizedBox.square(dimension: 16, child: GhostSpinner(size: 14)),
-                SizedBox(width: t.space(2)),
-                Flexible(child: Text('Joining…', style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-ink-2')))),
-              ])
-            : Text('Tap to join', style: pageText(t, t.fontSize('sm'), color: t.color(state.pressed ? 'app-ink-2' : 'app-ink-3'))))),
+        // The whole page is pressed; the call opens out of the button.
+        Align(alignment: AlignmentDirectional.centerStart, child: Leaving(id: Places.join, child: ExcludeSemantics(child: ExcludeFocus(child: _JoinButton(onPressed: onJoin, busy: busy))))),
       ],
       ),
     );
@@ -1456,7 +1442,7 @@ class _HangoutChatState extends State<HangoutChat> {
           ?ChatSearch.space(context, room.channel, _showMessage),
           ?jumpToLatest(_scroll),
           Choice('Members', Lucide.users, () => showSpaceMembers(context, room)),
-          if (room.channel.circle == null) Choice('Space settings', Lucide.settings, () => showHangoutMenu(context, room.channel)),
+          if (room.channel.circle == null) Choice('Space settings', Lucide.settings, () => push(context, (_) => HangoutSettingsScreen(channel: room.channel))),
         ]);
         final loading = room.loadingHistory && going.isEmpty;
         // Don't index and lay out a partial transcript on every packet.
@@ -1484,6 +1470,16 @@ class _HangoutChatState extends State<HangoutChat> {
           final talk = DayTalk.of(i, (k) => _atOf(rows[k]), quiet: (k) => rows[k] is! HangoutMessage);
           return DrawnFor(of: [day, talk, _spot], builder: (_) => DayOver(chat: _spot, talk: talk, quiet: DayTurn(day)));
         }
+        // Dial-Up writes the space as a chat room: its transcript, and who is here beside it or over it.
+        final dialup = isDialup(context);
+        Widget bones() => DrawnFor(of: [room, t], builder: (context) => SkeletonChat(
+              label: 'Loading messages…',
+              row: (context, b) => _Message(
+                room: room,
+                message: HangoutMessage(id: b.id, from: b.mine ? room.me : 'bone-${b.who}', name: b.mine ? '' : b.name, text: b.text, at: b.at.millisecondsSinceEpoch),
+                first: b.first,
+              ),
+            ));
         final chat = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           // The message the owner or an admin pinned, over everything (GMFB-134).
           _PinnedBar(room: room, onShow: _showMessage),
@@ -1494,20 +1490,16 @@ class _HangoutChatState extends State<HangoutChat> {
           // Messages back from a snooze, pinned at the top until shown (GMFB-36).
           SnoozedReminders(chat: _snoozeKey, onShow: _showMessage),
           Expanded(
-            // Dial-Up writes the space as a chat room: its transcript, and who is here beside it or over it.
             child: room.historyUnavailable && rows.isEmpty && going.isEmpty
-                ? Center(child: Tr('Waiting for the relay server…', style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))))
-                : isDialup(context)
+                // Not reached, and nothing kept here: the chat as it stands while it loads, and a line over it saying so.
+                ? Stack(children: [
+                    Positioned.fill(child: dialup ? _chatRoom(room) : bones()),
+                    PositionedDirectional(start: t.space(4), end: t.space(4), top: t.space(3), child: Center(heightFactor: 1, child: ConnectingPill(title: 'Waiting for the relay server…'.t))),
+                  ])
+                : dialup
                 ? _chatRoom(room)
                 : loading || (rows.isEmpty && going.isEmpty && !room.opened)
-                ? DrawnFor(of: [room, t], builder: (context) => SkeletonChat(
-                    label: 'Loading messages…',
-                    row: (context, b) => _Message(
-                      room: room,
-                      message: HangoutMessage(id: b.id, from: b.mine ? room.me : 'bone-${b.who}', name: b.mine ? '' : b.name, text: b.text, at: b.at.millisecondsSinceEpoch),
-                      first: b.first,
-                    ),
-                  ))
+                ? bones()
                 : rows.isEmpty && going.isEmpty
                 ? MenuTarget(open: backgroundMenu, child: Center(child: Text('No messages yet', style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')))))
                 // The down arrow over the list's foot, back to the newest message.
@@ -1801,14 +1793,14 @@ class _DialupPeopleStrip extends StatelessWidget {
           child: Row(children: [
             CustomPaint(size: const Size(10, 10), painter: _Triangle(color: c.onChrome, open: open)),
             const SizedBox(width: 8),
-            Text('People Here: ${people.length}', style: pageText(t, lineSize(context, 15), weight: 'bold', color: c.onChrome)),
+            Text('People Here: ${people.length}', style: pageText(t, lineSize(15), weight: 'bold', color: c.onChrome)),
             const SizedBox(width: 10),
             Expanded(
               child: Text(
                 people.map((p) => p.name).join(', '),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: pageText(t, lineSize(context, 14), color: c.inkSoft),
+                style: pageText(t, lineSize(14), color: c.inkSoft),
               ),
             ),
           ]),
@@ -1870,7 +1862,7 @@ class _DialupPeople extends StatelessWidget {
                               lineName(p.name),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: pageText(t, lineSize(context), weight: p.me ? 'bold' : 'regular', color: p.me ? c.nameMine : c.ink),
+                              style: pageText(t, lineSize(), weight: p.me ? 'bold' : 'regular', color: p.me ? c.nameMine : c.ink),
                             ),
                           ),
                         ]),
@@ -1886,7 +1878,7 @@ class _DialupPeople extends StatelessWidget {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       SizedBox(
         height: 32,
-        child: Align(alignment: AlignmentDirectional.centerStart, child: Text('People Here: ${people.length}', style: pageText(t, lineSize(context, 15), weight: 'bold', color: c.onChrome))),
+        child: Align(alignment: AlignmentDirectional.centerStart, child: Text('People Here: ${people.length}', style: pageText(t, lineSize(15), weight: 'bold', color: c.onChrome))),
       ),
       Expanded(child: list),
     ]);
@@ -2566,8 +2558,6 @@ class SpaceMembers extends StatelessWidget {
         final byRole = spacePeopleByRole(room, withCircle: true);
         final inVoice = Voice.instance.inChannel(room.channel).toSet();
         int order(String id) => inVoice.contains(id) ? 0 : (room.present.containsKey(id) ? 1 : 2);
-        final total = byRole.values.fold<int>(0, (n, l) => n + l.length);
-        final here = byRole.values.expand((l) => l).where((id) => order(id) < 2).length;
         int byOrder(String a, String b) {
           final o = order(a).compareTo(order(b));
           return o != 0 ? o : _nameOf(room, a).toLowerCase().compareTo(_nameOf(room, b).toLowerCase());
@@ -2588,15 +2578,11 @@ class SpaceMembers extends StatelessWidget {
           else
             for (final (heading, _, ids) in groups) (DrawerHeading('$heading · ${ids.length}'), ids),
         ];
-        // The count line and the headings on the drawer's gutter, where its head and Add people start.
+        // The headings on the drawer's gutter, where its head and Add people start.
         return ListView(
           shrinkWrap: shrinkWrap,
           padding: EdgeInsetsDirectional.fromSTEB(DrawerHead.gutter(t), t.space(3), DrawerHead.gutter(t), t.space(4) + bottom),
           children: [
-            Padding(
-              padding: EdgeInsets.only(bottom: t.space(3)),
-              child: Text('$total member${total == 1 ? '' : 's'} · $here here now', style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
-            ),
             for (final (heading, ids) in sections) ...[
               heading,
               PaneSection(
@@ -2605,17 +2591,20 @@ class SpaceMembers extends StatelessWidget {
                     SettingRow(
                       // Your face from your own name, as a circle's members list draws it; a little larger than the 30 it
                       // was.
-                      icon: Opacity(
-                        opacity: order(id) == 2 ? 0.5 : 1,
-                        // Their picture where they have one; in the call, the ring that says so round their initials.
-                        child: inVoice.contains(id)
-                            ? _LiveFace(channel: room.channel, id: id == room.me ? 'me' : id, name: id == room.me ? youFaceName() : _nameOf(room, id), size: 34)
-                            : SpaceFace(room: room, id: id, name: id == room.me ? youFaceName() : _nameOf(room, id), size: 34),
+                      icon: Semantics(
+                        label: order(id) == 2 ? 'Away'.t : null,
+                        child: Opacity(
+                          opacity: order(id) == 2 ? 0.5 : 1,
+                          // Their picture where they have one; in the call, the ring that says so round their initials.
+                          child: inVoice.contains(id)
+                              ? _LiveFace(channel: room.channel, id: id == room.me ? 'me' : id, name: id == room.me ? youFaceName() : _nameOf(room, id), size: 34)
+                              : SpaceFace(room: room, id: id, name: id == room.me ? youFaceName() : _nameOf(room, id), size: 34),
+                        ),
                       ),
                       label: id == room.me ? 'You' : _nameOf(room, id),
                       labelAfter: VerifiedBadge(id: id, username: room.usernames[id], me: id == room.me, size: 14),
                       // In voice, and what they show the call (GMFB-66).
-                      hint: Text(inVoice.contains(id) ? switch (Voice.instance.pictureOf(room.channel, id == room.me ? 'me' : id)) { (camera: _, screen: true) => 'In voice · sharing a screen', (camera: true, screen: _) => 'In voice · camera on', _ => 'In voice' } : (room.present.containsKey(id) ? 'Here now' : 'Away')),
+                      hint: inVoice.contains(id) ? Text(switch (Voice.instance.pictureOf(room.channel, id == room.me ? 'me' : id)) { (camera: _, screen: true) => 'In voice · sharing a screen', (camera: true, screen: _) => 'In voice · camera on', _ => 'In voice' }) : null,
                       labelColor: roleInk(t, r.roleOf(id)),
                       // Their profile card, with Change role where this device may.
                       pressIsMenu: true,
@@ -2680,8 +2669,8 @@ Color? roleInk(Tokens t, Role role) {
 }
 
 
-/// The line under a space's name in its header: its description, or else what kind of space it is, or how many are
-/// here in a voice space with people in it.
+/// The line under a space's name in its header: its description, or else, in a voice space, how many are here or what
+/// kind it is. Empty for a chat or files: the mark beside the name says which.
 String spaceHeaderLine(VoiceChannel c, HangoutRoom? room) {
   final about = room?.about;
   if (about != null) return about.replaceAll(RegExp(r'\s+'), ' ');
@@ -2689,7 +2678,7 @@ String spaceHeaderLine(VoiceChannel c, HangoutRoom? room) {
   if (c.hasVoice && here > 0) return '$here here';
   // A blend says so; its circles are in the strip under the header (lib/ui/circles/blend_ui.dart BlendStrip).
   if ((room?.channel.blend ?? c.blend) && Circles.instance.blends.blended(c.seed)) return 'Blend · ${c.kind.label}';
-  return c.kind.label;
+  return c.hasVoice ? c.kind.label : '';
 }
 
 /// Opens the space's description to write, for the owner and admins (HangoutRoom.setAbout).
@@ -3142,6 +3131,9 @@ class HangoutModeration extends StatelessWidget {
   final String id;
   final String name;
 
+  /// Closes the sheet this is in, for what is asked next to open in its place and not over it.
+  static BuildContext _closed(BuildContext context) => (Navigator.of(context, rootNavigator: true)..pop()).context;
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -3155,7 +3147,7 @@ class HangoutModeration extends StatelessWidget {
             icon: AppIcon(Lucide.shieldCheck, size: 18),
             label: 'Role',
             value: RoleTag(role: r.roleOf(id), owner: r.isOwner(id)),
-            onPress: room.canManage && above ? () => pickRole(context, room, id, name) : null,
+            onPress: room.canManage && above ? () => pickRole(_closed(context), room, id, name) : null,
           ),
           if (above && room.can(Perm.muteOthers))
             SettingRow(
@@ -3180,11 +3172,8 @@ class HangoutModeration extends StatelessWidget {
               icon: AppIcon(Lucide.ban, size: 18),
               label: 'Ban',
               hint: const Tr('Kept out for good, even with the link.'),
-              onPress: () => showChoices(context, title: 'Ban $name? They\'re removed now and can\'t come back.', choices: [
-                Choice('Ban', Lucide.ban, () async {
-                  await room.ban(id);
-                  if (context.mounted) Navigator.of(context).maybePop();
-                }, danger: true),
+              onPress: () => showChoices(_closed(context), title: 'Ban $name? They\'re removed now and can\'t come back.', choices: [
+                Choice('Ban', Lucide.ban, () => room.ban(id), danger: true),
               ]),
             ),
         ]);
@@ -3210,7 +3199,7 @@ void showHangoutMenu(BuildContext context, VoiceChannel channel, {VoidCallback? 
 }
 
 /// Asks first, then leaves [channel]: its call if this phone is in it, and the space itself, off this phone and its
-/// computer (Voice.forget), as a swipe on its row asks. Its link brings it back.
+/// computer (Voice.forget), from its row's menu in Messages. Its link brings it back.
 void confirmLeaveHangout(BuildContext context, VoiceChannel channel) {
   showChoices(context, title: 'Leave ${channel.name}? It goes from your list; its link brings you back.', choices: [
     Choice('Leave space', Lucide.logOut, () async {
@@ -4082,7 +4071,7 @@ class SpaceComposerState extends State<SpaceComposer> {
       // wait.
       listenable: Listenable.merge([room.shape, room.ownSaid, Circles.instance, if (widget.circles != null) widget.circles!]),
       builder: (context, _) {
-        if (!room.channel.blend && circles.circleOf(room.channel)?.manifest.extra['pay'] != null) {
+        if (!room.channel.blend && (circles.circleOf(room.channel)?.manifest.asksPay ?? false)) {
           return CircleChatAccess(circles: circles, channel: room.channel, composer: _compose);
         }
         return _compose(context);

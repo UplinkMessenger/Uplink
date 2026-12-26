@@ -4,7 +4,6 @@ import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:glacier/glacier.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/l10n/words.dart';
 import 'package:ghost_messaging/me/cosmetics.dart';
@@ -232,7 +231,8 @@ void main() {
     await press(tester, 'shop-try-set');
     await press(tester, 'shop-review');
     expect(key('shop-order'), findsOneWidget);
-    expect(tester.widget<Text>(key('shop-remaining')).data, '3,000');
+    expect(find.descendant(of: key('shop-order'), matching: find.text('Total')), findsNothing, reason: 'two are bought one at a time: no press pays their sum');
+    expect(key('shop-remaining'), findsNothing);
     await h.again(tester, 'review-desktop', dir: out);
     expect(bought, isEmpty);
     await tester.tap(find.text('Not now').last);
@@ -245,6 +245,8 @@ void main() {
     expect(tester.widget<Text>(key('shop-total')).data, '2,500');
     await tester.pump(const Duration(seconds: 4));
     await press(tester, 'shop-review');
+    expect(find.descendant(of: key('shop-order'), matching: find.text('Total')), findsOneWidget);
+    expect(tester.widget<Text>(key('shop-remaining')).data, '3,000');
     await tester.tap(find.text('Buy Orbit nameplate'));
     await settle(tester);
     expect(bought, ['d:orbit', 'np:orbit']);
@@ -268,7 +270,7 @@ void main() {
   });
 
   for (final (platform, size) in [('desktop', const Size(1180, 800)), ('mobile', const Size(390, 844))]) {
-    testWidgets('Shop is disabled in More until developer mode is enabled on $platform', (tester) async {
+    testWidgets('Shop is not in More until developer mode is on, on $platform', (tester) async {
       ListPhone([]).install();
       await SpaceHarness.load(tester);
       final app = AppState()..set(NavStyle.pref, NavStyle.rail.name);
@@ -276,11 +278,8 @@ void main() {
       await settle(tester);
       expect(key('rail-shop'), findsNothing);
       await press(tester, 'rail-more');
-      expect(tester.getTopLeft(key('rail-shop')).dy, greaterThan(tester.getTopLeft(key('rail-plugins')).dy));
-      expect(tester.widget<GlacierMenuItem>(key('rail-shop')).disabled, isTrue);
-      await press(tester, 'rail-shop');
-      expect(key('shop-home'), findsNothing);
-      expect(key('rail-shop'), findsOneWidget, reason: 'A disabled row leaves the menu open');
+      expect(key('rail-plugins'), findsOneWidget);
+      expect(key('rail-shop'), findsNothing);
       AppShellState.live!.go('shop');
       await settle(tester);
       expect(key('shop-home'), findsNothing);
@@ -289,7 +288,7 @@ void main() {
       app.setFlag('dev_mode', true);
       await settle(tester);
       await press(tester, 'rail-more');
-      expect(tester.widget<GlacierMenuItem>(key('rail-shop')).disabled, isFalse);
+      expect(tester.getTopLeft(key('rail-shop')).dy, greaterThan(tester.getTopLeft(key('rail-plugins')).dy));
       await press(tester, 'rail-shop');
       expect(key('shop-home'), findsOneWidget);
       expect(key('shop-page'), findsOneWidget);

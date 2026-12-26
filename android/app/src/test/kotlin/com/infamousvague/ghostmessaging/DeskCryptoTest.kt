@@ -9,6 +9,27 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import java.math.BigInteger
+import java.security.KeyFactory
+import java.security.PrivateKey
+import java.security.spec.ECPrivateKeySpec
+import java.util.Base64
+
+private fun unhex(text: String): ByteArray = ByteArray(text.length / 2) { text.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
+
+/** A private key from its 32 bytes: the examples' fixed keys. */
+private fun privateFromScalar(scalar: ByteArray): PrivateKey = KeyFactory.getInstance("EC").generatePrivate(ECPrivateKeySpec(BigInteger(1, scalar), E2eCrypto.curve))
+
+/** The code a computer shows for [offer]: the computer's side. */
+internal fun offerText(offer: DeskCrypto.Offer): String {
+    val o = JSONObject()
+    o.put("k", Base64.getEncoder().encodeToString(offer.key))
+    o.put("s", Base64.getEncoder().encodeToString(offer.secret))
+    o.put("n", offer.name)
+    o.put("m", offer.mode)
+    o.put("r", offer.relay)
+    return DeskCrypto.OFFER_TAG + Base64.getUrlEncoder().withoutPadding().encodeToString(o.toString().toByteArray(Charsets.UTF_8))
+}
 
 /**
  * The phone's sealing for a paired computer, held to examples a third implementation made (tool/vectors/desk_vectors.mjs,
@@ -17,11 +38,11 @@ import java.io.File
 class DeskCryptoTest {
     private val v = JSONObject(File("../../test/desk_vectors.json").readText())
     private val input = v.getJSONObject("input")
-    private fun bytes(name: String) = DeskCrypto.unhex(v.getString(name))
-    private fun given(name: String) = DeskCrypto.unhex(input.getString(name))
+    private fun bytes(name: String) = unhex(v.getString(name))
+    private fun given(name: String) = unhex(input.getString(name))
 
-    private val phonePrivate = DeskCrypto.privateFromScalar(given("phonePrivate"))
-    private val deskPrivate = DeskCrypto.privateFromScalar(given("deskPrivate"))
+    private val phonePrivate = privateFromScalar(given("phonePrivate"))
+    private val deskPrivate = privateFromScalar(given("deskPrivate"))
     private val pairKey = DeskCrypto.pairKey(phonePrivate, bytes("phonePublic"), bytes("deskPublic"), given("secret"))!!
 
     @Test
@@ -65,7 +86,7 @@ class DeskCryptoTest {
         assertEquals("both", offer.mode)
         assertEquals("wss://ghost-sms.com/relay", offer.relay)
         // Written here and read back.
-        val again = DeskCrypto.parseOffer(DeskCrypto.offerText(offer))!!
+        val again = DeskCrypto.parseOffer(offerText(offer))!!
         assertArrayEquals(offer.key, again.key)
         assertEquals(offer.relay, again.relay)
         // As the link the computer's QR code holds, which the phone's camera opens: the same offer.
@@ -83,9 +104,9 @@ class DeskCryptoTest {
         // A key that is no point on the curve, a secret of the wrong length, a way of connecting there is not.
         val bad = { change: (JSONObject) -> Unit ->
             val o = JSONObject(v.getJSONObject("offer").toString()).also(change)
-            DeskCrypto.OFFER_TAG + java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(o.toString().toByteArray())
+            DeskCrypto.OFFER_TAG + Base64.getUrlEncoder().withoutPadding().encodeToString(o.toString().toByteArray())
         }
-        assertNull(DeskCrypto.parseOffer(bad { it.put("k", java.util.Base64.getEncoder().encodeToString(ByteArray(33))) }))
+        assertNull(DeskCrypto.parseOffer(bad { it.put("k", Base64.getEncoder().encodeToString(ByteArray(33))) }))
         assertNull(DeskCrypto.parseOffer(bad { it.put("s", "AAAA") }))
         assertNull(DeskCrypto.parseOffer(bad { it.put("m", "carrier pigeon") }))
         assertNotNull(DeskCrypto.parseOffer(bad { it.put("m", "local") }))
@@ -94,9 +115,9 @@ class DeskCryptoTest {
     @Test
     fun theNextConnectionsKeyAndALinkKeysNameAreTheExamples() {
         // D7: a new key each connection, the same from both sides.
-        val next = DeskCrypto.nextLink(pairKey, given("deskNonce"), given("phoneNonce"), DeskCrypto.privateFromScalar(given("phoneEphemeral")), bytes("deskEphemeralPublic"))!!
+        val next = DeskCrypto.nextLink(pairKey, given("deskNonce"), given("phoneNonce"), privateFromScalar(given("phoneEphemeral")), bytes("deskEphemeralPublic"))!!
         assertEquals(v.getString("nextLink"), DeskCrypto.hex(next))
-        val fromTheComputer = DeskCrypto.nextLink(pairKey, given("deskNonce"), given("phoneNonce"), DeskCrypto.privateFromScalar(given("deskEphemeral")), bytes("phoneEphemeralPublic"))!!
+        val fromTheComputer = DeskCrypto.nextLink(pairKey, given("deskNonce"), given("phoneNonce"), privateFromScalar(given("deskEphemeral")), bytes("phoneEphemeralPublic"))!!
         assertArrayEquals(next, fromTheComputer)
         assertEquals(v.getString("gen"), DeskCrypto.gen(pairKey))
         assertEquals(v.getString("nextGen"), DeskCrypto.gen(next))
@@ -104,12 +125,12 @@ class DeskCryptoTest {
 
     @Test
     fun aConnectionsKeysAndFramesAreTheExamples() {
-        val phoneEphemeral = DeskCrypto.privateFromScalar(given("phoneEphemeral"))
+        val phoneEphemeral = privateFromScalar(given("phoneEphemeral"))
         val keys = DeskCrypto.sessionKeys(pairKey, given("deskNonce"), given("phoneNonce"), phoneEphemeral, bytes("deskEphemeralPublic"))!!
         assertEquals(v.getString("deskKey"), DeskCrypto.hex(keys.first))
         assertEquals(v.getString("phoneKey"), DeskCrypto.hex(keys.second))
         // The computer makes the same two from its side.
-        val deskEphemeral = DeskCrypto.privateFromScalar(given("deskEphemeral"))
+        val deskEphemeral = privateFromScalar(given("deskEphemeral"))
         val theirs = DeskCrypto.sessionKeys(pairKey, given("deskNonce"), given("phoneNonce"), deskEphemeral, bytes("phoneEphemeralPublic"))!!
         assertArrayEquals(keys.first, theirs.first)
         assertArrayEquals(keys.second, theirs.second)
@@ -118,7 +139,7 @@ class DeskCryptoTest {
         val frames = v.getJSONArray("frames")
         for (i in 0 until frames.length()) {
             val f = frames.getJSONObject(i)
-            val sealed = DeskCrypto.unhex(f.getString("sealed"))
+            val sealed = unhex(f.getString("sealed"))
             if (f.getString("from") == "desk") assertEquals(f.getString("text"), phone.open(sealed))
             else assertArrayEquals(sealed, phone.seal(f.getString("text")))
         }

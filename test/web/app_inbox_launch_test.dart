@@ -23,6 +23,7 @@ import 'package:ghost_messaging/ui/settings/settings.dart';
 import 'package:ghost_messaging/voice/space_groups.dart';
 
 import '../inbox/inbox_screens_test.dart' show FakeNetwork;
+import '../support/unreadable_store.dart';
 
 class _OfflineNetwork extends FakeNetwork {
   _OfflineNetwork(String id, this.events) : super(id, id, [], {});
@@ -73,7 +74,7 @@ void main() {
   });
 
   for (final refused in [false, true]) {
-    testWidgets('phone launch stops on ${refused ? "keychain refusal" : "missing split history"} without replacing the profile', (
+    testWidgets('phone launch stops on ${refused ? "keychain refusal" : "conversations it cannot open"} without replacing the profile', (
       tester,
     ) async {
       final methods = <String>[];
@@ -84,8 +85,7 @@ void main() {
         if (call.method == 'keyWrite') return false;
         return null;
       });
-      if (!refused) profile.writeAsStringSync('{"history":1,"prefs":{"me_username":"local"}}');
-      final before = profile.readAsStringSync();
+      final unreadable = refused ? null : UnreadableStore(dir);
       final opened = await tester.runAsync(() => openStandalonePhone(dir, keychain: refused));
       await tester.pump();
       expect(opened, isFalse);
@@ -93,9 +93,10 @@ void main() {
       final notice = tester.widget<StoreUnreadableNotice>(find.byType(StoreUnreadableNotice));
       expect(notice.device, 'iPhone');
       expect(notice.keychain, refused);
-      expect(profile.readAsStringSync(), before);
+      if (unreadable != null) return unreadable.expectUntouched();
+      expect(profile.readAsStringSync(), data);
       expect(File('${dir.path}/identity.key').existsSync(), isFalse);
-      if (refused) expect(methods.where((m) => m == 'keyWrite'), hasLength(1));
+      expect(methods.where((m) => m == 'keyWrite'), hasLength(1));
     });
   }
 

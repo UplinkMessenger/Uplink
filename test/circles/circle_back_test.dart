@@ -6,6 +6,7 @@ import 'package:ghost_messaging/ui/common/common.dart';
 import 'package:ghost_messaging/ui/shell/shell.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
+import '../support/circle_records.dart';
 import '../support/list_harness.dart';
 
 // GMFB-77, Android 0.12.51: "When I'm in a circle and I try to go back to my messages area by pressing the button on
@@ -28,7 +29,7 @@ void main() {
   for (final (name, size, platform) in [('a phone', const Size(390, 800), 'android'), ('a computer', const Size(1100, 760), 'desktop')]) {
     testWidgets('on $name the circle\'s back arrow takes it back to the conversations', (tester) async {
       ListPhone([ListPhone.conversation(1, '+15550100', 'Call me when you land', name: 'Dad')]).install();
-      Circles.instance.join(_one);
+      await Circles.instance.join(_one);
       final sheet = await loadSheet(tester);
       await pumpScreen(tester, sheet, const AppShell(), AppState(), size: size, platform: platform);
       final shell = AppShellState.live!;

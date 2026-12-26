@@ -258,27 +258,6 @@ class _KindCard extends StatelessWidget {
       );
 }
 
-/// A space as a small pill: its mark and name. The new circle's preview of its first spaces.
-class _SpacePill extends StatelessWidget {
-  const _SpacePill({required this.kind, required this.name});
-  final SpaceKind kind;
-  final String name;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    return Container(
-      padding: EdgeInsetsDirectional.fromSTEB(t.space(1), t.space(1), t.space(3), t.space(1)),
-      decoration: BoxDecoration(color: isBevelChrome(t) ? null : t.color('app-paper-2'), borderRadius: BorderRadius.circular(t.radius('full'))),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        SpaceKindBadge(kind: kind, size: 22),
-        SizedBox(width: t.space(1) + 2),
-        Text(name, style: pageText(t, t.fontSize('sm'), weight: 'medium', color: t.color('app-ink-2'))),
-      ]),
-    );
-  }
-}
-
 /// A circle's picture, chosen or taken away: a row for each.
 List<Widget> _pictureRows(BuildContext context, {required String? picture, required ValueChanged<CirclePick> onPicked, required VoidCallback onCleared}) => [
       SettingRow(
@@ -416,6 +395,22 @@ class _NewCircleScreenState extends State<NewCircleScreen> {
     final gap = SizedBox(height: t.space(5));
     return GhostPage(
       title: 'New circle',
+      // At the foot, over however many friends there are to bring; as wide as the form ([_form]).
+      footer: SettingsPaneScope(
+        finder: SettingsFinder(),
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(2)),
+          child: Center(
+            heightFactor: 1,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 640),
+              child: _hued('green', PaneSection(children: [
+                SettingRow(key: const ValueKey('circle-make'), icon: AppIcon(Lucide.check, size: 18), label: _making ? 'Making…' : 'Make the circle', onPress: _making ? null : _make),
+              ])),
+            ),
+          ),
+        ),
+      ),
       body: SettingsPaneScope(
         finder: SettingsFinder(),
         child: ListenableBuilder(
@@ -423,13 +418,11 @@ class _NewCircleScreenState extends State<NewCircleScreen> {
           builder: (context, _) {
             final friends = _buddies.roomFriends;
             return _form([
-                // The circle as it will look: its face, name and first spaces.
+                // The circle as it will look: its face and name.
                 Center(child: Leaving(id: Places.sending, child: CircleFace(key: const ValueKey('new-circle-face'), hue: _hue, icon: _icon, picture: _picture, size: 76, selected: _picture == null).controlMotion(context, ControlEffect.identity, value: (_hue, _icon)))),
                 SizedBox(height: t.space(2)),
                 Text(name, textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xl'), weight: 'bold')),
-                SizedBox(height: t.space(2)),
-                Wrap(alignment: WrapAlignment.center, spacing: t.space(1) + 2, runSpacing: t.space(1) + 2, children: [for (final d in _spaces) _SpacePill(kind: d.kind, name: d.name)]),
-                SizedBox(height: t.space(5)),
+                gap,
                 PaneSection(title: 'Name', children: [
                   SettingRowBox(child: GlacierInput(controller: _name, placeholder: 'Circle name'.t, ariaLabel: 'Circle name', autoFocus: true, autoCapitalize: TextCapitalization.words, size: GlacierFieldSize.md)),
                 ]),
@@ -439,13 +432,11 @@ class _NewCircleScreenState extends State<NewCircleScreen> {
                 PaneSection(title: 'Icon', children: [SettingRowBox(child: CircleIconPicker(hue: _hue, value: _icon, onChanged: (i) => setState(() => _icon = i)))]),
                 gap,
                 if (Sms.filesHere) ...[
-                  _hued('purple', PaneSection(title: 'Picture', description: const Tr('Optional: a picture of your own on the circle\'s face.'), children: _pictureRows(context, picture: _picture, onPicked: (p) => setState(() { _picked = p; _picture = p.small; }), onCleared: () => setState(() { _picked = null; _picture = null; })))),
+                  _hued('purple', PaneSection(title: 'Picture', children: _pictureRows(context, picture: _picture, onPicked: (p) => setState(() { _picked = p; _picture = p.small; }), onCleared: () => setState(() { _picked = null; _picture = null; })))),
                   gap,
                 ],
                 PaneSection(
                   title: 'First spaces',
-                  // A browser without Files spaces makes none (spaceKindsOffered), so it doesn't offer them here either.
-                  description: Text(!Sms.filesHere ? 'Press one to rename it or change what it\'s for. You can add more any time.' : 'Press one to rename it or change what it\'s for. You can add more, files spaces too, any time.'),
                   children: [
                     for (final (i, d) in _spaces.indexed)
                       SettingRow(
@@ -472,10 +463,6 @@ class _NewCircleScreenState extends State<NewCircleScreen> {
                       ),
                   ],
                 )),
-                gap,
-                _hued('green', PaneSection(children: [
-                  SettingRow(key: const ValueKey('circle-make'), icon: AppIcon(Lucide.check, size: 18), label: _making ? 'Making…' : 'Make the circle', onPress: _making ? null : _make),
-                ])),
             ]);
           },
         ),
@@ -589,7 +576,6 @@ class _NewCircleSpaceScreenState extends State<NewCircleSpaceScreen> {
             gap,
             PaneSection(
               title: 'Grouping',
-              description: const Tr('Spaces in the same grouping are listed together. Leave it empty for none.'),
               children: [
                 SettingRowBox(child: GlacierInput(controller: _section, placeholder: 'No grouping'.t, ariaLabel: 'Grouping', autoCapitalize: TextCapitalization.words, size: GlacierFieldSize.md)),
                 if (headings.isNotEmpty)
@@ -748,7 +734,7 @@ List<CirclePerson> circlePeople(Circle c, {bool includeVoice = false}) {
   final me = Circles.instance.signer?.id ?? voice.me;
   final m = c.manifest;
   final ownerNow = m.ownerId;
-  final ids = <String>{if (ownerNow.isNotEmpty) ownerNow, for (final id in m.adminGrants.keys) if (m.granted(id)) id};
+  final ids = <String>{if (ownerNow.isNotEmpty) ownerNow, ...m.admins};
   final here = <String>{...Circles.instance.presentIn(c)};
   final names = <String, String>{};
   // Those of the names that are from what someone wrote, not from someone here saying theirs.
@@ -990,19 +976,6 @@ Color circleAdminInk(Tokens t) => t.colorOf(Role.defaultColor(Role.admin)!);
 
 /// A circle hue as words are drawn in it on this page: the look's own reading of it, as a settings row's icon.
 Color circleHueInk(Tokens t, String hue) => settingsHue(t.child(attrs: {'hue': hue}));
-
-/// A circle's settings: the full-screen page with its own sidebar (lib/ui/circles/circle_settings.dart). Kept by this
-/// name for whoever opens it.
-class CircleSettingsScreen extends StatelessWidget {
-  const CircleSettingsScreen({super.key, required this.seed, this.qr = false});
-  final String seed;
-
-  /// Opened on the invite link with the QR code showing (a picture of it).
-  final bool qr;
-
-  @override
-  Widget build(BuildContext context) => CircleSettingsPage(seed: seed, qr: qr, section: qr ? CircleSettingsSection.invite : CircleSettingsSection.overview);
-}
 
 /// Asks for a line of words (a name, a heading), then gives it to [then].
 void askCircleWords(BuildContext context, {required String title, String initial = '', String? hint, required void Function(String words) then}) {

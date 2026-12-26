@@ -4,6 +4,9 @@ import 'dart:async';
 import 'dart:convert' show base64Decode;
 import 'dart:io';
 
+import 'package:ghost_messaging/net/move_statement.dart';
+import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_crypto/signer.dart';
 import 'package:clock/clock.dart' as time;
 import 'package:flutter/gestures.dart' show kSecondaryButton, PointerDeviceKind;
 import 'package:flutter/rendering.dart' show RenderParagraph;
@@ -35,6 +38,7 @@ import 'package:ghost_messaging/ui/chat/emoji_picker.dart' show EmojiSheet;
 import 'package:ghost_messaging/ui/chat/jump_to_latest.dart' show JumpToLatest, ScrollMemory;
 import 'package:ghost_messaging/ui/calls/loud.dart' show ToneBox;
 import 'package:ghost_messaging/ui/chat/message_line.dart';
+import 'package:ghost_messaging/ui/dialup/bevel.dart' show isDialup;
 import 'package:ghost_messaging/ui/chat/picture_overlay.dart' show PictureOverlay;
 import 'package:ghost_messaging/ui/chat/report_sheet.dart' show ReportForm;
 import 'package:ghost_messaging/ui/spaces/space_chat_files.dart';
@@ -431,7 +435,7 @@ void main() {
     expect(phone.args('deleteMessage'), isEmpty);
     pending.complete();
     await settle(t);
-    expect(phone.args('deleteMessage').single, {'kind': 'sms', 'id': 6});
+    expect(phone.args('deleteMessage').single, {'kind': 'sms', 'id': 6, 'address': _mayaAddress});
     expect(phone.args('send'), isEmpty);
     await close(t);
   });
@@ -673,7 +677,7 @@ void main() {
           expect(phone.args('deleteMessage'), isEmpty);
           expect(phone.args('send'), isEmpty);
         } else {
-          expect(phone.args('deleteMessage').single, {'kind': 'sms', 'id': 6});
+          expect(phone.args('deleteMessage').single, {'kind': 'sms', 'id': 6, 'address': _mayaAddress});
           expect(phone.args('send').single['body'], edit ? 'Changed before retry' : 'Try again');
         }
         await close(t);
@@ -835,6 +839,16 @@ void main() {
     expect(target.messages.map((m) => m.text), ['Before', 'Report this', 'After']);
     expect(target.messages.singleWhere((m) => m.reported).text, 'Report this');
     expect(phone.args('send'), isEmpty);
+    await close(t);
+  });
+
+  testWidgets('a screen reader is told which of a chat\'s messages went by the internet', (t) async {
+    final told = find.byWidgetPredicate((w) => w is Text && (w.semanticsLabel ?? '').startsWith('Sent over the internet, '));
+    await open(t, lines: [{..._line('Good news', state: 'delivered'), 'via': 'net'}]);
+    expect(t.getSemantics(told).label, contains('Sent over the internet, '));
+    await close(t);
+    await open(t, lines: [_line('Good news', state: 'delivered')]);
+    expect(told, findsNothing);
     await close(t);
   });
 
@@ -1351,8 +1365,8 @@ void main() {
   for (final (status, button, operation, confirm) in [
     ('', 'Add friend', 'add', ''),
     ('invited', 'Accept friend request', 'accept', ''),
-    ('asked', 'Friend request sent', 'remove', 'Take back'),
-    ('yes', 'Friends', 'remove', 'Remove friend'),
+    ('asked', 'Take back friend request', 'remove', 'Take back'),
+    ('yes', 'Remove friend', 'remove', 'Remove friend'),
   ]) {
     for (final refused in [false, true]) {
       testWidgets('chat settings sends only the confirmed $button action and handles refusal ($refused)', (t) async {
@@ -1525,7 +1539,7 @@ void main() {
         _line('Recent note', id: 5),
       ],
     );
-    expect(drawsLines(t.element(find.byType(MessageLine).first)), isTrue);
+    expect(isDialup(t.element(find.byType(MessageLine).first)), isTrue);
     expect(find.textContaining('Maya Chen:', findRichText: true), findsOneWidget);
     expect(find.textContaining('Recent note', findRichText: true), findsOneWidget);
     await close(t);
@@ -1732,7 +1746,7 @@ void main() {
       await t.pump(const Duration(seconds: 6));
       await settle(t);
       await choose(t, 'Keep the draft', 'Send again');
-      expect(phone.args('deleteMessage').single, {'kind': 'sms', 'id': 6});
+      expect(phone.args('deleteMessage').single, {'kind': 'sms', 'id': 6, 'address': _mayaAddress});
       if (group) {
         expect(members!.sent.length, 2);
         expect(phone.args('send'), isEmpty);
@@ -1784,7 +1798,7 @@ void main() {
     expect(find.text('Arrived'), findsNothing);
     phone.retryRead = true;
     Snoozed.instance.showOnOpen(Snoozed.text(9), 'sms:45');
-    Moves.instance.clear();
+    await Moves.instance.take(await MoveStatement.make(KeysSigner(NetKeys.generate()), KeysSigner(NetKeys.generate())));
     await settle(t);
     pending.complete();
     await settle(t);
@@ -2189,7 +2203,7 @@ void main() {
         await tap(t, find.text('Delete message'));
         await settle(t);
         await settle(t);
-        expect(phone.args('deleteMessage').single, {'kind': 'sms', 'id': 6});
+        expect(phone.args('deleteMessage').single, {'kind': 'sms', 'id': 6, 'address': _mayaAddress});
         expect(message.hitTestable(), denied ? findsOneWidget : findsNothing);
         if (denied) expect(find.textContaining('deleteMessage refused'), findsOneWidget);
         await close(t);

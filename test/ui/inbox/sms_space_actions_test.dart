@@ -13,6 +13,7 @@ import 'package:ghost_messaging/sms.dart' show PhoneSide, Sms, SmsCalls;
 import 'package:ghost_messaging/ui/inbox/sms_space_ui.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
+import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 
 class _SmsOutbox implements SmsCalls, PhoneSide {
@@ -66,7 +67,7 @@ void main() {
       owner: pub,
       manifest: CircleManifest(owner: pub, version: 1, name: 'Family', spaces: [space]),
     );
-    circles.join(circle);
+    await circles.join(circle);
     channel = circles.bySeed(circle.seed)!.channelOf(space);
     app = AppState();
     sms

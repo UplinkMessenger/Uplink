@@ -23,6 +23,7 @@ import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/space_history.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
+import '../support/circle_records.dart';
 import '../support/list_harness.dart' show settle;
 import '../support/space_call_harness.dart';
 
@@ -274,7 +275,7 @@ void main() {
         circles.signerOverride = null;
         await circles.clear();
       });
-      final c = circles.join(Circle(seed: 'c' * 64, owner: owner, mine: true, manifest: said));
+      final c = await circles.join(Circle(seed: 'c' * 64, owner: owner, mine: true, manifest: said));
       return (circle: c, keys: keys, general: c.channelOf(spaces.first), reads: c.channelOf(spaces.last));
     }
 
@@ -682,7 +683,7 @@ void main() {
         await circles.clear();
       });
       final c = Circle(seed: channel.circle!, owner: owner, mine: true, manifest: CircleManifest(owner: owner, version: 1, name: 'Night Owls', spaces: [CircleSpace(seed: channel.seed, name: 'General', kind: SpaceKind.text)]));
-      circles.join(c);
+      await circles.join(c);
       circles.noteSeen(c, {
         for (var i = 0; i < 500; i++) member(i): i % 9 == 0 ? '@amember$i' : (i % 50 == 49 ? '' : 'Avery Member $i'),
       });
@@ -698,17 +699,14 @@ void main() {
       final composer = tester.state<SpaceComposerState>(find.byType(SpaceComposer));
 
       final was = _offeredBefore(room);
-      Circles.seenInCalls = 0;
       spaceNameVisits = 0;
       final clock = Stopwatch()..start();
       final now = [for (final p in composer.mentionableForTest) _person(p)];
       clock.stop();
-      _perf('circles3', 'maps of everyone seen in the circle made to list who "@" offers (500 seen, 5,000 messages)', Circles.seenInCalls, 'maps');
       _perf('circles3', 'messages looked at for names to list who "@" offers (500 seen, 5,000 messages)', spaceNameVisits, 'messages');
       _perf('circles3', 'listing who "@" offers, once (noisy)', (clock.elapsedMicroseconds / 1000).toStringAsFixed(2), 'ms');
       expect(now, was, reason: 'the same people, names and order as each name asked for by itself');
-      // Before audit 6: 482 maps and 2,406,181 messages.
-      expect(Circles.seenInCalls, 1, reason: 'everyone seen in the circle is read once for the whole list');
+      // Before audit 6: 2,406,181 messages.
       expect(spaceNameVisits, room.messages.length, reason: 'each writer\'s name is read in the one pass that dates them, and nobody\'s searched for');
       expect(now, hasLength(502), reason: 'the five hundred, the one with a role nobody has seen, and Dana once');
       Object? of(String id) => now.where((p) => p.$1 == id).map((p) => p.$2).singleOrNull;
@@ -722,29 +720,25 @@ void main() {
       expect(of(unknown), 'Someone (unknow)', reason: 'never seen');
       expect(of(laptop), 'Dana', reason: 'two installs of one person: the one that wrote last');
       expect(of(phone), isNull);
-      // One person's name asked of the circle, with no map made: what the map has for them.
+      // One person's name asked of the circle: what the map has for them.
       final seen = circles.seenIn(c);
-      Circles.seenInCalls = 0;
       for (final id in [member(3), member(27), member(101), member(149), unknown, phone]) {
         expect(circles.seenNameIn(c, id), seen[id], reason: id);
       }
       for (final id in [member(3), member(4), member(7), member(27), member(101), member(149), unknown]) {
         expect(spaceNameOf(room, id), of(id), reason: 'asked for alone, the same name');
       }
-      expect(Circles.seenInCalls, 0);
       // Nothing is kept from one list to the next: a name the circle sees change is the name offered next.
       circles.noteSeen(c, {member(101): 'Robin Renamed'});
       expect(composer.mentionableForTest.firstWhere((p) => p.id == member(101)).name, 'Robin Renamed');
       expect([for (final p in composer.mentionableForTest) _person(p)], _offeredBefore(room));
 
       // One key pressed after the "@".
-      Circles.seenInCalls = 0;
       spaceNameVisits = 0;
       await _type(tester, '@a');
-      _perf('circles3', 'maps of everyone seen in the circle made for one key typed after "@" (500 seen, 5,000 messages)', Circles.seenInCalls, 'maps');
       _perf('circles3', 'messages looked at for names for one key typed after "@" (500 seen, 5,000 messages)', spaceNameVisits, 'messages');
       expect(find.byKey(const ValueKey('mention-suggestions')), findsOneWidget);
-      expect([Circles.seenInCalls, spaceNameVisits], [1, room.messages.length], reason: 'before audit 6: 482 maps and 2,406,181 messages');
+      expect(spaceNameVisits, room.messages.length, reason: 'before audit 6: 2,406,181 messages');
       await tester.pump(const Duration(seconds: 1));
     });
   });
@@ -759,22 +753,19 @@ void main() {
     });
     final manifest = await CircleManifest(owner: owner, version: 1, name: 'Night Owls').signedBy(keys.id, keys.public, (b) async => NetCrypto.sign(keys, b));
     Circle now() => circles.bySeed('d' * 64)!;
-    circles.join(Circle(seed: 'd' * 64, owner: owner, mine: true, manifest: manifest));
+    await circles.join(Circle(seed: 'd' * 64, owner: owner, mine: true, manifest: manifest));
     String member(int i) => 'member${'$i'.padLeft(4, '0')}'.padRight(32, 'a');
     circles.noteSeen(now(), {for (var i = 0; i < 500; i++) member(i): i == 9 ? '@avery9' : (i == 49 ? '' : 'Avery Member $i')});
-    Circles.seenInCalls = 0;
     // One seen by name, one by a handle, one with no name, and one never seen.
     for (final i in [101, 9, 49, 700]) {
       expect(await circles.removeMember(now(), member(i)), isTrue);
     }
-    _perf('circles3', 'maps of everyone seen in the circle made to write down the names of four people banned (500 seen)', Circles.seenInCalls, 'maps');
     expect([for (final n in circles.systemNotesIn(now())) n.line], [
       'Avery Member 101 was banned from the circle',
       'avery9 was banned from the circle',
       'Someone was banned from the circle',
       'Someone was banned from the circle',
     ]);
-    expect(Circles.seenInCalls, 0, reason: 'each name is asked for by itself: before audit 6, 5 maps');
   });
 
   group('circles8: a history lot handed over', () {

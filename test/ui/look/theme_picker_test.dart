@@ -322,7 +322,7 @@ void main() {
       await settle(tester);
       expect(app.bubble, 'blue');
       expect(tester.element(option(Look.rose)).tokens.color('app-accent').toARGB32(), 0xff0a84ff);
-      await tester.tap(find.text('Use system'));
+      await tester.tap(find.text('Use system theme'));
       await settle(tester);
       expect(app.look, Look.ghost);
       expect(app.theme, 'system');

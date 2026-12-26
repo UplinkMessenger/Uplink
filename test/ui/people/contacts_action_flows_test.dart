@@ -116,11 +116,11 @@ void main() {
     expect(Buddies.instance.friends, [buddy]);
     await close(t);
   });
-  testWidgets('Blocking a number checks the phone first without changing Uplink friendships', (t) async {
+  testWidgets('Blocking a number asks first, and changes no Uplink friendship', (t) async {
     await open(t);
     await press(t, 'Robin', hold: true);
     await press(t, 'Block');
-    expect(find.textContaining('Robin · '), findsOneWidget);
+    expect(find.textContaining('Block Robin?'), findsOneWidget);
     expect(find.text('Block'), findsOneWidget);
     expect(Buddies.instance.friends, [buddy]);
     expect(phone.threads, isEmpty);

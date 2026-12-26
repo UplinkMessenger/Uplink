@@ -132,7 +132,7 @@ class StardustTyped {
   /// - `amount`: not [n] whole Stardust, the amount the person was shown.
   /// - `what`: a Spend whose `what` is not the hash of [what], what the relay calls the thing asked for (`shop:<item>`,
   ///   `vpn:<id>`, or `send:<id>` for a send kept for someone with no wallet).
-  /// - `to`: a send to another wallet than [to], the one the friend signed as theirs (lib/friends/wallet_word.dart), or
+  /// - `to`: a send to another wallet than [to], the one the friend signed as theirs (native/core/src/signed/wallet.rs), or
   ///   to none though they have one; not looked at where they signed none.
   /// - `kind`: a Transfer asked where only a Spend can be ([send] false).
   /// - `expired`: past its deadline at [now].

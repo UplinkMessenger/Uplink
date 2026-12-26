@@ -24,6 +24,21 @@ abstract class StandaloneStore {
   /// Keeps [text] as the JSON, whole or not at all. Never two at once: whoever calls waits for one before the next.
   Future<void> writeState(String text);
 
+  /// The file the core keeps the conversations in ([UsernameChats.open]); null in a browser, which has none and keeps
+  /// them in blocks ([readBlocks]).
+  String? get chatsFile;
+
+  /// The file beside it that has them as an older version of the app keeps them; null in a browser, where that is the
+  /// block `old`.
+  String? get oldChatsFile;
+
+  /// The blocks kept, by name; none where there is a file. `old` is among them only where it is asked for ([old]) or
+  /// there is no other.
+  Future<Map<String, Uint8List>> readBlocks({required bool old});
+
+  /// Keeps [bytes] as the block [name], whole or not at all; null for one that is to go.
+  Future<void> writeBlock(String name, Uint8List? bytes);
+
   /// The key that is who this device is (64 hex digits), or null where there is none yet. Throws [StoreLost] where it
   /// is there and can't be opened, or is missing from a store that has the rest.
   Future<String?> readIdentity();
@@ -62,8 +77,8 @@ class StoreLost implements Exception {
 
 /// A store that is a folder, a computer's or an iPhone's: it can keep small files beside the record, and takes the
 /// record as bytes from a worker. What moves with nearly every message and is only the app's own bookkeeping
-/// (bookkeeping.dart) is kept beside the record, which is left as it is; everything of the person's stays in the one
-/// record. A browser has the record alone, and no workers.
+/// (bookkeeping.dart) is kept beside the record, which is left as it is;
+/// everything else of the person's stays in the one record. A browser has the record alone, and no workers.
 abstract interface class FolderStore implements StandaloneStore {
   /// [writeState] for a record already in UTF-8.
   Future<void> writeStateBytes(Uint8List record);
@@ -78,11 +93,4 @@ abstract interface class FolderStore implements StandaloneStore {
 
   /// Everything beside the record deleted, once a record that has all of it is in place.
   Future<void> removeBeside();
-}
-
-/// Only for importing a short-lived split layout. All new saves use the
-/// original single state record so earlier releases can read them too.
-abstract interface class SplitHistory {
-  Future<String?> readHistory();
-  Future<void> removeHistory();
 }

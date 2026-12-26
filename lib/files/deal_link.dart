@@ -6,7 +6,7 @@
 ///   what the link names and when it runs out, and can open none of it.
 /// - **What it says** ([DealManifest]) is sealed with that key: a title, who shared it, whether a viewer is asked who
 ///   they are and has that drawn across every file (watermark), whether downloads are offered, and each file's name,
-///   size, kind, blob and the key and nonce prefix it was sealed with in the space (packages/uplink_crypto/lib/file_seal.dart). The files
+///   size, kind, blob and the key and nonce prefix it was sealed with in the space (packages/crypto/lib/file_seal.dart). The files
 ///   themselves are the space's own sealed bytes: nothing is sealed or uploaded again.
 /// - **Each view** is written by the viewer's browser, sealed with the same key ([DealView]): their name and email
 ///   where asked, which file, and their browser.
@@ -24,7 +24,6 @@ import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter/foundation.dart';
 
 import 'package:uplink_crypto/crypto.dart' show NetCrypto;
-import 'package:uplink_crypto/fast_gcm.dart';
 import '../net/hub_carrier.dart' show NetSigner;
 import 'files_api.dart' show FilesError;
 import 'files_http.dart';
@@ -32,21 +31,16 @@ import 'files_model.dart';
 import '../site.dart';
 
 /// What every seal of a link is bound to: its description, and each view.
-final _manifestAad = Uint8List.fromList(utf8.encode('uplink-share v1'));
-final _viewAad = Uint8List.fromList(utf8.encode('uplink-share view v1'));
+final _manifestWords = utf8.encode('uplink-share v1');
+final _viewWords = utf8.encode('uplink-share view v1');
 
 /// [plain] sealed with [key]: twelve random bytes, then AES-256-GCM's output and tag, in base64.
-String dealSeal(List<int> key, List<int> plain, {bool view = false}) {
-  final nonce = NetCrypto.randomBytes(12);
-  return base64Encode([...nonce, ...FastGcm(Uint8List.fromList(key)).seal(nonce, view ? _viewAad : _manifestAad, Uint8List.fromList(plain))]);
-}
+String dealSeal(List<int> key, List<int> plain, {bool view = false}) => base64Encode(NetCrypto.sealBound(key, view ? _viewWords : _manifestWords, plain));
 
 /// What [dealSeal] sealed, or null where it doesn't open under [key].
 Uint8List? dealOpen(List<int> key, String sealed, {bool view = false}) {
   try {
-    final all = base64Decode(sealed);
-    if (all.length < 28) return null;
-    return FastGcm(Uint8List.fromList(key)).open(Uint8List.sublistView(all, 0, 12), view ? _viewAad : _manifestAad, Uint8List.sublistView(all, 12));
+    return NetCrypto.openBound(key, view ? _viewWords : _manifestWords, base64Decode(sealed));
   } catch (_) {
     return null;
   }

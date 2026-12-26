@@ -1,14 +1,18 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:uplink_routes/carrier.dart';
+import 'package:uplink_core/uplink_core.dart' show CoreFault;
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
+import '../support/circle_records.dart';
 import '../support/hub_pair.dart';
 import '../support/relay_net.dart';
 
@@ -26,7 +30,7 @@ class _Person {
   final Circles circles;
   String get id => keys.id;
   Circle held(Circle c) => circles.bySeed(c.seed)!;
-  int epoch(Circle c) => circles.keys?.current(c.seed)?.epoch ?? 0;
+  int epoch(Circle c) => circles.keyOf(c);
 }
 
 Future<void> _until(bool Function() ok, String Function() why, {Duration within = const Duration(seconds: 8)}) async {
@@ -37,7 +41,26 @@ Future<void> _until(bool Function() ok, String Function() why, {Duration within 
   }
 }
 
-Circle _copy(Circle c) => Circle.fromJson(jsonDecode(jsonEncode(c.toJson())))!;
+/// Moments that the circles wait pass eight times as fast.
+Timer hurried(Duration wait, void Function() then) => Timer(wait ~/ 8, then);
+
+/// Signs once it may.
+class _Slow implements NetSigner {
+  _Slow(this._keys);
+  final NetSigner _keys;
+  Future<void>? until;
+  @override
+  String get id => _keys.id;
+  @override
+  Uint8List get publicKey => _keys.publicKey;
+  @override
+  Future<Uint8List> sign(List<int> text) async {
+    await until;
+    return _keys.sign(text);
+  }
+}
+
+Circle _copy(Circle c) => circleOf(jsonDecode(jsonEncode(c.toJson())))!;
 
 void main() {
   late RelayNet net;
@@ -46,7 +69,6 @@ void main() {
   final rooms = <HangoutRoom>[];
 
   setUp(() {
-    Circles.outSettles = const Duration(milliseconds: 400);
     net = RelayNet();
     box = net.relay('box.test');
   });
@@ -60,7 +82,6 @@ void main() {
       await p.hub.stop();
     }
     people.clear();
-    Circles.outSettles = const Duration(seconds: 3);
   });
 
   Future<_Person> person(String name) async {
@@ -68,14 +89,13 @@ void main() {
     final hub = HubCarrier(url: box.url, signer: KeysSigner(keys), dial: box.dial);
     await hub.start();
     await _until(() => hub.state.value == CarrierState.up, () => '$name never connected');
-    final p = _Person(name, keys, hub, Circles.forTest(signer: KeysSigner(keys), route: HubVoiceRoute(hub), name: name));
+    final p = _Person(name, keys, hub, Circles.forTest(signer: KeysSigner(keys), route: HubVoiceRoute(hub), name: name, seat: AppCore(timer: hurried)));
     people.add(p);
     return p;
   }
 
   Future<void> inRoom(_Person p, Circle c) async {
-    await _until(() => p.circles.roomOf(c) != null, () => '${p.name} has no room');
-    expect(await p.circles.roomOf(c)!.joined, isTrue, reason: '${p.name} into the circle\'s room');
+    await _until(() => p.circles.onlineIn(c) > 0, () => '${p.name} is not in the circle\'s room');
   }
 
   Future<void> back(_Person p) async {
@@ -102,7 +122,7 @@ void main() {
     final ana = await person('Ana'), lee = await person('Lee');
     final c = (await ana.circles.make(name: 'Book club'))!;
     await inRoom(ana, c);
-    lee.circles.joinLink(c.link);
+    await lee.circles.joinLink(c.link);
     await inRoom(lee, c);
     await _until(() => !lee.circles.loadingSpaces(lee.held(c)), () => 'the first manifest did not settle');
     final writer = await chat(ana, c), reader = await chat(lee, c);
@@ -122,6 +142,7 @@ void main() {
     reader.onFresh = (messages) => delivered += messages.length;
     final replay = reader.resyncHistory();
     final manifest = lee.circles.resyncManifest(lee.held(c));
+    await lee.circles.settled;
     expect(reader.loadingHistory, isTrue);
     expect(lee.circles.loadingSpaces(lee.held(c)), isTrue);
     expect(await replay, isTrue);
@@ -138,15 +159,15 @@ void main() {
     final ana = await person('Ana'), maya = await person('Maya'), sam = await person('Sam');
     final c = (await ana.circles.make(name: 'Book club'))!;
     await inRoom(ana, c);
-    maya.circles.join(_copy(ana.held(c)));
+    await maya.circles.join(_copy(ana.held(c)));
     await inRoom(maya, c);
-    await _until(() => ana.circles.roomOf(c)!.inboxes.keys.any((k) => k.startsWith(maya.id)), () => 'Ana never heard Maya\'s inbox');
+    await _until(() => ana.circles.presentIn(c).contains(maya.id), () => 'Ana never heard Maya come in');
     expect(await ana.circles.renewKeyNow(ana.held(c)), isTrue);
     await _until(() => maya.epoch(c) == 1, () => 'Maya holds ${maya.epoch(c)}');
 
     // His invite names the new key: his app asks for it as it gets in, before it has said it joined.
-    sam.circles.join(_copy(ana.held(c)));
-    expect(sam.circles.keys!.lacking(c.seed), isTrue);
+    await sam.circles.join(_copy(ana.held(c)));
+    expect(sam.circles.keys.lacking(c.seed), isTrue);
     await _until(() => sam.epoch(c) == 1, () => 'Sam holds ${sam.epoch(c)}', within: const Duration(seconds: 5));
   });
 
@@ -157,7 +178,7 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 100));
     await ana.hub.stop();
 
-    lee.circles.joinLink(ana.held(c).link);
+    await lee.circles.joinLink(ana.held(c).link);
     await _until(() => lee.circles.bySeed(c.seed)?.manifest.isSigned ?? false, () => 'Lee holds only the name');
     expect(lee.held(c).spaces.map((s) => s.name), ['General', 'Lounge']);
   });
@@ -167,11 +188,11 @@ void main() {
     // Held as one made by a build that kept no first manifest: joined, not made here.
     final m = await CircleManifest(owner: NetCrypto.hex(ana.keys.public), version: 1, name: 'Old club', spaces: [CircleSpace.make('General', kind: SpaceKind.text)])
         .signedBy(ana.id, ana.keys.public, (b) async => NetCrypto.sign(ana.keys, b));
-    final c = ana.circles.join(Circle(seed: NetCrypto.hex(NetCrypto.randomBytes(32)), owner: NetCrypto.hex(ana.keys.public), manifest: m, mine: true));
+    final c = await ana.circles.join(Circle(seed: NetCrypto.hex(NetCrypto.randomBytes(32)), owner: NetCrypto.hex(ana.keys.public), manifest: m, mine: true));
     await inRoom(ana, c);
     await ana.hub.stop();
 
-    lee.circles.joinLink(ana.held(c).link);
+    await lee.circles.joinLink(ana.held(c).link);
     await inRoom(lee, c);
     await Future<void>.delayed(const Duration(milliseconds: 200));
     expect(lee.held(c).manifest.isSigned, isFalse, reason: 'nobody to hand it over, nothing kept');
@@ -192,7 +213,7 @@ void main() {
     expect(await ana.circles.setOverride(ana.held(c), general, CircleManifest.everyoneId, CirclePerm.write, PermOverride.deny), isTrue);
     expect(await ana.circles.setOverride(ana.held(c), general, speakers.id, CirclePerm.write, PermOverride.allow), isTrue);
     for (final p in [maya, sam]) {
-      p.circles.join(_copy(ana.held(c)));
+      await p.circles.join(_copy(ana.held(c)));
       await inRoom(p, c);
     }
     final space = ana.held(c).channelOf(ana.held(c).space(general)!);
@@ -216,7 +237,7 @@ void main() {
     final c = (await ana.circles.make(name: 'Book club'))!;
     await inRoom(ana, c);
     for (final p in [maya, sam]) {
-      p.circles.join(_copy(ana.held(c)));
+      await p.circles.join(_copy(ana.held(c)));
       await inRoom(p, c);
     }
     expect(await ana.circles.removeMember(ana.held(c), sam.id), isTrue);
@@ -226,7 +247,7 @@ void main() {
     await ana.hub.stop();
     await maya.hub.stop();
     sam.circles.removedFrom.value = null;
-    sam.circles.joinLink(ana.held(c).link);
+    await sam.circles.joinLink(ana.held(c).link);
     await _until(() => sam.circles.bySeed(c.seed) == null && sam.circles.removedFrom.value != null, () => 'banned, Sam still holds it');
 
     // Let back: the history hands the ban first, then the manifest letting him back. He stays.
@@ -236,9 +257,9 @@ void main() {
     final newest = ana.held(c).manifest.version;
     await ana.hub.stop();
     sam.circles.removedFrom.value = null;
-    sam.circles.joinLink(ana.held(c).link);
+    await sam.circles.joinLink(ana.held(c).link);
     await _until(() => (sam.circles.bySeed(c.seed)?.manifest.version ?? 0) >= newest || sam.circles.removedFrom.value != null, () => 'Sam holds ${sam.circles.bySeed(c.seed)?.manifest.version}');
-    await Future<void>.delayed(Circles.outSettles * 2);
+    await Future<void>.delayed(const Duration(milliseconds: 800));
     expect(sam.circles.removedFrom.value, isNull, reason: 'put out by a manifest older than the one letting him back');
     expect(sam.circles.bySeed(c.seed), isNotNull);
   });
@@ -254,13 +275,44 @@ void main() {
         await s.cancel();
       }
     });
-    maya.circles.join(_copy(ana.held(c)));
+    await maya.circles.join(_copy(ana.held(c)));
     await inRoom(maya, c);
     await Future<void>.delayed(const Duration(milliseconds: 20));
-    sam.circles.join(_copy(ana.held(c)));
+    await sam.circles.join(_copy(ana.held(c)));
     await _until(() => atMaya.isNotEmpty, () => 'Maya was never told');
     await _until(() => atAna.length == 2, () => 'the maker was told $atAna');
     expect(atAna.toSet(), {'Maya joined Book club', 'Sam joined Book club'});
     expect(atMaya, ['Sam joined Book club']);
+  });
+
+  test('a change whose signature is still to come when the core fails is over, and may be made again', () async {
+    final signed = Completer<void>(), signer = _Slow(KeysSigner(NetKeys.generate()));
+    final circles = Circles.forTest(signer: signer);
+    final c = (await circles.make(name: 'Book club'))!;
+    signer.until = signed.future;
+    final edited = circles.edit(c, name: 'Film club');
+    await circles.settled;
+    await expectLater(circles.running.debugFail(), throwsA(isA<CoreFault>()));
+    expect(await edited, isFalse);
+    signed.complete();
+    await circles.settled;
+    expect(circles.all.single.name, 'Book club');
+    expect(await circles.edit(circles.all.single, name: 'Film club'), isTrue);
+    expect(circles.all.single.name, 'Film club');
+    await circles.clear();
+  });
+
+  test('after the core began again both are in the room as before: what one changes the other hears', () async {
+    final ana = await person('Ana'), lee = await person('Lee');
+    final c = (await ana.circles.make(name: 'Book club'))!;
+    await lee.circles.joinLink(c.link);
+    await inRoom(lee, c);
+    await _until(() => !lee.circles.loadingSpaces(lee.held(c)), () => 'the first record did not settle');
+    for (final (n, who) in [ana, lee].indexed) {
+      await expectLater(who.circles.running.debugFail(), throwsA(isA<CoreFault>()));
+      await inRoom(who, c);
+      expect(await ana.circles.edit(ana.held(c), name: 'Book club $n'), isTrue);
+      await _until(() => lee.held(c).name == 'Book club $n', () => '${who.name} is not in the room any more');
+    }
   });
 }

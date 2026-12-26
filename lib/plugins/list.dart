@@ -8,13 +8,13 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../app_state.dart';
 import '../art/app_icon.dart';
 import '../sms.dart';
 import '../ui/common/common.dart';
 import '../ui/dialup/bevel.dart' show isBevelChrome;
-import 'codes.dart' show signInCode;
 import 'pack/format.dart' show packMayHoldCode;
 import 'plugin.dart';
 import 'registry.dart';
@@ -58,7 +58,7 @@ class SmsEffects implements PluginEffects {
   Future<bool> codeWaiting(int thread) async {
     final newest = await Sms.instance.messages(thread, limit: _looked);
     // The wider rule a pack is held to as well as Notifier's: "G-482913 is your Google verification code." waits too.
-    return newest.any((m) => !m.outgoing && !m.read && (signInCode(m.body) != null || packMayHoldCode(m.body)));
+    return newest.any((m) => !m.outgoing && !m.read && (core.signInCode(m.body) != null || packMayHoldCode(m.body)));
   }
 
   @override

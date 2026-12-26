@@ -7,7 +7,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/market/market_api.dart';
 import 'package:ghost_messaging/market/market_models.dart';
 import 'package:ghost_messaging/market/market_state.dart';
-import 'package:ghost_messaging/market/team_protocol.dart';
+import 'package:ghost_relay/market_team_protocol.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/plugins/pack/pack.dart';

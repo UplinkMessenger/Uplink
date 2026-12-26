@@ -36,6 +36,7 @@ import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:uplink_notes/uplink_notes.dart' show MarkdownView;
 
+import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 
 /// The sixth performance audit, batch "cards": an agent's poll of every space it may read (cards1: lib/agents,
@@ -469,7 +470,7 @@ void main() {
       final guest = _text('Guests', 0), theirs = await m.circle('Theirs', [guest], owner: other);
       // Everyone there may do all but have agents write for them.
       final shy = _text('No agents', 0);
-      final noAgents = await m.circle('Shy', [shy], owner: other, extra: {'re': [for (final p in CirclePerm.everyoneDefault) if (p != CirclePerm.delegate) p.wire]});
+      final noAgents = await m.circle('Shy', [shy], owner: other, extra: {'re': [for (final p in CircleManifest(owner: '', name: 'Shy').everyone) if (p != CirclePerm.delegate) p.wire]});
       final dear = _text('Paid', 0), paid = await m.circle('Paid', [dear], extra: {'pay': {'cents': 500}});
       final gone = _text('Gone', 0), out = await m.circle('Out', [gone], owner: other, extra: {'rm': [m.keys.id]});
       for (final (circle, space) in [(home, mixed), (home, agents), (home, human), (home, news), (home, docs), (theirs, guest), (noAgents, shy), (paid, dear), (out, gone)]) {

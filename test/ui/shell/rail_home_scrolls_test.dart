@@ -51,64 +51,62 @@ void main() {
   }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
   for (final direction in TextDirection.values) {
-    for (final ordered in [false, true]) {
-      testWidgets('Home scrolls away with the circles (${ordered ? 'in their own order' : 'as they came'}, ${direction.name})', (tester) async {
-        final sheet = await loadSheet(tester);
-        await pumpScreen(
-          tester,
-          sheet,
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Builder(
-                builder: (context) => SizedBox(
-                  width: NavRail.width(context.tokens),
-                  child: NavRail(
-                    circles: circles,
-                    openCircle: null,
-                    home: const NavItem(id: 'messages', icon: uplinkLogoIcon, logo: true, label: 'Home', count: 1),
-                    items: const [],
-                    active: 'messages',
-                    onSelect: (_) {},
-                    onCircle: (_) {},
-                    onCircleMenu: (_, _) {},
-                    order: ordered ? RailOrder.of(state) : null,
-                  ),
+    testWidgets('Home scrolls away with the circles (${direction.name})', (tester) async {
+      final sheet = await loadSheet(tester);
+      await pumpScreen(
+        tester,
+        sheet,
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Builder(
+              builder: (context) => SizedBox(
+                width: NavRail.width(context.tokens),
+                child: NavRail(
+                  circles: circles,
+                  openCircle: null,
+                  home: const NavItem(id: 'messages', icon: uplinkLogoIcon, logo: true, label: 'Home', count: 1),
+                  items: const [],
+                  active: 'messages',
+                  onSelect: (_) {},
+                  onCircle: (_) {},
+                  onCircleMenu: (_, _) {},
+                  order: RailOrder.of(state),
                 ),
               ),
-              const Expanded(child: SizedBox()),
-            ],
-          ),
-          state,
-          size: const Size(1000, 420),
-          platform: 'desktop',
-          direction: direction,
-        );
-        expect(home, findsOneWidget);
-        final rail = find.byType(NavRail);
-        expect(find.descendant(of: rail, matching: find.byType(RawScrollbar)), findsNothing);
-        // Check the whole badge, including its border, against the scrolling clip.
-        final count = find.descendant(of: home, matching: find.text('1'));
-        final badge = find.ancestor(of: count, matching: find.byType(Container)).first;
-        final viewport = find.byKey(const PageStorageKey('rail-circles'));
-        expect(tester.getRect(badge).top, greaterThanOrEqualTo(tester.getRect(viewport).top));
-        // Home at the rail's head and in its middle, the first circle under it.
-        expect(tester.getCenter(home).dx, moreOrLessEquals(tester.getCenter(rail).dx, epsilon: 0.5));
-        expect(tester.getCenter(home).dy, lessThan(tester.getCenter(face(circles.first)).dy));
-        final homeAt = tester.getCenter(home).dy, firstAt = tester.getCenter(face(circles.first)).dy;
-        final list = tester.state<ScrollableState>(find.descendant(of: viewport, matching: find.byType(Scrollable)).first);
-        list.position.jumpTo(16);
-        await tester.pump();
-        // Both up by the same: Home is in the list, not over it.
-        expect(tester.getCenter(home).dy, moreOrLessEquals(homeAt - 16, epsilon: 0.01));
-        expect(tester.getCenter(face(circles.first)).dy, moreOrLessEquals(firstAt - 16, epsilon: 0.01));
-        // Scrolled far enough, it is gone off the top, as the circles are.
-        list.position.jumpTo(list.position.maxScrollExtent);
-        await tester.pump();
-        expect(list.position.maxScrollExtent, greaterThan(200));
-        expect(home.hitTestable(), findsNothing);
-        expect(tester.takeException(), isNull);
-      }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
-    }
+            ),
+            const Expanded(child: SizedBox()),
+          ],
+        ),
+        state,
+        size: const Size(1000, 420),
+        platform: 'desktop',
+        direction: direction,
+      );
+      expect(home, findsOneWidget);
+      final rail = find.byType(NavRail);
+      expect(find.descendant(of: rail, matching: find.byType(RawScrollbar)), findsNothing);
+      // Check the whole badge, including its border, against the scrolling clip.
+      final count = find.descendant(of: home, matching: find.text('1'));
+      final badge = find.ancestor(of: count, matching: find.byType(Container)).first;
+      final viewport = find.byKey(const PageStorageKey('rail-circles'));
+      expect(tester.getRect(badge).top, greaterThanOrEqualTo(tester.getRect(viewport).top));
+      // Home at the rail's head and in its middle, the first circle under it.
+      expect(tester.getCenter(home).dx, moreOrLessEquals(tester.getCenter(rail).dx, epsilon: 0.5));
+      expect(tester.getCenter(home).dy, lessThan(tester.getCenter(face(circles.first)).dy));
+      final homeAt = tester.getCenter(home).dy, firstAt = tester.getCenter(face(circles.first)).dy;
+      final list = tester.state<ScrollableState>(find.descendant(of: viewport, matching: find.byType(Scrollable)).first);
+      list.position.jumpTo(16);
+      await tester.pump();
+      // Both up by the same: Home is in the list, not over it.
+      expect(tester.getCenter(home).dy, moreOrLessEquals(homeAt - 16, epsilon: 0.01));
+      expect(tester.getCenter(face(circles.first)).dy, moreOrLessEquals(firstAt - 16, epsilon: 0.01));
+      // Scrolled far enough, it is gone off the top, as the circles are.
+      list.position.jumpTo(list.position.maxScrollExtent);
+      await tester.pump();
+      expect(list.position.maxScrollExtent, greaterThan(200));
+      expect(home.hitTestable(), findsNothing);
+      expect(tester.takeException(), isNull);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
   }
 }

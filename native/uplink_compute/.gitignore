@@ -1,2 +1,0 @@
-# What cargo builds here when it is run by hand. The app's own build goes elsewhere (hook/build.dart).
-/target/

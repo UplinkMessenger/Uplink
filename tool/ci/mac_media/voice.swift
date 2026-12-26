@@ -1,4 +1,4 @@
-// Run by tool/ci/mac_media.test.mjs with macos/Runner's own Scribe.swift and CallRecorder.swift: a recorded voice
+// Run by tool/ci/mac_media.test.mjs with the app's own Scribe.swift and CallRecorder.swift (apple/): a recorded voice
 // opened in the mixer, and the time someone missed in the file they are recorded to.
 import AVFoundation
 import FlutterMacOS

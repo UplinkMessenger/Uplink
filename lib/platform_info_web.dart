@@ -21,7 +21,7 @@ abstract final class PlatformInfo {
   static String get runtimeVersion => '';
   static String get localHostname => 'browser';
 
-  /// One: a browser has no isolates to share work between (packages/uplink_crypto/lib/aside.dart), so there is nothing to split it for.
+  /// One: a browser has no isolates to share work between (packages/crypto/lib/aside.dart), so there is nothing to split it for.
   static int get numberOfProcessors => 1;
   static String get pathSeparator => '/';
   static Map<String, String> get environment => const <String, String>{};

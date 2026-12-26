@@ -1,4 +1,0 @@
-# The Rust this crate is built and tested with, the same on every machine. rustup installs it when cargo first runs.
-[toolchain]
-channel = "1.94.1"
-profile = "minimal"

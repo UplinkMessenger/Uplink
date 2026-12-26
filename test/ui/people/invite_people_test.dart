@@ -169,7 +169,6 @@ Future<void> _fonts() async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   // The slow sealing done in place: a widget test's clock is its own, and another isolate's answer would wait on it.
-  setUpAll(() => inviteWorker = <R>(work) async => await work());
   setUp(() {
     final m = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     m.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (_) async => null);
@@ -180,34 +179,33 @@ void main() {
     const hers = '+15550100199';
     final invite = WaitingInvite(kind: 'space', link: _channel.link, name: 'Friday hang', by: 'Matt');
 
-    test('opens for the number it was sealed for, and for no other; the relay\'s hash is not its key', () {
-      final blob = sealInvite(hers, invite);
-      final back = openInvite(hers, blob)!;
+    test('opens for the number it was sealed for, and for no other; the relay\'s hash is not its key', () async {
+      final blob = await sealInvite(hers, invite);
+      final back = (await openInvite(hers, blob))!;
       expect((back.kind, back.link, back.name, back.by), ('space', _channel.link, 'Friday hang', 'Matt'));
       expect(back.signer, isNull, reason: 'not signed');
-      expect(openInvite('+15550100198', blob), isNull);
+      expect(await openInvite('+15550100198', blob), isNull);
       expect(utf8.decode(base64Decode(blob), allowMalformed: true), isNot(contains('Friday')), reason: 'sealed, not encoded');
       final salt = base64Decode(blob).sublist(1, 17);
-      expect(NetCrypto.hex(sealKey(hers, salt)), isNot(numberHash(hers)));
-      expect(sealInvite(hers, invite), isNot(blob), reason: 'a fresh salt each time: one guess at a number opens one blob');
+      expect(NetCrypto.hex(await sealKey(hers, salt)), isNot(numberHash(hers)));
+      expect(await sealInvite(hers, invite), isNot(blob), reason: 'a fresh salt each time: one guess at a number opens one blob');
     });
 
-    test('a signature names the install that signed it for this number, and no other number', () {
+    test('a signature names the install that signed it for this number, and no other number', () async {
       final keys = NetKeys.generate();
       final sig = NetCrypto.sign(keys, inviteSigned(hers, invite));
-      final blob = sealInvite(hers, invite, publicKey: keys.public, signature: sig);
-      expect(openInvite(hers, blob)!.signer, keys.id);
+      final blob = await sealInvite(hers, invite, publicKey: keys.public, signature: sig);
+      expect((await openInvite(hers, blob))!.signer, keys.id);
       // The same signature moved to another number's invite does not check out.
-      final moved = sealInvite('+15550100198', invite, publicKey: keys.public, signature: sig);
-      expect(openInvite('+15550100198', moved)!.signer, isNull);
+      final moved = await sealInvite('+15550100198', invite, publicKey: keys.public, signature: sig);
+      expect((await openInvite('+15550100198', moved))!.signer, isNull);
       // A friend's name is shown only where the friend's install signed it.
       final buddies = Buddies(_KeptBuddies([Buddy(username: 'maya', id: keys.id, key: 'k', name: 'Maya Chen')]));
-      expect(inviteFrom(openInvite(hers, blob)!, buddies: buddies), isNot('Maya Chen'), reason: 'before the friends are read');
-      return buddies.start().then((_) {
-        expect(inviteFrom(openInvite(hers, blob)!, buddies: buddies), 'Maya Chen');
-        final forged = sealInvite(hers, const WaitingInvite(kind: 'space', link: 'https://gogho.st/join/#x', name: 'Family', by: 'Mom'));
-        expect(inviteFrom(openInvite(hers, forged)!, buddies: buddies), 'Someone (not a friend)', reason: 'never the name written in it');
-      });
+      expect(inviteFrom((await openInvite(hers, blob))!, buddies: buddies), isNot('Maya Chen'), reason: 'before the friends are read');
+      await buddies.start();
+      expect(inviteFrom((await openInvite(hers, blob))!, buddies: buddies), 'Maya Chen');
+      final forged = await sealInvite(hers, const WaitingInvite(kind: 'space', link: 'https://gogho.st/join/#x', name: 'Family', by: 'Mom'));
+      expect(inviteFrom((await openInvite(hers, forged))!, buddies: buddies), 'Someone (not a friend)', reason: 'never the name written in it');
     });
 
     test('kept by the hash the relay links a verified number by (Handles.keyOf), however the number is written', () {
@@ -228,10 +226,10 @@ void main() {
       expect(copyNumber('138 1234 5678', own: '+8613800000000'), isNull, reason: 'nor a Chinese one');
     });
 
-    test('only an invite to a place in the app opens: another address is not offered', () {
+    test('only an invite to a place in the app opens: another address is not offered', () async {
       final salt = List.filled(16, 7);
-      final odd = base64Encode([2, ...salt, ...NetCrypto.seal(sealKey(hers, salt), utf8.encode(jsonEncode({'v': 1, 'k': 'space', 'l': 'https://example.com/x', 'n': 'X', 'by': ''})))]);
-      expect(openInvite(hers, odd), isNull);
+      final odd = base64Encode([2, ...salt, ...NetCrypto.seal(await sealKey(hers, salt), utf8.encode(jsonEncode({'v': 1, 'k': 'space', 'l': 'https://example.com/x', 'n': 'X', 'by': ''})))]);
+      expect(await openInvite(hers, odd), isNull);
     });
 
     test('the text says who invited them, to what, and the link; without a name, nobody\'s', () {
@@ -271,7 +269,7 @@ void main() {
       await texts.leave(const [TextInvitee('Alex', '+15550100142')], invite);
       expect(relay.waiting[numberHash('+15550100142')], hasLength(1));
       // Signed by this install for each number.
-      expect(openInvite('+15550100142', relay.waiting[numberHash('+15550100142')]!.single['b'] as String)!.signer, _inviter.id);
+      expect((await openInvite('+15550100142', relay.waiting[numberHash('+15550100142')]!.single['b'] as String))!.signer, _inviter.id);
       // Where the inviter's own country is not known, the contact saved without one gets no copy.
       final unsure = TextInvites(sendText: (_, _) async => 1, ask: relay.ask, ownNumber: () async => null);
       expect(await unsure.leave(const [TextInvitee('Bea', '(555) 010-0188'), TextInvitee('Alex', '+15550100143')], invite), 1);
@@ -288,7 +286,7 @@ void main() {
       await TextInvites(sendText: (_, _) async => 1, ask: relay.ask, ownNumber: () async => null).leave(const [TextInvitee('her', hers)], space);
       await TextInvites(sendText: (_, _) async => 1, ask: relay.ask, ownNumber: () async => null).leave(const [TextInvitee('her', hers)], circle);
       // Something sealed for another number under hers: dropped, never offered.
-      relay.waiting[numberHash(hers)]!.add({'i': 'junk', 'b': sealInvite('+15550100198', space), 'at': 0});
+      relay.waiting[numberHash(hers)]!.add({'i': 'junk', 'b': await sealInvite('+15550100198', space), 'at': 0});
       final offers = _Offers();
       final p = PendingInvites(ask: relay.ask, offers: offers);
       expect(await p.take(hers), 2);
@@ -305,7 +303,7 @@ void main() {
       final v = Voice.instance;
       final c = VoiceChannel(seed: 'c' * 64, name: 'Stranger\'s room', kind: SpaceKind.text);
       final invite = WaitingInvite(kind: 'space', link: c.link, name: c.name, by: 'Mom');
-      expect(const AppInviteOffers().offer(invite), isTrue, reason: 'held here, so the relay\'s copy can go');
+      expect(await const AppInviteOffers().offer(invite), isTrue, reason: 'held here, so the relay\'s copy can go');
       expect(v.own.any((o) => o.seed == c.seed), isFalse, reason: 'nothing joined, named or held before Join');
       expect(v.offers.map((o) => o.channel.seed), [c.seed]);
       expect((v.ringing?.offer, v.ringing?.from), (true, 'Someone (not a friend)'), reason: 'never the name written in it');
@@ -388,13 +386,12 @@ void main() {
       }
     }
 
-    testWidgets('friends on Uplink first, marked, then the contacts; a search narrows both', (tester) async {
+    testWidgets('friends on Uplink first, then the contacts; a search narrows both', (tester) async {
       await open(tester);
       final order = [for (final name in ['Maya Chen', 'Riley Fox', 'Sam Ortiz', 'Theo Park', 'Alex Rivera', 'Bea Okafor', 'Callum Reid', 'Dana Whit']) tester.getTopLeft(find.text(name)).dy];
       expect(order, [...order]..sort(), reason: 'friends (by username and by number) by name, then the contacts');
       expect(find.text('On Uplink'), findsOneWidget);
       expect(find.text('Contacts · invited by text'), findsOneWidget);
-      expect(find.byType(GhostLogo), findsNWidgets(4), reason: 'the mark beside each on the app');
       expect(find.bySemanticsLabel(RegExp(r'^Theo Park, on Uplink')), findsOneWidget);
       expect(find.text('In the space'), findsOneWidget, reason: 'Riley is in it');
       await tester.enterText(find.byType(EditableText), 'bea');
@@ -508,7 +505,7 @@ void main() {
     testWidgets('a friend by number drawn as a friend, saying a text opens in the app; one who is a username friend is listed once', (tester) async {
       await bare(tester, buddyOf: (_) => null);
       expect(find.text('+15550100155 · text, opens in the app'), findsOneWidget);
-      expect(find.text('+15550100155 · by text'), findsNothing, reason: '"by text" is for contacts not on the app');
+      expect(find.text('+15550100155'), findsNothing, reason: 'a number alone is for contacts not on the app');
       await tester.pumpWidget(const SizedBox());
 
       // Theo's number is Maya's install: one row, Maya's, sent it in the app.
@@ -632,7 +629,7 @@ void main() {
 
     testWidgets('its rows are a context menu\'s, in size and weight', (tester) async {
       await page(tester);
-      final name = tester.widget<Text>(find.text('Maya Chen')).style!, under = tester.widget<Text>(find.text('@maya · in the app')).style!;
+      final name = tester.widget<Text>(find.text('Maya Chen')).style!, under = tester.widget<Text>(find.text('@maya')).style!;
       final heading = tester.widget<Text>(find.text('On Uplink')).style!;
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await settle(tester);

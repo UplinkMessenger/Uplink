@@ -14,7 +14,7 @@ import 'package:flutter/widgets.dart' show StringCharacters;
 import '../ai/qwen.dart';
 import '../ai/summary_sync.dart';
 import '../app_state.dart';
-import '../compute/native_compute.dart' show nativeTopicSections, useNativeCompute;
+import 'package:uplink_core/uplink_core.dart' as core;
 import '../ai/local_ai.dart';
 import '../perf/profile.dart';
 import '../ai/summaries.dart';
@@ -215,181 +215,30 @@ class ChatTopics extends ChangeNotifier {
       return DateTime(day.year, day.month, day.day + 1).millisecondsSinceEpoch;
     }
 
-    if (useNativeCompute && !debugDartSections) {
-      final result = _nativeSections(marks, messages, turns, bookmarks, pinned, midnight);
-      if (result != null) {
-        assert(() {
-          debugNativeSections++;
-          return true;
-        }());
-        return result;
-      }
-    }
-
-    // The browser, platforms without native grouping and incompatible builds.
-    // Bound word analysis to recent messages and short prefixes. Long histories
-    // still get time, question and turn boundaries throughout.
-    final words = <int, Set<String>>{};
-    Set<String> terms(int j) => words.putIfAbsent(j, () => at(j).summarize ? _termsOf(at(j).text) : const {});
-
-    // Number every section up front, including ones that will never get a
-    // model answer. Only link recurring subjects supported by the source.
-    final subjects = <String, int>{};
-    var nextGroup = 0;
-    void cut(int end) {
-      String? subject;
-      if (start >= messages.length - reach) {
-        final counts = <String, int>{};
-        var highest = 0;
-        for (var j = start; j < end; j++) {
-          for (final word in terms(j)) {
-            final n = counts[word] = (counts[word] ?? 0) + 1;
-            if (n > highest) highest = n;
-          }
-        }
-        if (highest >= 2 || (highest == 1 && end == start + 1)) {
-          // For a tie, require the entire set to recur.
-          subject = (counts.keys.where((w) => counts[w] == highest).toList()..sort()).join(' ');
-        }
-      }
-      final group = subject == null ? nextGroup++ : subjects.putIfAbsent(subject, () => nextGroup++);
-      sections.add(ChatSection(oldest: messages[start], newest: end == messages.length ? 0 : messages[end] + 1, count: end - start, group: group));
-      start = end;
-    }
-
-    // A new subject needs evidence on both sides. An isolated unfamiliar
-    // word, a greeting, or a single off-topic reply doesn't split a section.
-    bool changed(int j, bool question) {
-      if (j < messages.length - reach) return question;
-      if (terms(j).isEmpty) return false;
-      final before = <String>{}, repeated = <String>{};
-      for (var k = math.max(start, j - 5); k < j; k++) {
-        for (final w in terms(k)) {
-          if (!before.add(w)) repeated.add(w);
-        }
-      }
-      if (terms(j).any(before.contains)) return false;
-      if (question) return true;
-      if (repeated.isEmpty) return false;
-      final next = <String>{};
-      for (var k = j + 1; k < math.min(j + 5, messages.length); k++) {
-        if (at(k).at - at(k - 1).at >= pause) break;
-        next.addAll(terms(k));
-      }
-      return terms(j).any(next.contains) && !next.any(repeated.contains);
-    }
-
-    var tomorrow = midnight(at(0).at);
-    for (var j = 1; j < messages.length; j++) {
-      final m = at(j), previous = at(j - 1);
-      final gap = m.at - previous.at;
-      final day = m.at >= tomorrow;
-      if (day) tomorrow = midnight(m.at);
-      final size = j - start;
-      if (pinned.isNotEmpty) {
-        final end = pinned[start];
-        if (end != null && j < end) continue;
-        if (j == end || pinned.containsKey(j)) {
-          cut(j);
-          continue;
-        }
-      }
-      if (size >= most || bookmarks.contains(m.id) || (turns ? m.mine : day || gap >= pause)) {
-        cut(j);
-        continue;
-      }
-      if (turns || size < fewest) continue;
-      final newTurn = m.who != previous.who;
-      final asked = previous.summarize && _asks(previous.text);
-      final asks = m.summarize && _asks(m.text);
-      final question = newTurn && asks && !asked;
-      // Near the size limit prefer a change of speaker, keeping an answer
-      // with its question when there's room.
-      final turnBreak = size >= most - fewest && newTurn && !asked;
-      // Don't strand a question at the end of a section when its answer
-      // takes a few minutes. Hard boundaries above still take precedence.
-      if (newTurn && asked && !asks) continue;
-      if (gap >= 5 * 60 * 1000 || turnBreak || changed(j, question)) cut(j);
-    }
-    cut(messages.length);
-    return sections;
-  }
-
-  @visibleForTesting
-  static bool debugDartSections = false;
-  @visibleForTesting
-  static int debugNativeSections = 0;
-
-  // The local day, visible message identity and Unicode word rules are shared
-  // with Dart. Rust receives one integer per spoken message, plus IDs for
-  // recent words. Quiet events re-enter the ranges via the original indices.
-  static List<ChatSection>? _nativeSections(
-    List<RailMark> marks,
-    List<int> messages,
-    bool turns,
-    Set<String> bookmarks,
-    Map<int, int> pinned,
-    int Function(int) midnight,
-  ) {
-    // Mirror the flag bits and history window in native/uplink_compute/src/topics.rs.
-    const mine = 1, newSpeaker = 2, question = 4, day = 8, bookmark = 16, longPause = 32, shortPause = 64;
     final n = messages.length;
-    // The first term comparison can look back five rows beyond the window.
-    final recent = <Set<String>>[];
-    var length = 5 + n;
-    for (var j = math.max(0, n - reach - 5); j < n; j++) {
-      final m = marks[messages[j]];
-      final words = m.summarize ? _termsOf(m.text) : const <String>{};
-      recent.add(words);
-      length += 1 + words.length;
+    var tomorrow = midnight(at(0).at);
+    final said = <core.TopicMark>[];
+    for (var j = 0; j < n; j++) {
+      final m = at(j), day = m.at >= tomorrow;
+      if (day) tomorrow = midnight(m.at);
+      said.add((
+        at: m.at,
+        turn: j > 0 && m.who != at(j - 1).who,
+        mine: m.mine,
+        asks: !turns && m.summarize && _question(m.text),
+        day: day,
+        bookmark: bookmarks.contains(m.id),
+        fold: pinned[j] ?? 0,
+      ));
     }
-    final result = nativeTopicSections(n, length, (packet) {
-      packet[0] = n;
-      packet[1] = fewest;
-      packet[2] = most;
-      packet[3] = reach;
-      packet[4] = turns ? 1 : 0;
-      var previous = marks[messages.first];
-      var tomorrow = midnight(previous.at);
-      for (var j = 0; j < n; j++) {
-        final m = marks[messages[j]];
-        var flags = pinned.isEmpty ? 0 : (pinned[j] ?? 0) << 7;
-        if (bookmarks.isNotEmpty && bookmarks.contains(m.id)) flags |= bookmark;
-        if (turns) {
-          if (m.mine) flags |= mine;
-        } else {
-          if (m.who != previous.who) flags |= newSpeaker;
-          if (m.summarize && _nativeQuestion(m.text)) flags |= question;
-          if (m.at >= tomorrow) {
-            flags |= day;
-            tomorrow = midnight(m.at);
-          }
-        }
-        final gap = m.at - previous.at;
-        if (gap >= pause) flags |= longPause;
-        if (gap >= 5 * 60 * 1000) flags |= shortPause;
-        packet[j + 5] = flags;
-        previous = m;
-      }
-
-      // Give equal words equal IDs for this call. The group key in Rust is
-      // the entire set of most frequent words, independent of their order.
-      var pos = 5 + n;
-      final ids = <String, int>{};
-      for (final words in recent) {
-        packet[pos++] = words.length;
-        for (final word in words) {
-          packet[pos++] = ids[word] ??= ids.length;
-        }
-      }
-      assert(pos == length);
-    });
-    if (result == null) return null;
-    final sections = <ChatSection>[];
-    var start = 0;
-    for (var i = 0; i < result.length; i += 2) {
-      final end = result[i];
-      sections.add(ChatSection(oldest: messages[start], newest: end == n ? 0 : messages[end] + 1, count: end - start, group: result[i + 1]));
+    // Equal words have equal numbers, for this one time. The first of the recent is held against the five before it.
+    final ids = <String, int>{};
+    final words = [
+      for (var j = math.max(0, n - reach - 5); j < n; j++)
+        [if (at(j).summarize) for (final word in _termsOf(at(j).text)) ids[word] ??= ids.length],
+    ];
+    for (final (:end, :group) in core.topicSections(rules: (fewest: fewest, most: most, reach: reach, turns: turns), marks: said, words: words)) {
+      sections.add(ChatSection(oldest: messages[start], newest: end == n ? 0 : messages[end] + 1, count: end - start, group: group));
       start = end;
     }
     return sections;
@@ -398,7 +247,7 @@ class ChatTopics extends ChangeNotifier {
   // A trailing question mark may be followed by punctuation or emoji. Stop
   // on the first ASCII letter or digit. Defer Unicode categories to the very
   // same cached predicate used for the rest of the app's summaries.
-  static bool _nativeQuestion(String text) {
+  static bool _question(String text) {
     final limit = math.max(0, text.length - 16);
     for (var i = text.length - 1; i >= limit; i--) {
       final c = text.codeUnitAt(i);
@@ -502,21 +351,6 @@ class ChatTopics extends ChangeNotifier {
     return out;
   }
 
-  /// A model's answer as a name: its first line, without "Topic:", quotes or a full stop, one to three words, the first
-  /// letter a capital. Null where nothing is left, or it is too long to be a name.
-  static String? tidy(String? said) {
-    if (said == null) return null;
-    var s = said.trim().split('\n').first.trim();
-    s = s.replaceAll(RegExp(r'^(topic|heading|title)\s*:\s*', caseSensitive: false), '');
-    s = s.replaceAll(RegExp(r'^(the )?(topic|chat|conversation) (is|was) (about )?', caseSensitive: false), '');
-    s = s.replaceAll(RegExp(r'''^["'“”‘’*_\s]+|["'“”‘’*_.!?,;:\s]+$'''), '').trim();
-    final words = s.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
-    if (words.isEmpty || words.length > 5) return null;
-    s = words.take(3).join(' ');
-    if (s.length > 28) return null;
-    return s[0].toUpperCase() + s.substring(1);
-  }
-
   /// Leave room for a short second sentence. The card does the final
   /// truncation at its actual width and text scale.
   static const briefMost = 220;
@@ -590,17 +424,6 @@ class ChatTopics extends ChangeNotifier {
       s = '${cut > briefMost ~/ 2 ? head.substring(0, cut) : head}…';
     }
     return s[0].toUpperCase() + s.substring(1);
-  }
-
-  /// Two names are one topic: the same words that say something, or one's words all among the other's ("Dog" and
-  /// "Sam's dog", "Game" and "New game").
-  static bool sameTopic(String a, String b) {
-    return _sameWords(wordsOf(a), wordsOf(b), a, b);
-  }
-
-  static bool _sameWords(Set<String> x, Set<String> y, String a, String b) {
-    if (x.isEmpty || y.isEmpty) return a.trim().toLowerCase() == b.trim().toLowerCase();
-    return x.containsAll(y) || y.containsAll(x);
   }
 
   /// Each result fills in its own label. A missing answer cannot affect
@@ -797,33 +620,4 @@ class _Named {
   bool Function()? allowed;
   // Zero means the map needs to submit its chunks again.
   int version = 1;
-}
-
-/// A topic drawn from [summary], a model's sentence on [text] (a conversation's lines), where the device's model only
-/// sums up: the word of the summary the conversation itself says most (not a name), or an earlier topic that has it.
-String? topicFromSummary(String summary, String text, {List<String> earlier = const []}) {
-  final names = {
-    for (final line in text.split('\n'))
-      if (line.contains(':')) ...ChatTopics.wordsOf(line.substring(0, line.indexOf(':'))),
-  };
-  final said = <String, int>{};
-  for (final line in text.split('\n')) {
-    for (final w in ChatTopics.wordsOf(line.contains(':') ? line.substring(line.indexOf(':') + 1) : line)) {
-      said[w] = (said[w] ?? 0) + 1;
-    }
-  }
-  String? best;
-  var most = 0;
-  for (final w in ChatTopics.wordsOf(summary)) {
-    if (names.contains(w)) continue;
-    final n = said[w] ?? 0;
-    if (n > most) {
-      most = n;
-      best = w;
-    }
-  }
-  if (best == null) return null;
-  final found = best;
-  final again = earlier.where((e) => ChatTopics.wordsOf(e).contains(found)).firstOrNull;
-  return again ?? found[0].toUpperCase() + found.substring(1);
 }

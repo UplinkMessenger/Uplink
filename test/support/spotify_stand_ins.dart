@@ -160,8 +160,6 @@ class FakeSpotify implements SpotifyApp {
   }
 
   @override
-  Future<void> seek(Duration to) async {}
-  @override
   void Function()? onQuit;
 }
 

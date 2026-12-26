@@ -28,7 +28,8 @@ import '../calls/watched.dart';
 import 'circle_screen.dart' show openCircleSpace;
 
 /// A single space at a time above Messages or the Circle list. In the
-/// invite sheet a specific space stays visible even after the call ends.
+/// invite sheet of a specific space: its gathering and who to invite, also
+/// after the call ends.
 class LiveChats extends StatefulWidget {
   const LiveChats({super.key, this.circleSeed, this.channel});
   final String? circleSeed;
@@ -235,6 +236,7 @@ class _LiveChatCardState extends State<LiveChatCard> {
     final t = context.tokens;
     final c = widget.chat;
     final g = c.featured;
+    if (widget.inSheet && g == null && !c.mayInvite) return const SizedBox.shrink();
     final call = c.voice.isNotEmpty;
     final canJoin =
         c.channel.hasVoice &&
@@ -270,64 +272,65 @@ class _LiveChatCardState extends State<LiveChatCard> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Padding(
-                    padding: EdgeInsets.fromLTRB(inset, widget.inSheet ? 18 : 10, inset, 18),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Row(
-                          children: [
-                            Text('Circles'.t, style: t.liveText(14, bold: true)),
-                            const SizedBox(width: 7),
-                            AppIcon(Lucide.chevronRight, size: 14, color: t.mutedInk),
-                            const SizedBox(width: 7),
-                            Expanded(
-                              child: Text(c.circle.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: t.liveText(12, muted: true)),
+                  if (!widget.inSheet || g != null)
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(inset, widget.inSheet ? 18 : 10, inset, 18),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (!widget.inSheet) ...[
+                            Row(
+                              children: [
+                                Text('Circles'.t, style: t.liveText(14, bold: true)),
+                                const SizedBox(width: 7),
+                                AppIcon(Lucide.chevronRight, size: 14, color: t.mutedInk),
+                                const SizedBox(width: 7),
+                                Expanded(
+                                  child: Text(c.circle.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: t.liveText(12, muted: true)),
+                                ),
+                                const SizedBox(width: 8),
+                                ConstrainedBox(
+                                  constraints: BoxConstraints(maxWidth: bounds.maxWidth * .39),
+                                  child: _Action('Open chat'.t, _open, icon: LucideMore.messageCircle, link: true),
+                                ),
+                              ],
                             ),
-                            if (!widget.inSheet) ...[
-                              const SizedBox(width: 8),
-                              ConstrainedBox(
-                                constraints: BoxConstraints(maxWidth: bounds.maxWidth * .39),
-                                child: _Action('Open chat'.t, _open, icon: LucideMore.messageCircle, link: true),
-                              ),
+                            const SizedBox(height: 6),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    '#${c.channel.name}',
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: pageText(t, narrow ? 22 : 25, weight: 'bold', color: t.liveInk, height: 1.2, tracking: -.8),
+                                  ),
+                                ),
+                                if (widget.next case final next?)
+                                  _Action('${next.index}/${next.count}', () => widget.next?.go(), icon: Lucide.chevronRight, label: 'Next active chat'.t),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                            _Activity(c, onJoin: canJoin ? _join : null),
+                            // Keep the confirmation in reach when the phone's
+                            // card switches from discovery to review.
+                            if (messages.isNotEmpty && !(narrow && (reviewing || planning))) ...[
+                              const SizedBox(height: 18),
+                              _Timeline(chat: c, messages: messages),
                             ],
+                            if (g != null) const SizedBox(height: 16),
                           ],
-                        ),
-                        SizedBox(height: widget.inSheet ? 14 : 6),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                '#${c.channel.name}',
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: pageText(t, narrow ? 22 : 25, weight: 'bold', color: t.liveInk, height: 1.2, tracking: -.8),
-                              ),
-                            ),
-                            if (widget.next case final next?)
-                              _Action('${next.index}/${next.count}', () => widget.next?.go(), icon: Lucide.chevronRight, label: 'Next active chat'.t),
+                          if (g != null) ...[
+                            Text(g.message.text, maxLines: 3, overflow: TextOverflow.ellipsis, style: t.liveText(14, bold: true)),
+                            _Headcount(c, g),
                           ],
-                        ),
-                        const SizedBox(height: 12),
-                        _Activity(c, onJoin: canJoin && !widget.inSheet ? _join : null),
-                        // Keep the confirmation in reach when the phone's
-                        // card switches from discovery to review.
-                        if (messages.isNotEmpty && !(narrow && (reviewing || planning))) ...[
-                          const SizedBox(height: 18),
-                          _Timeline(chat: c, messages: messages),
                         ],
-                        if (g != null) ...[
-                          const SizedBox(height: 16),
-                          Text(g.message.text, maxLines: 3, overflow: TextOverflow.ellipsis, style: t.liveText(14, bold: true)),
-                          _Headcount(c, g),
-                        ],
-                      ],
+                      ),
                     ),
-                  ),
                   if (c.mayInvite)
                     Container(
                       decoration: BoxDecoration(
-                        border: Border(top: BorderSide(color: t.line)),
+                        border: widget.inSheet && g == null ? null : Border(top: BorderSide(color: t.line)),
                       ),
                       padding: EdgeInsets.fromLTRB(inset, 15, inset, 18),
                       child: Column(
@@ -528,9 +531,7 @@ class _Activity extends StatelessWidget {
     final people = call ? chat.voice : chat.writers;
     final names = {if (call) for (final id in people.take(3)) id: chat.name(id)};
     final count = people.length;
-    final status = !chat.connected
-        ? 'Connecting…'.t
-        : call
+    final status = call
         ? '$count in voice'
         : chat.mentioned
         ? 'You were mentioned'.t
@@ -538,9 +539,7 @@ class _Activity extends StatelessWidget {
         ? '$count writers in the last 5 min'
         : count == 1
         ? '1 writer in the last 5 min'.t
-        : chat.featured != null
-        ? 'Gathering'.t
-        : 'Quiet now'.t;
+        : 'Gathering'.t;
     Widget strip(Map<String, double> levels) {
       final speaking = people.where((id) {
         if (!call || session == null || !chat.inCall) return false;

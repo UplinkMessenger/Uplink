@@ -12,7 +12,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/kit/settings_kit.dart' show SettingRow;
 import 'package:uplink_crypto/crypto.dart';
-import 'package:uplink_crypto/forward_secrecy.dart' show MemoryFsStore;
+import 'package:uplink_crypto/stores.dart' show MemoryFsStore;
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/ui/settings/agents_pane.dart';
 import 'package:ghost_messaging/ui/circles/circle_list.dart';
@@ -22,6 +22,7 @@ import 'package:ghost_messaging/ui/calls/hangout_screen.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
+import '../support/circle_records.dart';
 import '../support/list_harness.dart' show loadSheet, pumpScreen;
 
 /// In-memory multi-peer relay bus so [HangoutRoom]s (agents and human peers)

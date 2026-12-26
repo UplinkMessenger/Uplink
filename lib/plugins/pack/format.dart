@@ -2,13 +2,13 @@
 /// host policy, message eligibility and disclosures derived from checked rules.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_plugin_kit/format.dart';
 
 import '../../art/app_icon.dart';
 import '../../platform_info.dart';
 import '../../sms.dart';
 import '../../store_build.dart' show appStoreBuild;
-import '../codes.dart' show signInCode;
 import '../plugin.dart';
 import 'package:uplink_plugin_kit/manifest.dart';
 
@@ -34,14 +34,14 @@ bool packSees(MessageFacts f) =>
     f.thread >= 0 &&                                // a texts conversation: other networks' chats are ListPlugins.chatThread (below -2^40), inbox and space messages -1, bridged ones below -1
     (f.network == null || f.network == 'sms') &&    // texts only
     f.senders.length == 1 &&
-    !f.senders.single.startsWith('@');              // not a friend by username (UsernameChats.addressOf is '@<name>')
+    !f.senders.single.startsWith('@');              // not a friend by username (FriendDirectory.addressOf is '@<name>')
 
 /// What a pack may do to a conversation it sees: sort it, keep it filed, draw its row, mark it read or take its
-/// notification away. Never for a text with a sign-in code in it (lib/plugins/codes.dart signInCode, Notifier.otp's
-/// rules, and the wider [packMayHoldCode]), whatever Codes' own switch says: a pack can tag a bank's code, never hide
+/// notification away. Never for a text with a sign-in code in it (as Codes finds them, and the wider
+/// [packMayHoldCode]), whatever Codes' own switch says: a pack can tag a bank's code, never hide
 /// it. Nor while such a text waits unread under newer words ([MessageFacts.codeWaiting]): marking the conversation read
 /// or taking its one notification away would hide that code just the same (review, 2026-11-20).
-bool packMayAct(MessageFacts f) => packSees(f) && !f.codeWaiting && signInCode(f.text) == null && !packMayHoldCode(f.text);
+bool packMayAct(MessageFacts f) => packSees(f) && !f.codeWaiting && core.signInCode(f.text) == null && !packMayHoldCode(f.text);
 
 // --- what a pack's page says it does -----------------------------------------------------------------------------------
 

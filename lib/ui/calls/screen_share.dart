@@ -207,7 +207,8 @@ class _ScreenChoicesState extends State<ScreenChoices> {
   Timer? _next;
   bool _asking = false;
 
-  bool _canSound = false;
+  /// Whether the sound can go with the screen; null until the device has said, its switch keeping its place meanwhile.
+  late bool? _canSound = widget.canSound == null ? false : null;
 
   @override
   void initState() {
@@ -215,8 +216,10 @@ class _ScreenChoicesState extends State<ScreenChoices> {
     ScreenList.changed.addListener(_changed);
     unawaited(_look());
     unawaited(widget.canSound?.then((can) {
-      if (mounted && can) setState(() => _canSound = true);
-    }).catchError((_) {}));
+      if (mounted) setState(() => _canSound = can);
+    }).catchError((_) {
+      if (mounted) setState(() => _canSound = false);
+    }));
   }
 
   @override
@@ -304,7 +307,7 @@ class _ScreenChoicesState extends State<ScreenChoices> {
     );
     final sound = widget.sound;
     final list = bonedWhile(found == null, picker, label: 'Loading…');
-    if (sound == null || !_canSound) return list;
+    if (sound == null || _canSound == false) return list;
     final mac = widget.mac ?? PlatformInfo.isMacOS;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
       Padding(
@@ -320,7 +323,7 @@ class _ScreenChoicesState extends State<ScreenChoices> {
               ]),
             ),
             SizedBox(width: t.space(3)),
-            GlacierSwitch(key: const ValueKey('share-sound'), checked: on, ariaLabel: shareSoundLabel, onCheckedChange: (v) => sound.value = v),
+            GlacierSwitch(key: const ValueKey('share-sound'), checked: on, disabled: _canSound == null, ariaLabel: shareSoundLabel, onCheckedChange: (v) => sound.value = v),
           ]),
         ),
       ),
@@ -839,27 +842,32 @@ class ScreenShareBanner extends StatelessWidget {
     final mine = s.screen;
     if (!mine && (other == null || onView == null)) return const SizedBox.shrink();
     const blue = Color(0xFF2F6FDE);
-    return Container(
-      margin: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1)),
+    Widget pill(String word, PressState state) => Container(
+          padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1)),
+          decoration: BoxDecoration(color: state.bannerButton(), borderRadius: BorderRadius.circular(999)),
+          child: Text(word, style: pageText(t, t.fontSize('xs'), weight: 'bold', color: blue)),
+        );
+    Widget line(String words, Widget end) => Container(
       padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
       decoration: BoxDecoration(color: blue, borderRadius: BorderRadius.circular(t.radius('lg'))),
       child: Row(children: [
         const AppIcon(LucideMore.screenShare, size: 16, wash: false, color: Color(0xFFFFFFFF)),
         SizedBox(width: t.space(2)),
         Expanded(
-          child: Text(mine ? (s.screenSound ? 'You\'re sharing your screen and its sound' : 'You\'re sharing your screen') : '${other!.name} is sharing their screen',
-              maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: const Color(0xFFFFFFFF))),
+          child: Text(words, maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: const Color(0xFFFFFFFF))),
         ),
-        GlacierPressable(
-          onPressed: mine ? () => unawaited(s.setScreen(false)) : onView,
-          semanticLabel: mine ? 'Stop sharing' : 'View their screen',
-          builder: (context, state) => Container(
-            padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1)),
-            decoration: BoxDecoration(color: state.bannerButton(), borderRadius: BorderRadius.circular(999)),
-            child: Text(mine ? 'Stop' : 'View', style: pageText(t, t.fontSize('xs'), weight: 'bold', color: blue)),
-          ),
-        ),
+        end,
       ]),
+    );
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1)),
+      // Your own is stopped by its button alone: a stray press on the line doesn't end the sharing.
+      child: mine
+          ? line(
+              s.screenSound ? 'You\'re sharing your screen and its sound' : 'You\'re sharing your screen',
+              GlacierPressable(onPressed: () => unawaited(s.setScreen(false)), semanticLabel: 'Stop sharing', builder: (context, state) => pill('Stop', state)),
+            )
+          : GlacierPressable(onPressed: onView, semanticLabel: 'View their screen', builder: (context, state) => line('${other!.name} is sharing their screen', ExcludeSemantics(child: pill('View', state)))),
     );
   }
 }

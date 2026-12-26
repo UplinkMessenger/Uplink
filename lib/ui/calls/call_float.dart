@@ -267,9 +267,6 @@ class CallFloat extends ChangeNotifier {
   bool get shown => _shown;
   CallPicture? get picture => _shown ? _picture : null;
 
-  /// A call's page is on the screen, so nothing floats.
-  bool get onCallPage => _pages.isNotEmpty;
-
   /// Closed for the call there is now, with a picture to bring back: the call's bar offers Pop out.
   bool get canPopOut => !_shown && Voice.instance.session != null && _closed == Voice.instance.session?.channel.room && CallPictures.instance.current != null;
 

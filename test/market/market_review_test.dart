@@ -8,7 +8,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/kit/settings_kit.dart';
 import 'package:ghost_messaging/market/market_api.dart';
 import 'package:ghost_messaging/market/market_state.dart';
-import 'package:ghost_messaging/market/team_protocol.dart';
+import 'package:ghost_relay/market_team_protocol.dart';
 import 'package:ghost_messaging/market/team_uplink.dart';
 import 'package:ghost_messaging/wallet/own_wallet.dart';
 import 'package:ghost_messaging/wallet/wallet.dart' show WalletError;

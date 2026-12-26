@@ -5,7 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import 'package:uplink_routes/carrier.dart';
 import 'package:uplink_crypto/crypto.dart';
-import 'package:uplink_crypto/forward_secrecy.dart' show FsStore;
+import 'package:uplink_crypto/stores.dart' show FsStore;
 import '../hub_carrier.dart' show NetSigner;
 import 'package:uplink_crypto/packet.dart';
 import '../switchboard.dart';
@@ -917,7 +917,7 @@ class P2p extends ChangeNotifier {
         final took = _take(from, e.body, sent: e.at);
         if (took == null) break;
         // One the relay kept for a while is no longer "I am up": its card is taken, and it is answered as a card is.
-        if ((nowMs - e.at).abs() <= Switchboard.freshFor.inMilliseconds && _mayMeet(peer)) {
+        if ((nowMs - e.at).abs() <= freshFor.inMilliseconds && _mayMeet(peer)) {
           _quietly(_met(peer, took));
         } else if (!_holdsMine(e.body)) {
           _answerOrLater(peer);
@@ -947,6 +947,9 @@ class P2p extends ChangeNotifier {
   /// is heard from, before a send dials it no more: an install of theirs from before (a phone reset, the app put back)
   /// has a card good for weeks, and nobody is there. Its card stays until it runs out, and it may still dial in.
   static const staleAfter = Duration(days: 16);
+
+  /// How far the time a `meet` was sent may be from now for whoever sent it to be up still.
+  static const freshFor = Duration(minutes: 5);
 
   /// Answers [peer] with this device's card. Not while Direct is off, and not a friend while the person is Invisible
   /// (an answer now says this device is here): they are told when that ends.

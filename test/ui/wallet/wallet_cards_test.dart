@@ -40,7 +40,6 @@ void main() {
       for (final typed in ['0.05', '1', '123456.789', '0.000000000000000001', '98765432109876543210.123456789012345678']) {
         expect(coinsWords(parseCoins(typed)!), typed);
       }
-      expect(coinsOf(parseCoins('0.05')!, WalletChain.monad), '0.05 MON');
       expect(coinsAbout(BigInt.parse('123456789012345678')), '0.1234', reason: 'cut, never rounded up');
       expect(coinsAbout(BigInt.parse('1999999999999999999')), '1.9999');
       expect(coinsAbout(BigInt.parse('2000000000000000000')), '2');
@@ -60,8 +59,6 @@ void main() {
     test('Monad is chain 143, with its coin and somewhere to look a transfer up', () {
       expect((WalletChain.monad.id, WalletChain.monad.symbol, WalletChain.monad.caip), (143, 'MON', 'eip155:143'));
       expect(WalletChain.monad.txPage(txHash(1)), 'https://monadscan.com/tx/${txHash(1)}');
-      expect(WalletChain.ofCaip('eip155:143'), WalletChain.monad);
-      expect(WalletChain.ofCaip('eip155:10143'), isNull, reason: 'Monad\'s test network is not Monad');
       for (final c in WalletChain.all) {
         expect(c.rpc, isNotEmpty);
         expect(c.rpc, everyElement(startsWith('https://')));
@@ -75,9 +72,6 @@ void main() {
       for (final id in [1, 8453, 137]) {
         expect(WalletChain.of(id), isNull, reason: 'chain $id');
       }
-      expect(WalletChain.ofCaip('eip155:1'), isNull);
-      expect(WalletChain.ofCaip('eip155:8453'), isNull);
-      expect(WalletChain.ofCaip('solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp'), isNull);
       for (final id in ['1', '1:usdc', '8453', '8453:usdc']) {
         expect(WalletAsset.ofId(id), isNull, reason: 'asset $id');
       }

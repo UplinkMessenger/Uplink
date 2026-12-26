@@ -125,7 +125,7 @@ void main() {
     await done(t);
   });
 
-  testWidgets('the built-in wallet offers the same address when funding and when copying', (t) async {
+  testWidgets('a press on the built-in wallet\'s address copies it', (t) async {
     final w = await built(t);
     await pumpScreen(t, await loadSheet(t), WalletScreen(wallet: w), AppState());
     final copied = <String>[];
@@ -133,16 +133,13 @@ void main() {
       if (call.method == 'Clipboard.setData') copied.add(call.arguments['text'] as String);
       return null;
     });
-    for (final key in ['address', 'fund']) {
-      final row = find.byKey(ValueKey('wallet-own-$key'));
-      await t.scrollUntilVisible(row, 240, scrollable: find.byType(Scrollable).first);
-      await settle(t);
-      await t.tap(row);
-      await settle(t);
-      expect(copied.last, _address);
-      await t.pump(const Duration(seconds: 6));
-    }
-    expect(copied, [_address, _address]);
+    final row = find.byKey(const ValueKey('wallet-own-address'));
+    await t.scrollUntilVisible(row, 240, scrollable: find.byType(Scrollable).first);
+    await settle(t);
+    await t.tap(row);
+    await settle(t);
+    expect(copied, [_address]);
+    await t.pump(const Duration(seconds: 6));
     expect(relay.dialled, isEmpty);
     await done(t);
   });
@@ -211,12 +208,10 @@ void main() {
     // Stardust moves between Uplink and the wallet from here (test/ui/wallet/stardust_move_test.dart).
     expect(find.text('Withdraw Stardust from Uplink'), findsOneWidget);
     expect(find.text('Deposit Stardust into Uplink'), findsOneWidget);
-    await tester.scrollUntilVisible(find.byKey(const ValueKey('wallet-own-fund')), 200, scrollable: find.byType(Scrollable).first);
-    expect(find.textContaining('faucet.monad.xyz'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('wallet-own-mon')), matching: find.textContaining('faucet.monad.xyz')), findsOneWidget);
     expect(find.textContaining('never leaves this device'), findsOneWidget);
     expect(find.textContaining('Anyone with your recovery words has this wallet too'), findsOneWidget);
     expect(find.textContaining('never holds your keys'), findsNothing, reason: 'not so of the built-in wallet');
-    expect(find.text('Send MON to your address'), findsOneWidget);
     await tester.scrollUntilVisible(find.byKey(const ValueKey('wallet-connect')), 200, scrollable: find.byType(Scrollable).first);
     expect(find.byKey(const ValueKey('wallet-connect')), findsOneWidget, reason: 'another wallet can still be connected');
     // Nothing but Monad: no other network's address, no USDC.

@@ -200,17 +200,6 @@ class _MarketConsentState extends State<MarketConsent> {
                           key: const ValueKey('market-consent-dev'),
                           textAlign: TextAlign.center,
                           style: label.copyWith(color: t.warn),
-                        )
-                      else
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            AppIcon(LucideMore.badgeCheck, size: 15, color: t.online, wash: false),
-                            const SizedBox(width: 5),
-                            Flexible(
-                              child: Text('Reviewed by Uplink', style: quiet.copyWith(color: Color.lerp(t.online, ink, .32))),
-                            ),
-                          ],
                         ),
                     ],
                   ),

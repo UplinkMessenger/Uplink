@@ -245,7 +245,6 @@ void main() {
     await settle(tester);
     expect(state.flag(PluginRegistry.switchKey(const SpamPlugin())), isFalse);
     expect(_key('plugins-detail-settings'), findsNothing, reason: 'removed, its settings wait for it to be added again');
-    expect(find.text('Once it is added, its settings are here.'), findsOneWidget);
 
     await tester.tap(_key('plugins-add-spam'));
     await settle(tester);

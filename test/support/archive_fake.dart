@@ -7,6 +7,8 @@ import 'package:uplink_crypto/crypto.dart';
 import 'package:uplink_crypto/file_seal.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
+import 'chunk_seal.dart';
+
 /// A file store for the Discord archive's tests: each file sealed as the app seals a chat's file (FileSeal, its own
 /// key and prefix), kept by store and id as the relay would keep the sealed blob, and opened again to read. [relay]
 /// is what the relay would hold, for a test to see it holds nothing readable.
@@ -26,7 +28,7 @@ class SealingArchiveFiles implements ArchiveFiles {
     for (var i = 0; i < n; i++) {
       final start = i * FileSeal.chunk;
       final end = (start + FileSeal.chunk).clamp(0, bytes.length);
-      out.add(FileSeal.sealChunk(key, prefix, id, i, i == n - 1, bytes.sublist(start, end)));
+      out.add(sealChunk(key, prefix, id, i, i == n - 1, bytes.sublist(start, end)));
     }
     (relay[store.seed] ??= {})[id] = out.toBytes();
     puts++;
@@ -46,7 +48,7 @@ class SealingArchiveFiles implements ArchiveFiles {
     for (var i = 0; i < n; i++) {
       final start = FileSeal.sealedOffset(i);
       final end = (start + FileSeal.chunk + FileSeal.tag).clamp(0, sealed.length);
-      final plain = FileSeal.openChunk(f.key, f.prefix, f.id, i, i == n - 1, sealed.sublist(start, end));
+      final plain = openChunk(f.key, f.prefix, f.id, i, i == n - 1, sealed.sublist(start, end));
       if (plain == null) throw StateError('A chunk didn\'t open.');
       out.add(plain);
     }

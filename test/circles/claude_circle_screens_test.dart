@@ -10,7 +10,7 @@ import 'package:ghost_messaging/circles/claude_fix.dart';
 import 'package:ghost_messaging/ui/assistant/claude_ui.dart' show ClaudeFixScreen;
 import 'package:ghost_messaging/chat/mentions.dart';
 import 'package:uplink_crypto/crypto.dart';
-import 'package:uplink_crypto/forward_secrecy.dart' show MemoryFsStore;
+import 'package:uplink_crypto/stores.dart' show MemoryFsStore;
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/ui/circles/circle_settings.dart';
 import 'package:ghost_messaging/ui/common/common.dart' show GhostPage;
@@ -18,6 +18,7 @@ import 'package:ghost_messaging/ui/calls/hangout_screen.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
+import '../support/circle_records.dart';
 import '../support/space_call_harness.dart';
 
 /// Claude in a circle, on the screen (lib/ui/assistant/claude_ui.dart): its answer in a chat, with its face and AI tag, and its
@@ -76,7 +77,7 @@ void main() {
       return m.signedBy(owner.id, owner.public, (b) async => NetCrypto.sign(owner, b));
     }))!;
     Circles.instance.signerOverride = KeysSigner(as);
-    Circles.instance.join(Circle(seed: 'c8' * 32, owner: m.owner, manifest: m));
+    await Circles.instance.join(Circle(seed: 'c8' * 32, owner: m.owner, manifest: m));
     return Circles.instance.bySeed('c8' * 32)!;
   }
 
@@ -86,7 +87,7 @@ void main() {
     final channel = c.channelOf(general);
     final at = DateTime(2026, 12, 1, 10).millisecondsSinceEpoch;
     const min = 60000;
-    final q = HangoutMessage(id: 'q', from: member.id, name: 'Maya Chen', text: '@Claude what did we decide about the launch?', at: at + 2 * min, mentions: const [Mention(0, 7, claudeMentionId)]);
+    final q = HangoutMessage(id: 'q', from: member.id, name: 'Maya Chen', text: '@Claude what did we decide about the launch?', at: at + 2 * min, mentions: const [Mention(0, 7, ClaudeCircle.pluginId)]);
     final store = MemoryHangoutStore()
       ..keepMessages(channel.chatRoom, [
         HangoutMessage(id: '1', from: 'kevin', name: 'Kevin Moss', text: 'Launch moves to Thursday, the store review is slow.', at: at),

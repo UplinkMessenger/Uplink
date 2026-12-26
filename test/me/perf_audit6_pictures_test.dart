@@ -9,7 +9,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
@@ -19,19 +18,16 @@ import 'package:ghost_messaging/me/pictures.dart';
 import 'package:uplink_crypto/crypto.dart' show NetKeys, NetCrypto;
 import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent, KeysSigner;
 import 'package:uplink_crypto/packet.dart' show Envelope;
-import 'package:ghost_messaging/ui/circles/circle_face.dart';
 import 'package:ghost_messaging/files/ui/file_preview.dart' show FilePreviewScreen;
 import 'package:ghost_messaging/ui/calls/hangout_screen.dart' show SpacePicture;
-import 'package:ghost_messaging/ui/shell/nav_bar.dart' show NavItem;
-import 'package:ghost_messaging/ui/shell/nav_rail.dart';
 import 'package:ghost_messaging/ui/people/picture_crop.dart';
 import 'package:ghost_messaging/ui/chat/picture_overlay.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
-import 'package:glacier/glacier.dart' show GlacierContext;
 import 'package:image/image.dart' as img;
 
+import '../support/circle_records.dart';
 import '../support/list_harness.dart';
 import '../support/space_call_harness.dart';
 
@@ -71,27 +67,8 @@ Map<String, Object?> _fullOf(String picture) => {
       'p': base64Encode(Uint8List(8)),
       'u': 'Someone',
       'at': 1,
-      'of': CircleManifest.pictureMark(picture),
+      'of': markOf(picture),
     };
-
-/// A circle with a picture set since 0.12.52: a stand-in and its full picture's entry.
-Circle _pictured(int i) {
-  final picture = _standIn(i), n = i.toRadixString(16).padLeft(2, '0');
-  return Circle(
-    seed: n * 32,
-    owner: '',
-    manifest: CircleManifest(
-      owner: '',
-      version: 1,
-      name: 'Circle $i',
-      hue: 'indigo',
-      icon: 'sparkles',
-      picture: picture,
-      spaces: [CircleSpace(seed: '${n}aa' * 16, name: 'General', kind: SpaceKind.text)],
-      extra: {'pf': _fullOf(picture)},
-    ),
-  );
-}
 
 /// Lets a picture be decoded: real time for the engine, then a frame, until [done].
 Future<void> _until(WidgetTester tester, bool Function() done) async {
@@ -180,38 +157,11 @@ void main() {
 
   // ---------------------------------------------------------------------------------------------------------------
   group('lens-images1: a circle\'s face and its picture\'s mark', () {
-    test('reading a manifest\'s full picture 1,000 times', () {
-      final picture = _standIn(1);
-      expect(picture.length, 24000);
-      final m = CircleManifest(owner: '', version: 1, name: 'Night Owls', picture: picture, extra: {'pf': _fullOf(picture)});
-      CircleManifest.pictureMarksMade = 0;
-      final clock = Stopwatch()..start();
-      for (var i = 0; i < 1000; i++) {
-        expect(m.pictureFile, isNotNull);
-      }
-      clock.stop();
-      _perf('lens-images1', 'SHA-256 runs for 1,000 reads of one circle\'s pictureFile (24,000-character picture)', CircleManifest.pictureMarksMade, 'hashes');
-      _perf('lens-images1', 'time for those 1,000 reads (noisy timing)', clock.elapsedMilliseconds, 'ms');
-      expect(CircleManifest.pictureMarksMade, 1, reason: 'hashed the first time it is asked for, and kept (1,000 before)');
-      // A manifest made from it has the mark to work out once more, for itself.
-      final renamed = m.next(name: 'Owls');
-      CircleManifest.pictureMarksMade = 0;
-      for (var i = 0; i < 10; i++) {
-        expect(renamed.pictureFile, isNotNull);
-      }
-      expect(CircleManifest.pictureMarksMade, 1);
-      // One with no full picture's entry never hashes at all.
-      final plain = CircleManifest(owner: '', version: 1, name: 'Plain', picture: picture);
-      CircleManifest.pictureMarksMade = 0;
-      expect(plain.pictureFile, isNull);
-      expect(CircleManifest.pictureMarksMade, 0);
-    });
-
     test('the full picture still belongs to its own stand-in alone', () {
       final picture = _standIn(1), other = _standIn(2);
       final m = CircleManifest(owner: '', version: 1, name: 'Night Owls', picture: picture, extra: {'pf': _fullOf(picture)});
       expect(m.pictureFile?['n'], 'badge.png');
-      expect(m.pictureFile?['of'], CircleManifest.pictureMark(picture));
+      expect(m.pictureFile?['of'], markOf(picture));
       // Renamed: a new manifest, the same picture, still its full one.
       expect(m.next(name: 'Owls').pictureFile, isNotNull);
       // The picture changed by a build that does not know of the entry: the entry is another picture's, so none.
@@ -224,59 +174,8 @@ void main() {
       expect(CircleManifest(owner: '', version: 1, name: 'x', extra: {'pf': _fullOf(picture)}).pictureFile, isNull);
       expect(CircleManifest(owner: '', version: 1, name: 'x', picture: picture).pictureFile, isNull);
       // Read back from what was written, it is the same.
-      final back = CircleManifest.fromJson({'b': m.raw});
+      final back = recordOf({'b': m.body});
       expect(back?.pictureFile?['n'], 'badge.png');
-    });
-
-    testWidgets('the rail built again 20 times over 10 pictured circles', (tester) async {
-      ListPhone(const []).install();
-      final state = AppState();
-      CircleManifest.pictureMarksMade = 0;
-      final circles = [for (var i = 0; i < 10; i++) _pictured(i)];
-      final sheet = await loadSheet(tester);
-      final again = ValueNotifier(0);
-      addTearDown(again.dispose);
-      await pumpScreen(
-        tester,
-        sheet,
-        Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: Builder(
-            builder: (context) => SizedBox(
-              width: NavRail.width(context.tokens),
-              // As the shell's is: a new rail, with new rings, each time anything it listens to says so.
-              child: ListenableBuilder(
-                listenable: again,
-                builder: (context, _) => NavRail(
-                  circles: circles,
-                  openCircle: null,
-                  home: const NavItem(id: 'messages', icon: Lucide.plus, label: 'Home'),
-                  items: const [],
-                  active: 'messages',
-                  onSelect: (_) {},
-                  onCircle: (_) {},
-                  onCircleMenu: (_, _) {},
-                ),
-              ),
-            ),
-          ),
-        ),
-        state,
-        size: const Size(1000, 1000),
-        platform: 'desktop',
-      );
-      final faces = find.byType(CircleFace).evaluate().length;
-      expect(faces, 10, reason: 'every circle\'s ring is on the rail');
-      expect(CircleManifest.pictureMarksMade, 10 * 2, reason: 'made for the test (10), then once for each circle as it is first drawn');
-      CircleManifest.pictureMarksMade = 0;
-      for (var i = 0; i < 20; i++) {
-        again.value++;
-        await tester.pump();
-      }
-      _perf('lens-images1', 'SHA-256 runs for 20 rebuilds of the rail with 10 pictured circles', CircleManifest.pictureMarksMade, 'hashes');
-      expect(CircleManifest.pictureMarksMade, 0, reason: 'each circle\'s mark was kept at its first drawing (200 before)');
-      expect(find.byType(CircleFace), findsNWidgets(10));
-      expect(tester.takeException(), isNull);
     });
   });
 

@@ -12,6 +12,7 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart';
 
 import '../common/boned.dart';
 import '../../art/app_icon.dart';
@@ -20,7 +21,6 @@ import '../../l10n/words.dart';
 import '../../friends/add_link.dart' show referralLink;
 import '../../me/me.dart';
 import '../../net/net.dart';
-import '../../net/relay_choice.dart' show relayHostForLinks;
 import '../../platform_info.dart';
 import '../../sms.dart' show Sms;
 import '../common/common.dart';
@@ -42,7 +42,7 @@ String referralErrorWords(String? code) => switch (code) {
 
 String? _myReferralLink(String code) {
   final name = Me.instance.username;
-  return name == null ? null : referralLink(name, code, id: Net.instance.id, relay: relayHostForLinks(Net.instance.hubUrl));
+  return name == null ? null : referralLink(name, code, id: Net.instance.id, relay: relayForLinks(Net.instance.hubUrl));
 }
 
 String referralShareWords(String code) {

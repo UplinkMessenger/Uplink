@@ -302,8 +302,8 @@ String? _openTitle(Circle c, _Open o) {
     };
 }
 
-/// The sidebar: the circle at its head (its face, name and how many spaces and people), then each section under its
-/// heading, then leaving it (and, for its owner, deleting it) at the foot.
+/// The sidebar: the circle at its head (its face and name), then each section under its heading, then leaving it (and,
+/// for its owner, deleting it) at the foot.
 class _Sidebar extends StatelessWidget {
   const _Sidebar({required this.circle, required this.chosen, required this.onChoose});
   final Circle circle;
@@ -314,7 +314,6 @@ class _Sidebar extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final c = circle;
-    final people = circlePeople(c);
     final owner = _isOwner(c);
     final groups = <CircleSettingsSection, CircleSettingsSection>{};
     for (final section in circleSettingsShown(c)) {
@@ -327,12 +326,7 @@ class _Sidebar extends StatelessWidget {
         Padding(padding: const EdgeInsets.symmetric(horizontal: 9), child: Row(children: [
           CircleFace.of(c, size: 34, selected: c.picture == null),
           SizedBox(width: t.space(3)),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, 14, weight: 'semibold')),
-              Text('${_count(c.spaces.length, 'space')} · ${_count(people.length, 'person', 'people')}', style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
-            ]),
-          ),
+          Expanded(child: Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, 14, weight: 'semibold'))),
         ])),
         const SizedBox(height: 16),
         for (final MapEntry(key: home, value: first) in groups.entries)
@@ -503,7 +497,7 @@ class _SectionViews extends StatelessWidget {
             maintainState: true,
             child: GlacierScope(
               attrs: {'settings-section': s.home.name},
-              child: _SectionBody(circle: circle, section: s, qr: qr, onQr: onQr, onOpen: onOpen, onSelect: onSelect),
+              child: _SectionBody(circle: circle, section: s, qr: qr, onQr: onQr, onOpen: onOpen),
             ),
           ),
       ])),
@@ -513,8 +507,7 @@ class _SectionViews extends StatelessWidget {
 
 /// One section's settings.
 class _SectionBody extends StatelessWidget {
-  const _SectionBody({required this.circle, required this.section, required this.qr, required this.onQr, required this.onOpen, required this.onSelect});
-  final ValueChanged<CircleSettingsSection> onSelect;
+  const _SectionBody({required this.circle, required this.section, required this.qr, required this.onQr, required this.onOpen});
   final Circle circle;
   final CircleSettingsSection section;
   final bool qr;
@@ -545,7 +538,6 @@ class _SectionBody extends StatelessWidget {
     final t = context.tokens;
     final circles = Circles.instance;
     final edit = circles.can(c, CirclePerm.circle);
-    final pay = c.manifest.pay;
     final people = circlePeople(c);
     final owner = people.where((p) => p.owner).firstOrNull;
     final gap = SizedBox(height: t.space(4));
@@ -579,18 +571,7 @@ class _SectionBody extends StatelessWidget {
           ),
         ]),
       ),
-      SizedBox(height: t.space(3)),
-      if (paidCirclesHere && edit && c.manifest.ownerId == circles.signer?.id) ...[
-        SettingRow(
-          key: const ValueKey('overview-manage-pricing'),
-          label: 'Manage pricing',
-          icon: AppIcon(Lucide.ticket, size: 18),
-          hint: Text(pay != null ? payWords(pay) :
-              c.manifest.extra['pay'] == null ? 'Free to read and post'.t : 'Access terms could not be verified.'.t),
-          onPress: () => onSelect(CircleSettingsSection.paid),
-        ),
-        gap,
-      ],
+      gap,
       if (!edit) ...[SettingsCallout(child: Text('Your roles in ${c.name} don\'t let you change it. Whoever has Change the circle can.')), gap],
       if (edit) ...[
         PaneSection(title: 'Circle', children: [
@@ -816,8 +797,8 @@ class _SectionBody extends StatelessWidget {
       if (!edit) ...[SettingsCallout(child: Text('Your roles in ${c.name} don\'t let you change its spaces. Whoever has Manage spaces can.')), SizedBox(height: t.space(6))],
       if (edit)
         PaneSection(children: [
-            SettingRow(key: const ValueKey('circle-settings-new-space'), icon: AppIcon(Lucide.plus, size: 18), label: 'New space', hint: const Tr('A chat, a voice chat, or a files space'), onPress: () => push<void>(context, (_) => NewCircleSpaceScreen(circle: c))),
-            SettingRow(key: const ValueKey('circle-arrange'), icon: AppIcon(Lucide.chevronsUpDown, size: 18), label: 'Arrange spaces', hint: const Tr('Their order and headings'), onPress: () => push<void>(context, (_) => ArrangeCircleSpacesScreen(seed: c.seed))),
+            SettingRow(key: const ValueKey('circle-settings-new-space'), icon: AppIcon(Lucide.plus, size: 18), label: 'New space', onPress: () => push<void>(context, (_) => NewCircleSpaceScreen(circle: c))),
+            SettingRow(key: const ValueKey('circle-arrange'), icon: AppIcon(Lucide.chevronsUpDown, size: 18), label: 'Arrange spaces', onPress: () => push<void>(context, (_) => ArrangeCircleSpacesScreen(seed: c.seed))),
         ]),
       for (final MapEntry(key: group, value: spaces) in grouped.entries) ...[
         SizedBox(height: t.space(3)),
@@ -831,11 +812,11 @@ class _SectionBody extends StatelessWidget {
                 spaceKindTitle(s.kind),
                 // Shared with another circle, or only opened to it so far (lib/circles/blend.dart isBlended).
                 if (s.isBlended) 'Blend'.t else if (s.isBlend) 'Open to blend'.t,
-                if (s.adminsOnly) 'Admins only'.t else if (readOnlyOf(s)) 'Read only'.t,
+                if (s.adminsOnly) 'Admins only'.t else if (s.readOnly) 'Read only'.t,
                 if (s.agentMode != SpaceAgentMode.mixed) s.agentMode.label,
                 if (m.overrides[s.seed] case final per?) _count(per.length, 'role changed', 'roles changed'),
               ].join(' · ')),
-              value: s.adminsOnly || readOnlyOf(s) ? const AppIcon(Lucide.lock, size: 15) : null,
+              value: s.adminsOnly || s.readOnly ? const AppIcon(Lucide.lock, size: 15) : null,
               onPress: edit ? () => onOpen((kind: 'space', id: s.seed)) : null,
             ),
         ]),
@@ -1007,7 +988,7 @@ class _CircleRoleEditorState extends State<CircleRoleEditor> {
 
     final List<Widget> body = switch (tab) {
       _RoleTab.display => [
-          PaneSection(title: 'Name', children: [
+          PaneSection(children: [
             SettingRow(key: const ValueKey('role-rename'), icon: AppIcon(Lucide.pencil, size: 18), label: 'Name', value: Text(r!.name), disabledReason: why, onPress: () => askCircleWords(context, title: 'Rename role', initial: r.name, then: (n) => save(name: n))),
           ]),
           gap,
@@ -1080,7 +1061,6 @@ class _CircleRoleEditorState extends State<CircleRoleEditor> {
           return [
             PaneSection(
               title: 'Who has it · ${m.holdersOf(r!.id)}',
-              description: Text(manage ? 'Switch someone on to give them ${r.name}, off to take it away.' : 'The people with ${r.name}.'),
               children: [
                 for (final (person: p, :fixed) in people)
                   SettingRow(
@@ -1177,38 +1157,12 @@ class SpaceSettingsPage extends StatelessWidget implements UsagePage {
         return GhostPage(
           title: 'Space settings',
           body: _Scroll(hue: 'amber', children: [
-            // Which space, and what kind of space it is.
-            Container(
-              key: const ValueKey('space-settings-head'),
-              padding: EdgeInsets.all(t.space(4)),
-              decoration: BoxDecoration(color: t.color('app-paper-2'), borderRadius: BorderRadius.circular(t.radius('xl'))),
-              child: Row(children: [
-                Container(
-                  width: t.lenOf('2.75rem'),
-                  height: t.lenOf('2.75rem'),
-                  decoration: BoxDecoration(color: t.color('app-paper-3'), borderRadius: BorderRadius.circular(t.radius('lg'))),
-                  child: Center(child: AppIcon(spaceKindIcon(s.kind), size: 22)),
-                ),
-                SizedBox(width: t.space(3)),
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                    Row(children: [
-                      Flexible(child: Text(s.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('lg'), weight: 'bold', color: t.color('app-ink')))),
-                      if (s.adminsOnly) ...[SizedBox(width: t.space(1) + 2), AppIcon(Lucide.lock, key: const ValueKey('space-settings-locked'), size: 15, color: t.color('app-ink-3'))],
-                    ]),
-                    Text('${spaceKindTitle(s.kind)} · ${spaceKindBlurb(s.kind)}', maxLines: 2, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2'), height: 1.35)),
-                  ]),
-                ),
-              ]),
-            ),
-            gap,
             PaneSection(title: 'Space', children: [rows.name, rows.kind, rows.heading]),
             if (rows.adminsOnly != null) ...[
               gap,
               PaneSection(
                 key: const ValueKey('space-settings-call'),
                 title: 'Call',
-                description: const Tr('Make the call private: with Admins only on, only the circle\'s owner and admins can join it.'),
                 children: [rows.adminsOnly!],
               ),
             ],
@@ -1219,7 +1173,6 @@ class SpaceSettingsPage extends StatelessWidget implements UsagePage {
               PaneSection(
                 key: const ValueKey('space-settings-web'),
                 title: 'Website',
-                description: const Tr('Anyone with its link can read and write here without being in the circle. Turning this on starts a new chat, so nothing said before can be read there.'),
                 children: rows.web,
               ),
             ],
@@ -1229,7 +1182,6 @@ class SpaceSettingsPage extends StatelessWidget implements UsagePage {
                 key: const ValueKey('space-settings-perms'),
                 icon: AppIcon(Lucide.shieldCheck, size: 18),
                 label: 'Permissions',
-                hint: const Tr('What each role may do in this space'),
                 onPress: () => push<void>(
                   context,
                   (_) => GhostPage(
@@ -1285,11 +1237,11 @@ class SpaceSettingsPage extends StatelessWidget implements UsagePage {
           icon: AppIcon(Lucide.hourglass, size: 18),
           label: 'Slow mode',
           hint: const Tr('How long each person waits between messages here. Those who manage spaces don\'t wait.'),
-          value: Text(slowModeLabel(slowModeOf(s))),
+          value: Text(slowModeLabel(s.slow)),
           onPress: edit
               ? () => showChoices(context, title: 'Slow mode in ${s.name}', choices: [
                     for (final secs in slowModeChoices)
-                      Choice(secs == 0 ? 'Off' : 'One message every ${slowModeLabel(secs)}', secs == slowModeOf(s) ? Lucide.check : Lucide.hourglass, () => circles.setSlowMode(circles.bySeed(c.seed) ?? c, s.seed, secs)),
+                      Choice(secs == 0 ? 'Off' : 'One message every ${slowModeLabel(secs)}', secs == s.slow ? Lucide.check : Lucide.hourglass, () => circles.setSlowMode(circles.bySeed(c.seed) ?? c, s.seed, secs)),
                   ])
               : null,
         ),
@@ -1327,7 +1279,7 @@ class SpaceSettingsPage extends StatelessWidget implements UsagePage {
             label: 'Read-only',
             hint: Text(m.systemSpace == s.seed ? 'The circle\'s system messages are written here. Only the owner and admins can post.' : 'Only the owner and admins can post here: announcements, rules. Everyone else reads.'),
             control: GlacierSwitch(
-              checked: readOnlyOf(s),
+              checked: s.readOnly,
               disabled: !edit,
               ariaLabel: 'Read-only',
               onCheckedChange: (on) async {
@@ -1362,7 +1314,7 @@ class SpaceSettingsPage extends StatelessWidget implements UsagePage {
           key: const ValueKey('space-web'),
           icon: AppIcon(Lucide.globe, size: 18),
           label: 'Open to websites',
-          hint: const Tr('Anyone on the web can read and write here'),
+          hint: const Tr('Anyone with its link can read and write here without being in the circle. Turning this on starts a new chat, so nothing said before can be read there.'),
           control: GlacierSwitch(
             checked: s.webOpen,
             disabled: !edit,
@@ -1552,11 +1504,14 @@ class _MembersState extends State<_Members> {
       ];
     }();
     final q = _find.trim().toLowerCase();
+    // A list that fits a page needs no filters over it.
+    final filtered = all.length > 12;
+    final filter = filtered ? _filter : 'All';
     final people = all.where((e) {
       final p = e.person;
-      if (_filter == 'Online' && !p.here) return false;
-      if (_filter == 'No roles' && (p.roleId != null || p.owner || p.admin)) return false;
-      if (_filter == 'Admins' && !(p.owner || p.admin)) return false;
+      if (filter == 'Online' && !p.here) return false;
+      if (filter == 'No roles' && (p.roleId != null || p.owner || p.admin)) return false;
+      if (filter == 'Admins' && !(p.owner || p.admin)) return false;
       return q.isEmpty || p.id.toLowerCase().startsWith(q) || p.name.toLowerCase().contains(q) || e.roles.any((r) => r.name.toLowerCase().contains(q));
     }).toList();
     final chosen = [for (final e in all) if (_selected.contains(e.person.id) && e.editable) e.person];
@@ -1564,21 +1519,27 @@ class _MembersState extends State<_Members> {
     final banned = m.removed.where((id) => q.isEmpty || id.toLowerCase().contains(q) || Voice.instance.nameOf(id).toLowerCase().contains(q)).toList();
     return _Scroll(hue: widget.hue, children: [
       GlacierSearchField(key: const ValueKey('circle-members-search'), placeholder: 'Search members or roles'.t, value: _find, onValueChange: (v) => setState(() => _find = v)),
-      SizedBox(height: t.space(4)),
-      GlacierSegmentedControl(
-        ariaLabel: 'Filter members', fullWidth: true, value: _filter,
-        options: [for (final f in ['All','Online','No roles','Admins']) GlacierSegmentedOption(value: f, label: Text(f, maxLines: 1, overflow: TextOverflow.ellipsis))],
-        onValueChange: (v) => setState(() => _filter = v),
-      ),
+      if (filtered) ...[
+        SizedBox(height: t.space(4)),
+        GlacierSegmentedControl(
+          ariaLabel: 'Filter members', fullWidth: true, value: filter,
+          options: [for (final f in ['All','Online','No roles','Admins']) GlacierSegmentedOption(value: f, label: Text(f, maxLines: 1, overflow: TextOverflow.ellipsis))],
+          onValueChange: (v) => setState(() => _filter = v),
+        ),
+      ],
       SizedBox(height: t.space(3)),
-      if (chosen.isNotEmpty) Wrap(spacing: 6, runSpacing: 6, children: [
-        _AccessButton('${chosen.length} selected', Lucide.x, clear),
-        for (final a in [RoleAction.add, RoleAction.remove])
-          _AccessButton(a.label, a.icon, () => chooseRole(context,c,chosen,a,done:clear)),
-      ]),
+      // Its room kept while nobody is chosen: the first tick must not move the rows under the pointer.
+      if (all.any((e) => e.editable)) Visibility(
+        visible: chosen.isNotEmpty,
+        maintainSize: true, maintainAnimation: true, maintainState: true,
+        child: Wrap(spacing: 6, runSpacing: 6, children: [
+          _AccessButton('${chosen.length} selected', Lucide.x, clear),
+          for (final a in [RoleAction.add, RoleAction.remove])
+            _AccessButton(a.label, a.icon, () => chooseRole(context,c,chosen,a,done:clear)),
+        ]),
+      ),
       PaneSection(
-        title: q.isEmpty && _filter == 'All' ? _count(all.length, 'person', 'people') : '${people.length} of ${all.length}',
-        description: Text(manage ? 'Select members to change roles together, or open their menu for more actions.' : 'Who is in ${c.name}, and their roles.'),
+        title: q.isEmpty && filter == 'All' ? _count(all.length, 'person', 'people') : '${people.length} of ${all.length}',
         children: [
           if (circles.can(c, CirclePerm.invite) && q.isEmpty) SettingRow(key: const ValueKey('circle-settings-invite'), icon: AppIcon(Lucide.userPlus, size: 18), label: 'Invite people', hint: const Tr('Friends in the app, anyone by a text, or the link.'), onPress: () => showCircleInvite(context, c)),
           for (final (person: p, :roles, :editable) in people)
@@ -1672,7 +1633,6 @@ class _PersonRoles extends StatelessWidget {
       SizedBox(height: t.space(4)),
       PaneSection(
         title: 'Roles',
-        description: Text('What ${person.name} may do: what everyone may, and what these give.'),
         children: [
           for (final r in c.manifest.roles)
             () {
@@ -1729,7 +1689,6 @@ class _PersonRoles extends StatelessWidget {
         SizedBox(height: t.space(6)),
         PaneSection(
           title: 'Kick or ban',
-          description: Text('A kick puts ${person.name} out now; they can come back if invited again. A ban keeps them out, and nobody here hears them.'),
           children: [
             for (final ch in circleKickBanChoices(context, c, person, (ok, done) {
               if (context.mounted) toast(context, ok ? done : 'Couldn\'t change that for ${person.name}', tone: ok ? GlacierToastTone.neutral : GlacierToastTone.danger);
@@ -1806,7 +1765,7 @@ Future<void> chooseCircleInviteWord(BuildContext context, Circle c, String? raw,
 /// "Renew this circle's key", for its owner and admins (B6, Matt, 2026-12-06, of "Keys heal after a device is broken
 /// into"): a new key made now and handed to every member's device that may have it (Circles.renewKeyNow), so whoever
 /// holds a copy of an old one (a device that was taken, someone removed) can't read what is said after. Pressed, it
-/// always makes one, whether or not the schedule does (CircleKeys.renews).
+/// always makes one, whether or not the schedule does.
 class CircleRenewKeySection extends StatelessWidget {
   const CircleRenewKeySection({super.key, required this.circle});
 

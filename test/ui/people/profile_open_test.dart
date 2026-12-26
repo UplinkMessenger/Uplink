@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:async';
 
+import 'package:uplink_core/uplink_core.dart' show NameKind;
 import 'package:uplink_crypto/packet.dart' show Envelope;
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/art/app_icon.dart' show AppIcon;
@@ -13,7 +14,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:glacier/glacier.dart' show GlacierContext;
 import 'package:uplink_crypto/crypto.dart' show NetKeys, NetCrypto;
 import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent, KeysSigner;
-import 'package:ghost_messaging/net/name_watch.dart';
 import 'package:ghost_messaging/ui/common/common.dart' show GhostPage;
 import 'package:ghost_messaging/ui/calls/hangout_screen.dart';
 import 'package:ghost_messaging/me/cosmetics.dart';
@@ -131,21 +131,11 @@ void main() {
     });
   }
 
-  // The name watch (lib/net/name_watch.dart; docs/network/open-network.md, section 3): the relay now gives a friend's username to
+  // The watch on names (docs/network/open-network.md, section 3): the relay now gives a friend's username to
   // another key, and their card says so; they are still who was added.
   testWidgets('a friend whose username the relay now gives to another account: their card says so in its own ink, with the usual reason, and that they are still who you added', (tester) async {
-    final kept = {
-      NameWatch.keptName: jsonEncode({
-        'me': 'me',
-        'r': {
-          '': {
-            'x': {_maya: ['maya', 'c' * 32, DateTime(2026, 11, 22).millisecondsSinceEpoch, 'friend']},
-          },
-        },
-      }),
-    };
-    NameWatch.instance = NameWatch(me: () => 'me', username: () => 'me', friends: () => [const WatchedName('maya', _maya, 'k')], whois: (_) async => null, tell: (_, _) async {}, read: (n) => kept[n] ?? '', write: (n, v) => kept[n] = v, now: DateTime.now, timer: (_, _) => Timer(Duration.zero, () {}))..start();
-    addTearDown(() => NameWatch.instance = null);
+    final change = (username: 'maya', other: 'c' * 32, at: DateTime(2026, 11, 22).millisecondsSinceEpoch, kind: NameKind.friend, by: null);
+    Buddies.instance.names.value = (own: null, told: const [], friends: [(friend: _maya, change: change)], asked: 0, watched: 1);
     final h = await SpaceHarness.load(tester);
     final (:room, route: _) = _room();
     await room.open();
@@ -164,7 +154,6 @@ void main() {
     await tester.tap(find.text('Kevin Moss').first);
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.byKey(const ValueKey('profile-name-watch')), findsNothing);
-    NameWatch.instance!.dispose();
     await tester.pump(const Duration(seconds: 1));
   });
 
@@ -278,7 +267,7 @@ void main() {
   }
 
   for (final dark in [false, true]) {
-  testWidgets('the card has a banner, a portrait and badges in a tray and by name (${dark ? 'dark' : 'light'})', (tester) async {
+  testWidgets('the card has a banner, a portrait and its badges once, by name (${dark ? 'dark' : 'light'})', (tester) async {
     SpecialBadges.instance.reset();
     addTearDown(SpecialBadges.instance.reset);
     final h = await SpaceHarness.load(tester);
@@ -297,10 +286,9 @@ void main() {
       expect(face.top, lessThan(banner.bottom));
       expect(face.bottom, greaterThan(banner.bottom));
     }
-    expect(find.byKey(const ValueKey('profile-badge-tray')), findsOneWidget);
     expect(find.byKey(const ValueKey('profile-badge-founder')), findsOneWidget);
     expect(find.byKey(const ValueKey('profile-badge-bughunter')), findsOneWidget);
-    expect(find.text('Founder'), findsOneWidget, reason: 'by name in the panel');
+    expect(find.text('Founder'), findsOneWidget);
     expect(find.text('Bug hunter'), findsOneWidget);
     await h.again(tester, 'profile-badges-card', dark: dark);
     await tester.pump(const Duration(seconds: 1));

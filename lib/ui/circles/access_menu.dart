@@ -72,18 +72,12 @@ void reviewRoles(
   CircleRole role, {
   VoidCallback? done,
 }) {
-  final m = c.manifest;
-  final before = m.roleAssignments;
-  final changes = <String, List<String>>{};
-  for (final p in people) {
-    final next = circles.roleResult(c, p.id, action, role.id);
-    if (next == null) {
-      toast(context, 'This role change is unavailable.', tone: GlacierToastTone.danger);
-      return;
-    }
-    changes[p.id] = next;
+  final m = c.manifest, ids = {for (final p in people) p.id};
+  final after = circles.afterStep(c, ids, action, role.id);
+  if (after == null) {
+    toast(context, 'This role change is unavailable.', tone: GlacierToastTone.danger);
+    return;
   }
-  final after = m.next(extra: m.withRoles(assignments: {...before, ...changes}));
   final lines = <String>[];
   for (final p in people) {
     final old = m.permsOf(p.id), now = after.permsOf(p.id);
@@ -106,7 +100,7 @@ void reviewRoles(
     '${action.label} · ${role.name}',
     lines.join('\n\n'),
     'Apply changes',
-    () => circles.changeMemberRoles(c, changes.keys.toSet(), action, role.id),
+    () => circles.changeMemberRoles(c, ids, action, role.id),
     done: done,
   );
 }
@@ -115,13 +109,11 @@ void reviewRoles(
 /// identities and exact resulting roles are listed before publication.
 void chooseRole(BuildContext context, Circle c, List<CirclePerson> people, RoleAction action, {VoidCallback? done}) {
   final circles = Circles.instance;
-  final choices = <Choice>[];
+  final choices = <Choice>[], steps = circles.roleSteps(c, [for (final p in people) p.id]);
   for (final r in destinations(c, action)) {
-    final affected = [
-      for (final p in people)
-        if (circles.roleResult(c, p.id, action, r.id) != null) p,
-    ];
-    if (affected.isEmpty) continue;
+    final able = steps[(action, r.id)];
+    if (able == null) continue;
+    final affected = [for (final p in people) if (able.contains(p.id)) p];
     choices.add(
       Choice(
         r.name,
@@ -138,14 +130,14 @@ void chooseRole(BuildContext context, Circle c, List<CirclePerson> people, RoleA
 
 bool _allowed(CircleManifest m, String id, CircleSpace s, CirclePerm n) =>
     m.permsIn(id, s.seed).contains(n) &&
-    (n != CirclePerm.write || !readOnlyOf(s) || m.writesReadOnly(id)) &&
+    (n != CirclePerm.write || !s.readOnly || m.canSign(id)) &&
     (!Circles.instance.requiresPost(s, n) || _allowed(m, id, s, CirclePerm.write));
 
 String _why(CircleManifest m, String id, CircleSpace s, CirclePerm n) {
   if (Circles.instance.requiresPost(s, n) && !_allowed(m, id, s, CirclePerm.write)) return 'Requires chat.write';
   if (m.canSign(id)) return 'Admin access · circle permissions';
   if (n == CirclePerm.voice && s.adminsOnly) return 'Admins-only call';
-  if (n == CirclePerm.write && readOnlyOf(s)) return 'Read-only space';
+  if (n == CirclePerm.write && s.readOnly) return 'Read-only space';
   if (m.directAccess(id, s).contains(n)) return 'Direct grant';
   final roles = m.rolesOf(id);
   for (final state in [PermOverride.allow, PermOverride.deny]) {
@@ -167,7 +159,7 @@ void reviewNode(
   String verb, {
   VoidCallback? done,
 }) {
-  final m = c.manifest;
+  final m = c.manifest, may = circles.spaceSteps(c, p.id)[space.seed];
   final title = '${memberLabel(p)} · #${space.name}';
   final status = _allowed(m, p.id, space, n) ? 'Allowed' : 'Blocked';
   final why = _why(m, p.id, space, n);
@@ -177,7 +169,7 @@ void reviewNode(
       title: title,
       choices: [
         Choice('${n.label} · $status', Lucide.shieldCheck, () {}, hint: why),
-        if (circles.canChangeNode(c, p.id, space.seed, n, give: status == 'Blocked'))
+        if ((status == 'Blocked' ? may?.give : may?.take)?.contains(n) ?? false)
           Choice(
             status == 'Blocked' ? 'Grant permission' : 'Revoke direct grant',
             Lucide.slidersHorizontal,
@@ -188,7 +180,7 @@ void reviewNode(
     return;
   }
   final give = verb == 'grant';
-  final after = m.next(extra: m.withDirectAccess(p.id, space, n, give));
+  final after = circles.afterNode(c, p.id, space.seed, n, give: give) ?? m;
   final next = _allowed(after, p.id, space, n) ? 'Allowed' : 'Blocked';
   reviewAccess(
     context,
@@ -202,7 +194,7 @@ void reviewNode(
 
 void checkMember(BuildContext context, Circle c, CirclePerson p) {
   final circles = Circles.instance;
-  final m = c.manifest;
+  final m = c.manifest, may = circles.spaceSteps(c, p.id);
   final spaces = c.spaces.where((s) => !s.isBlend);
   if (spaces.isEmpty) return toast(context, 'No individual spaces to check.');
   showChoices(
@@ -225,7 +217,7 @@ void checkMember(BuildContext context, Circle c, CirclePerson p) {
                     p,
                     s,
                     n,
-                    circles.canChangeNode(c, p.id, s.seed, n, give: give) ? (give ? 'grant' : 'revoke') : 'check',
+                    (give ? may[s.seed]?.give : may[s.seed]?.take)?.contains(n) ?? false ? (give ? 'grant' : 'revoke') : 'check',
                   );
                 }, hint: '${_allowed(m, p.id, s, n) ? "Allowed" : "Blocked"} · ${_why(m, p.id, s, n)}'),
             ],
@@ -238,11 +230,11 @@ void checkMember(BuildContext context, Circle c, CirclePerson p) {
 List<Choice> memberAccessChoices(BuildContext context, Circle c, CirclePerson p) {
   final circles = Circles.instance;
   if (p.guest || !circles.can(c, CirclePerm.roles)) return [];
-  final edit = circles.canQuickEdit(c, p.id);
+  final edit = circles.canQuickEdit(c, p.id), steps = circles.roleSteps(c, [p.id]);
   return [
     if (edit)
       for (final a in RoleAction.values)
-        if (destinations(c, a).any((r) => circles.roleResult(c, p.id, a, r.id) != null))
+        if (steps.keys.any((step) => step.$1 == a))
           Choice(a.label, a.icon, () => chooseRole(context, c, [p], a)),
     Choice(
       'Check access',

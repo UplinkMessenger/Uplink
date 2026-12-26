@@ -139,10 +139,6 @@ void RegisterVoiceFx(flutter::BinaryMessenger* messenger) {
       result->Success(flutter::EncodableValue(voicefx_queued_ms(g_processor->fx())));
       return;
     }
-    if (call.method_name() == "queued") {
-      result->Success(flutter::EncodableValue(voicefx_queued_ms(g_processor->fx())));
-      return;
-    }
     if (call.method_name() == "configure") {
       int mode = VOICEFX_OFF;
       double gain = 1.0;

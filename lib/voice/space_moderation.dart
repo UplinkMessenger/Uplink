@@ -2,8 +2,8 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:ghost_relay/automod/automod.dart';
 
-import '../automod/automod.dart';
 import '../automod/automod_signed.dart';
 import '../l10n/words.dart';
 import '../net/hub_carrier.dart';

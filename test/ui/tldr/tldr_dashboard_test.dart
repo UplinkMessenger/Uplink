@@ -42,6 +42,7 @@ import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart' show SpaceKind, VoiceChannel, VoiceRoute;
 import 'package:glacier/glacier.dart';
 
+import '../../support/circle_records.dart';
 import '../../support/drawn_ink.dart';
 import '../../support/hover.dart';
 import '../../support/list_harness.dart';
@@ -254,8 +255,8 @@ void _hold(VoiceChannel c, List<HangoutMessage> messages) {
 
 /// The circle's #general with two unread from Maya a minute or two ago, its #music quiet since last week; a space of
 /// the person's own where they and Sam talked this morning, all of it read.
-VoiceChannel _seedSpaces() {
-  Circles.instance.join(_circle);
+Future<VoiceChannel> _seedSpaces() async {
+  await Circles.instance.join(_circle);
   final general = _circle.channels.first, music = _circle.channels.last;
   _hold(general, [
     HangoutMessage(id: 'g1', from: 'a', name: 'Maya Chen', text: 'Anyone up for the meteor shower?', at: _ago(const Duration(minutes: 2))),
@@ -342,7 +343,7 @@ void main() {
       Qwen.instance.debugReset();
       final asked = <String>[];
       final retry = Completer<String?>();
-      _seedSpaces();
+      await _seedSpaces();
       LocalAi.debugCalls = (method, args) async {
         if (method == 'status') return 'available';
         if (method != 'summarize') return null;
@@ -368,7 +369,7 @@ void main() {
       final button = find.byKey(const ValueKey('tldr-week'));
       final panel = find.byKey(const ValueKey('week-inspector'));
       expect(panel, findsNothing);
-      expect(find.text('View summary progress'), findsOneWidget);
+      expect(find.descendant(of: button, matching: find.text('Weekly catch-up')), findsOneWidget);
       expect(asked.where((s) => s.contains('New playlist')), isEmpty);
       expect(width - tester.getRect(button).right, closeTo(width > 400 ? 40 : 16, .01));
       (await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single)).keep('build/tldr/idle-$width.png');
@@ -379,7 +380,7 @@ void main() {
       await tester.tap(find.text('Start weekly catch-up'));
       await settle(tester);
       expect(panel, findsOneWidget);
-      expect(find.text('Weekly catch-up'), findsOneWidget);
+      expect(find.descendant(of: panel, matching: find.text('Weekly catch-up')), findsOneWidget);
       final details = find.byKey(const ValueKey('week-progress'));
       final back = find.byKey(const ValueKey('week-back'));
       final maya = find.byKey(const ValueKey('week-row-text:1'));
@@ -430,7 +431,7 @@ void main() {
       await tester.tap(button);
       await settle(tester);
       expect(phone.lots.length, reads);
-      await tester.tap(find.text('Weekly catch-up'));
+      await tester.tap(find.text('Weekly catch-up').last);
       await settle(tester);
       await tester.tap(details);
       await settle(tester);
@@ -456,7 +457,7 @@ void main() {
       await _advanceSummary(tester);
       await settle(tester);
       expect(progress, findsNothing);
-      expect(find.text('View summary progress'), findsOneWidget);
+      expect(find.descendant(of: button, matching: find.text('Weekly catch-up')), findsOneWidget);
       expect(telegram.reads, isEmpty);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
@@ -611,7 +612,7 @@ void main() {
   });
 
   testWidgets('picking sources on a phone filters a long list and stores only public room identifiers', (tester) async {
-    _seedSpaces();
+    await _seedSpaces();
     for (var i = 0; i < 32; i++) {
       phone.conversations.add(ListPhone.conversation(100 + i, '+123456789$i', 'quiet', name: 'Quiet $i ${'very long name ' * 10}'));
     }
@@ -660,7 +661,7 @@ void main() {
   });
 
   testWidgets('compact media, favorites and draft contents stay usable through a populated resize sweep', (tester) async {
-    _seedSpaces();
+    await _seedSpaces();
     phone.conversations.first['draft'] = 'Still writing';
     phone.conversations.first['pinned'] = true;
     phone.messages[1]!.first['parts'] = [
@@ -699,7 +700,7 @@ void main() {
   });
 
   testWidgets('new widgets respect sender, exclusions, time, sources and linked accounts independently', (tester) async {
-    _seedSpaces();
+    await _seedSpaces();
     await extras(
       tester,
       '[["feed",0,0,6,6,{"title":"Trip","people":"Jo","exclude":"driving","sources":["text:2"]}],'
@@ -805,7 +806,7 @@ void main() {
   });
 
   testWidgets('media filters, trending drill-down and pulse grouping work with populated sources', (tester) async {
-    _seedSpaces();
+    await _seedSpaces();
     phone.conversations.first['pinned'] = true;
     phone.messages[1]!.insert(0, _text(14, '+15551230001', 'See #night https://example.org/night', const Duration(minutes: 1)));
     phone.messages[2]!.insert(0, _text(26, '+15551230002', 'Details for #night', const Duration(minutes: 3)));
@@ -918,25 +919,27 @@ void main() {
     expect(find.byType(TldrDashboard, skipOffstage: false), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('tldr-back')));
     await settle(tester);
-    expect(_switch, findsOneWidget);
+    expect(find.byKey(const ValueKey('tldr-more')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('the dashboard starts on, and its switch persists both choices', (tester) async {
+  testWidgets('the dashboard starts on; its menu takes it away and the switch on the logo screen brings it back', (tester) async {
     final state = await open(tester);
     expect(_dashboard, findsOneWidget);
     expect(find.text('TL;DR'), findsOneWidget);
-    expect(tester.widget<GlacierSwitch>(_switch).checked, isTrue);
+    expect(_switch, findsNothing);
     expect(find.byKey(const ValueKey('pane-logo')), findsNothing);
 
-    await tester.tap(_switch);
+    await tester.tap(find.byKey(const ValueKey('tldr-more')));
+    await settle(tester);
+    await tester.tap(find.text('Remove TL;DR dashboard'));
     await settle(tester);
     expect(state.choice(tldrChoice, ''), 'off');
     expect(_dashboard, findsNothing);
     expect(find.text('Choose a conversation'), findsOneWidget);
     expect(find.text('Enable TL;DR Dashboard'), findsOneWidget);
     expect(tester.widget<GlacierSwitch>(_switch).checked, isFalse);
-    expect(tester.getRect(_switch).top, greaterThan(tester.getRect(find.text('Or start a new chat from the bar under the list.')).bottom));
+    expect(tester.getRect(_switch).top, greaterThan(tester.getRect(find.text('Choose a conversation')).bottom));
 
     await tester.tap(_switch);
     await settle(tester);
@@ -954,7 +957,7 @@ void main() {
   });
 
   testWidgets('Mentions shows the unread ping, opens its space and can switch to all threads', (tester) async {
-    _seedSpaces();
+    await _seedSpaces();
     final general = _circle.channels.first;
     _hold(general, [
       HangoutMessage(id: 'p1', from: 'a', name: 'Maya', text: '@Me bring a tripod?', at: _ago(const Duration(minutes: 3)),
@@ -980,7 +983,7 @@ void main() {
   });
 
   testWidgets('Graphite uses a subtle selection wash and unread badges without changing the row size', (tester) async {
-    _seedSpaces();
+    await _seedSpaces();
     final state = AppState()..setTheme('dark')..set(NavStyle.pref, NavStyle.rail.name);
     await pumpScreen(tester, await loadSheet(tester), const AppShell(), state,
         size: const Size(1280, 860), platform: 'desktop', theme: 'dark');
@@ -1001,7 +1004,7 @@ void main() {
   });
 
   testWidgets('the spotlight leads with the first unread and the inbox groups missed threads before read ones', (tester) async {
-    _seedSpaces();
+    await _seedSpaces();
     await open(tester, choices: {'theme': 'dark'});
     expect(_dashboard, findsOneWidget);
     expect(find.byKey(const ValueKey('tldr-reading')), findsNothing);
@@ -1017,7 +1020,7 @@ void main() {
     expect(find.descendant(of: _spot(circle), matching: find.text('“Peak is at 2am”')), findsOneWidget);
     expect(find.descendant(of: _spot(circle), matching: find.textContaining('Anyone up for the meteor shower?')), findsOneWidget);
     expect(find.text('1 of 4'), findsOneWidget);
-    expect(find.text('All threads  6'), findsOneWidget);
+    expect(find.text('All  6'), findsOneWidget);
     expect(find.descendant(of: _card('text:1'), matching: find.text('Still on for 7?')), findsOneWidget);
     expect(find.descendant(of: _card('text:2'), matching: find.text('Sam Rivera: I booked the cabin')), findsOneWidget);
     expect(find.byKey(const ValueKey('tldr-unread-text:1')), findsOneWidget);
@@ -1027,7 +1030,6 @@ void main() {
     expect(inTile('circle', '2 missed of 2'), findsOneWidget);
     expect(inTile('dm', '4 missed of 6'), findsOneWidget);
     expect(inTile('chat', '0 missed of 6'), findsOneWidget);
-    expect(find.textContaining('14 messages  ·  6 missed', findRichText: true), findsOneWidget);
 
     (await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single)).keep('build/tldr/dashboard-dark.png');
     await tester.tap(find.byKey(const ValueKey('tldr-edit')));
@@ -1041,7 +1043,7 @@ void main() {
   });
 
   testWidgets('arrows wrap within the current queue, rows preview, and filters never mark anything read', (tester) async {
-    _seedSpaces();
+    await _seedSpaces();
     await open(tester);
     await tester.tap(find.byKey(const ValueKey('tldr-previous')));
     await settle(tester);
@@ -1084,7 +1086,7 @@ void main() {
   });
 
   testWidgets('read actions advance the preview, and mark all only covers the selected source', (tester) async {
-    _seedSpaces();
+    await _seedSpaces();
     await open(tester);
     await tester.tap(_card('text:1'));
     await settle(tester);
@@ -1117,7 +1119,7 @@ void main() {
 
   for (final (theme, size) in [('dark', const Size(900, 700)), ('light', const Size(320, 780))]) {
     testWidgets('the caught-up card needs no image and can reopen a read thread ($theme)', (tester) async {
-      _seedSpaces();
+      await _seedSpaces();
       await pumpScreen(tester, await loadSheet(tester), const TldrDashboard(), AppState()..setTheme(theme),
           size: size, platform: size.width > 600 ? 'desktop' : 'mobile', theme: theme);
       await settle(tester);
@@ -1140,7 +1142,7 @@ void main() {
   }
 
   testWidgets('a circle draft and its suggested replies belong to the space the spotlight opens', (tester) async {
-    _seedSpaces();
+    await _seedSpaces();
     final music = _circle.channels.last;
     _hold(music, [HangoutMessage(id: 'm2', from: 'b', name: 'Sam Rivera', text: 'New playlist', at: _ago(Duration.zero))]);
     Voice.instance.markRead(music);
@@ -1169,7 +1171,7 @@ void main() {
   });
 
   testWidgets('a local summary adds context below the original quote and makes suggestions editable', (tester) async {
-    _seedSpaces();
+    await _seedSpaces();
     LocalAi.debugCalls = (method, args) async {
       if (method == 'status') return 'available';
       if (method == 'summarize' && (args['text'] as String).contains('meteor shower')) {
@@ -1209,7 +1211,7 @@ void main() {
 
   for (final direction in TextDirection.values) {
     testWidgets('a narrow pane stacks the spotlight above the inbox ($direction)', (tester) async {
-      _seedSpaces();
+      await _seedSpaces();
       await pumpScreen(tester, await loadSheet(tester), const TldrDashboard(), AppState(), size: const Size(320, 780), direction: direction);
       await settle(tester);
       final circle = 'circle:${_circle.seed}';
@@ -1241,7 +1243,7 @@ void main() {
   }
 
   testWidgets('a thread reveals a brief moved below the fold, and without a brief opens directly', (tester) async {
-    _seedSpaces();
+    await _seedSpaces();
     const layout = TldrLayout.daily;
     final moved = layout.move(layout.slots.first, 0, 4, stacked: true);
     final state = AppState()..set(TldrLayout.preference, moved.encode());
@@ -1254,7 +1256,7 @@ void main() {
     expect(shown.top, greaterThanOrEqualTo(0));
     expect(shown.bottom, lessThanOrEqualTo(711));
     await tester.pumpWidget(const SizedBox());
-    await open(tester, choices: {TldrLayout.preference: layout.remove(TldrWidget.brief).encode()});
+    await open(tester, choices: {TldrLayout.preference: layout.removeSlot(TldrWidget.brief.name).encode()});
     await tester.tap(_card('text:1'));
     await settle(tester);
     expect(tester.widget<ThreadScreen>(find.byType(ThreadScreen)).thread, 1);
@@ -1262,7 +1264,7 @@ void main() {
   });
 
   testWidgets('populated minimum-width widgets keep their controls usable with large type', (tester) async {
-    _seedSpaces();
+    await _seedSpaces();
     var layout = TldrLayout.daily;
     for (final id in TldrWidget.values) {
       layout = layout.add(id);
@@ -1289,7 +1291,7 @@ void main() {
   for (final direction in TextDirection.values) {
     testWidgets('a row\'s wash, selected, hovered or pressed, holds the mark at its end ($direction)', (tester) async {
       final semantics = tester.ensureSemantics();
-      _seedSpaces();
+      await _seedSpaces();
       final state = AppState()..setTheme('dark')..set(NavStyle.pref, NavStyle.rail.name);
       await pumpScreen(tester, await loadSheet(tester), const AppShell(), state,
           size: const Size(1280, 860), platform: 'desktop', theme: 'dark', direction: direction);
@@ -1303,9 +1305,7 @@ void main() {
             for (final at in find.descendant(of: find.byKey(ValueKey(key)), matching: find.byType(HoverGround)).evaluate())
               if (HoverGround.shown(at) case final it? when it.rect.width > 200) it.rect,
           ];
-      Finder mark(String key) => key == 'text:2'
-          ? find.descendant(of: find.byKey(ValueKey(key)), matching: find.byWidgetPredicate((w) => w is AppIcon && w.icon == Lucide.checkCheck))
-          : find.byKey(ValueKey('tldr-mark-$key'));
+      Finder mark(String key) => find.byKey(ValueKey(key == 'text:2' ? 'tldr-read-$key' : 'tldr-mark-$key'));
       void holds(String key, int count, String why) {
         final at = tester.getRect(mark(key));
         final found = washes(key);
@@ -1313,14 +1313,13 @@ void main() {
         for (final wash in found) {
           expect(wash.expandToInclude(at), wash, reason: '$why: $wash holds $at');
           expect(wash, found.first, reason: '$why: one shape');
-          if (key == 'text:2') expect(direction == TextDirection.ltr ? wash.right - at.right : at.left - wash.left, greaterThan(8), reason: why);
         }
       }
 
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
       await mouse.addPointer(location: Offset.zero);
       addTearDown(mouse.removePointer);
-      // One read, with its ticks, and one unread, with its button.
+      // One read, with the room its tick had, and one unread, with its button.
       for (final key in ['text:2', 'text:1']) {
         final words = find.descendant(of: _card(key), matching: find.byType(Text)).first;
         await mouse.moveTo(Offset.zero);
@@ -1367,10 +1366,9 @@ void main() {
     });
   }
 
-  // Its ground reaches past the card's content, so the icon at rest stays level with the line above it.
   for (final direction in TextDirection.values) {
-    testWidgets('the quiet buttons have equal room at both ends, the foot\'s level with the card\'s content ($direction)', (tester) async {
-      _seedSpaces();
+    testWidgets('the quiet buttons have equal room at both ends, the foot\'s inside the card ($direction)', (tester) async {
+      await _seedSpaces();
       final state = AppState()..setTheme('dark')..set(NavStyle.pref, NavStyle.rail.name);
       await pumpScreen(tester, await loadSheet(tester), const AppShell(), state,
           size: const Size(1280, 860), platform: 'desktop', theme: 'dark', direction: direction);
@@ -1384,8 +1382,6 @@ void main() {
       final spot = _spot('text:1');
       final usual = tester.element(spot).tokens.space(2); // as a context menu's rows have
       final ltr = direction == TextDirection.ltr;
-      // The replies' row is as wide as the card's content.
-      final content = tester.getRect(find.byKey(const ValueKey('tldr-replies-text:1')));
       Finder within(String key, Type type) => find.descendant(of: find.byKey(ValueKey(key)), matching: find.byType(type));
 
       for (final key in ['tldr-previous', 'tldr-next']) {
@@ -1393,11 +1389,8 @@ void main() {
         expect(button.width, button.height);
         expect(button.center.dx, closeTo(tester.getCenter(within(key, AppIcon)).dx, .01));
       }
-      for (final key in ['tldr-open', 'tldr-mark', 'tldr-mark-all']) {
+      for (final key in ['tldr-mark', 'tldr-mark-all']) {
         final icon = tester.getRect(within(key, AppIcon)), words = tester.getRect(within(key, Text));
-        if (key == 'tldr-open') {
-          expect(ltr ? icon.left : icon.right, closeTo(ltr ? content.left : content.right, .01), reason: 'the icon starts where the content does');
-        }
         await mouse.moveTo(tester.getCenter(within(key, Text)));
         await settle(tester);
         final button = find.byKey(ValueKey(key));
@@ -1407,14 +1400,14 @@ void main() {
         expect(held.left - ground.left, greaterThanOrEqualTo(usual - .01), reason: key);
         expect(ground.height, 36, reason: key);
         expect(tester.getRect(within(key, AppIcon)), icon, reason: '$key: nothing moves under the pointer');
-        if (key == 'tldr-open' || key == 'tldr-mark') {
+        if (key == 'tldr-mark') {
           final card = tester.getRect(spot);
           expect(card.deflate(2).expandToInclude(ground), card.deflate(2), reason: '$key: inside the card');
           // All of the ground answers the pointer, the part past the content too.
           await mouse.moveTo(Offset.zero);
           await settle(tester);
           expect(hoverGround(button), isNull);
-          await mouse.moveTo((key == 'tldr-open') == ltr ? ground.centerLeft + const Offset(2, 0) : ground.centerRight - const Offset(2, 0));
+          await mouse.moveTo(ltr ? ground.centerRight - const Offset(2, 0) : ground.centerLeft + const Offset(2, 0));
           await settle(tester);
           expect(hoverGround(button), ground, reason: '$key answers at its edge');
         }
@@ -1425,7 +1418,7 @@ void main() {
   }
 
   testWidgets('in the light look, and nothing in the dashboard reads a card as read', (tester) async {
-    _seedSpaces();
+    await _seedSpaces();
     await open(tester, choices: {tldrChoice: 'on', 'theme': 'light'});
     final drawn = await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single);
     drawn.keep('build/tldr/dashboard-light.png');
@@ -1437,7 +1430,7 @@ void main() {
   });
 
   testWidgets('Open thread from a preview opens its conversation, its chat, or its circle\'s space', (tester) async {
-    _seedSpaces();
+    await _seedSpaces();
     await open(tester, choices: {tldrChoice: 'on'});
     await tester.tap(_card('text:1'));
     await settle(tester);
@@ -1724,7 +1717,7 @@ void main() {
     }
     await settle(tester);
     expect(progress, findsNothing);
-    expect(find.descendant(of: button, matching: find.text('View summary progress')), findsOneWidget);
+    expect(find.descendant(of: button, matching: find.text('Weekly catch-up')), findsOneWidget);
     expect(tester.getRect(button).right, closeTo(rect.right, .01));
     expect(tester.takeException(), isNull);
   });
@@ -1843,7 +1836,7 @@ void main() {
     await tester.pump();
     expect(replies, isNotEmpty, reason: 'replies are being made now');
     expect(card, findsNothing, reason: 'making replies is not summing up');
-    expect(find.text('View summary progress'), findsOneWidget);
+    expect(find.text('Weekly catch-up'), findsOneWidget);
     // The simulated rests can cross a minute tick and start a card transition.
     // It must settle promptly with the reply request still pending.
     await tester.pumpAndSettle(const Duration(milliseconds: 50), EnginePhase.sendSemanticsUpdate, const Duration(seconds: 1));
@@ -2088,7 +2081,7 @@ void main() {
     final buddies = Buddies(_NoPort());
     Buddies.instance = buddies;
     addTearDown(() => Buddies.instance = null);
-    _seedSpaces();
+    await _seedSpaces();
     phone.conversations.add(_conversation(6, [ListPhone.person('@kit', 'Kit')], 'Let me back in', const Duration(minutes: 6), unread: true));
     phone.messages[6] = [_text(61, '@kit', 'Let me back in', const Duration(minutes: 6), read: false)];
     final discord = _Discord()..listStore = AppState();

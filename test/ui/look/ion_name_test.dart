@@ -1,16 +1,14 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/me/cosmetics.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/ui/common/common.dart' show GhostPage;
 import 'package:ghost_messaging/ui/look/cosmetics_ui.dart';
 import 'package:ghost_messaging/ui/look/ion_name.dart';
-import 'package:ghost_messaging/ui/look/pack_gift.dart';
 
 import '../../support/space_call_harness.dart';
 
-// The Ion Thruster name effect and the Alpha cosmetic pack it comes in (lib/ui/look/ion_name.dart, lib/ui/look/pack_gift.dart).
+// The Ion Thruster name effect and the Alpha cosmetic pack it comes in (lib/ui/look/ion_name.dart, lib/me/cosmetics.dart).
 
 Finder _key(String k) => find.byKey(ValueKey(k));
 
@@ -39,8 +37,8 @@ void main() {
     expect(CosmeticCatalog.listed(CosmeticKind.frame, const []).where((c) => c.pack == CosmeticPack.alpha).single.id, 'space-station');
     expect(CosmeticCatalog.listed(CosmeticKind.name, const ['alpha']).first.id, 'ion-thruster');
     expect(CosmeticKind.decoration.label, 'Profile picture border');
-    expect(CosmeticPack.of(const ['alpha', 'team']), [CosmeticPack.alpha]);
-    expect(CosmeticPack.of(const ['team']), isEmpty);
+    expect(CosmeticPack.alpha.heldBy(const ['alpha', 'team']), isTrue);
+    expect(CosmeticPack.alpha.heldBy(const ['team']), isFalse);
     final ion = CosmeticCatalog.find(CosmeticKind.name, 'ion-thruster')!;
     expect((ion.style, ion.coded, ion.pack), (NameStyle.thruster, true, CosmeticPack.alpha), reason: 'drawn by the app, no art to load');
     // Worn and sent like any name effect.
@@ -112,15 +110,8 @@ void main() {
     expect(IonClock.instance.users, 0);
   });
 
-  testWidgets('a pack the relay gives (to everyone, or to one person) is kept for good, and told like a badge\'s', (tester) async {
-    final h = await SpaceHarness.load(tester);
-    late BuildContext ctx;
-    await h.shoot(tester, GhostPage(title: 'Messages', body: Builder(builder: (c) {
-      ctx = c;
-      return const SizedBox.expand();
-    })), 'pack-gift-relay');
-    final app = AppState.of(ctx);
-    app.setFlag(packGiftSeenKey(CosmeticPack.alpha), false);
+  testWidgets('a pack the relay gives (to everyone, or to one person) is kept for good', (tester) async {
+    await SpaceHarness.load(tester);
     // No badge at all; the relay says the Alpha pack is theirs.
     Me.instance.hear({'dir': 'souls', 'n': 0, 'special': const <String>[], 'packs': const ['alpha']});
     expect(Me.instance.packs, contains('alpha'));
@@ -128,66 +119,9 @@ void main() {
     // The relay stops giving it to everyone: it stays theirs.
     Me.instance.hear({'dir': 'souls', 'n': 0, 'special': const <String>[], 'packs': const <String>[]});
     expect(Me.instance.packs, contains('alpha'));
-    var customized = 0;
-    final shown = showPackGiftsIfDue(ctx, customize: () => customized++);
-    for (var i = 0; i < 8; i++) {
-      await tester.pump(const Duration(milliseconds: 50));
-    }
-    expect(_key('pack-gift-alpha'), findsOneWidget);
-    await tester.tap(find.text('Later'));
-    for (var i = 0; i < 8; i++) {
-      await tester.pump(const Duration(milliseconds: 50));
-    }
-    await shown;
-    expect(customized, 0);
     Me.instance.forgetPacks();
-    app.setFlag(packGiftSeenKey(CosmeticPack.alpha), false);
   });
 
-  testWidgets('an alpha tester is told of the pack once, with its picture; Customize opens where it is put on', (tester) async {
-    final h = await SpaceHarness.load(tester);
-    var customized = 0;
-    late BuildContext ctx;
-    await h.shoot(tester, GhostPage(title: 'Messages', body: Builder(builder: (c) {
-      ctx = c;
-      return const SizedBox.expand();
-    })), 'pack-gift-none');
-    final app = AppState.of(ctx);
-    // Not an alpha tester: nothing.
-    Me.instance.seedSouls(0, ['bughunter']);
-    await showPackGiftsIfDue(ctx, customize: () => customized++);
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(_key('pack-gift-alpha'), findsNothing);
-    expect(app.flag(packGiftSeenKey(CosmeticPack.alpha), fallback: false), isFalse);
-    // An alpha tester: the gift, its picture and Customize.
-    Me.instance.seedSouls(0, ['alpha']);
-    final shown = showPackGiftsIfDue(ctx, customize: () => customized++);
-    for (var i = 0; i < 8; i++) {
-      await tester.pump(const Duration(milliseconds: 50));
-    }
-    expect(_key('pack-gift-alpha'), findsOneWidget);
-    expect(find.text('You\'ve been gifted the Alpha cosmetic pack'), findsOneWidget);
-    expect(find.byWidgetPredicate((w) => w is Image && w.image is AssetImage && (w.image as AssetImage).assetName == CosmeticPack.alpha.picture), findsOneWidget);
-    expect(app.flag(packGiftSeenKey(CosmeticPack.alpha), fallback: false), isTrue, reason: 'kept as said');
-    if (autoUpdateGoldenFiles) {
-      // Pictures decode off the test's clock: the pack's, read before the picture is taken.
-      final img = tester.widget<Image>(find.byWidgetPredicate((w) => w is Image && w.image is AssetImage));
-      await tester.runAsync(() => precacheImage(img.image, tester.element(find.byWidget(img))));
-      await tester.pump(const Duration(milliseconds: 50));
-      await expectLater(find.byType(WidgetsApp), matchesGoldenFile('../build/space-station-look/pack-gift.png'));
-    }
-    await tester.tap(find.text('Customize'));
-    for (var i = 0; i < 8; i++) {
-      await tester.pump(const Duration(milliseconds: 50));
-    }
-    await shown;
-    expect(customized, 1);
-    // Once only.
-    await showPackGiftsIfDue(ctx, customize: () => customized++);
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(_key('pack-gift-alpha'), findsNothing);
-    app.setFlag(packGiftSeenKey(CosmeticPack.alpha), false);
-  });
   // The performance audit of 2026-12-11, finding 4: one moving piece on screen kept Uplink drawing thirty times a
   // second for as long as it was open, behind other windows too. The clock runs only while the app is in front, and
   // goes on from where it stopped.

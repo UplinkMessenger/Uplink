@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import '../standalone/store.dart';
 import 'browser.dart';
 
@@ -26,13 +29,20 @@ import 'browser.dart';
 ///   the browser after; but the browser may keep its bytes among the profile's files for a while (Chrome did, the key
 ///   among them, until the clearing above took them away). On a shared computer, a private window, or clearing the
 ///   browser's data for the app, is safer.
-class WebStandaloneStore implements StandaloneStore, SplitHistory {
+class WebStandaloneStore implements StandaloneStore {
   WebStandaloneStore(this.store);
   final BrowserStore store;
 
-  /// The records' names in the browser's store: the JSON, the identity's key, and each secret by its name.
+  /// The records' names in the browser's store: the JSON, the conversations as the version before had them, the
+  /// identity's key, and each secret by its name.
   static const stateName = 'state', historyName = 'history', identityName = 'identity';
   static String secretName(String name) => 'secret:$name';
+
+  /// What the names of the core's blocks of conversations begin with.
+  static const _block = 'chats:';
+
+  /// The one that is kept as [historyName].
+  static const _old = 'old';
 
   /// The JSON was there as the page started: a store in use, which has an identity too.
   bool _hadState = false;
@@ -67,10 +77,27 @@ class WebStandaloneStore implements StandaloneStore, SplitHistory {
   Future<void> writeState(String text) => store.writeSealed(stateName, text);
 
   @override
-  Future<String?> readHistory() => store.readSealed(historyName);
+  String? get chatsFile => null;
 
   @override
-  Future<void> removeHistory() => store.delete(historyName);
+  String? get oldChatsFile => null;
+
+  @override
+  Future<Map<String, Uint8List>> readBlocks({required bool old}) async {
+    try {
+      final blocks = {for (final MapEntry(:key, :value) in (await store.readAll(_block)).entries) key.substring(_block.length): value};
+      final before = old || blocks.isEmpty ? await store.readSealed(historyName) : null;
+      return {...blocks, if (before != null) _old: utf8.encode(before)};
+    } on BrowserStoreLost {
+      throw StoreLost(_block);
+    }
+  }
+
+  @override
+  Future<void> writeBlock(String name, Uint8List? bytes) {
+    final at = name == _old ? historyName : '$_block$name';
+    return bytes == null ? store.delete(at) : store.writeBytes(at, bytes);
+  }
 
   /// Opened and makes no sense: what else this store holds can't be trusted either.
   @override

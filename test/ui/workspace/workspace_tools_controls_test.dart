@@ -100,15 +100,15 @@ void main() {
 
   testWidgets('Personal source actions can follow, stop following and remove only the selected message', (t) async {
     final context = await connect(t);
-    await choose(t, context, 'Save source on this device');
+    await choose(t, context, 'Save message');
     expect(saved().single.watching, isFalse);
     expect(saved().single.ref.message, 'one');
     expect(saved().single.label, isNot(contains('Confidential')));
-    await choose(t, context, 'Follow changes on this device');
+    await choose(t, context, 'Follow replies and edits');
     expect(saved().single.watching, isTrue);
-    await choose(t, context, 'Stop following changes');
+    await choose(t, context, 'Stop following');
     expect(saved().single.watching, isFalse);
-    await choose(t, context, 'Remove saved source');
+    await choose(t, context, 'Remove from saved');
     expect(saved(), isEmpty);
     final pin = actions(context).singleWhere((c) => c.label.startsWith('Pin to '));
     pin.onPress();
@@ -122,7 +122,7 @@ void main() {
 
   testWidgets('Saved source status follows changes and deletion prevents opening the original', (t) async {
     final context = await connect(t);
-    await choose(t, context, 'Follow changes on this device');
+    await choose(t, context, 'Follow replies and edits');
     final sheet = await loadSheet(t);
     final team = network.workspaces.single;
     for (final pair in const [
@@ -154,7 +154,7 @@ void main() {
 
   testWidgets('Saved source Open routes to the exact workspace and message', (t) async {
     final context = await connect(t);
-    await choose(t, context, 'Save source on this device');
+    await choose(t, context, 'Save message');
     await pumpScreen(t, await loadSheet(t), SavedSources(network: network, team: network.workspaces.single), app);
     await tap(t, 'Open');
     final chat = t.widget<InboxChatScreen>(find.byType(InboxChatScreen));
@@ -200,7 +200,7 @@ void main() {
     WorkspaceResult.denied: 'Access changed',
     WorkspaceResult.stale: 'original message',
     WorkspaceResult.unavailable: 'Check the connection',
-    WorkspaceResult.full: 'Remove a saved source',
+    WorkspaceResult.full: 'Remove a saved message',
     WorkspaceResult.cancelled: 'composer changed',
   }.entries) {
     testWidgets('Host ${entry.key.name} keeps the form editable and explains the failed insertion', (t) async {

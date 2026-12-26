@@ -22,6 +22,7 @@ import 'package:ghost_messaging/voice/recorder.dart';
 import 'package:llamadart/llamadart.dart';
 
 import '../support/list_harness.dart' show ListPhone;
+import '../support/voice_files.dart' show VoiceLooks;
 
 class _CountingHttpOverrides extends HttpOverrides {
   int clientsCreated = 0;
@@ -299,7 +300,7 @@ void main() {
         // First failure triggers cooldown; repeated prompts during cooldown do not retry load.
         expect(await Qwen.instance.replies('Maya: Hi?'), isNull);
         expect(await Qwen.instance.replies('Maya: Hello?'), isNull);
-        expect(await Qwen.instance.topic('Maya: Planning dinner'), isNull);
+        expect(await Qwen.instance.answer('What is it about?', 'Maya: Planning dinner'), isNull);
         expect(loadAttempts, 1);
         expect(Qwen.instance.summaryFailure, isNull);
 
@@ -673,29 +674,25 @@ void main() {
   });
 
   group('RecordingMeter.readAsync non-blocking disk I/O', () {
-    test('readAsync matches read identically across edge cases with zero synchronous disk calls', () async {
+    test('readAsync has what a look at each file anew has, across edge cases, with zero synchronous disk calls', () async {
       final dir = Directory.systemTemp.createTempSync('uplink-meter-async-');
       addTearDown(() => dir.deleteSync(recursive: true));
       final files = {for (final k in ['a', 'b', 'c']) k: '${dir.path}/$k.pcm'};
-      final syncMeter = RecordingMeter();
-      final asyncMeter = RecordingMeter();
-      addTearDown(syncMeter.dispose);
-      addTearDown(asyncMeter.dispose);
+      final meter = RecordingMeter(), was = VoiceLooks();
+      addTearDown(meter.dispose);
 
-      var syncNotifies = 0, asyncNotifies = 0;
-      syncMeter.addListener(() => syncNotifies++);
-      asyncMeter.addListener(() => asyncNotifies++);
+      var told = 0;
+      meter.addListener(() => told++);
       final chance = math.Random(42);
       final disk = _AsyncOnlyDisk();
 
       Future<void> compare(String step) async {
-        final sBefore = syncNotifies, aBefore = asyncNotifies;
-        syncMeter.read(files);
-        await IOOverrides.runWithIOOverrides(() => asyncMeter.readAsync(files), disk);
-        expect(asyncNotifies - aBefore, syncNotifies - sBefore, reason: step);
-        expect(asyncMeter.levels.toString(), syncMeter.levels.toString(), reason: step);
-        expect(asyncMeter.now.toString(), syncMeter.now.toString(), reason: step);
-        expect(asyncMeter.clipped.toString(), syncMeter.clipped.toString(), reason: step);
+        final before = told;
+        await IOOverrides.runWithIOOverrides(() => meter.readAsync(files), disk);
+        expect(told - before, was.read(files) ? 1 : 0, reason: step);
+        expect(meter.levels.toString(), was.levels.toString(), reason: step);
+        expect(meter.now.toString(), was.now.toString(), reason: step);
+        expect(meter.clipped.toString(), was.clipped.toString(), reason: step);
       }
 
       void write(String key, int bytes, double loud) {
@@ -713,9 +710,9 @@ void main() {
         write('a', bytes, loud);
         await compare('$bytes bytes');
       }
-      expect(asyncMeter.clipped, {'a'});
-      syncMeter.clearClip('a');
-      asyncMeter.clearClip('a');
+      expect(meter.clipped, {'a'});
+      meter.clearClip('a');
+      was.clipped.remove('a');
 
       for (var i = 0; i < 40; i++) {
         for (final k in ['a', if (i > 4) 'b', if (i > 12) 'c']) {
@@ -730,8 +727,8 @@ void main() {
       await compare('switched missing');
       write('b', RecordingMeter.piece + RecordingMeter.step * 4, 0.7);
       await compare('switched multi-piece');
-      expect(asyncMeter.levels['b']!.length, greaterThan(100));
-      await asyncMeter.clearAsync();
+      expect(meter.levels['b']!.length, greaterThan(100));
+      await meter.clearAsync();
     });
 
     test('readAsync drops overlapping ticks while in flight and clearAsync drains cleanly', () async {

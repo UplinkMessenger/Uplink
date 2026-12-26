@@ -110,8 +110,6 @@ void main() {
       changes: levels,
       since: start,
     );
-    expect(call.hasChatButton, isTrue);
-    expect(h.call(chatBelow: true, withChat: false).hasChatButton, isFalse);
     expect(call.clock(start.add(const Duration(minutes: 4, seconds: 5))), '4:05');
     expect(call.clock(start.add(const Duration(hours: 1, minutes: 2, seconds: 9))), '1:02:09');
     expect(call.loudest(levels.value)?.id, 'a');

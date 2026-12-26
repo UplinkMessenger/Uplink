@@ -117,7 +117,7 @@ class _SourcesState extends State<_Sources> {
     final rail = widget.rail;
     final dialup = isBevelChrome(t);
     final ids = ['all', 'friends', if (search.hasPhone) 'phone', for (final n in search.networks) n.id];
-    // A choice made from the menu or a section header may be off screen.
+    // A choice made from a section's heading may be off screen.
     if (!rail && _last != search.filter) {
       _last = search.filter;
       final duration = UiMotion.of(context).time(165);
@@ -181,30 +181,21 @@ class _SourcesState extends State<_Sources> {
     }
     return Padding(
       padding: EdgeInsets.only(bottom: t.space(2)),
-      child: Row(children: [
-        Expanded(child: ShaderMask(
-          blendMode: BlendMode.dstIn,
-          shaderCallback: (bounds) => const LinearGradient(
-            colors: [Color(0x00FFFFFF), Color(0xFFFFFFFF), Color(0xFFFFFFFF), Color(0x00FFFFFF)],
-            stops: [0, 0.04, 0.95, 1],
-          ).createShader(bounds),
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: EdgeInsets.symmetric(horizontal: t.space(4)),
-            child: Row(spacing: t.space(2), children: [
-              for (final id in ids)
-                KeyedSubtree(key: id == search.filter ? _selected : ValueKey(id), child: item(id)),
-            ]),
-          ),
-        )),
-        if (ids.length > 3)
-          IconTap(
-            icon: Lucide.listFilter, label: 'Choose network', size: 18,
-            onPressed: () => showChoices(context, title: 'Search in', choices: [
-              for (final id in ids) Choice(_sourceName(id), Lucide.users, () => search.select(id), mark: _sourceMark(t, id, 20)),
-            ]),
-          ),
-      ]),
+      child: ShaderMask(
+        blendMode: BlendMode.dstIn,
+        shaderCallback: (bounds) => const LinearGradient(
+          colors: [Color(0x00FFFFFF), Color(0xFFFFFFFF), Color(0xFFFFFFFF), Color(0x00FFFFFF)],
+          stops: [0, 0.04, 0.95, 1],
+        ).createShader(bounds),
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: EdgeInsets.symmetric(horizontal: t.space(4)),
+          child: Row(spacing: t.space(2), children: [
+            for (final id in ids)
+              KeyedSubtree(key: id == search.filter ? _selected : ValueKey(id), child: item(id)),
+          ]),
+        ),
+      ),
     );
   }
 }
@@ -278,7 +269,7 @@ class _ContactResults extends StatelessWidget {
       );
     }
 
-    Widget section(String id, int count) {
+    Widget section(String id) {
       final name = id == 'friends' ? 'On Uplink' : grouping ? _sourceName(id)
           : !browsing ? 'Matches' : friends ? 'Your friends' : sections.containsKey('friends') ? 'Other contacts' : 'Everyone';
       final canFilter = grouping && search.filter == 'all' && sections.length > 1;
@@ -292,7 +283,6 @@ class _ContactResults extends StatelessWidget {
             constraints: const BoxConstraints(maxWidth: 155),
             child: Text(name.t, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize(grouping ? 'md' : 'sm'), weight: 'semibold')),
           ),
-          Text('$count', style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
           Expanded(child: grouping ? const SizedBox() : Container(height: t.len('glacier-hairline'), color: t.color('app-rule'))),
           if (canFilter) AppIcon(Lucide.listFilter, wash: false, size: 17, color: t.color('app-ink-2')),
         ]),
@@ -321,7 +311,6 @@ class _ContactResults extends StatelessWidget {
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         slivers: [
           if (showInvites) const SliverToBoxAdapter(child: UsernameFriends()),
-          if (!StoreBuild.on && showInvites && friends) const SliverToBoxAdapter(child: InviteCodeCard()),
           if (search.failed.isNotEmpty)
             SliverToBoxAdapter(child: Padding(
               padding: EdgeInsets.symmetric(horizontal: pad, vertical: gap),
@@ -331,19 +320,11 @@ class _ContactResults extends StatelessWidget {
                 GlacierPressable(onPressed: search.retry, builder: (_, state) => Text('Try again'.t, style: pageText(t, t.fontSize('sm'), weight: 'semibold'))),
               ]),
             )),
-          if (busy && people.isNotEmpty)
-            SliverToBoxAdapter(child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: pad, vertical: 6),
-              child: Row(spacing: 8, children: [
-                const GhostSpinner(size: 14),
-                Expanded(child: Text('Searching ${search.pending.map(_sourceName).join(', ')}…', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2')))),
-              ]),
-            )),
           if (people.isEmpty && busy)
             SliverToBoxAdapter(child: Boned(
               label: 'Reading your contacts…',
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                section(grouping && search.filter == 'all' ? 'phone' : search.filter, 12),
+                section(grouping && search.filter == 'all' ? 'phone' : search.filter),
                 if (grid)
                   GridView.builder(
                     primary: false,
@@ -373,7 +354,7 @@ class _ContactResults extends StatelessWidget {
               ),
             )),
           for (final e in sections.entries) ...[
-            SliverToBoxAdapter(child: section(e.key, e.value.length)),
+            SliverToBoxAdapter(child: section(e.key)),
             if (grid)
               SliverPadding(
                 padding: EdgeInsets.symmetric(horizontal: pad),
@@ -386,7 +367,16 @@ class _ContactResults extends StatelessWidget {
             else
               SliverList.builder(itemCount: e.value.length, itemBuilder: (_, i) => tile(e.value[i])),
           ],
-          if (!StoreBuild.on && showInvites && !friends) const SliverToBoxAdapter(child: InviteCodeCard()),
+          // Under the people already found: the line comes and goes, and no row moves for it.
+          if (busy && people.isNotEmpty)
+            SliverToBoxAdapter(child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: pad, vertical: 6),
+              child: Row(spacing: 8, children: [
+                const GhostSpinner(size: 14),
+                Expanded(child: Text('Searching ${search.pending.map(_sourceName).join(', ')}…', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2')))),
+              ]),
+            )),
+          if (!StoreBuild.on && showInvites) const SliverToBoxAdapter(child: InviteCodeCard()),
           SliverToBoxAdapter(child: SizedBox(height: t.space(6))),
         ],
       );
@@ -486,6 +476,7 @@ class _ContactTile extends StatelessWidget {
 
 /// Keep individual routes tappable without letting a long list of networks
 /// crowd out the name. The remaining routes open in the same chooser as the row.
+/// A single route is what the row itself opens: its mark, and no button.
 class _RouteButtons extends StatelessWidget {
   const _RouteButtons({required this.person, required this.ways, required this.card, required this.onReach, required this.more});
   final Someone person;
@@ -497,6 +488,14 @@ class _RouteButtons extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    Widget mark(Reach r) => _sourceMark(t, r.contact?.network ?? (person.friend ? 'friends' : 'text'), 21);
+    if (ways.length == 1) {
+      return HoverTip(
+        message: _routeName(person, ways.single),
+        end: !card,
+        child: SizedBox.square(dimension: 38, child: Center(child: mark(ways.single))),
+      );
+    }
     Widget button(Reach? r, int extra) {
       final label = r == null ? 'Show all ways to message ${person.name}' : 'Message on ${_routeName(person, r)}';
       return HoverTip(
@@ -515,7 +514,7 @@ class _RouteButtons extends StatelessWidget {
             ),
             child: r == null
                 ? Text('+$extra', style: pageText(t, t.fontSize('sm'), weight: 'semibold'))
-                : _sourceMark(t, r.contact?.network ?? (person.friend ? 'friends' : 'text'), 21),
+                : mark(r),
           ),
         ),
       );

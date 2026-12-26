@@ -39,13 +39,14 @@ import 'package:ghost_messaging/plugins/shown_store.dart' show ShownStore;
 import 'package:ghost_messaging/plugins/ui.dart' show SectionTabs;
 import 'package:ghost_messaging/sms.dart' show Person, Sms;
 import 'package:ghost_messaging/ui/circles/arrange_spaces.dart';
-import 'package:ghost_messaging/ui/circles/circle_invite.dart';
 import 'package:ghost_messaging/ui/circles/circle_list.dart';
 import 'package:ghost_messaging/ui/circles/circle_screen.dart';
+import 'package:ghost_messaging/ui/circles/circle_settings.dart' show CircleSettingsPage, CircleSettingsSection;
 import 'package:ghost_messaging/ui/circles/members_drawer.dart';
 import 'package:ghost_messaging/ui/circles/circle_face.dart' show CircleFace;
 import 'package:ghost_messaging/ui/circles/new_circle.dart';
 import 'package:ghost_messaging/ui/people/contacts.dart';
+import 'package:ghost_messaging/ui/people/invite_people.dart' show InvitePeopleSheet, InviteTarget;
 import 'package:ghost_messaging/ui/calls/hangout_screen.dart';
 import 'package:ghost_messaging/ui/inbox/inbox_ui.dart';
 import 'package:ghost_messaging/ui/chat/jump_to_latest.dart';
@@ -60,6 +61,7 @@ import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart';
 
+import 'support/circle_records.dart';
 import 'ui/account/account_shots.dart';
 import 'support/circle_sample.dart';
 import 'files/files_shots.dart';
@@ -418,7 +420,7 @@ class ThemeScreen {
   final String name;
   final Widget Function() build;
   final Size size;
-  final void Function()? before;
+  final FutureOr<void> Function()? before;
 
   /// Made ready inside the look's own test, after [before], with the tester for work on the real event loop: a
   /// plugin's package checked by the Marketplace, a pack loaded on the device.
@@ -517,7 +519,7 @@ final themeScreens = <ThemeScreen>[
   // the QR code), arranging its spaces, and the invite sheet.
   ThemeScreen('circle-space-new', () => NewCircleSpaceScreen(circle: _ownCircle), before: _joinOwnCircle, after: _leaveOwnCircle),
   ThemeScreen('circle-space-new-wide', () => NewCircleSpaceScreen(circle: _ownCircle), size: ThemeScreen.wide, before: _joinOwnCircle, after: _leaveOwnCircle),
-  ThemeScreen('circle-settings', () => CircleSettingsScreen(seed: _ownCircle.seed, qr: true), size: const Size(412, 2300), before: _joinOwnCircle, after: _leaveOwnCircle),
+  ThemeScreen('circle-settings', () => CircleSettingsPage(seed: _ownCircle.seed, qr: true, section: CircleSettingsSection.invite), size: const Size(412, 2300), before: _joinOwnCircle, after: _leaveOwnCircle),
   ThemeScreen('circle-arrange', () => ArrangeCircleSpacesScreen(seed: _ownCircle.seed), before: _joinOwnCircle, after: _leaveOwnCircle),
   // Inside a circle the dock is the circle's, Home first, its settings beside Add people
   // in its header ("move the server settings to the header next to the add friend"): a circle of one's own, so New
@@ -527,7 +529,7 @@ final themeScreens = <ThemeScreen>[
   ThemeScreen('circle-dock-wide', () => const AppShell(), size: ThemeScreen.wide, before: _joinOwnCircle, after: _leaveOwnCircle, choices: (_) => _openOwnCircleSoon()),
   ThemeScreen('circle-members', () => _overPage(MembersDrawer(title: 'Members', subtitle: _ownCircle.name, face: CircleFace.of(_ownCircle, size: 40), list: (_) => CircleMembersList(seed: _ownCircle.seed), onAddPeople: () {})), before: _joinOwnCircle, after: _leaveOwnCircle),
   ThemeScreen('space-members', () => _overPage(MembersDrawer(title: 'Members', subtitle: 'Saturday hike', list: (_) => SpaceMembers(room: _busySpace('members'), shrinkWrap: true), onAddPeople: () {})), before: () => Voice.instance.putHangout(_busySpace('members'))),
-  ThemeScreen('circle-invite', () => CircleInviteSheet(circle: _ownCircle, send: (_, _) async => const [], compose: (_) {}, buddies: _inviteFriends, qr: true), before: _joinOwnCircle, after: _leaveOwnCircle),
+  ThemeScreen('circle-invite', () => _overPage(Center(child: InvitePeopleSheet(target: InviteTarget.circle(_ownCircle), buddies: _inviteFriends, contacts: () async => const [], compose: (_) {}, me: 'Matt', canText: true, qr: true))), before: _joinOwnCircle, after: _leaveOwnCircle),
   // A circle offered and not yet joined: its
   // banner over the conversations as it comes, and in the Circles tab a card for a new one and a row under Invites for
   // one put off with Not now.
@@ -547,7 +549,7 @@ void _twoFriends() {
   Friends.instance = Friends(FakePort('+15551239999')
     ..stand('+15551230002', friend: 'yes')
     ..stand('+15551230003', friend: 'yes'));
-  unawaited(Friends.instance.refresh());
+  unawaited(Friends.instance.start());
 }
 
 void _noFriends() => Friends.instance = null;
@@ -617,9 +619,9 @@ class _StillBuddies implements BuddiesPort {
   Stream<({String from, Envelope envelope})> get greetings => const Stream.empty();
 }
 
-void _joinOwnCircle() {
+Future<void> _joinOwnCircle() async {
   Circles.instance.signerOverride = KeysSigner(_ownKeys);
-  Circles.instance.join(_ownCircle);
+  await Circles.instance.join(_ownCircle);
 }
 
 Future<void> _leaveOwnCircle() {
@@ -627,8 +629,8 @@ Future<void> _leaveOwnCircle() {
   return Circles.instance.clear();
 }
 
-void _joinCircle() {
-  Circles.instance.join(_circle);
+Future<void> _joinCircle() async {
+  await Circles.instance.join(_circle);
   // Its General space with a few messages, so a wide window shows a conversation beside the list, not a bare title.
   Voice.instance.putHangout(_circleGeneral());
 }
@@ -650,11 +652,11 @@ HangoutRoom? _general;
 Future<void> _leaveCircle() => Circles.instance.clear();
 
 /// Night Owls held, Film Night offered by a friend just now, and Climbing's link opened before and put off.
-void _inviteToCircles() {
-  Circles.instance.join(_circle);
-  Circles.instance.offerLink(_climbing.link);
-  Circles.instance.laterInvite(_climbing.seed);
-  Circles.instance.offer(_filmNight, from: 'Maya Chen');
+Future<void> _inviteToCircles() async {
+  await Circles.instance.join(_circle);
+  await Circles.instance.offerLink(_climbing.link);
+  await Circles.instance.laterInvite(_climbing.seed);
+  await Circles.instance.offer(_filmNight, from: 'Maya Chen');
 }
 
 /// A friend's circle to be invited to: its manifest came with the invite, so its spaces are counted.
@@ -670,11 +672,11 @@ final _filmNight = Circle(
 );
 
 /// A circle known only by its link: its name, nothing more, until it is joined.
-final _climbing = Circle(seed: '4' * 64, owner: '', manifest: CircleManifest.placeholder(owner: '', name: 'Climbing', hue: 'green'));
+final _climbing = Circle(seed: '4' * 64, owner: '', manifest: CircleManifest(owner: '', name: 'Climbing', hue: 'green'));
 
-void _joinBothCircles() {
-  _joinOwnCircle();
-  Circles.instance.join(_circle);
+Future<void> _joinBothCircles() async {
+  await _joinOwnCircle();
+  await Circles.instance.join(_circle);
 }
 
 /// The Circles tab chosen once the list is up, as a finger would: a tap on its icon among the tabs. The picture is
@@ -877,7 +879,7 @@ Future<Widget> _lookPage(WidgetTester tester, TokenSheet sheet, Look look, Strin
   tester.view.physicalSize = screen.size * 2.0;
   tester.view.devicePixelRatio = 2.0;
   tester.view.padding = const FakeViewPadding(top: 48, bottom: 32);
-  screen.before?.call();
+  await screen.before?.call();
   await screen.ready?.call(tester);
   // Sms keeps a part's future, made in the test that first asked for it: in a later test its callbacks wait on that
   // test's fake zone, which has gone, so the group's sticker was blank in every look but the first. Each screen is

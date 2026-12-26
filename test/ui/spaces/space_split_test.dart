@@ -18,6 +18,7 @@ import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
+import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 
 /// A voice space's call on a computer is the space's own page in the pane, beside the circle's list: the call on top,
@@ -68,7 +69,7 @@ void _join(VoiceChannel c, {bool others = true, bool video = false}) {
 /// The circle open beside its list at [size], the Lounge in the pane. [layout]: how this device chose a call's
 /// people to be laid out (lib/ui/calls/call_layouts.dart); null, a device that never chose.
 Future<AppShellState> _open(WidgetTester tester, Size size, {bool dark = false, String platform = 'desktop', CallLayout? layout}) async {
-  Circles.instance.join(_circle);
+  await Circles.instance.join(_circle);
   _room();
   final sheet = await loadSheet(tester);
   final app = AppState();
@@ -181,9 +182,8 @@ void main() {
     });
   }
 
-  // The call's page draws the top part, and the chat is always under it: the button that put it away is Share
-  // screen now, and a device that had the chat put away gets it back.
-  testWidgets('the call over its chat, which nothing puts away, a choice kept from before included', (tester) async {
+  // The call's page draws the top part, and the chat is always under it.
+  testWidgets('the call over its chat, which nothing puts away', (tester) async {
     await _open(tester, const Size(1280, 800));
     _join(_lounge);
     await settle(tester);
@@ -192,11 +192,7 @@ void main() {
     expect(find.byType(CallDock), findsNothing, reason: 'the call\'s buttons are its page\'s, once');
     expect(find.text('on my way'), findsOneWidget, reason: 'the chat is under the call');
     expect(find.bySemanticsLabel('Chat'), findsNothing);
-    // Put away with the old button, on this device, before it went.
-    AppState.of(tester.element(find.byType(SpaceSplit))).setFlag(SpaceSplit.chatPref, false);
-    await settle(tester);
-    expect(find.byKey(const ValueKey('space-split-chat')), findsOneWidget, reason: 'shown all the same');
-    expect(find.text('on my way'), findsOneWidget);
+    expect(find.byKey(const ValueKey('space-split-chat')), findsOneWidget);
     expect(find.byKey(const ValueKey('space-split-handle')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

@@ -128,7 +128,7 @@ class _HostRelayPaneState extends State<HostRelayPane> {
         }
         if (!widget.standalone && !host.setUp && !_again && !_initialSetup && host is RelayHosting && circles.isNotEmpty) {
           return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-            _localCircles(host, offers, circles),
+            _localCircles(context, host, offers, circles),
             SizedBox(height: context.tokens.space(5)),
             PaneSection(children: [
               SettingRow(
@@ -167,7 +167,7 @@ class _HostRelayPaneState extends State<HostRelayPane> {
 
 /// Keep the circles in the same order as switches change. A single budget is
 /// divided among them. The numbers below each selection are its own usage.
-Widget _localCircles(RelayHosting host, RelayOffers offers, List<HostCircle> circles, {RelayStats? stats}) {
+Widget _localCircles(BuildContext context, RelayHosting host, RelayOffers offers, List<HostCircle> circles, {RelayStats? stats}) {
   final chosen = host.circlesChosen;
   final first = stats == null;
   final paused = !host.on && chosen.isNotEmpty;
@@ -190,7 +190,7 @@ Widget _localCircles(RelayHosting host, RelayOffers offers, List<HostCircle> cir
                     '{traffic} this month · {disk} kept'.tf({'traffic': sizeWords(stats.trafficOf(c.rooms)), 'disk': sizeWords(stats.diskOf(c.rooms))}),
                 ].join(' · ')
               : _circleLine(c)),
-          control: LocalRelaySwitch(host: host, offers: offers, room: c.room, name: c.name),
+          control: localRelaySwitch(context, host: host, offers: offers, room: c.room, name: c.name),
         ),
       if (circles.isEmpty) const SettingRow(label: 'Join a circle to offer your relay.'),
     ],
@@ -856,7 +856,7 @@ class _HostRelayDashboardState extends State<HostRelayDashboard> {
         final local = host is RelayHosting && offers != null;
         final sections = [
           away ? _awayTop(context) : _top(context, s),
-          if (local) _localCircles(host, offers, widget.circles, stats: s),
+          if (local) _localCircles(context, host, offers, widget.circles, stats: s),
           if (!away) _tiles(context, s),
           if (!away) _trafficSection(context, s),
           if (!local) _circlesSection(context, s)
@@ -1160,10 +1160,14 @@ class _HostRelayDashboardState extends State<HostRelayDashboard> {
               label: _editLimits ? 'Done' : 'Edit',
               icon: _editLimits ? Lucide.check : Lucide.slidersHorizontal,
               quiet: true,
-              onPressed: () => setState(() {
-                _editLimits = !_editLimits;
-                if (!_editLimits) _draft = null;
-              }),
+              onPressed: _saving
+                  ? null
+                  : _editLimits && changed
+                      ? () => _saveLimits(draft)
+                      : () => setState(() {
+                          _editLimits = !_editLimits;
+                          _draft = null;
+                        }),
             ),
           ]),
         ),
@@ -1221,7 +1225,7 @@ class _HostRelayDashboardState extends State<HostRelayDashboard> {
             onPress: () => setState(() => _reach = !_reach),
           ),
         ]),
-        if (_reach) ...relayHostMoreSections(context, Net.instance, via: true),
+        if (_reach) ...relayHostMoreSections(context, Net.instance),
       ];
 }
 

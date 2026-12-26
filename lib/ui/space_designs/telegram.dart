@@ -355,7 +355,7 @@ class _Middle extends SingleChildLayoutDelegate {
 }
 
 /// The header menu's words for a screen reader: what it holds.
-final _menuLabel = 'More: ${[SpaceWords.invite, SpaceWords.devices, SpaceWords.settings, SpaceWords.leave].join(', ').toLowerCase()}';
+final _menuLabel = 'More: ${[SpaceWords.invite, SpaceWords.devices, SpaceWords.settings].join(', ').toLowerCase()}';
 
 /// A round icon in a header, its words for a screen reader.
 class _IconButton extends StatelessWidget {
@@ -385,7 +385,7 @@ class _IconButton extends StatelessWidget {
   }
 }
 
-/// The header's menu: invite, devices, the space's settings, leave.
+/// The header's menu: invite, devices, the space's settings, and what the call and its plugins add.
 class _Menu extends StatelessWidget {
   const _Menu({required SpaceCall call, required this.close}) : spaceCall = call;
   final SpaceCall spaceCall;
@@ -406,37 +406,25 @@ class _Menu extends StatelessWidget {
       padding: EdgeInsets.symmetric(vertical: t.space(1)),
       decoration: menuSurface(t),
       child: Column(mainAxisSize: MainAxisSize.min, children: [
-        _MenuRow(icon: Lucide.userPlus, label: SpaceWords.invite, hint: 'Friends, a text or the link', onPressed: run(call.onInvite)),
-        _MenuRow(icon: LucideMore.headphones, label: SpaceWords.devices, hint: 'Microphone, camera and speaker', onPressed: run(call.onDevices)),
+        _MenuRow(icon: Lucide.userPlus, label: SpaceWords.invite, onPressed: run(call.onInvite)),
+        _MenuRow(icon: LucideMore.headphones, label: SpaceWords.devices, onPressed: run(call.onDevices)),
         // The other camera (GMFB-57) was here; it is over one's own video now, and in what a press on it opens
         // (GMFB-70, Matt: "Move the flip video setting to show up as a button hovered over the video when available
         // and add it to the menu that pops up when tapping on a video").
-        _MenuRow(icon: Lucide.settings, label: SpaceWords.settings, hint: 'Roles and permissions', onPressed: run(call.onSettings)),
-        // What the plugins that are on in this call offer (Slots.callControls).
-        for (final x in call.extras) _MenuRow(icon: x.icon, label: x.label, hint: x.hint ?? (x.builtIn ? 'A screen or a window, to everyone here' : 'A plugin'), danger: x.danger, onPressed: run(x.run)),
-        Container(height: 1, margin: EdgeInsets.symmetric(vertical: t.space(1)), color: t.color('app-rule')),
-        _MenuRow(
-          icon: LucideMore.phoneOff,
-          label: SpaceWords.leave,
-          hint: 'Leave voice',
-          danger: true,
-          onPressed: call.onLeave == null
-              ? null
-              : () {
-                  close();
-                  call.onLeave!();
-                },
-        ),
+        _MenuRow(icon: Lucide.settings, label: SpaceWords.settings, onPressed: run(call.onSettings)),
+        // What the call itself and the plugins that are on in it offer (Slots.callControls).
+        for (final x in call.extras) _MenuRow(icon: x.icon, label: x.label, hint: x.hint, danger: x.danger, onPressed: run(x.run)),
       ]),
     );
   }
 }
 
-/// A line of the menu: an icon, a name and a quieter hint under it.
+/// A line of the menu: an icon, a name and, where the name doesn't say it all, a quieter hint under it.
 class _MenuRow extends StatelessWidget {
-  const _MenuRow({required this.icon, required this.label, required this.hint, required this.onPressed, this.danger = false});
+  const _MenuRow({required this.icon, required this.label, required this.onPressed, this.hint, this.danger = false});
   final LucideIcon icon;
-  final String label, hint;
+  final String label;
+  final String? hint;
   final VoidCallback? onPressed;
   final bool danger;
 
@@ -575,8 +563,6 @@ class _People extends StatelessWidget {
               SpaceFace(key: const ValueKey('tg-alone-me'), call: call, person: call.me, size: 88),
               SizedBox(height: t.space(10)),
               onceThrough(call, Text('Waiting for others to join', key: const ValueKey('tg-waiting'), textAlign: TextAlign.center, style: pageText(t, t.fontSize('md'), weight: 'semibold', color: t.color('app-ink')))),
-              SizedBox(height: t.space(1)),
-              onceThrough(call, Text('Invite people, and they\'ll show up here as they join.', textAlign: TextAlign.center, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')))),
             ]),
           ]),
         ],
@@ -586,25 +572,22 @@ class _People extends StatelessWidget {
   }
 
   /// Waiting alone, in the split's top part (SpaceSplit): as much of the waiting block as fits in [room], the height
-  /// the list leaves above the buttons, so that nothing is cut and nothing scrolls. In turn: the large face with both
-  /// lines; a smaller face; the line alone without the face; without the line under it; nothing.
+  /// the list leaves above the buttons, so that nothing is cut and nothing scrolls. In turn: the large face with the
+  /// line; a smaller face; the line alone without the face; nothing.
   List<Widget> _waitingFit(Tokens t, double room) {
     final call = spaceCall;
     final title = onceThrough(call, Text('Waiting for others to join', key: const ValueKey('tg-waiting'), textAlign: TextAlign.center, style: pageText(t, t.fontSize('md'), weight: 'semibold', color: t.color('app-ink'))));
-    final sub = onceThrough(call, Text('Invite people, and they\'ll show up here as they join.', textAlign: TextAlign.center, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))));
-    // The lines' heights as drawn (a line is about 1.5 times its size), with a little to spare.
-    final titleH = t.fontSize('md') * 1.6, subH = t.fontSize('sm') * 1.6;
-    final lines = titleH + t.space(1) + subH;
+    // The line's height as drawn (about 1.5 times its size), with a little to spare.
+    final titleH = t.fontSize('md') * 1.6;
     // The ripples reach 1.85 times the face's radius: the gaps round a face leave them room.
     for (final (face, gap) in [(88.0, t.space(10)), (56.0, t.space(6)), (40.0, t.space(5))]) {
-      if (room >= gap * 2 + face + lines) {
+      if (room >= gap * 2 + face + titleH) {
         return [
           SizedBox(height: gap),
-          Column(children: [SpaceFace(key: const ValueKey('tg-alone-me'), call: call, person: call.me, size: face), SizedBox(height: gap), title, SizedBox(height: t.space(1)), sub]),
+          Column(children: [SpaceFace(key: const ValueKey('tg-alone-me'), call: call, person: call.me, size: face), SizedBox(height: gap), title]),
         ];
       }
     }
-    if (room >= t.space(4) + lines) return [SizedBox(height: t.space(4)), Column(children: [title, SizedBox(height: t.space(1)), sub])];
     if (room >= t.space(3) + titleH) return [SizedBox(height: t.space(3)), title];
     return const [];
   }
@@ -1021,7 +1004,7 @@ class _RoundButton extends StatelessWidget {
 
 /// The big microphone: a flat circle, green while you are live with the app's wobbly ripples going out from it as you
 /// talk (RippleAvatar's rings, driven by levels['me']); quiet paper while muted; a lock when a moderator has muted
-/// you; and what it means under it.
+/// you; and its state in words under it.
 class _MicButton extends StatelessWidget {
   const _MicButton({required SpaceCall call}) : spaceCall = call;
   final SpaceCall spaceCall;
@@ -1047,8 +1030,7 @@ class _MicButton extends StatelessWidget {
     final deaf = call.deafened && !locked;
     final green = _green(t);
     // A lock is a moderator's mute, or a role that may not speak (a stage's listener): each says which (GMFB-49).
-    final title = held ? 'Room mic off' : locked ? (call.micLockedByRole ? 'Your role can\'t speak' : 'Muted by a moderator') : (deaf ? SpaceWords.deafen(call) : (live ? 'Mic on' : 'Muted'));
-    final hint = held ? (call.muted ? 'Muted' : 'Tap to mute') : locked ? 'You can listen' : (deaf ? (call.muted ? 'Tap to listen' : 'Tap to listen and speak') : (live ? 'Tap to mute' : 'Tap to unmute'));
+    final title = held ? (call.muted ? 'Muted' : 'Room mic off') : locked ? (call.micLockedByRole ? 'Your role can\'t speak' : 'Muted by a moderator') : (deaf ? SpaceWords.deafen(call) : (live ? 'Mic on' : 'Muted'));
     final icon = locked || held ? Lucide.lock : (deaf ? LucideMore.headphoneOff : (live ? Lucide.mic : LucideMore.micOff));
     return GlacierPressable(
       onLongPress: () => showDeviceChoices(context, 'audioinput'),
@@ -1089,7 +1071,6 @@ class _MicButton extends StatelessWidget {
           ),
         ),
         ExcludeSemantics(child: Text(title, maxLines: locked ? 2 : 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: pageText(t, t.fontSize('xs'), weight: 'bold', color: live ? green : t.color('app-ink')))),
-        ExcludeSemantics(child: Text(hint, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3')))),
       ]),
     );
   }

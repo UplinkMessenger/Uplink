@@ -34,6 +34,7 @@ import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:ghost_messaging/wallet/chains.dart' show OwnChain;
 
+import '../../../test/support/circle_records.dart';
 import '../../../test/support/list_harness.dart';
 import '../../perf/probe.dart';
 
@@ -163,7 +164,7 @@ void main() {
       ]),
     );
     Circles.instance.signerOverride = KeysSigner(me);
-    Circles.instance.join(_circle);
+    await Circles.instance.join(_circle);
     Voice.instance
       ..testApp = app
       ..testRoute = _Route(hub, me.id);

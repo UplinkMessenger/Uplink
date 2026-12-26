@@ -17,8 +17,8 @@ import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
-import 'package:crypto/crypto.dart' show sha256;
-import 'package:pointycastle/export.dart' show AEADParameters, ChaCha20Poly1305, ChaCha7539Engine, HKDFKeyDerivator, HkdfParameters, KeyParameter, Poly1305, SHA256Digest;
+import 'package:uplink_core/uplink_core.dart' as core;
+import 'package:uplink_crypto/crypto.dart';
 
 import 'curve25519.dart';
 
@@ -39,49 +39,18 @@ abstract final class WcCrypto {
     return Uint8List.fromList([for (var i = 0; i < n; i++) r.nextInt(256)]);
   }
 
-  static String hex(List<int> bytes) {
-    final out = StringBuffer();
-    for (final b in bytes) {
-      out.write(b.toRadixString(16).padLeft(2, '0'));
-    }
-    return out.toString();
-  }
-
-  static final _hex = RegExp(r'^(?:[0-9a-fA-F]{2})*$');
-
-  /// The bytes [text] is in hex; throws a [FormatException] where it is not hex.
-  static Uint8List unhex(String text) {
-    if (!_hex.hasMatch(text)) throw const FormatException('not hex');
-    return Uint8List.fromList([for (var i = 0; i < text.length; i += 2) int.parse(text.substring(i, i + 2), radix: 16)]);
-  }
-
   /// The topic of the 32-byte key [symKey]: its SHA-256, in hex.
-  static String topicOf(List<int> symKey) => hex(sha256.convert(symKey).bytes);
+  static String topicOf(List<int> symKey) => NetCrypto.hex(NetCrypto.sha256(symKey));
 
   /// The key two sides share: X25519 of one's private key and the other's public key, put through HKDF-SHA256 (no
   /// salt, no info) for 32 bytes.
-  static Uint8List deriveSymKey(List<int> privateKey, List<int> peerPublicKey) {
-    final shared = X25519.multiply(privateKey, peerPublicKey);
-    final hkdf = HKDFKeyDerivator(SHA256Digest())..init(HkdfParameters(shared, 32));
-    final out = Uint8List(32);
-    hkdf.deriveKey(null, 0, out, 0);
-    return out;
-  }
-
-  static Uint8List _chacha(bool seal, List<int> key, List<int> nonce, List<int> input) {
-    final cipher = ChaCha20Poly1305(ChaCha7539Engine(), Poly1305())..init(seal, AEADParameters(KeyParameter(Uint8List.fromList(key)), 128, Uint8List.fromList(nonce), Uint8List(0)));
-    final data = Uint8List.fromList(input);
-    final out = Uint8List(cipher.getOutputSize(data.length));
-    var n = cipher.processBytes(data, 0, data.length, out, 0);
-    n += cipher.doFinal(out, n);
-    return n == out.length ? out : Uint8List.sublistView(out, 0, n);
-  }
+  static Uint8List deriveSymKey(List<int> privateKey, List<int> peerPublicKey) => NetCrypto.hkdf(salt: const [], ikm: X25519.multiply(privateKey, peerPublicKey), info: const []);
 
   /// [words] sealed with [symKey] as a kind-0 envelope, in base64. [nonce] is twelve fresh bytes; a test gives its own.
   static String seal(List<int> symKey, String words, {List<int>? nonce}) {
     final iv = nonce ?? randomBytes(12);
     if (symKey.length != 32 || iv.length != 12) throw ArgumentError('a 32-byte key and a 12-byte nonce');
-    return base64Encode([0, ...iv, ..._chacha(true, symKey, iv, utf8.encode(words))]);
+    return base64Encode([0, ...iv, ...core.chachaSeal(key: Uint8List.fromList(symKey), nonce: Uint8List.fromList(iv), bound: Uint8List(0), clear: utf8.encode(words))]);
   }
 
   /// The words in [envelope]. A kind-0 envelope is opened with [symKey]; a kind-1 envelope with the key made from
@@ -110,8 +79,10 @@ abstract final class WcCrypto {
     }
     if (key == null || key.length != 32) throw const WcSealError('no key');
     if (all.length < at + 12 + 16) throw const WcSealError('too short');
+    final clear = core.chachaUnseal(key: Uint8List.fromList(key), nonce: all.sublist(at, at + 12), bound: Uint8List(0), sealed: all.sublist(at + 12));
+    if (clear == null) throw const WcSealError('could not be opened');
     try {
-      return utf8.decode(_chacha(false, key, all.sublist(at, at + 12), all.sublist(at + 12)));
+      return utf8.decode(clear);
     } catch (_) {
       throw const WcSealError('could not be opened');
     }
@@ -150,7 +121,7 @@ abstract final class WcCrypto {
   static String relayToken({required List<int> seed, required String relay, required DateTime now, List<int>? nonce}) {
     final iat = now.millisecondsSinceEpoch ~/ 1000 - 60;
     final head = _b64url(utf8.encode(jsonEncode({'alg': 'EdDSA', 'typ': 'JWT'})));
-    final body = _b64url(utf8.encode(jsonEncode({'iss': didKey(Ed25519.publicKey(seed)), 'sub': hex(nonce ?? randomBytes(32)), 'aud': relay, 'iat': iat, 'exp': iat + 86400})));
+    final body = _b64url(utf8.encode(jsonEncode({'iss': didKey(Ed25519.publicKey(seed)), 'sub': NetCrypto.hex(nonce ?? randomBytes(32)), 'aud': relay, 'iat': iat, 'exp': iat + 86400})));
     final signed = '$head.$body';
     return '$signed.${_b64url(Ed25519.sign(seed, utf8.encode(signed)))}';
   }
@@ -171,5 +142,5 @@ class WcPairingOffer {
 
   /// The address a wallet is shown, as a QR code or a link: the topic, the protocol's version, and how to reach and
   /// read it. Whoever has this can answer the proposal, so it is shown to the person and to nobody else.
-  String get uri => 'wc:$topic@2?expiryTimestamp=$expiry&relay-protocol=irn&symKey=${WcCrypto.hex(symKey)}';
+  String get uri => 'wc:$topic@2?expiryTimestamp=$expiry&relay-protocol=irn&symKey=${NetCrypto.hex(symKey)}';
 }

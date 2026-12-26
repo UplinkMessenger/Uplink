@@ -2,9 +2,12 @@ part of 'tldr_dashboard.dart';
 
 /// The editor covers exactly the heading, leaving the content in place.
 class _Panel extends StatelessWidget {
-  const _Panel({required this.id, required this.child, this.count, this.trailing});
+  const _Panel({required this.id, required this.child, this.title, this.count, this.trailing});
   final TldrWidget id;
   final Widget child;
+
+  /// What the widget holds just now, where that is not what it is named for. A name the person gave it stays.
+  final String? title;
   final int? count;
   final Widget Function(bool compact)? trailing;
 
@@ -13,18 +16,19 @@ class _Panel extends StatelessWidget {
     final t = context.tokens;
     final slot = _WidgetStyle.of(context);
     final ink = t.color('app-ink');
+    final title = slot.options.title.isEmpty ? this.title ?? slot.title : slot.title;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       DrawnFor(
-        of: [t, slot.title, slot.options, id, count, trailing],
+        of: [t, title, slot.options, id, count, trailing],
         builder: (_) => Padding(
           padding: const EdgeInsetsDirectional.fromSTEB(14, 4, 10, 0),
           child: SizedBox(height: 44, child: LayoutBuilder(builder: (context, box) => Row(children: [
             AppIcon(id.icon, size: 18, wash: false, color: slot.options.tone == WidgetTone.auto ? t.color('app-ink-3') : slot.options.ink(t)),
             const SizedBox(width: 7),
             Expanded(child: Row(children: [
-              Flexible(child: Semantics(header: true, child: Text(slot.title, maxLines: 1, overflow: TextOverflow.ellipsis,
+              Flexible(child: Semantics(header: true, child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
                   style: pageText(t, t.fontSize('sm') + 1, weight: 'semibold', color: ink, tracking: -.3)))),
-              if (count != null) ...[
+              if (count case final count? when count > 0) ...[
                 const SizedBox(width: 7),
                 Text('$count', style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: _accent(t, TldrKind.circle))),
               ],
@@ -290,18 +294,13 @@ class _Upcoming extends StatelessWidget {
                 builder: (context, state) => Container(
                   color: state.pressed || state.focused ? t.color('app-paper-3') : null,
                   padding: EdgeInsets.symmetric(horizontal: 6, vertical: options.spacing + 2),
-                  child: Container(
-                    padding: const EdgeInsetsDirectional.only(start: 10),
-                    decoration: BoxDecoration(border: BorderDirectional(start: BorderSide(width: 3,
-                        color: message.stuck ? t.danger : _accent(t, TldrKind.values[i % 3])))),
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(when, maxLines: 1, overflow: TextOverflow.ellipsis,
-                          style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
-                      const SizedBox(height: 3),
-                      Text(ownWords(title), maxLines: 1, overflow: TextOverflow.ellipsis,
-                          style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-ink'))),
-                    ]),
-                  ),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(when, maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: pageText(t, t.fontSize('xs'), color: message.stuck ? t.danger : t.color('app-ink-3'))),
+                    const SizedBox(height: 3),
+                    Text(ownWords(title), maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-ink'))),
+                  ]),
                 ),
               );
             },

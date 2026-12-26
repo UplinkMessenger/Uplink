@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/feedback/feedback_api.dart';
 import 'package:uplink_crypto/crypto.dart' show NetKeys, NetCrypto;
+import 'package:ghost_messaging/kit/settings_kit.dart' show Pick;
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/sms.dart' show Sms;
 import 'package:ghost_messaging/ui/circles/members_drawer.dart' show MembersDrawer;
@@ -67,6 +68,7 @@ Future<T> _real<T>(Future<T> Function() body) => HttpOverrides.runWithHttpOverri
 /// Scrolls the form until [key]'s row is drawn, and presses it.
 Future<void> _press(WidgetTester tester, String key) async {
   await tester.scrollUntilVisible(find.byKey(ValueKey(key)), 120, scrollable: find.byType(Scrollable).first);
+  await tester.pump();
   await tester.tap(find.byKey(ValueKey(key)));
   await tester.pump();
 }
@@ -288,12 +290,8 @@ void main() {
       FeedbackType.praise: 'What you like.',
       FeedbackType.other: 'Tell us anything.',
     }.entries) {
-      await _press(t, 'feedback-type');
+      await _press(t, 'feedback-type-${entry.key.name}');
       await t.pump(const Duration(milliseconds: 500));
-      await t.tap(find.text(entry.key.label).last);
-      await t.pump();
-      await t.pump(const Duration(milliseconds: 500));
-      await t.pump();
       expect(find.text(entry.value), findsOneWidget);
     }
     await t.enterText(
@@ -408,16 +406,12 @@ void main() {
     await _press(tester, 'feedback-send');
     expect(sent, isEmpty);
 
-    // Feature idea, from the select.
-    await tester.tap(find.byKey(const ValueKey('feedback-type')));
+    // Feature idea: its row pressed anywhere.
+    await _press(tester, 'feedback-type-feature');
     for (var i = 0; i < 10; i++) {
       await tester.pump(const Duration(milliseconds: 50));
     }
-    await tester.tap(find.text('Feature idea').last);
-    for (var i = 0; i < 10; i++) {
-      await tester.pump(const Duration(milliseconds: 50));
-    }
-    expect(find.text('Feature idea'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('feedback-type-feature')), matching: find.byWidgetPredicate((w) => w is Pick && w.checked)), findsOneWidget);
 
     await tester.enterText(find.descendant(of: find.byKey(const ValueKey('feedback-title')), matching: find.byType(EditableText)), 'Dark mode');
     await tester.pump();
@@ -577,13 +571,15 @@ void main() {
         await openIt(tester);
         final t = tester.element(find.byKey(const ValueKey('feedback-text'))).tokens;
         final form = tester.getRect(find.byKey(const ValueKey('feedback-drawer')));
+        final field = tester.widget<Container>(find.descendant(of: find.byKey(const ValueKey('feedback-text')), matching: find.byType(Container)).first);
+        expect((field.decoration! as BoxDecoration).color, t.color(dark ? 'app-paper' : 'app-paper-3'));
         for (var i = 1; i <= 5; i++) {
           final rule = find.byKey(ValueKey('feedback-rule-$i'));
+          await tester.scrollUntilVisible(rule, 60, scrollable: find.descendant(of: find.byKey(const ValueKey('feedback-drawer')), matching: find.byType(Scrollable)).first);
+          await tester.pump();
           expect(rule, findsOneWidget, reason: 'a line before part ${i + 1}');
           expect(tester.getRect(rule).width, closeTo(form.width, 0.5), reason: 'across the whole drawer');
         }
-        final field = tester.widget<Container>(find.descendant(of: find.byKey(const ValueKey('feedback-text')), matching: find.byType(Container)).first);
-        expect((field.decoration! as BoxDecoration).color, t.color(dark ? 'app-paper' : 'app-paper-3'));
         expect(t.color('app-paper') == t.color('app-paper-2'), isFalse, reason: 'the well stands apart from the drawer');
         await tester.pump(const Duration(seconds: 1));
       });

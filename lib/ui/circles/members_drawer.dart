@@ -503,7 +503,7 @@ class _AdminAsk extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final circles = Circles.instance;
-    final name = circles.adminAskName(ask);
+    final name = ask.name;
     Widget action(String key, String words, VoidCallback onPressed, {bool strong = false}) => GlacierPressable(
           key: ValueKey(key),
           onPressed: onPressed,
@@ -593,7 +593,7 @@ class CircleMemberRow extends StatelessWidget {
     final roleInk = circleRoleInk(t, p);
     final ink = roleInk ?? (!p.here ? quiet : bevel ? DialupColors.of(t).ink : t.color('app-ink'));
     final status = _memberStatus(p);
-    final statusIcon = p.voice != null ? LucideMore.headphones : p.here && p.status.isNotEmpty ? Lucide.messageSquare : null;
+    final statusIcon = !p.here ? null : p.voice != null ? LucideMore.headphones : p.status.isNotEmpty ? Lucide.messageSquare : null;
     return GlacierPressable(
       onPressed: onPress,
       onLongPress: onMenu ?? onPress,
@@ -667,13 +667,11 @@ class CircleMemberRow extends StatelessWidget {
                       ),
                     if (!Boned.within(context)) VerifiedBadge(id: p.id, me: p.me, size: 15),
                   ]),
-                  if (p.here) ...[
+                  if (statusIcon != null) ...[
                     const SizedBox(height: 1),
                     Row(children: [
-                      if (statusIcon != null) ...[
-                        AppIcon(statusIcon, size: 13, color: quiet, wash: false),
-                        const SizedBox(width: 5),
-                      ],
+                      AppIcon(statusIcon, size: 13, color: quiet, wash: false),
+                      const SizedBox(width: 5),
                       Expanded(child: Text(status, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.lenOf('0.75rem'), color: quiet, height: 1.33))),
                     ]),
                   ],

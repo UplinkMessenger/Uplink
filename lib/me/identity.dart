@@ -4,7 +4,7 @@ import 'dart:typed_data';
 import 'package:uplink_crypto/crypto.dart';
 
 /// An account's name for the rest of the world (GMFB-33): a `did:key` made from its P-256 public key, the key the
-/// network already knows it by (packages/uplink_crypto/lib/crypto.dart, NetKeys). Nothing is looked up anywhere to read one: the key is
+/// network already knows it by (packages/crypto/lib/crypto.dart, NetKeys). Nothing is looked up anywhere to read one: the key is
 /// written inside it.
 ///
 /// How it is written (the W3C did:key method): `did:key:z` then, in base58btc, the multicodec for a P-256 public key

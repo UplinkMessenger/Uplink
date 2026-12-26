@@ -9,6 +9,7 @@ import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
+import '../../support/circle_records.dart';
 
 /// Welcome messages, the welcome space and read-only spaces: what the circle's manifest says, who may post, the room
 /// bound to the owner's key, what a member's
@@ -71,12 +72,12 @@ void main() {
     admin = NetKeys.generate();
     member = NetKeys.generate();
     final ownerKey = NetCrypto.hex(owner.public);
-    final grants = {admin.id: NetCrypto.hex(NetCrypto.sign(owner, CircleManifest.grantMessage(ownerKey, admin.id)))};
-    final gs = NetCrypto.hex(NetCrypto.sign(owner, CircleManifest.grantsMessage(ownerKey, 1, grants)));
+    final grants = {admin.id: NetCrypto.hex(NetCrypto.sign(owner, grantMessage(ownerKey, admin.id)))};
+    final gs = NetCrypto.hex(NetCrypto.sign(owner, grantsMessage(ownerKey, 1, grants)));
     final m = await _sign(CircleManifest(owner: ownerKey, version: 1, name: 'Night Owls', spaces: [news, general], adminGrants: grants, grantsVersion: 1, grantsSig: gs), owner);
     circle = Circle(seed: 'c3' * 32, owner: ownerKey, manifest: m, mine: true);
     Circles.instance.signerOverride = KeysSigner(owner);
-    Circles.instance.join(circle);
+    await Circles.instance.join(circle);
   });
   tearDown(() async {
     Circles.instance.signerOverride = null;
@@ -98,14 +99,14 @@ void main() {
 
     expect(await circles.setSystemSpace(held(), news.seed), isTrue);
     expect(held().manifest.systemSpace, news.seed);
-    expect(readOnlyOf(held().space(news.seed)!), isTrue, reason: 'a system space becomes read-only');
-    expect(readOnlyOf(held().space(general.seed)!), isFalse);
+    expect(held().space(news.seed)!.readOnly, isTrue, reason: 'a system space becomes read-only');
+    expect(held().space(general.seed)!.readOnly, isFalse);
 
     // Opened to everyone again: no longer the system space.
     expect(await circles.setReadOnly(held(), news.seed, false), isTrue);
     expect(held().manifest.systemSpace, isNull);
     expect(await circles.setReadOnly(held(), general.seed, true), isTrue);
-    expect(readOnlyOf(held().space(general.seed)!), isTrue);
+    expect(held().space(general.seed)!.readOnly, isTrue);
 
     // The words, and the welcome space, can go.
     expect(await circles.setWelcome(held(), text: '', space: null), isTrue);
@@ -137,10 +138,10 @@ void main() {
     final ro = Circles.instance.readOnlyRoomFor(c.channelOf(c.space(news.seed)!))!;
     // The relay's Hub.anchoredName: SHA-256 of "ghost-ro|", the base and the owner's key, its first 16 bytes.
     final base = NetCrypto.derive(NetCrypto.unhex(news.seed), 'read-only room').sublist(0, 16);
-    expect(ro.base, NetCrypto.hex(base));
+    expect(ro.join['base'], NetCrypto.hex(base));
     expect(ro.room, NetCrypto.hex(NetCrypto.sha256([...utf8.encode('ghost-ro|'), ...base, ...owner.public]).sublist(0, 16)));
     expect(ro.room, isNot(c.channelOf(c.space(news.seed)!).chatRoom));
-    expect(ro.owner, NetCrypto.hex(owner.public));
+    expect(ro.join['owner'], NetCrypto.hex(owner.public));
     expect(ro.join['gv'], 1);
     expect((ro.join['g'] as Map).keys, [admin.id]);
     expect(Circles.instance.readOnlyRoomFor(c.channelOf(c.space(general.seed)!)), isNull);
@@ -229,7 +230,7 @@ void main() {
     // Chosen: that space. None: nowhere, and said so, where leaving it out would mean the general chat again.
     expect(plain.next(extra: plain.withGreetSpace(lounge.seed)).greetSpace, lounge.seed);
     final none = plain.next(extra: plain.withGreetSpace(null));
-    expect([none.greetSpace, none.extra['gr']], [null, greetNowhere]);
+    expect([none.greetSpace, none.extra['gr']], [null, 'none']);
     expect(none.spaces.any((s) => s.seed == none.extra['gr']), isFalse, reason: 'no space\'s seed, so 0.12.65, which greets only where `gr` names a space, greets nowhere too');
     expect(of([news, general], extra: {'gr': 'ee' * 32}).greetSpace, general.seed, reason: 'the space chosen is gone: the general chat again');
 
@@ -248,10 +249,10 @@ void main() {
     expect(await circles.setGreetSpace(held(), general.seed), isTrue);
     expect(held().manifest.greetSpace, general.seed);
     final now = DateTime.now().millisecondsSinceEpoch;
-    circles.heardJoined(held(), admin.id, 'Maya Chen', now - const Duration(days: 1).inMilliseconds);
+    await circles.heardJoined(held(), admin.id, 'Maya Chen', now - const Duration(days: 1).inMilliseconds);
     expect(circles.greetingsIn(held()), isEmpty, reason: 'a join from before this device came in is old news');
-    circles.heardJoined(held(), member.id, 'Sam Rivera', now + 1000);
-    circles.heardJoined(held(), member.id, 'Sam Rivera', now + 2000);
+    await circles.heardJoined(held(), member.id, 'Sam Rivera', now + 1000);
+    await circles.heardJoined(held(), member.id, 'Sam Rivera', now + 2000);
     expect(circles.greetingsIn(held()).map((n) => n.name), ['Sam Rivera'], reason: 'each newcomer once');
     await circles.grantAdmin(held(), member.id);
     expect(circles.greetingsIn(held()).map((n) => n.kind), [SystemNoteKind.joined], reason: 'only joins');
@@ -266,8 +267,8 @@ void main() {
     final circles = Circles.instance;
     circles.noteSeen(held(), {member.id: 'Sam Rivera', admin.id: 'Maya Chen'});
     final now = DateTime.now().millisecondsSinceEpoch;
-    circles.heardJoined(held(), member.id, 'Sam Rivera', now);
-    circles.heardJoined(held(), member.id, 'Sam Rivera', now + 5);
+    await circles.heardJoined(held(), member.id, 'Sam Rivera', now);
+    await circles.heardJoined(held(), member.id, 'Sam Rivera', now + 5);
     expect(circles.systemNotesIn(held()).map((n) => n.line), ['Sam Rivera joined the circle'], reason: 'each join once');
     await circles.grantAdmin(held(), member.id);
     await circles.grantAdmin(held(), admin.id, on: false);

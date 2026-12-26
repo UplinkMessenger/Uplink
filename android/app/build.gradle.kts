@@ -61,8 +61,6 @@ android {
     // and is otherwise the same.
     sourceSets { getByName("main") { jniLibs.srcDir("../../build/p2p/android") } }
 
-    sourceSets { getByName("main") { jniLibs.srcDir("../../build/uplink-update/android") } }
-
     // voicefx (native/voicefx): RNNoise and the microphone's gain, for calls (VoiceFx.kt).
     externalNativeBuild {
         cmake { path = file("src/main/cpp/CMakeLists.txt") }
@@ -98,14 +96,24 @@ flutter {
     source = "../.."
 }
 
+// The tests run on this computer's Java, so they need the core (native/core, Core.kt) built for it.
+val coreForTests = tasks.register<Exec>("coreForTests") {
+    workingDir = file("../../native/core")
+    commandLine("cargo", "build", "--quiet", "--release", "--locked", "--features", "jni")
+}
+tasks.withType<Test>().configureEach {
+    dependsOn(coreForTests)
+    val built = file("../../native/core/target/release").path
+    systemProperty("java.library.path", built)
+    systemProperty("uplink.core", built)
+}
+
 dependencies {
     // WebRTC's classes, for VoiceFx.kt's hook into flutter_webrtc's capture processing: compiled against only, since
     // flutter_webrtc brings the library itself. The same version flutter_webrtc 1.6.3 uses.
     compileOnly("io.github.webrtc-sdk:android:150.7871.04")
     // Reads the QR code a computer shows to pair with (ScanActivity.kt): on the phone, with nothing from Google Play.
     implementation("com.google.zxing:core:3.5.3")
-    // The built-in VPN's tunnel (VpnTunnel.kt): WireGuard's own userspace backend (wireguard-go) under VpnService.
-    implementation("com.wireguard.android:tunnel:1.0.20230706")
     // Summaries of unread conversations on the phone itself (Summaries.kt): Android's own on-device model (Gemini
     // Nano, through AICore) by ML Kit's GenAI Summarization API, in beta. Nothing is sent anywhere; a phone without
     // it says so.

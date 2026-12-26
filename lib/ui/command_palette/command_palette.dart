@@ -41,8 +41,8 @@ import '../../art/app_icon.dart';
 import 'package:uplink_plugin_sdk/plugin_icon.dart';
 import '../../circles/circles.dart';
 import '../../app/command_search.dart';
-import '../../compute/classic.dart';
-import '../../compute/search_factory.dart';
+import '../../app/finding.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import '../../files/drive.dart';
 import '../../files/files_store.dart';
 import '../../friends/buddies.dart';
@@ -58,7 +58,6 @@ import '../../market/listing_plugin.dart' show ListingPlugin;
 import '../../market/market_state.dart' show MarketState;
 import '../../net/net.dart' show Net;
 import '../../net/tunnel/tunnel.dart';
-import '../../plugins/codes.dart' show signInCode;
 import '../../plugins/pack/format.dart' show packMayHoldCode;
 import '../../plugins/registry.dart' show PluginRegistry;
 import '../../sms.dart';
@@ -96,7 +95,7 @@ part 'command_results.dart';
 part 'command_preview.dart';
 part 'command_filters.dart';
 part 'command_tasks.dart';
-part 'command_worker.dart';
+part 'command_messages.dart';
 
 /// One row of the palette: what the kit lists ([command]), the icon at its start, and what choosing it does.
 @immutable
@@ -151,10 +150,25 @@ class CommandPalette extends StatefulWidget {
 
   /// The most rows of people, circles and spaces a search lists: more than anyone reads down, with the names that
   /// start with what was typed kept first.
-  static const peopleMost = messageLimit;
+  static const peopleMost = MessageSearch.most;
 
   @visibleForTesting
-  static WorkerFactory? debugSearchWorker;
+  static MessageSearch Function(int length, core.SearchMessage Function(int place) message)? debugMessageSearch;
+
+  /// Which commands answer what is typed. The kit still draws the words around a keyword, and moves the cursor.
+  @visibleForTesting
+  static List<CommandMatch<CommandDescriptor>> matches(List<CommandDescriptor> commands, String query) {
+    final words = wordsOf(query);
+    final found = core.searchRows(
+      rows: [for (final c in commands) foundBy(c.label.trim().toLowerCase(), about: '${c.group ?? ''} ${c.keywords ?? ''}'.trim().toLowerCase(), group: c.band)],
+      matching: Matching.menu, query: query, words: words, limit: 0,
+    );
+    final about = found.about.toSet();
+    return [
+      for (final (index, place) in found.places.indexed)
+        CommandMatch(item: commands[place], index: index, matchedKeyword: about.contains(place) ? commandKeywordSnippet(commands[place].keywords ?? '', words) : null),
+    ];
+  }
 
   /// The most hits in messages a search lists, and the fewest letters it looks for.
   static const messagesMost = 5;
@@ -301,23 +315,19 @@ class CommandPaletteState extends State<CommandPalette> {
   }
 
   List<PaletteRow> _answering(List<PaletteRow> rows, List<String> terms, {int limit = 0}) =>
-      selectRows(rows, MatchMode.terms, _query,
-          (r) => MatchFields(r.command.label.toLowerCase(), other: (r.command.keywords ?? '').toLowerCase()),
-          terms: terms, limit: limit).items;
+      select(rows, Matching.words, _query,
+          (r) => foundBy(r.command.label.toLowerCase(), about: (r.command.keywords ?? '').toLowerCase()),
+          words: terms, limit: limit).items;
 
   List<PaletteRow> _list() {
-    final terms = splitTerms(_query);
+    final terms = wordsOf(_query);
     final list = ConversationsScreen.live;
     if (terms.isEmpty) return [..._recent(list), ..._actions(list, typed: false), ..._places()];
-    try {
-      return [
-        ..._people(list, terms),
-        ..._answering([..._actions(list, typed: true), ..._places(), ...(_pages ??= _settingsPages()), ..._pluginRows()], terms),
-        ..._inMessages(list),
-      ];
-    } on SearchUnavailable {
-      return const [];
-    }
+    return [
+      ..._people(list, terms),
+      ..._answering([..._actions(list, typed: true), ..._places(), ...(_pages ??= _settingsPages()), ..._pluginRows()], terms),
+      ..._inMessages(list),
+    ];
   }
 
   String get _peopleGroup => 'People and circles'.t;
@@ -358,10 +368,10 @@ class CommandPaletteState extends State<CommandPalette> {
         if (c.people.length == 1 && !c.group) written.add(keyOf(c.people.first.address));
         candidates.add(c);
       }
-      final matching = terms.isEmpty ? candidates : selectRows(candidates, MatchMode.terms, _query, (c) {
+      final matching = terms.isEmpty ? candidates : select(candidates, Matching.words, _query, (c) {
         final hay = _hay[c] ??= '${c.title}\n${[for (final p in c.people) '${p.label} ${p.address}'].join(' ')}'.toLowerCase();
-        return MatchFields(hay);
-      }, terms: terms).items;
+        return foundBy(hay);
+      }, words: terms).items;
       for (final c in matching) {
         out.add(_conversation(list, c, group));
       }
@@ -592,7 +602,7 @@ class CommandPaletteState extends State<CommandPalette> {
     if (list == null || _query.length < CommandPalette.messagesFrom) return const [];
     final group = 'In messages'.t;
     final messages = list.saying(_query).take(CommandPalette.messagesMost).toList();
-    final snippets = selectRows(messages, MatchMode.phrase, fold(_query), (c) => MatchFields(fold(c.snippet))).items.toSet();
+    final snippets = select(messages, Matching.phrase, fold(_query), (c) => foundBy(fold(c.snippet))).items.toSet();
     return [
       for (final c in messages)
         PaletteRow(
@@ -649,7 +659,7 @@ class CommandPaletteState extends State<CommandPalette> {
       onOpenChange: widget.onOpenChange,
       // Its keys are Settings' to change (lib/app/keys.dart), not the kit's own Cmd+K.
       shortcut: false,
-      matcher: classicMatches,
+      matcher: CommandPalette.matches,
       placeholder: 'Search or run a command…'.t,
       // The contacts are still being looked through: nothing found isn't known yet.
       emptyLabel: _query.length >= CommandPalette.messagesFrom && _contactsFor != _query ? BonedText(boneWords(22), label: 'Loading', textAlign: TextAlign.center) : const Tr('Nothing found'),

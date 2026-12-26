@@ -627,14 +627,6 @@ class Matrix extends InboxNetwork with HelperWatch {
     unawaited(load(chatId));
   }
 
-  /// Declines the invite [chatId].
-  Future<void> declineInvite(String chatId) async {
-    await _ask('leave', {'room': chatId});
-    _rooms.remove(chatId);
-    _save();
-    notifyListeners();
-  }
-
   @override
   String get lookupHint => 'Display name or full @user:server ID';
 
@@ -1090,10 +1082,6 @@ class Matrix extends InboxNetwork with HelperWatch {
     notifyListeners();
     return null;
   }
-
-  /// Gone from here: leaving the room on Matrix is the group drawer's Leave.
-  @override
-  Future<void> deleteChat(String chatId) => super.deleteChat(chatId);
 
   // --- keeping ------------------------------------------------------------------------------------------------------
 

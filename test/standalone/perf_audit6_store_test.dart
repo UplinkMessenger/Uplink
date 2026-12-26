@@ -22,11 +22,13 @@ import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
-import 'package:ghost_messaging/web/browser.dart' show MemoryBrowserProfile;
+import 'package:ghost_messaging/web/browser.dart' show MemoryBrowserStore;
 import 'package:ghost_messaging/web/store.dart';
 
+import '../support/chat_words.dart';
 import '../support/fake_friends.dart';
 import '../support/list_harness.dart';
+import '../support/version_before.dart';
 
 /// The frontend performance audit's Store batch: what a small note costs a computer to keep, counted.
 ///
@@ -44,20 +46,15 @@ final _cold = 'q' * 2000000;
 /// The seed of a made-up space.
 String _seed(int i) => NetCrypto.hex(List.filled(32, i));
 
-/// What a computer of its own keeps in memory instead of a folder, with every record it was given.
-class _Memory implements StandaloneStore {
-  final states = <String>[];
+/// A browser's store, which says what it was given to keep.
+class _Counted extends MemoryBrowserStore {
+  final written = <({String name, int bytes})>[];
 
   @override
-  Future<void> open() async {}
-  @override
-  Future<String?> readState() async => states.lastOrNull;
-  @override
-  Future<void> writeState(String text) async => states.add(text);
-  @override
-  Future<String?> readIdentity() async => '1' * 64;
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+  Future<void> writeBytes(String name, Uint8List value) {
+    written.add((name: name, bytes: value.length));
+    return super.writeBytes(name, value);
+  }
 }
 
 /// The Android phone's own channel under [OverlayCalls], with Bee as a friend by username.
@@ -69,17 +66,6 @@ class _Phone implements SmsCalls {
 final _bees = jsonEncode([
   {'u': 'bee', 'i': 'b' * 32, 'k': 'x', 'n': 'Bee', 'b': '', 's': 'yes', 'a': 0},
 ]);
-
-/// Friends' port with the other phone's stand-in, which keeps a friend's words in the app's own store as the real one
-/// does (lib/friends/friends.dart).
-class _Port extends FakePort {
-  _Port(super.me);
-  @override
-  Future<int?> storeIn(String address, String words, int at, {bool fresh = true, String? id, String? score}) async {
-    await super.storeIn(address, words, at, fresh: fresh, id: id, score: score);
-    return Sms.instance.netTextIn(address, words, at, fresh: fresh, mid: id, score: score);
-  }
-}
 
 class _NoRoute implements VoiceRoute {
   _NoRoute(this.me);
@@ -114,8 +100,10 @@ HangoutRoom _room(String name) {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Directory root;
+  StandaloneCalls? last;
 
   setUp(() {
+    last = null;
     for (final c in ['ghost_desktop/system', 'ghost_messaging/sms']) {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(MethodChannel(c), (_) async => null);
     }
@@ -132,7 +120,8 @@ void main() {
 
   /// A computer of its own over [store], as its app opens it.
   Future<StandaloneCalls> open(StandaloneStore store) async {
-    final calls = StandaloneCalls.on(store);
+    await last?.chats.close();
+    final calls = last = StandaloneCalls.on(store);
     await calls.load();
     return calls;
   }
@@ -154,12 +143,12 @@ void main() {
   }
 
   /// The app over [calls], with a friend, Bee, and another device of the account's that answers.
-  Future<({AppState app, _Port port})> device(StandaloneCalls calls) async {
+  Future<({AppState app, FakePort port})> device(StandaloneCalls calls) async {
     final before = Sms.calls;
     Sms.calls = calls;
     final app = AppState();
     await app.load();
-    final port = _Port('@matt')..twin = FakePort('@matt');
+    final port = FakePort('@matt', chats: calls.chats)..twin = FakePort('@matt');
     port
       ..other = (FakePort('@bee')..other = port)
       ..stand('@bee', friend: 'yes');
@@ -204,8 +193,7 @@ void main() {
 
     test('a computer of its own hears ten messages in the space it has open', () async {
       final calls = await used();
-      calls.chats.textIn('@bee', 'hello', 1000);
-      await calls.flushed();
+      await calls.chats.textIn('@bee', 'hello', 1000);
 
       final app = (await device(calls)).app;
       final room = _room('Book club');
@@ -263,11 +251,11 @@ void main() {
         app.keep('fs_passed', jsonEncode([for (var k = 0; k <= i; k++) '$k'.padLeft(32, '0')]));
         await calls.flushed();
       }
-      _perf('store1', 'computer of its own, ten messages from a friend: whole records written', StandaloneFiles.written['standalone.json']?.times ?? 0, 'writes', most: 20);
-      _perf('store1', 'computer of its own, ten messages from a friend: bytes given to the disk', StandaloneFiles.written.values.fold<int>(0, (n, w) => n + w.bytes), 'bytes', most: 45000000);
+      _perf('store1', 'computer of its own, ten messages from a friend: whole records written', StandaloneFiles.written['standalone.json']?.times ?? 0, 'writes', most: 4);
+      _perf('store1', 'computer of its own, ten messages from a friend: bytes given to the disk', StandaloneFiles.written.values.fold<int>(0, (n, w) => n + w.bytes), 'bytes', most: 9000000);
       final again = await open(StandaloneFiles(root, keychain: false));
       expect(await again.invokeMethod<Map>('prefs'), await calls.invokeMethod<Map>('prefs'));
-      expect([for (final row in again.chats.threads.values.single.rows) row.body], [for (var i = 0; i < 10; i++) 'Line $i']);
+      expect(await wordsWith(again.chats, '@bee'), [for (var i = 0; i < 10; i++) 'Line $i']);
     });
 
     test('a computer of its own catches up with a hundred rooms', () async {
@@ -287,29 +275,26 @@ void main() {
   group('store2: a conversation opened and left', () {
     testWidgets('ten friends\' chats opened and left with nothing typed', (tester) async {
       ListPhone(const []).install();
-      final store = _Memory();
-      final calls = StandaloneCalls.on(store);
+      final store = _Counted();
+      final calls = await open(WebStandaloneStore(store));
       final before = Sms.calls;
       Sms.calls = calls;
       addTearDown(() => Sms.calls = before);
-      final threads = [
-        for (var i = 0; i < 10; i++) calls.chats.threadWith('@friend$i'),
-      ];
-      for (final t in threads) {
-        calls.chats.textIn(t.address, 'Shall we say eight?', 1797451200000);
-        calls.chats.markRead(t.id);
+      for (var i = 0; i < 10; i++) {
+        final kept = await calls.chats.textIn('@friend$i', 'Shall we say eight?', 1797451200000);
+        await calls.chats.markRead(kept.thread);
       }
       final sheet = await loadSheet(tester);
       final app = AppState();
       await settle(tester);
-      store.states.clear();
-      for (final t in threads) {
+      store.written.clear();
+      for (final t in calls.chats.all) {
         await pumpScreen(tester, sheet, ThreadScreen(key: ValueKey(t.id), thread: t.id, people: [Person(address: t.address)]), app);
         expect(find.textContaining('Shall we say eight?', findRichText: true), findsWidgets);
         await tester.pumpWidget(const SizedBox());
         await settle(tester);
       }
-      _perf('store2', 'ten friends\' chats opened and left with nothing typed: whole records written', store.states.length, 'writes', most: 0);
+      _perf('store2', 'ten friends\' chats opened and left with nothing typed: records written', store.written.length, 'writes', most: 0);
     });
   });
 
@@ -335,95 +320,59 @@ void main() {
       return writes;
     }
 
-    test('a computer of its own', () async {
-      final store = _Memory();
-      final calls = StandaloneCalls.on(store);
-      await calls.invokeMethod<void>('buddiesKeep', {'json': _bees});
-      for (var i = 0; i < 1000; i++) {
-        calls.chats.textIn('@bee', 'a line of an ordinary length, more or less, $i', 1000 + i);
-      }
-      await calls.flushed();
-      Future<int> kept() async {
-        await calls.flushed();
-        final n = store.states.length;
-        if (n > 0) store.states.removeRange(0, n - 1);
-        return n - 1;
-      }
+    /// What is in the database of the conversations here, and in the file its last changes stand in.
+    int database() => Object.hashAll([for (final file in root.listSync().whereType<File>()) if (RegExp(r'chats\.(key|db)(-wal)?$').hasMatch(file.path)) ...file.readAsBytesSync()]);
 
-      await kept();
-      final thread = calls.chats.threadWith('@bee').id;
-      _perf('store3', 'computer of its own, thirty calls that change nothing: whole records written', await thirty(calls, thread, kept), 'writes', most: 0);
-      await calls.invokeMethod<void>('setDraft', {'thread': thread, 'text': 'half a thought'});
-      expect(await kept(), 1, reason: 'a changed draft is kept');
-      final again = await open(store);
-      expect(await again.invokeMethod<String>('draft', {'thread': thread}), 'half a thought');
-      await calls.invokeMethod<int>('threadFor', {'addresses': ['@cee']});
-      expect(await kept(), 1, reason: 'a new friend\'s chat is kept');
-    });
-
-    test('friends\' chats kept beside a phone\'s', () async {
-      final file = File('${root.path}/chats.json');
-      final calls = OverlayCalls(_Phone(), file);
-      await calls.load();
-      await calls.invokeMethod<void>('netTextIn', {'address': '@bee', 'body': 'hi', 'at': 9000});
-      // The file taken away after each write: there again where it was written again.
-      Future<int> kept() async {
-        await calls.flushed();
-        if (!file.existsSync()) return 0;
-        file.renameSync('${file.path}.last');
-        return 1;
-      }
-
-      expect(await kept(), 1);
-      final thread = calls.chats.threadWith('@bee').id;
-      _perf('store3', 'friends\' chats beside a phone\'s, thirty calls that change nothing: whole files written', await thirty(calls, thread, kept), 'writes', most: 0);
-      await calls.invokeMethod<void>('setDraft', {'thread': thread, 'text': 'half a thought'});
-      expect(await kept(), 1, reason: 'a changed draft is kept');
-      File('${file.path}.last').renameSync(file.path);
-      final again = OverlayCalls(_Phone(), file);
-      await again.load();
-      expect(again.chats.draft(thread), 'half a thought');
-      await calls.invokeMethod<int>('threadFor', {'addresses': ['@cee']});
-      await calls.flushed();
-      expect(jsonDecode(file.readAsStringSync())['threads'], hasLength(2), reason: 'a new friend\'s chat is kept');
-    });
-
-    // Written every time, a chat opened or left kept what a full disk had refused a moment before. It still does.
-    final touched = <String, Future<void> Function(SmsCalls calls, int thread)>{
-      'left with nothing typed': (calls, thread) => calls.invokeMethod<void>('setDraft', {'thread': thread, 'text': ''}),
-      'opened from her card': (calls, thread) => calls.invokeMethod<int>('threadFor', {'addresses': ['@bee']}),
+    final browser = _Counted();
+    final devices = <String, (Future<(SmsCalls, UsernameChats)> Function(), int Function())>{
+      'a computer of its own': (
+        () async {
+          final calls = await open(StandaloneFiles(root, keychain: false));
+          return (calls, calls.chats);
+        },
+        database,
+      ),
+      'friends\' chats beside a phone\'s': (
+        () async {
+          final calls = OverlayCalls(_Phone(), File('${root.path}/chats.json'));
+          await calls.load();
+          return (calls, calls.chats);
+        },
+        database,
+      ),
+      'a browser': (
+        () async {
+          final calls = await open(WebStandaloneStore(browser));
+          return (calls, calls.chats);
+        },
+        () => browser.written.length,
+      ),
     };
-    for (final MapEntry(key: how, value: touch) in touched.entries) {
-      /// Bee's second message comes while [record] can't be written, and her chat is [touch]ed once it can.
-      Future<void> refused(SmsCalls calls, UsernameChats chats, File record, Future<void> Function() flushed) async {
-        await calls.invokeMethod<void>('netTextIn', {'address': '@bee', 'body': 'first', 'at': 9000});
+    for (final MapEntry(key: who, value: (start, writes)) in devices.entries) {
+      test(who, () async {
+        final (calls, chats) = await start();
+        await chats.textIn('@bee', 'hi', 9000);
+        final thread = await chats.threadWith('@bee');
+        Future<void> flushed() async => calls is StandaloneCalls ? calls.flushed() : null;
         await flushed();
-        final inTheWay = Directory('${record.path}.new')..createSync();
-        await calls.invokeMethod<void>('netTextIn', {'address': '@bee', 'body': 'second', 'at': 10000});
-        await expectLater(flushed(), throwsA(isA<FileSystemException>()));
-        final thread = chats.threadWith('@bee').id;
-        await touch(calls, thread);
-        await expectLater(flushed(), throwsA(isA<FileSystemException>()), reason: 'still refused, and said so');
-        inTheWay.deleteSync();
-        await touch(calls, thread);
-        await flushed();
-        expect(record.readAsStringSync(), contains('second'));
-        record.deleteSync();
-        await touch(calls, thread);
-        await flushed();
-        expect(record.existsSync(), isFalse, reason: 'kept, so nothing is written again');
-      }
+        var was = writes();
+        Future<int> kept() async {
+          await flushed();
+          final now = writes();
+          final wrote = now == was ? 0 : 1;
+          was = now;
+          return wrote;
+        }
 
-      test('a message a computer of its own could not keep is kept as the chat is $how', () async {
-        final calls = await open(StandaloneFiles(root, keychain: false));
-        await calls.invokeMethod<void>('buddiesKeep', {'json': _bees});
-        await refused(calls, calls.chats, File('${root.path}/standalone.json'), calls.flushed);
-      });
-
-      test('a message that could not be kept beside a phone\'s is kept as the chat is $how', () async {
-        final calls = OverlayCalls(_Phone(), File('${root.path}/chats.json'));
-        await calls.load();
-        await refused(calls, calls.chats, calls.file, calls.flushed);
+        _perf('store3', '$who, thirty calls that change nothing: writes', await thirty(calls, thread, kept), 'writes', most: 0);
+        await calls.invokeMethod<void>('setDraft', {'thread': thread, 'text': 'half a thought'});
+        expect(await kept(), 1, reason: 'a changed draft is kept');
+        await calls.invokeMethod<int>('threadFor', {'addresses': ['@cee']});
+        expect(await kept(), 1, reason: 'a new friend\'s chat is kept');
+        await chats.close();
+        final (_, again) = await start();
+        expect(again.draft(thread), 'half a thought');
+        expect(again.all, hasLength(2));
       });
     }
   });
@@ -446,20 +395,20 @@ void main() {
 
     test('a computer of its own', () async {
       final calls = await open(StandaloneFiles(root, keychain: false));
-      calls.chats.textIn('@bee', 'hello', 1000);
+      await calls.chats.textIn('@bee', 'hello', 1000);
       await choose(calls, choices);
       StandaloneCalls.escaped = StandaloneFiles.encoded = 0;
       await choose(calls, {'theme': 'light'});
       _perf('store4', 'computer of its own, one setting changed: characters made into JSON on the drawing thread', StandaloneCalls.escaped, 'characters', most: 0);
       _perf('store4', 'computer of its own, one setting changed: characters made into UTF-8 on the drawing thread', StandaloneFiles.encoded, 'characters', most: 0);
-      expect(File('${root.path}/standalone.json').readAsStringSync(), jsonEncode({'prefs': {...choices, 'theme': 'light'}, 'buddies': '[]', ...calls.chats.toJson()}));
+      expect(File('${root.path}/standalone.json').readAsStringSync(), jsonEncode({'prefs': {...choices, 'theme': 'light'}, 'buddies': '[]', 'history': 1, 'core': 1}));
     });
   });
 
   group('store5: a browser\'s record', () {
     test('ten rooms of three hundred messages, and one message in one of them', () async {
-      final profile = MemoryBrowserProfile();
-      final calls = await open(WebStandaloneStore(profile.store));
+      final store = MemoryBrowserStore();
+      final calls = await open(WebStandaloneStore(store));
       final before = Sms.calls;
       Sms.calls = calls;
       addTearDown(() => Sms.calls = before);
@@ -478,9 +427,47 @@ void main() {
       rooms.keepMessages('3' * 32, [...held[3].skip(1), line(3, 300)]);
       await calls.flushed();
       _perf('store5', 'browser with ten full rooms, one message in: characters of choices made into JSON again', StandaloneCalls.escaped, 'characters', most: 150000);
-      final kept = jsonDecode((await profile.store.readSealed(WebStandaloneStore.stateName))!) as Map;
+      final kept = jsonDecode((await store.readSealed(WebStandaloneStore.stateName))!) as Map;
       expect(kept['prefs'], await calls.invokeMethod<Map>('prefs'));
       expect(jsonDecode((kept['prefs'] as Map)['hangout_${'3' * 32}_m'] as String), hasLength(300));
+    });
+  });
+
+  group('store6: a message, and a draft, in a conversation of four thousand', () {
+    final long = VersionBefore();
+    for (var i = 0; i < 4000; i++) {
+      long.say('@bee', 'Message $i, about as long as a message is: see you at the station at seven?', 1000 + i);
+    }
+    // Each with the most bytes it may cost.
+    final said = <String, (Future<void> Function(UsernameChats), int)>{
+      'a message': ((chats) => chats.textIn('@bee', 'one more', 9000), 40000),
+      'a draft': ((chats) => chats.setDraft(chats.all.single.id, 'half a thought'), 10000),
+    };
+
+    test('a computer of its own', () async {
+      long.leaveIn(root);
+      await (await open(StandaloneFiles(root, keychain: false))).chats.close();
+      final chats = (await open(StandaloneFiles(root, keychain: false))).chats, changes = File('${root.path}/secret-chats.key-wal');
+      for (final MapEntry(key: what, value: (say, most)) in said.entries) {
+        final before = changes.lengthSync();
+        await say(chats);
+        _perf('store6', 'computer of its own, $what: bytes given to the disk', changes.lengthSync() - before, 'bytes', most: most);
+      }
+    });
+
+    test('a browser', () async {
+      final store = _Counted();
+      await store.writeSealed(WebStandaloneStore.stateName, long.record);
+      await store.writeSealed(WebStandaloneStore.identityName, '1' * 64);
+      final calls = await open(WebStandaloneStore(store));
+      await calls.flushed();
+      for (final MapEntry(key: what, value: (say, most)) in said.entries) {
+        store.written.clear();
+        await say(calls.chats);
+        await calls.flushed();
+        _perf('store6', 'browser, $what: records written', store.written.length, 'writes', most: 2);
+        _perf('store6', 'browser, $what: bytes given to its store', store.written.fold(0, (n, w) => n + w.bytes), 'bytes', most: most);
+      }
     });
   });
 }

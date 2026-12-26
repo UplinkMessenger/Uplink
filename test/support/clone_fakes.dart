@@ -6,6 +6,7 @@ import 'package:ghost_messaging/circles/circle.dart';
 import 'package:ghost_messaging/discord_clone/cloner.dart';
 import 'package:ghost_messaging/discord_clone/mapping.dart';
 import 'package:uplink_crypto/crypto.dart';
+import 'circle_records.dart';
 
 // Stand-ins for the Discord cloner's ends (lib/discord_clone/cloner.dart): a Discord helper answering `clone_layout`
 // and `clone_messages` as native/bridges/discord/clone.go does, from a made-up server, and the person's circles.

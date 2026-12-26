@@ -2,7 +2,7 @@
 /// One account on two devices on two of Uplink's real relays, and a friend on a third (test/live/friends_live_kit.dart):
 /// the copies of every direct message, the read marks and the catching up, by the account's own room
 /// (lib/net/own_room.dart) and Friends (lib/friends/friends.dart), as test/friends/dm_sync_relays_test.dart does on relays run
-/// in memory. The phone measured New Jersey's relay nearest and the computer Toronto's (lib/net/auto_relay.dart); the
+/// in memory. The phone measured New Jersey's relay nearest and the computer Toronto's (lib/net/official_relays.dart); the
 /// friend is in London.
 ///
 ///     UPLINK_LIVE=1 flutter test test/live/friends_own_devices_live_test.dart
@@ -11,6 +11,7 @@ library;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/chat/notes_to_self.dart' show notesAddress;
+import 'package:uplink_core/uplink_core.dart' show ChatLine;
 
 import 'friends_live_kit.dart';
 import 'live_kit.dart';
@@ -57,24 +58,23 @@ void main() {
     await until(() => w.phone.said(ben(w.ben)).length == 3 && w.desk.said(ben(w.ben)).length == 3, () => 'phone ${w.phone.said(ben(w.ben))}, computer ${w.desk.said(ben(w.ben))}');
     expect(w.desk.said(ben(w.ben)), w.phone.said(ben(w.ben)));
     // Each row Ben was sent is marked delivered on the device that sent it. The other device's copy says sent: only the
-    // device that sent it hears Ben's answer (chats.dart textOut: "'sent' for a copy of what another device of the
-    // account sent").
-    bool delivered(LiveFriend d, String words) => d.rows(ben(w.ben)).any((r) => r.body == words && r.out && r.state == 'delivered');
+    // device that sent it hears Ben's answer.
+    bool delivered(LiveFriend d, String words) => d.rows(ben(w.ben)).any((r) => r.body == words && r.outgoing && r.state == 'delivered');
     await until(() => delivered(w.phone, 'yes, from the phone') && delivered(w.desk, 'and from the computer'),
         () => 'phone ${[for (final r in w.phone.rows(ben(w.ben))) '${r.body}:${r.state}']}, computer ${[for (final r in w.desk.rows(ben(w.ben))) '${r.body}:${r.state}']}');
-    print('copies of the other device\'s own: phone ${[for (final r in w.phone.rows(ben(w.ben))) if (r.out) r.state]}, computer ${[for (final r in w.desk.rows(ben(w.ben))) if (r.out) r.state]}');
+    print('copies of the other device\'s own: phone ${[for (final r in w.phone.rows(ben(w.ben))) if (r.outgoing) r.state]}, computer ${[for (final r in w.desk.rows(ben(w.ben))) if (r.outgoing) r.state]}');
   }, skip: unlessLive, timeout: _four);
 
   test('read on the phone, read on the computer: the read mark crosses to the other relay', () async {
     final w = await world();
     expect(await w.ben.friends.sendText('@${w.phone.username}', 'read me'), isTrue);
     await until(() => w.phone.said(ben(w.ben)).isNotEmpty && w.desk.said(ben(w.ben)).isNotEmpty, () => 'never on both devices');
-    final onPhone = w.phone.chats.threadWith(ben(w.ben)), onDesk = w.desk.chats.threadWith(ben(w.ben));
-    expect([onPhone.unread, onDesk.unread], [true, true]);
+    ChatLine on(LiveFriend d) => d.chats.withAddress(ben(w.ben))!;
+    expect([on(w.phone).unread, on(w.desk).unread], [true, true]);
     final t0 = DateTime.now();
-    w.phone.chats.markRead(onPhone.id);
-    expect(onPhone.unread, isFalse);
-    await until(() => !onDesk.unread && onDesk.readAt >= onPhone.readAt, () => 'the computer still shows it unread (read to ${onDesk.readAt}, the phone to ${onPhone.readAt})');
+    await w.phone.chats.markRead(on(w.phone).id);
+    expect(on(w.phone).unread, isFalse);
+    await until(() => !on(w.desk).unread && on(w.desk).readAt >= on(w.phone).readAt, () => 'the computer still shows it unread (read to ${on(w.desk).readAt}, the phone to ${on(w.phone).readAt})');
     print('read mark phone→computer: ${DateTime.now().difference(t0).inMilliseconds} ms');
   }, skip: unlessLive, timeout: _four);
 
@@ -93,7 +93,7 @@ void main() {
     print('caught up ${DateTime.now().difference(t0).inMilliseconds} ms after the computer opened');
     await Future<void>.delayed(const Duration(seconds: 3));
     expect(desk.said(ben(w.ben)), w.phone.said(ben(w.ben)), reason: 'each message once, in the same order');
-    expect([for (final t in desk.chats.sorted()) t.address], [for (final t in w.phone.chats.sorted()) t.address]);
+    expect([for (final t in await desk.chats.sorted()) t.address], [for (final t in await w.phone.chats.sorted()) t.address]);
   }, skip: unlessLive, timeout: _four);
 
   test('three devices (New Jersey, Toronto, Frankfurt): the third, closed while the other two talked, has every message once it opens', () async {
@@ -107,7 +107,7 @@ void main() {
     // sent from another relay only where that names it (relay federation.dart, _speaksFor). Naming the signer's relay
     // alone, once Ben's relay held the computer's newer record, what the phone sent from its relay was refused (found
     // 2026-12-11, about a third of runs). Each record names the relays of the account's other devices too
-    // (lib/net/homes.dart, Homes.others).
+    // (native/core/src/net/homes.rs).
     String records() => '${w.phone.friends.lastRefusal}; records: phone ${w.phone.homes.mine?.n} ${w.phone.homes.mine?.h}, computer ${w.desk.homes.mine?.n} ${w.desk.homes.mine?.h}, laptop ${laptop.homes.mine?.n} ${laptop.homes.mine?.h}; Ben holds ${w.ben.buddies.byId(w.phone.id)?.home?['n']} ${w.ben.buddies.byId(w.phone.id)?.home?['h']}';
     expect(await w.phone.friends.sendText(ben(w.ben), 'two, from the phone'), isTrue, reason: records());
     expect(await w.desk.friends.sendText(ben(w.ben), 'three, from the computer'), isTrue, reason: '${w.desk.friends.lastRefusal}');

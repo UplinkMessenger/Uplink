@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -55,8 +56,10 @@ void main() {
     expect(FileCard.of('📎 photo.jpg\nGhost file: {"s":"$seed","a":[]}'), isNull, reason: 'no files');
     expect(FileCard.of('📎 photo.jpg\nGhost file: {"s":"$seed","a":[{"id":"nope"}]}'), isNull, reason: 'a file that does not read');
     expect(FileCard.of('📎 a\nmore words\nGhost file: {"s":"$seed","a":[]}'), isNull, reason: 'only on the second line');
-    final six = FileCard(seed: seed, files: [for (var i = 0; i < 6; i++) _file('$i.jpg')]);
-    expect(FileCard.of(six.words), isNull, reason: 'more than a card carries');
+    final file = jsonEncode(_file('one.jpg').toJson());
+    String words(int files) => '📎 $files files\nGhost file: {"s":"$seed","a":[${List.filled(files, file).join(',')}]}';
+    expect(FileCard.of(words(5))!.files, hasLength(5));
+    expect(FileCard.of(words(6)), isNull, reason: 'more than a card carries');
   });
 
   test('a list shows a card as its line and other words as they are', () {

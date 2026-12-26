@@ -1187,7 +1187,7 @@ void main() {
     });
 
     testWidgets('another account, or the lock, while the window is another\'s: nothing is left of what was found', (tester) async {
-      final lock = AppLock(store: _LockStore(), platform: _Device(), hasher: PinHash.here, memoryKiB: 16, passes: 1, timers: false);
+      final lock = AppLock(store: _LockStore(), platform: _Device(), memoryKiB: 16, passes: 1, timers: false);
       await lock.load();
       await lock.setPin('482915');
       final was = AppLock.instance;

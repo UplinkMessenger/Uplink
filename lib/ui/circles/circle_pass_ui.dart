@@ -22,7 +22,7 @@ class CircleInviteTerms extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = invite.circle;
-    if (StoreBuild.on || (c.manifest.extra['pay'] == null && !c.awaitingManifest)) return const SizedBox.shrink();
+    if (StoreBuild.on || (!c.manifest.asksPay && !c.awaitingManifest)) return const SizedBox.shrink();
     final t = context.tokens;
     final cs = Circles.instance;
     final me = cs.signer?.id;
@@ -226,7 +226,7 @@ class CircleChatAccess extends StatelessWidget {
     circles: circles,
     builder: (context) {
       final circle = circles.circleOf(channel), me = circles.signer?.id;
-      if (circle == null || me == null || channel.blend || circle.manifest.extra['pay'] == null) return composer(context);
+      if (circle == null || me == null || channel.blend || !circle.manifest.asksPay) return composer(context);
       final t = context.tokens;
       final pass = _MemberPass(circle, circles, me, channel: channel);
       final pay = pass.pay;
@@ -301,7 +301,7 @@ class CircleChatAccess extends StatelessWidget {
 
 bool get hasCirclePasses =>
     !StoreBuild.on &&
-    (Circles.instance.all.any((c) => c.manifest.extra['pay'] != null) || Circles.instance.invites.any((i) => i.circle.manifest.extra['pay'] != null));
+    (Circles.instance.all.any((c) => c.manifest.asksPay) || Circles.instance.invites.any((i) => i.circle.manifest.asksPay));
 
 /// Avoid polling the entire roster on the conversations screen. We only load
 /// the details when the member opens this destination.
@@ -368,7 +368,7 @@ class _MyAccessPageState extends State<MyAccessPage> {
           if (StoreBuild.on || me == null) return const SizedBox.shrink();
           final all = [
             for (final c in cs.all)
-              if (c.manifest.extra['pay'] != null) _MemberPass(c, cs, me),
+              if (c.manifest.asksPay) _MemberPass(c, cs, me),
           ];
           final due = all.where((p) => p.needsAttention).toList();
           final invites = cs.invites;
@@ -555,7 +555,7 @@ class MemberPassPage extends StatelessWidget {
                 if (canPay && status.reads && status.billed && (status.left != null || !paidCirclesHere))
                   PaidCircleCard(key: ValueKey(('post', p, me)), circle: c, reading: true, add: status.left != BigInt.zero, leaving: status.leaving),
               ],
-              if (p == null && c.manifest.extra['pay'] != null) const SettingsCallout(child: Tr('Ask the owner to update the access terms.')),
+              if (p == null && c.manifest.asksPay) const SettingsCallout(child: Tr('Ask the owner to update the access terms.')),
               if (p != null && p.billsPosts) PostBalancesSection(seed: seed),
               if (owner && paidCirclesHere)
                 SettingRow(

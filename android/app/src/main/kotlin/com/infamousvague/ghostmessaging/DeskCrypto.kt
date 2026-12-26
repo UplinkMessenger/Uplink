@@ -1,10 +1,7 @@
 package com.infamousvague.ghostmessaging
 
 import org.json.JSONObject
-import java.math.BigInteger
-import java.security.KeyFactory
 import java.security.PrivateKey
-import java.security.spec.ECPrivateKeySpec
 import java.util.Base64
 import javax.crypto.Cipher
 import javax.crypto.KeyAgreement
@@ -54,16 +51,11 @@ object DeskCrypto {
 
     fun hex(bytes: ByteArray): String = bytes.joinToString("") { "%02x".format(it) }
 
-    fun unhex(text: String): ByteArray = ByteArray(text.length / 2) { text.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
-
     /** HKDF-SHA256 with one block of output, as [E2eCrypto.conversationKey] makes a conversation's key. */
     fun hkdf(salt: ByteArray, ikm: ByteArray, info: ByteArray): ByteArray = E2eCrypto.hmac(E2eCrypto.hmac(salt, ikm), info + byteArrayOf(1))
 
     /** A value made from the pairing's key, which is already uniform: its id, its relay channel, its code. */
     fun derive(key: ByteArray, label: String): ByteArray = E2eCrypto.hmac(key, "ghost-desk $label".toByteArray() + byteArrayOf(1))
-
-    /** A private key from its 32 bytes: the examples' fixed keys (a phone's own are made by [E2eCrypto.newKeyPair]). */
-    fun privateFromScalar(scalar: ByteArray): PrivateKey = KeyFactory.getInstance("EC").generatePrivate(ECPrivateKeySpec(BigInteger(1, scalar), E2eCrypto.curve))
 
     /** The ECDH secret of this side's private key and the other's public one; null where theirs is no key. */
     private fun agree(mine: PrivateKey, theirs: ByteArray): ByteArray? {
@@ -94,17 +86,6 @@ object DeskCrypto {
             if (E2eCrypto.publicFrom(key) == null || secret.size != 16 || mode !in MODES) return null
             Offer(key, secret, o.optString("n", "A computer").take(60).ifBlank { "A computer" }, mode, o.optString("r", "").trim())
         } catch (_: Exception) { null }
-    }
-
-    /** The code a computer shows for [offer]: the computer's side, here for the tests. */
-    fun offerText(offer: Offer): String {
-        val o = JSONObject()
-        o.put("k", Base64.getEncoder().encodeToString(offer.key))
-        o.put("s", Base64.getEncoder().encodeToString(offer.secret))
-        o.put("n", offer.name)
-        o.put("m", offer.mode)
-        o.put("r", offer.relay)
-        return OFFER_TAG + Base64.getUrlEncoder().withoutPadding().encodeToString(o.toString().toByteArray(Charsets.UTF_8))
     }
 
     /** What both sides can make from the QR code's secret alone, to find each other before there is a key. */

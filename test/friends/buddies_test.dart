@@ -10,13 +10,12 @@ import 'package:glacier/glacier.dart';
 import 'package:ghost_messaging/analytics/analytics.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/games/game_activity.dart';
-import 'package:ghost_messaging/me/lookup_budget.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show NetSigner;
 import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/friends/presence.dart';
-import 'package:ghost_messaging/standalone/chats.dart';
+import 'package:ghost_messaging/standalone/friend_directory.dart';
 import 'package:ghost_messaging/ui/people/add_friend_drawer.dart';
 import 'package:ghost_messaging/ui/people/username_friends.dart';
 import 'package:ghost_messaging/app_state.dart';
@@ -25,6 +24,7 @@ import 'package:ghost_messaging/stardust/pay_to_dm.dart';
 import 'package:ghost_messaging/stardust/stardust_bridge_api.dart';
 import 'package:ghost_messaging/ui/wallet/tips_ui.dart' show PayToDmPane;
 import '../support/list_harness.dart' show loadSheet, pumpScreen;
+import '../support/still_clock.dart';
 
 /// Friends by username (lib/friends/buddies.dart). Matt, 2026-11-14: "create a profile and username under "me" to
 /// register a username and add friends on the platform".
@@ -51,7 +51,7 @@ class _Port implements BuddiesPort {
   final _in = StreamController<({String from, Envelope envelope})>.broadcast();
   final _hellos = StreamController<({String from, Envelope envelope})>.broadcast();
 
-  /// Whether a key is held for [id]: only for those the routes reach (UsernameChats.peersOf, android Buddies.peers),
+  /// Whether a key is held for [id]: only for those the routes reach (FriendDirectory.peers, android Buddies.peers),
   /// friends and those asked or asking. Nobody once let go of, and nobody blocked.
   bool _holds(String id) => (jsonDecode(list) as List).any((b) => (b as Map)['i'] == id && const {'yes', 'asked', 'invited'}.contains(b['s']));
 
@@ -81,16 +81,28 @@ class _Port implements BuddiesPort {
     return p == null ? null : (id: p.keys.id, key: base64Encode(p.keys.public));
   }
 
+  /// What each keeping of the list waits for, where a test holds one, and how many there were.
+  Future<void> Function()? beforeKeep;
+  int keeps = 0;
+
   @override
-  Future<void> keep(String json) async => list = json;
+  Future<void> keep(String json) async {
+    keeps++;
+    await beforeKeep?.call();
+    list = json;
+  }
   @override
   Future<String> kept() async => list;
 
   /// Lost on the way, as the hub loses what it was holding when the relay restarts: the next ones sent go nowhere.
   int drop = 0;
 
+  /// How many requests, and answers to them, were sent in the clear.
+  int hellos = 0;
+
   @override
   Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async {
+    if (envelope.kind == 'hello') hellos++;
     if (drop > 0) {
       drop--;
       return true;
@@ -110,6 +122,9 @@ class _Port implements BuddiesPort {
 }
 
 Future<void> _settle() => Future<void>.delayed(const Duration(milliseconds: 5));
+
+/// How often what was not answered is said again.
+const _again = Duration(minutes: 5);
 
 void main() {
   // A paired computer asks for
@@ -233,7 +248,8 @@ void main() {
   test('a blocked person is no longer a friend, their requests are dropped, and asking them again takes the block away', () async {
     final world = _World();
     final maya = _Port(world, 'maya'), sam = _Port(world, 'sam'), theo = _Port(world, 'theo');
-    final a = Buddies(maya), b = Buddies(sam), c = Buddies(theo);
+    final clock = StillClock();
+    final a = Buddies(maya, seat: clock.core()), b = Buddies(sam, seat: clock.core()), c = Buddies(theo, seat: clock.core());
     await a.start();
     await b.start();
     await c.start();
@@ -269,8 +285,7 @@ void main() {
     // Unblocked: forgotten, and Theo's next request is a request.
     await a.unblock(a.blocked.firstWhere((x) => x.username == 'theo'));
     expect(a.isBlocked(theo.keys.id), isFalse);
-    await c.askAgain();
-    await _settle();
+    await clock.pass(_again);
     expect(a.requests.single.username, 'theo');
 
     // Maya asks Sam to be friends again: the block is gone, and he is asked.
@@ -280,6 +295,49 @@ void main() {
   });
 
   // Matt, 2026-11-20: "what about game presence sensing like discord has?" (lib/games/game_activity.dart).
+  test('however often a friend says something while the list is being kept, it is kept once more with all of it', () async {
+    final world = _World();
+    final maya = _Port(world, 'maya'), sam = _Port(world, 'sam');
+    final a = Buddies(maya), b = Buddies(sam);
+    await a.start();
+    await b.start();
+    await a.add('@sam');
+    await _settle();
+    await b.accept(b.requests.single);
+    await _settle();
+    final hold = Completer<void>();
+    sam
+      ..keeps = 0
+      ..beforeKeep = () => hold.future;
+    for (var i = 1; i <= 5; i++) {
+      await maya.send(sam.keys.id, Envelope(kind: 'buddy', body: {'s': 'me', 'n': 'Maya $i', 'b': ''}));
+      await _settle();
+    }
+    expect([b.friends.single.name, sam.keeps], ['Maya 5', 1]);
+    hold.complete();
+    await _settle();
+    expect(sam.keeps, 2);
+    expect(((jsonDecode(sam.list) as List).single as Map)['n'], 'Maya 5');
+  });
+
+  test('nothing is said to somebody before their key is kept, which it is sealed with', () async {
+    final world = _World();
+    final maya = _Port(world, 'maya'), sam = _Port(world, 'sam');
+    final a = Buddies(maya), b = Buddies(sam);
+    await a.start();
+    await b.start();
+    final hold = Completer<void>();
+    sam.beforeKeep = () => hold.future;
+    await a.add('@sam');
+    await _settle();
+    unawaited(b.accept(b.requests.single));
+    await _settle();
+    expect([sam.list, b.friends.length, a.friends.length], ['[]', 1, 0]);
+    hold.complete();
+    await _settle();
+    expect(a.friends.single.username, 'sam');
+  });
+
   test('a friend is told what you are playing, and that you stopped; someone who is not a friend is told nothing', () async {
     final world = _World();
     final maya = _Port(world, 'maya'), sam = _Port(world, 'sam'), theo = _Port(world, 'theo');
@@ -315,7 +373,8 @@ void main() {
     // The hub drops what it holds when the relay restarts; nothing asked again.
     final world = _World();
     final maya = _Port(world, 'maya'), sam = _Port(world, 'sam');
-    final a = Buddies(maya), b = Buddies(sam);
+    final clock = StillClock();
+    final a = Buddies(maya, seat: clock.core()), b = Buddies(sam, seat: clock.core());
     await a.start();
     await b.start();
     maya.drop = 1;
@@ -323,23 +382,22 @@ void main() {
     await _settle();
     expect(b.requests, isEmpty);
     // Asked again: Sam has it now, once.
-    expect(await a.askAgain(), 1);
-    await _settle();
+    await clock.pass(_again);
     expect(b.requests.single.username, 'maya');
-    await a.askAgain();
-    await _settle();
+    await clock.pass(_again);
     expect(b.requests, hasLength(1));
     // Sam's yes is lost too: Maya is still waiting, and asks again; Sam, a friend already, says yes again.
     sam.drop = 1;
     await b.accept(b.requests.single);
     await _settle();
     expect(a.friends, isEmpty);
-    await a.askAgain();
-    await _settle();
+    await clock.pass(_again);
     expect(a.friends.single.username, 'sam');
     expect(b.friends.single.username, 'maya');
     // Answered: nothing left to ask.
-    expect(await a.askAgain(), 0);
+    maya.hellos = 0;
+    await clock.pass(_again);
+    expect(maya.hellos, 0);
     a.dispose();
     b.dispose();
   });
@@ -349,7 +407,8 @@ void main() {
   test('a request declined: the asker is told, and asks no more', () async {
     final world = _World();
     final maya = _Port(world, 'maya'), sam = _Port(world, 'sam');
-    final a = Buddies(maya), b = Buddies(sam);
+    final clock = StillClock();
+    final a = Buddies(maya, seat: clock.core()), b = Buddies(sam, seat: clock.core());
     await a.start();
     await b.start();
     await a.add('sam');
@@ -358,8 +417,7 @@ void main() {
     await _settle();
     expect(b.all, isEmpty);
     expect(a.all, isEmpty, reason: 'Maya heard the no');
-    expect(await a.askAgain(), 0);
-    await _settle();
+    await clock.pass(_again);
     expect(b.requests, isEmpty, reason: 'the request never comes back by itself');
     a.dispose();
     b.dispose();
@@ -446,7 +504,8 @@ void main() {
   test('where the relay can\'t be asked, a request waits unchecked and can\'t be accepted; asked again, what the directory says is kept with each', () async {
     final world = _World();
     final maya = _Port(world, 'maya'), sam = _Port(world, 'sam'), eve = _Port(world, 'eve');
-    final a = Buddies(maya), b = Buddies(sam);
+    final clock = StillClock();
+    final a = Buddies(maya, seat: clock.core()), b = Buddies(sam, seat: clock.core());
     await a.start();
     await b.start();
     sam.directoryDown = true;
@@ -458,7 +517,7 @@ void main() {
     expect(b.friends, isEmpty);
     // The relay answers again: Maya's is checked, and Eve's, under a username it doesn't know, waits, saying so.
     sam.directoryDown = false;
-    expect(await b.checkRequests(), 2);
+    await clock.pass(_again);
     expect(b.requests.map((r) => (r.username, r.check)).toList(), [('maya', 'ok'), ('maya.c', 'nobody')]);
     await b.accept(b.requests.first);
     await _settle();
@@ -470,7 +529,8 @@ void main() {
     final world = _World();
     final sam = _Port(world, 'sam'), eve = _Port(world, 'eve');
     _Port(world, 'maya');
-    final b = Buddies(sam);
+    final clock = StillClock();
+    final b = Buddies(sam, seat: clock.core());
     await b.start();
     sam.directoryDown = true;
     sam._hellos.add((from: eve.keys.id, envelope: Envelope(kind: 'hello', body: {'buddy': 'ask', 'u': 'maya', 'k': base64Encode(eve.keys.public)})));
@@ -481,7 +541,7 @@ void main() {
     expect(b.requests.map((r) => (r.username, r.check)).toList(), [('maya', 'other')]);
     expect(requestLine(b.requests.single), contains('gives to someone else'));
     // Asked about again, and the same: it stays.
-    await b.checkRequests();
+    await clock.pass(const Duration(hours: 2));
     expect(b.requests, hasLength(1));
     expect(b.friends, isEmpty);
   });
@@ -495,11 +555,11 @@ void main() {
     final sam = _Port(world, 'sam');
     var asked = 0;
     sam.onWhois = () => asked++;
-    final lookups = LookupBudget();
-    final b = Buddies(sam, lookups: lookups);
+    final clock = StillClock();
+    final b = Buddies(sam, seat: clock.core());
     await b.start();
-    final cap = lookups.forRequests;
-    expect(cap, lessThan(LookupBudget.mostAnHour), reason: 'a third left to the name watch');
+    // The app looks up thirty names an hour by itself, and a third of those is left to the watch on names.
+    const cap = 20;
     final strangers = [for (var i = 0; i < cap + 10; i++) NetKeys.generate()];
     void ask(NetKeys from, int i) => sam._hellos.add((from: from.id, envelope: Envelope(kind: 'hello', body: {'buddy': 'ask', 'u': 'stranger.$i', 'k': base64Encode(from.public)})));
     for (final (i, s) in strangers.indexed) {
@@ -513,7 +573,7 @@ void main() {
       ask(s, i);
     }
     await _settle();
-    expect(await b.checkRequests(), 0);
+    await clock.pass(_again);
     expect(asked, cap);
     // Accept, pressed on one never looked up: it is looked up then.
     final last = b.requests.firstWhere((r) => r.username == 'stranger.${strangers.length - 1}');
@@ -538,9 +598,8 @@ void main() {
     expect(b.standingFor('@maya')?.id, maya.keys.id);
     expect(Presence.ghostIdOf('@maya'), maya.keys.id);
     expect(Presence.ghostIdOf('@nobody'), isNull);
-    // And the conversation's name, as the overlay gives it (UsernameChats.person).
-    final chats = UsernameChats(save: () {}, buddies: () => b.all);
-    expect(chats.person('@maya')['name'], 'Maya');
+    // And the conversation's name, as the overlay gives it (FriendDirectory.person).
+    expect(FriendDirectory(() => b.all).person('@maya')['name'], 'Maya');
   });
 
   // An iPhone or iPad of its own has no contacts' photos: a friend's own picture is their face in a conversation, named
@@ -548,10 +607,10 @@ void main() {
   test('a friend\'s own picture is their face in a conversation on an iPhone, and not on a phone\'s overlay', () {
     final maya = Buddy(username: 'maya', id: 'a' * 32, key: 'x', name: 'Maya', picture: '/9j/AAAA');
     final sam = Buddy(username: 'sam', id: 'b' * 32, key: 'x', name: 'Sam');
-    final iphone = UsernameChats(save: () {}, buddies: () => [maya, sam], photos: true);
-    expect(iphone.person('@maya')['photo'], '${UsernameChats.photoPrefix}${'a' * 32}');
+    final iphone = FriendDirectory(() => [maya, sam], photos: true);
+    expect(iphone.person('@maya')['photo'], '${FriendDirectory.photoPrefix}${'a' * 32}');
     expect(iphone.person('@sam').containsKey('photo'), isFalse, reason: 'no picture of their own');
-    expect(UsernameChats(save: () {}, buddies: () => [maya]).person('@maya').containsKey('photo'), isFalse);
+    expect(FriendDirectory(() => [maya]).person('@maya').containsKey('photo'), isFalse);
   });
 
   test('a request in someone else\'s name is not taken: its key must be the sender\'s', () async {
@@ -614,6 +673,7 @@ void main() {
       expect(find.text('Friends by username'), findsNothing);
       expect(find.text('Maya Chen'), findsNothing);
       expect(b.friends.single.username, 'maya');
+      await settle(tester);
       expect(a.friends.single.username, 'sam', reason: 'Maya hears the yes');
     });
 
@@ -674,6 +734,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('add-found')));
       await settle(tester);
       expect(find.text('Friend request sent'), findsOneWidget);
+      await settle(tester);
       expect(b.requests.single.username, 'maya', reason: 'Sam sees the request');
       await tester.pump(const Duration(seconds: 7));
     });
@@ -715,8 +776,8 @@ void main() {
 
     test('the request carries the payment, and accepting, declining or blocking says which way it goes', () async {
       final heard = <(String, bool)>[];
-      Buddies.onPaidAnswer = (b, keep) => heard.add((b.username, keep));
       final world = _World();
+      Buddies.onPaidAnswer = (id, pay, keep) => heard.add((world.byId[id]!.name, keep));
       final sam = Buddies(_Port(world, 'sam'));
       await sam.start();
       for (final (name, answer) in [('maya', 'accept'), ('lee', 'decline'), ('kim', 'block'), ('ana', 'free')]) {
@@ -820,7 +881,7 @@ Map<String, String> _wordsOf(String lang) {
   final there = Words.parseArb(File('assets/l10n/app_$lang.arb').readAsStringSync());
   return {
     for (final e in there.entries)
-      if (en[e.key] case final english? when e.value.trim().isNotEmpty) english: e.value,
+      if (e.value.trim().isNotEmpty) ?en[e.key]: e.value,
   };
 }
 

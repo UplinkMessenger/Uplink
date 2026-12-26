@@ -153,7 +153,7 @@ class _TextAttachmentPillState extends State<TextAttachmentPill> {
             Flexible(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                 Text(named.isEmpty ? kind.label : named, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: ink)),
-                Text(named.isEmpty || kind.label == 'File' ? 'Tap to open or save' : '${kind.label} · Tap to open or save', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: ink.withValues(alpha: 0.7))),
+                if (named.isNotEmpty && kind.label != 'File') Text(kind.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: ink.withValues(alpha: 0.7))),
               ]),
             ),
           ]),

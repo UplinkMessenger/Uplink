@@ -117,6 +117,8 @@ class Book implements PeerBook {
   final Map<String, Peer> all = {};
   @override
   Peer? byId(String id) => all[id];
+  @override
+  Iterable<Peer> get people => all.values;
 }
 
 /// Starts [c], waiting a twentieth of a second, not twenty, for the board to answer.

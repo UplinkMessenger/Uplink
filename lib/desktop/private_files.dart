@@ -19,8 +19,6 @@ class VaultFiles {
   static const marker = 'uplink-vault-v1';
 
   /// Whether the folder's file holds a [marker] where the vault holds the secret: Windows and Linux.
-  static bool get marking => _markers;
-
   static bool get _markers => markersForTest ?? (PlatformInfo.isWindows || PlatformInfo.isLinux);
 
   /// A test's stand-in for "this is Windows or Linux", which a test run on a Mac can't otherwise be.

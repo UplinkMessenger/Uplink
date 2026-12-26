@@ -11,12 +11,14 @@ import 'package:uplink_crypto/crypto.dart';
 import 'package:uplink_crypto/file_seal.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 
+import '../../test/support/chunk_seal.dart';
+
 /// A deal room's link on a relay that is really there (services/relay/lib/shares.dart, lib/files/deal_link.dart), for the
 /// viewer (website/public/d/) to open:
 ///
 ///     flutter test tool/net/live_deal_test.dart --dart-define=FILES=http://127.0.0.1:8799/files --dart-define=OUT=/tmp/deal.txt
 ///
-/// Makes a Files space, seals two files into it as the app does (packages/uplink_crypto/lib/file_seal.dart, a small chunk size so a file
+/// Makes a Files space, seals two files into it as the app does (packages/crypto/lib/file_seal.dart, a small chunk size so a file
 /// is several chunks), makes a link to both that asks who's viewing, and writes the link to OUT. Run again with
 /// `--dart-define=VIEWS=1` to read back who opened the link written there.
 const files = String.fromEnvironment('FILES');
@@ -61,7 +63,7 @@ void main() {
       const chunk = 4096;
       final key = NetCrypto.randomBytes(32), prefix = NetCrypto.randomBytes(8);
       final id = await api.newBlob(FileSeal.sealedSize(plain.length, chunkSize: chunk));
-      final sealed = FileSeal.sealRun(SealRun(key: key, prefix: prefix, fileId: id, size: plain.length, first: 0, plain: plain, chunkSize: chunk));
+      final sealed = sealRun(key: key, prefix: prefix, fileId: id, size: plain.length, first: 0, plain: plain, chunkSize: chunk);
       await api.put(id, 0, sealed);
       await api.done(id);
       return SpaceFile(id: id, name: name, size: plain.length, mime: mime, sha: crypto.sha256.convert(plain).toString(), key: key, prefix: prefix, by: me.id, byName: 'Matt', at: DateTime.now().millisecondsSinceEpoch, chunk: chunk);

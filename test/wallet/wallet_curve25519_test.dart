@@ -1,14 +1,15 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/wallet/wc/curve25519.dart';
 import 'package:ghost_messaging/wallet/wc/wc_crypto.dart';
 
 /// The Wallet plugin's own X25519 and Ed25519 (lib/wallet/wc/curve25519.dart), held to the RFCs' test vectors, and the
 /// sealing and the relay's token made with them (lib/wallet/wc/wc_crypto.dart).
 void main() {
-  List<int> h(String hex) => WcCrypto.unhex(hex);
-  String x(List<int> bytes) => WcCrypto.hex(bytes);
+  List<int> h(String hex) => NetCrypto.unhex(hex);
+  String x(List<int> bytes) => NetCrypto.hex(bytes);
 
   group('X25519, by RFC 7748', () {
     test('section 5.2: a scalar on a point', () {
@@ -39,7 +40,6 @@ void main() {
       expect(x(Ed25519.publicKey(seed)), 'd75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a');
       final sig = Ed25519.sign(seed, const []);
       expect(x(sig), 'e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b');
-      expect(Ed25519.verify(Ed25519.publicKey(seed), const [], sig), isTrue);
     });
 
     test('test 2: one byte signed', () {
@@ -47,19 +47,13 @@ void main() {
       expect(x(Ed25519.publicKey(seed)), '3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c');
       final sig = Ed25519.sign(seed, h('72'));
       expect(x(sig), '92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00');
-      expect(Ed25519.verify(Ed25519.publicKey(seed), h('72'), sig), isTrue);
     });
 
-    test('test 3: two bytes signed; a changed message or signature is refused', () {
+    test('test 3: two bytes signed', () {
       final seed = h('c5aa8df43f9f837bedb7442f31dcb7b166d38535076f094b85ce3a2e0b4458f7');
-      final public = Ed25519.publicKey(seed);
-      expect(x(public), 'fc51cd8e6218a1a38da47ed00230f0580816ed13ba3303ac5deb911548908025');
+      expect(x(Ed25519.publicKey(seed)), 'fc51cd8e6218a1a38da47ed00230f0580816ed13ba3303ac5deb911548908025');
       final sig = Ed25519.sign(seed, h('af82'));
       expect(x(sig), '6291d657deec24024827e69c3abe01a30ce548a284743a445e3680d7db5ac3ac18ff9b538d16f290ae67f760984dc6594a7c15e9716ed28dc027beceea1ec40a');
-      expect(Ed25519.verify(public, h('af82'), sig), isTrue);
-      expect(Ed25519.verify(public, h('af83'), sig), isFalse);
-      expect(Ed25519.verify(public, h('af82'), [...sig.sublist(0, 63), sig[63] ^ 1]), isFalse);
-      expect(Ed25519.verify(public, h('af82'), sig.sublist(0, 40)), isFalse);
     });
   });
 
@@ -145,12 +139,12 @@ void main() {
       expect(body['aud'], 'wss://relay.walletconnect.org');
       expect(body['iat'], 1764000000 - 60);
       expect(body['exp'], 1764000000 - 60 + 86400);
-      expect(Ed25519.verify(Ed25519.publicKey(seed), utf8.encode('${parts[0]}.${parts[1]}'), base64Url.decode(base64Url.normalize(parts[2]))), isTrue);
+      expect(base64Url.decode(base64Url.normalize(parts[2])), Ed25519.sign(seed, utf8.encode('${parts[0]}.${parts[1]}')));
     });
   });
 
   test('a pairing\'s address carries its topic, its key and when it ends', () {
-    final offer = WcPairingOffer(symKey: WcCrypto.unhex('1c9d7c9f6a3e4b5d8f0a1b2c3d4e5f60718293a4b5c6d7e8f9a0b1c2d3e4f506'), expiry: 1764000300);
+    final offer = WcPairingOffer(symKey: NetCrypto.unhex('1c9d7c9f6a3e4b5d8f0a1b2c3d4e5f60718293a4b5c6d7e8f9a0b1c2d3e4f506'), expiry: 1764000300);
     final uri = Uri.parse(offer.uri);
     expect(uri.scheme, 'wc');
     expect(uri.path, '${offer.topic}@2');
@@ -175,7 +169,7 @@ List<int> _hmac(List<int> key, List<int> message) {
   return _sha256([for (final b in block) b ^ 0x5c, ...inner]);
 }
 
-List<int> _sha256(List<int> bytes) => WcCrypto.unhex(WcCrypto.topicOf(bytes));
+List<int> _sha256(List<int> bytes) => NetCrypto.unhex(WcCrypto.topicOf(bytes));
 
 /// Bitcoin's base 58, read back: the test's own, apart from the one it checks.
 List<int> _unbase58(String text) {

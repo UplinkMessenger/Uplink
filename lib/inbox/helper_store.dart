@@ -16,13 +16,11 @@ library;
 import 'dart:async';
 import 'dart:io';
 
-import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 
 import '../ai/qwen.dart' show fetchFileInto;
-import '../desktop/platform.dart';
 import '../desktop/profile.dart' show DeskProfile;
-import '../desktop/update_native.dart';
+import '../files/file_digest.dart';
 import '../platform_info.dart';
 import '../site.dart' show backendUrl;
 import 'helper_pins.g.dart';
@@ -172,7 +170,7 @@ class HelperStore extends ChangeNotifier {
         final part = File('$path.part');
         // Held to the pin before it is given its name: what is not the file is thrown away, so the next try starts
         // again rather than going on from it.
-        if (await part.length() != p.bytes || await _sha256(part.path) != p.sha256) {
+        if (await part.length() != p.bytes || await shaOfFile(part.path) != p.sha256) {
           await part.delete();
           throw const FormatException('What came was not the file this version of Uplink asks for');
         }
@@ -184,7 +182,7 @@ class HelperStore extends ChangeNotifier {
       } else {
         // Here already: read whole before every start, since the folder is one any program of this person's may write
         // to. Changed, it goes, and is fetched again.
-        if (await _sha256(path) != p.sha256) {
+        if (await shaOfFile(path) != p.sha256) {
           await File(path).delete();
           return await _ensure(name);
         }
@@ -208,21 +206,6 @@ class HelperStore extends ChangeNotifier {
         : await Process.run('/bin/chmod', ['755', path]);
     if (r.exitCode != 0) throw FileSystemException('Could not be made to run', path);
   }
-
-  /// A file's SHA-256 in lower-case hex, read off the thread that draws: a helper is tens of megabytes. By a Mac's own
-  /// code there, and on Windows and Linux by the library the app's updates are checked with; by Dart's, several times
-  /// slower, where there is neither.
-  Future<String> _sha256(String path) async {
-    final at = _here ?? '';
-    final native = await MacPlatform.helperSha256(path) ?? (at.startsWith('windows-') || at.startsWith('linux-') ? await nativeUpdateDigest(path) : null);
-    if (native != null) return native;
-    assert(++hashedInDart > 0);
-    return compute(_sha256Of, path);
-  }
-
-  /// How many files were read through Dart's own SHA-256, for a test that counts them.
-  @visibleForTesting
-  static int hashedInDart = 0;
 
   /// Deletes the copies of [name] this build no longer asks for: an update's new helper leaves the old one behind.
   Future<void> _prune(String name, {required String keep}) async {
@@ -263,4 +246,3 @@ class HelperStore extends ChangeNotifier {
   }
 }
 
-Future<String> _sha256Of(String path) async => (await sha256.bind(File(path).openRead()).first).toString();

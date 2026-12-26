@@ -13,7 +13,7 @@ library;
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:pointycastle/digests/keccak.dart';
+import 'package:uplink_crypto/account_crypto.dart';
 
 /// A chain coins can be sent on: its number (EIP-155), what it and its coin are called, where it is read
 /// ([rpc], tried in order), and where a person can look a transfer up.
@@ -114,16 +114,6 @@ class WalletChain {
     }
     return null;
   }
-
-  /// The chain `eip155:<id>` names, where it is one of [all].
-  static WalletChain? ofCaip(String caip) {
-    // Only the chains a connected wallet is asked for: an account it shares on Monad's testnet is not taken.
-    final m = _caip.firstMatch(caip);
-    final c = m == null ? null : of(int.parse(m.group(1)!));
-    return c != null && all.contains(c) ? c : null;
-  }
-
-  static final _caip = RegExp(r'^eip155:([1-9][0-9]{0,8})$');
 
   @override
   String toString() => name;
@@ -249,9 +239,6 @@ String addressWord(String address) => '0x${address.substring(2).toLowerCase().pa
 /// The call data of an ERC-20 `transfer(to, amount)`.
 String erc20Transfer(String to, BigInt amount) => '0xa9059cbb${to.substring(2).toLowerCase().padLeft(64, '0')}${amount.toRadixString(16).padLeft(64, '0')}';
 
-/// The call data of an ERC-20 `approve(spender, amount)`.
-String erc20Approve(String spender, BigInt amount) => '0x095ea7b3${spender.substring(2).toLowerCase().padLeft(64, '0')}${amount.toRadixString(16).padLeft(64, '0')}';
-
 /// The call data of an ERC-20 `balanceOf(owner)`.
 String erc20BalanceOf(String owner) => '0x70a08231${owner.substring(2).toLowerCase().padLeft(64, '0')}';
 
@@ -287,9 +274,6 @@ String coinsAbout(BigInt units, {int places = WalletChain.places, int most = 4})
   final step = BigInt.from(10).pow(places - most);
   return coinsWords(units - units.remainder(step), places: places);
 }
-
-/// "0.05 MON".
-String coinsOf(BigInt units, WalletChain chain) => '${coinsWords(units)} ${chain.symbol}';
 
 /// Monad's addresses, written as Ethereum's are (Monad runs the same machine): "0x" and forty hex digits.
 abstract final class EthAddress {
@@ -343,7 +327,7 @@ bool sameAddress(String a, String b) => EthAddress.same(a, b);
 String shortAddress(String address) => EthAddress.short(address);
 
 /// Keccak-256, which addresses and checksums are made with (not the SHA-3 the standard became).
-Uint8List keccak256(List<int> bytes) => KeccakDigest(256).process(Uint8List.fromList(bytes));
+Uint8List keccak256(List<int> bytes) => AccountCrypto.keccak(bytes);
 
 /// [v] as JSON-RPC writes a number: "0x0", "0xb1a2bc2ec50000".
 String hexQuantity(BigInt v) => '0x${v.toRadixString(16)}';

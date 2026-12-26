@@ -13,6 +13,7 @@ import 'package:ghost_messaging/me/me.dart';
 import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/standalone/chats.dart';
+import 'package:ghost_messaging/ui/people/add_friend_drawer.dart';
 import 'package:ghost_messaging/ui/people/username_friends.dart';
 
 import '../support/fake_friends.dart';
@@ -22,9 +23,8 @@ import '../support/vouch_world.dart';
 const question = 'Does anyone know a drummer?';
 const note = 'Plays jazz and is free on Sundays.';
 
-class _Person extends VouchPort implements IntroductionPort {
+class _Person extends VouchPort {
   _Person(super.world, super.name);
-  final store = <String, String>{};
   bool allowed = true;
   String? renamed;
   _Person? replacement;
@@ -33,16 +33,12 @@ class _Person extends VouchPort implements IntroductionPort {
   late Buddies book;
   String get id => keys.id;
   Introductions get intros => book.introductions;
-  late final chats = UsernameChats(save: () {}, buddies: () => book.all);
+  late final chats = UsernameChats(buddies: () => book.all);
 
   @override
   String get username => renamed ?? name;
   @override
   Future<({String id, String key})> me() => replacement?.me() ?? super.me();
-  @override
-  String recall(String key) => store[key] ?? '';
-  @override
-  void remember(String key, String value) => store[key] = value;
   @override
   Future<bool> allowsIntroduction(String id) async {
     expect(id, this.id);
@@ -72,6 +68,7 @@ class _Trio {
     final books = await makeFriends([(a, b), (b, c)]);
     for (final p in [a, b, c]) {
       p.book = books[p]!;
+      await p.chats.open();
     }
   }
 
@@ -87,10 +84,10 @@ class _Trio {
   }
 
   void noChat() {
-    expect(a.chats.stateOf('@casey')['state'], 'none');
-    expect(c.chats.stateOf('@alice')['state'], 'none');
-    expect(a.chats.threads, isEmpty);
-    expect(c.chats.threads, isEmpty);
+    expect(a.chats.friends.stateOf('@casey')['state'], 'none');
+    expect(c.chats.friends.stateOf('@alice')['state'], 'none');
+    expect(a.chats.all, isEmpty);
+    expect(c.chats.all, isEmpty);
   }
 }
 
@@ -110,7 +107,7 @@ void main() {
     addTearDown(receiver.shutdown);
     void read(FakePort port, _Person p) {
       port.book.clear();
-      for (final state in p.chats.states().map(E2eState.from)) {
+      for (final state in p.chats.friends.states().map(E2eState.from)) {
         port.book[state.address] = state;
       }
     }
@@ -125,8 +122,9 @@ void main() {
     await pumpEventQueue();
     read(from, t.a);
     read(to, t.c);
-    await sender.refresh();
-    await receiver.refresh();
+    from.bump();
+    to.bump();
+    await Future<void>.delayed(const Duration(milliseconds: 200));
     expect(await sender.sendText('@casey', 'Want to play Sunday?'), isTrue);
     final packet = from.sent.singleWhere((s) => s.envelope.kind == 'text');
     expect(packet.id, t.c.id);
@@ -147,10 +145,7 @@ void main() {
     await pumpEventQueue();
     t.noChat();
     t.a.cut.clear();
-    final later = DateTime.now().add(const Duration(minutes: 6)).millisecondsSinceEpoch;
-    t.a.intros.now = () => later;
-    t.a.intros.retry();
-    await pumpEventQueue();
+    await t.world.clock.pass(const Duration(minutes: 6));
     expect(t.a.intros.chatPeer(id)?.id, t.c.id);
     expect(t.c.intros.chatPeer(id)?.id, t.a.id);
     expect(t.b.packets('open'), hasLength(2));
@@ -197,17 +192,17 @@ void main() {
     expect(a.intros.items.single.username, 'casey');
     expect(c.intros.items.single.username, 'alice');
     expect(b.intros.items, isEmpty);
-    expect(a.chats.stateOf('@casey')['id'], c.id);
-    expect(c.chats.stateOf('@alice')['id'], a.id);
-    final thread = a.chats.threadWith('@casey');
+    expect(a.chats.friends.stateOf('@casey')['id'], c.id);
+    expect(c.chats.friends.stateOf('@alice')['id'], a.id);
+    final thread = await a.chats.threadWith('@casey');
     for (final s in b.sent.where((s) => s.envelope.kind == Introductions.kind)) {
       b.deliver(s.to == a.id ? a : c, s.envelope);
     }
     c.deliver(b, c.packets('yes').single);
     await pumpEventQueue();
     expect(a.book.friends.where((f) => f.id == c.id), hasLength(1));
-    expect(a.chats.threadWith('@casey').id, thread.id);
-    expect(a.chats.threads, hasLength(1));
+    expect(await a.chats.threadWith('@casey'), thread);
+    expect(a.chats.all, hasLength(1));
     expect(b.intros.items, isEmpty);
     expect(a.book.requests, isEmpty);
     expect(c.book.asked, isEmpty);
@@ -316,8 +311,7 @@ void main() {
     expect(t.c.intros.items, isEmpty);
     await expectLater(t.c.intros.accept(id), throwsA(isA<MeError>()));
     t.a.replacement = null;
-    final expiry = t.a.intros.items.single.until;
-    t.a.intros.now = () => expiry;
+    await t.world.clock.jump(Introductions.lifetime);
     expect(t.a.intros.items, isEmpty);
     await expectLater(t.a.intros.accept(id), throwsA(isA<MeError>()));
     t.noChat();
@@ -346,8 +340,9 @@ void main() {
     await pumpEventQueue();
     Future<void> restart() async {
       t.c.book.dispose();
-      t.c.book = Buddies(t.c);
+      t.c.book = t.c.open();
       await t.c.book.start();
+      await pumpEventQueue();
     }
 
     await restart();
@@ -409,6 +404,43 @@ void main() {
     expect(t.c.intros.chatPeer(id), isNull);
   });
 
+  testWidgets('with nothing asked yet, Contacts has no row for them and Add a friend leads to them', (tester) async {
+    final t = _Trio();
+    await tester.runAsync(t.start);
+    final store = MemoryMeStore()..set('me_username', 'alice');
+    await tester.runAsync(() => Me.instance.start(store, ValueNotifier(0), () => null));
+    addTearDown(() => tester.runAsync(() => Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null)));
+    ListPhone([]).install();
+    late BuildContext page;
+    await pumpScreen(
+      tester,
+      await loadSheet(tester),
+      Builder(
+        builder: (context) {
+          page = context;
+          return UsernameFriends(buddies: t.a.book);
+        },
+      ),
+      AppState(),
+    );
+    final row = find.byKey(const ValueKey('introductions'));
+    expect(row, findsNothing);
+    unawaited(showAddFriendDrawer(page, buddies: t.a.book));
+    await settle(tester);
+    expect(row, findsOneWidget);
+    await tester.enterText(find.byType(EditableText), '@k');
+    await settle(tester);
+    expect(row, findsNothing, reason: 'out of the way of what is typed');
+    await tester.enterText(find.byType(EditableText), '');
+    await settle(tester);
+    await tester.tap(row);
+    await settle(tester);
+    expect(find.byType(AddFriendDrawer), findsNothing);
+    expect(find.byType(IntroductionsPage), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 6));
+  });
+
   for (final size in [const Size(340, 680), const Size(1200, 800)]) {
     testWidgets('Contacts, review and two private decisions at ${size.width}', (tester) async {
       final sheet = await loadSheet(tester);
@@ -416,15 +448,18 @@ void main() {
       final t = _Trio();
       await tester.runAsync(t.start);
       Future<void> show(_Person p) async {
+        // Among the requests in Contacts while there is an introduction; else from Add a friend.
+        final row = p.intros.items.isNotEmpty;
         await tester.pumpWidget(const SizedBox.shrink());
         await pumpScreen(
           tester,
           sheet,
-          ListView(children: [UsernameFriends(buddies: p.book)]),
+          row ? ListView(children: [UsernameFriends(buddies: p.book)]) : IntroductionsPage(buddies: p.book),
           AppState(),
           size: size,
           platform: size.width > 600 ? 'desktop' : 'mobile',
         );
+        if (!row) return;
         await tester.tap(find.byKey(const ValueKey('introductions')));
         await settle(tester);
       }

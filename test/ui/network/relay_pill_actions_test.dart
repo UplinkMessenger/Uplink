@@ -4,12 +4,11 @@ import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:glacier/glacier.dart' show GlacierSwitch;
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/net/added_relays.dart';
-import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/net/official_relays.dart';
-import 'package:ghost_messaging/net/relay_choice.dart';
 import 'package:ghost_messaging/net/tunnel/tunnel.dart';
 import 'package:ghost_messaging/ui/network/relay_pill.dart';
 import 'package:ghost_messaging/ui/network/relay_web.dart';
@@ -18,6 +17,7 @@ import 'package:ghost_messaging/ui/settings/settings.dart';
 import '../../support/hover.dart';
 import '../../support/list_harness.dart';
 import '../../support/relay_actions.dart';
+import '../../support/relays.dart';
 import '../../support/settings_actions.dart';
 
 const _ice = 'wss://ice.example.com/hub';
@@ -74,17 +74,8 @@ void main() {
     net = _RelaySession();
     tunnel = _Tunnel();
     app = AppState();
-    official = OfficialRelays(ask: (r) async => (ms: 30, mesh: null));
-    var store = '';
-    added = AddedRelays(
-      read: () => store,
-      write: (v) => store = v,
-      check: (u) async => RelayCheck.answered(
-        const Duration(milliseconds: 64),
-        relay: HubRelay(id: 'r', key: 'k', url: u, fed: true),
-        place: const RelayPlace(city: 'Reykjavík', lat: 64.15, lon: -21.94),
-      ),
-    );
+    official = StandingRelays();
+    added = StandingAdded({_ice: (ms: 64, talks: true, place: (city: 'Reykjavík', lat: 64.15, lon: -21.94))});
   });
   tearDown(() {
     added.dispose();
@@ -93,15 +84,7 @@ void main() {
     tunnel.dispose();
     SettingsSources.remove(_sections);
   });
-  Future<void> prepare(WidgetTester tester) async {
-    await tester.runAsync(() async {
-      await official.refresh();
-      await added.add(_ice);
-    });
-  }
-
   Future<void> draw(WidgetTester tester, {Size size = const Size(730, 1020), bool rtl = false}) async {
-    await prepare(tester);
     final strip = Align(
       alignment: AlignmentDirectional.topEnd,
       child: Padding(
@@ -154,10 +137,11 @@ void main() {
   testWidgets('the IP switch changes the same network shown in the relay card', (tester) async {
     final original = Net.instance.masked;
     await draw(tester);
-    expect(find.text('Not masked'), findsOneWidget);
+    GlacierSwitch mask() => tester.widget(keyed('privacy-mask-switch'));
+    expect(mask().checked, isFalse);
     await press(tester, keyed('privacy-mask-switch'));
     expect(net.masked, isTrue);
-    expect(find.text('Masked'), findsOneWidget);
+    expect(mask().checked, isTrue);
     expect(Net.instance.masked, original);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 6));
@@ -217,7 +201,6 @@ void main() {
     expect(net.requested, ['', '']);
   });
   testWidgets('map buttons select their official relay with side labels, vertical labels and crowded dots', (tester) async {
-    await prepare(tester);
     final picked = <OfficialRelay>[];
     await drawSettings(
       tester,
@@ -237,7 +220,6 @@ void main() {
     expect(net.requested, isEmpty);
   });
   testWidgets('hover a saved relay diamond and press it to use the saved address', (tester) async {
-    await prepare(tester);
     await drawSettings(
       tester,
       Align(
@@ -257,7 +239,6 @@ void main() {
     expect(net.requested, [_ice]);
   });
   testWidgets('the small Routes background shows saved locations without a selectable target', (tester) async {
-    await prepare(tester);
     await drawSettings(
       tester,
       RelayWeb.behind(relays: official, net: net, added: added),

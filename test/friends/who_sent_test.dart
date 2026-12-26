@@ -4,10 +4,12 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/friends/friends.dart';
 import 'package:ghost_messaging/friends/groups.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/net.dart';
+import 'package:ghost_messaging/standalone/chats.dart';
 import 'package:uplink_crypto/packet.dart';
 
 import '../support/direct_world.dart' show PlainCarrier;
@@ -40,7 +42,8 @@ void main() {
 
   late List<Map<String, Object?>> peers;
   late List<Map<String, Object?>> e2e;
-  late List<({String address, String words})> textsIn;
+  late List<({String address, String words})> phoneIn;
+  late UsernameChats chats;
   late List<({String address, String state})> friendSets;
   late Map<int, String> rowStates;
   late List<Map<String, dynamic>> joined;
@@ -48,10 +51,17 @@ void main() {
   late Friends friends;
   late Groups groups;
 
+  /// What friends wrote: what the phone was given to keep, and the newest in each conversation of a friend by username.
+  List<({String address, String words})> textsIn() => [
+        ...phoneIn,
+        for (final chat in chats.all)
+          if (chat.last case final last? when !last.out) (address: chat.address, words: last.body),
+      ];
+
   /// A member of a group as Groups.peers gives one, under [address]; one encryption is on with as Net.peers does.
   Map<String, Object?> peer(NetKeys who, String address) => {'id': who.id, 'address': address, 'key': keyWith(who)};
 
-  setUp(() {
+  setUp(() async {
     HttpOverrides.global = null;
     // Android's netPeers as it was: encryption records, then group members, then friends by username, each id once.
     peers = [peer(ben, benNumber), peer(eve, benNumber), peer(ivy, '@maya'), peer(maya, '@maya')];
@@ -61,7 +71,14 @@ void main() {
       {'address': benNumber, 'state': 'on', 'friend': 'yes', 'hasGhost': true, 'id': ben.id},
       {'address': '@maya', 'state': 'on', 'friend': 'yes', 'hasGhost': true, 'id': maya.id, 'others': <String>[]},
     ];
-    textsIn = [];
+    UsernameChats.app = chats = UsernameChats(
+      buddies: () => [
+        for (final it in e2e)
+          if (it case {'address': final String address, 'id': final id} when address.startsWith('@')) Buddy.fromJson({'u': address.substring(1), 'i': id, 'k': base64Encode(maya.public), 's': 'yes'})!,
+      ],
+    );
+    await chats.open();
+    phoneIn = [];
     friendSets = [];
     rowStates = {};
     joined = [];
@@ -83,7 +100,7 @@ void main() {
           friendSets.add((address: '${a['address']}', state: '${a['state']}'));
           return null;
         case 'netTextIn':
-          textsIn.add((address: '${a['address']}', words: '${a['body']}'));
+          phoneIn.add((address: '${a['address']}', words: '${a['body']}'));
           return null;
         case 'netTextOut':
           return ++rows;
@@ -119,6 +136,8 @@ void main() {
     await groups.shutdown();
     Groups.instance = null;
     await Net.instance.shutdown();
+    await chats.close();
+    UsernameChats.app = null;
   });
 
   /// [envelope] comes by the relay, sealed with [from]'s key: only they could have sent it.
@@ -148,10 +167,10 @@ void main() {
     arrive(eve, Envelope(kind: 'friend', body: {'do': 'end'}));
     // Ben himself, after: kept as his.
     arrive(ben, Envelope(kind: 'text', body: {'t': 'Ben here'}));
-    await until(() => textsIn.isNotEmpty, 'Ben\'s words kept');
+    await until(() => textsIn().isNotEmpty, 'Ben\'s words kept');
     await until(() => friendWordsTo(eve).isNotEmpty, 'Eve told');
     await pumpEventQueue(times: 50);
-    expect(textsIn, [(address: benNumber, words: 'Ben here')], reason: 'Eve\'s words are nobody\'s here');
+    expect(textsIn(), [(address: benNumber, words: 'Ben here')], reason: 'Eve\'s words are nobody\'s here');
     expect(friendSets, isEmpty, reason: 'Eve\'s "end" is not Ben\'s');
     expect(friends.isFriend(benNumber), isTrue);
     // Eve was answered "end", sealed for her key, so her app stops writing as a friend's (the review's follow-up); her
@@ -165,9 +184,9 @@ void main() {
     arrive(ivy, Envelope(kind: 'text', body: {'t': 'Maya here, new account'}));
     arrive(ivy, Envelope(kind: 'friend', body: {'do': 'end'}));
     arrive(maya, Envelope(kind: 'text', body: {'t': 'The real Maya'}));
-    await until(() => textsIn.isNotEmpty, 'Maya\'s words kept');
+    await until(() => textsIn().isNotEmpty, 'Maya\'s words kept');
     await pumpEventQueue(times: 50);
-    expect(textsIn, [(address: '@maya', words: 'The real Maya')]);
+    expect(textsIn(), [(address: '@maya', words: 'The real Maya')]);
     expect(friendSets, isEmpty);
     expect(friends.isFriend('@maya'), isTrue);
   });
@@ -185,7 +204,7 @@ void main() {
   test('a key changed under a friend\'s number: what waits for his answer is not sent again to whoever else is listed under it', () async {
     await open();
     expect(await friends.sendText(benNumber, 'Are you there?'), isTrue);
-    await until(() => friends.unanswered == 1, 'waiting for Ben\'s app to say it has it');
+    await until(() => rowStates.values.contains('sent'), 'waiting for Ben\'s app to say it has it');
     // A different key comes from Ben's number (a new phone, or someone sending texts in his name): his record waits for
     // the person's yes, he is a friend no longer until then, and the routes no longer have him. A group still lists Eve
     // under his number.
@@ -202,7 +221,6 @@ void main() {
     expect(textsTo(ben), ['Are you there?'], reason: 'sent to Ben once, and to nobody since');
     // And it is said to have failed now, the record naming another key (the review's follow-up), not three days on.
     expect(rowStates.values, contains('failed'));
-    expect(friends.unanswered, 0);
   });
 
   test('a group is joined at a friend\'s asking, by the key that sealed it: not at the asking of someone listed under a friend\'s address', () async {
@@ -240,8 +258,8 @@ void main() {
     peers = [peer(ben, benNumber), peer(maya, '')];
     await open();
     arrive(maya, Envelope(kind: 'text', body: {'t': 'Hi from Maya'}));
-    await until(() => textsIn.isNotEmpty, 'kept');
-    expect(textsIn, [(address: '@maya', words: 'Hi from Maya')]);
+    await until(() => textsIn().isNotEmpty, 'kept');
+    expect(textsIn(), [(address: '@maya', words: 'Hi from Maya')]);
     expect(await friends.sendText('@maya', 'Hi Maya'), isTrue);
     await until(() => textsTo(maya).isNotEmpty, 'sent to Maya');
     expect(textsTo(maya), ['Hi Maya']);
@@ -261,10 +279,10 @@ void main() {
     await until(() => textsTo(ben).isNotEmpty || textsTo(eve).isNotEmpty, 'sent');
     arrive(ben, Envelope(kind: 'text', body: {'t': 'Ben here'}));
     arrive(eve, Envelope(kind: 'text', body: {'t': 'The username'}));
-    await until(() => textsIn.length >= 2, 'both kept');
+    await until(() => textsIn().length >= 2, 'both kept');
     expect(textsTo(ben), ['For Ben only']);
     expect(textsTo(eve), isEmpty);
-    expect(textsIn.toSet(), {(address: benNumber, words: 'Ben here'), (address: '@ben.5550002222', words: 'The username')});
+    expect(textsIn().toSet(), {(address: benNumber, words: 'Ben here'), (address: '@ben.5550002222', words: 'The username')});
   });
 
   // The review's probe 8 (its second round): a friend by username's "end" (or "no") marked them no friend here until the
@@ -279,7 +297,7 @@ void main() {
     arrive(matt, Envelope(kind: 'friend', body: {'do': 'end'}));
     arrive(matt, Envelope(kind: 'friend', body: {'do': 'no'}));
     arrive(matt, Envelope(kind: 'text', body: {'t': 'after the end'}));
-    await until(() => textsIn.isNotEmpty, 'his words kept');
+    await until(() => textsIn().isNotEmpty, 'his words kept');
     expect(friends.isFriend('@matt'), isTrue);
     expect(await friends.sendText('@matt', 'still there?'), isTrue);
     await until(() => textsTo(matt).isNotEmpty, 'sent to him');
@@ -301,9 +319,9 @@ void main() {
       await open();
       arrive(ben, Envelope(kind: 'text', body: {'t': 'Ben here'}));
       arrive(ben, Envelope(kind: 'text', body: {'t': 'Still Ben'}));
-      await until(() => textsIn.length >= 2, 'kept');
-      expect(textsIn.map((t) => t.words), ['Ben here', 'Still Ben']);
-      expect(textsIn.map((t) => t.address).toSet(), hasLength(1));
+      await until(() => textsIn().length >= 2, 'kept');
+      expect(textsIn().map((t) => t.words), ['Ben here', 'Still Ben']);
+      expect(textsIn().map((t) => t.address).toSet(), hasLength(1));
     });
 
     test('neither a friend yet: their friend request is heard', () async {
@@ -325,10 +343,10 @@ void main() {
       await open();
       arrive(ben, Envelope(kind: 'friend', body: {'do': 'yes'}));
       arrive(ben, Envelope(kind: 'text', body: {'t': 'Now we are friends'}));
-      await until(() => textsIn.isNotEmpty, 'kept');
+      await until(() => textsIn().isNotEmpty, 'kept');
       await pumpEventQueue(times: 50);
       expect(friendSets.map((s) => '${s.address} ${s.state}'), ['$benNumber yes']);
-      expect(textsIn, [(address: benNumber, words: 'Now we are friends')]);
+      expect(textsIn(), [(address: benNumber, words: 'Now we are friends')]);
     });
   });
 }

@@ -123,14 +123,11 @@ void main() {
   });
 
   group('rooms', () {
-    test('an invite taken is joined and read; one turned down is left and gone', () async {
+    test('an invite taken is joined and read', () async {
       expect(m.isInvite('!invite:matrix.org'), isTrue);
       await m.acceptInvite('!invite:matrix.org');
       expect(helper.last('join')['room'], '!invite:matrix.org');
       expect(m.isInvite('!invite:matrix.org'), isFalse);
-      await m.declineInvite(room);
-      expect(helper.last('leave')['room'], room);
-      expect(m.chats.where((c) => c.id == room), isEmpty);
     });
 
     test('a room\'s drawer: you first, then its people by the names their messages gave; a direct chat has none', () async {

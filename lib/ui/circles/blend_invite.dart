@@ -60,7 +60,7 @@ Future<void> showInviteCircle(BuildContext context, Circle circle, String seed, 
       title: 'Invite a circle',
       subtitle: circle.space(seed)?.name,
       face: const BlendBadge(size: 40),
-      list: (_) => InviteCircleList(circle: circle.seed, seed: seed, buddies: buddies, circles: circles),
+      list: (_) => InviteCircleList(circle: circle.seed, seed: seed, buddies: buddies, circles: circles, from: context),
     );
 
 /// One invite's link to hand over again: copied, shared, or shown as a QR code for a camera across the table.
@@ -91,7 +91,7 @@ void showBlendInviteLink(BuildContext context, BlendInvite inv) {
 
 /// The drawer's list: this device's other circles, friends in the app, the link, and the invites still waiting.
 class InviteCircleList extends StatefulWidget {
-  const InviteCircleList({super.key, required this.circle, required this.seed, this.buddies, this.circles});
+  const InviteCircleList({super.key, required this.circle, required this.seed, this.buddies, this.circles, this.from});
 
   /// The host circle's seed, and the space's.
   final String circle;
@@ -100,6 +100,10 @@ class InviteCircleList extends StatefulWidget {
   /// For a test: the friends to offer and the circles to act on; the app's own otherwise.
   final Buddies? buddies;
   final Circles? circles;
+
+  /// Where the drawer was raised from: a waiting invite's menu opens from there, once the drawer has gone. Null where the
+  /// list stands on a page of its own.
+  final BuildContext? from;
 
   @override
   State<InviteCircleList> createState() => _InviteCircleListState();
@@ -295,15 +299,7 @@ class _InviteCircleListState extends State<InviteCircleList> {
                       label: blendInviteFor(g),
                       hint: Text(blendInviteLine(g)),
                       pressIsMenu: true,
-                      onPress: !edit
-                          ? null
-                          : () => showChoices(context, title: 'An invite into {blend}'.tf({'blend': h.space.name}), choices: [
-                                if (blends.inviteOf(widget.seed, g.id) case final inv?) Choice('Show the link', Lucide.link, () => showBlendInviteLink(context, inv)),
-                                Choice('Call it back', Lucide.x, () async {
-                                  final ok = await blends.removeCircle(_circles.bySeed(host.seed) ?? host, widget.seed, g.id);
-                                  if (!ok && context.mounted) toast(context, 'Couldn\'t change the blend'.t, tone: GlacierToastTone.danger);
-                                }, danger: true, hint: 'Nobody can use it after'),
-                              ]),
+                      onPress: !edit ? null : () => _waitingMenu(host, h.space.name, g),
                     ),
                 ],
               ),
@@ -320,6 +316,21 @@ class _InviteCircleListState extends State<InviteCircleList> {
         );
       },
     );
+  }
+
+  /// What may be done with an invite that waits, in the drawer's place.
+  void _waitingMenu(Circle host, String blend, BlendCircle g) {
+    final cs = _circles, seed = widget.seed;
+    final at = widget.from ?? context;
+    if (widget.from != null) Navigator.of(context).pop();
+    if (!at.mounted) return;
+    showChoices(at, title: 'An invite into {blend}'.tf({'blend': blend}), choices: [
+      if (cs.blends.inviteOf(seed, g.id) case final inv?) Choice('Show the link', Lucide.link, () => showBlendInviteLink(at, inv)),
+      Choice('Call it back', Lucide.x, () async {
+        final ok = await cs.blends.removeCircle(cs.bySeed(host.seed) ?? host, seed, g.id);
+        if (!ok && at.mounted) toast(at, 'Couldn\'t change the blend'.t, tone: GlacierToastTone.danger);
+      }, danger: true, hint: 'Nobody can use it after'),
+    ]);
   }
 
   /// Another circle of this device's: brought in at a press where its spaces may be managed from here.

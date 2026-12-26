@@ -96,18 +96,31 @@ void main() {
     expect(find.byKey(const ValueKey('about-words')), findsOneWidget);
   });
 
-  testWidgets('an owner can change a caller’s role and must confirm a ban', (tester) async {
-    final room = await open(
-      tester,
-      screen: (room) => Center(
-        child: HangoutModeration(room: room, id: 'a', name: 'Maya'),
+  /// Something to press that opens Maya's moderation over it.
+  Widget moderate(HangoutRoom room) => Builder(
+    builder: (context) => GestureDetector(
+      onTap: () => Navigator.of(context).push(
+        PageRouteBuilder<void>(
+          pageBuilder: (_, _, _) => Center(
+            child: HangoutModeration(room: room, id: 'a', name: 'Maya'),
+          ),
+        ),
       ),
-    );
+      child: const Text('Moderate'),
+    ),
+  );
+
+  testWidgets('an owner can change a caller’s role and must confirm a ban, each asked in place of the moderation', (tester) async {
+    final room = await open(tester, screen: moderate);
+    await press(tester, 'Moderate');
     await press(tester, 'Role');
     expect(find.text("Maya's role"), findsOneWidget);
+    expect(find.byType(HangoutModeration), findsNothing);
     await press(tester, 'Member');
     expect(room.roster.roleOf('a').id, Role.member);
+    await press(tester, 'Moderate');
     await press(tester, 'Ban');
+    expect(find.byType(HangoutModeration), findsNothing);
     expect(find.textContaining('Ban Maya?'), findsOneWidget);
     expect(room.roster.banned, isEmpty);
     await press(tester, 'Ban');
@@ -136,7 +149,8 @@ void main() {
         return SpaceMembers(room: room);
       },
     );
-    await press(tester, 'Here now');
+    await tester.tap(find.textContaining('Maya'));
+    await settle(tester);
     await tester.tap(find.byKey(const ValueKey('profile-more')));
     await settle(tester);
     await press(tester, 'Change role');
@@ -145,21 +159,7 @@ void main() {
   });
 
   testWidgets('removing a member closes moderation and leaves them free to return', (tester) async {
-    final room = await open(
-      tester,
-      screen: (room) => Builder(
-        builder: (context) => GestureDetector(
-          onTap: () => Navigator.of(context).push(
-            PageRouteBuilder<void>(
-              pageBuilder: (_, _, _) => Center(
-                child: HangoutModeration(room: room, id: 'a', name: 'Maya'),
-              ),
-            ),
-          ),
-          child: const Text('Moderate'),
-        ),
-      ),
-    );
+    final room = await open(tester, screen: moderate);
     await press(tester, 'Moderate');
     await press(tester, 'Remove from space');
     expect(room.roster.banned, isNot(contains('a')));

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_crypto/crypto.dart';
 
 import '../../analytics/analytics.dart';
 import 'crypto.dart';
@@ -85,7 +86,7 @@ class PairingAttempt {
   PairingAttempt({required this.offer, required this.keyPair}) : started = DateTime.now();
   /// What the QR code says, and the key pair whose public half is in it.
   final DeskOffer offer;
-  final DeskKeyPair keyPair;
+  final NetKeys keyPair;
   final DateTime started;
 
   /// showing (the QR code, waiting for the phone), code (both show six digits), done, failed.
@@ -599,9 +600,9 @@ class PhoneLink extends ChangeNotifier {
   /// Starts a pairing: what the QR code shows is in what it returns. The phone is then looked for, by [mode].
   PairingAttempt beginPairing({required String mode, required String relay}) {
     _session?.close();
-    final keyPair = DeskCrypto.newKeyPair();
+    final keyPair = NetKeys.generate();
     final a = PairingAttempt(
-      offer: DeskOffer(key: keyPair.public, secret: DeskCrypto.randomBytes(16), name: name, mode: relay.trim().isEmpty ? 'local' : mode, relay: relay.trim()),
+      offer: DeskOffer(key: keyPair.public, secret: NetCrypto.randomBytes(16), name: name, mode: relay.trim().isEmpty ? 'local' : mode, relay: relay.trim()),
       keyPair: keyPair,
     );
     attempt = a;

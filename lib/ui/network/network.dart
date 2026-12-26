@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' show NamesWatched;
 
 import '../../art/app_icon.dart';
 import '../../friends/buddies.dart';
@@ -15,7 +16,6 @@ import 'package:uplink_routes/lan/lan_ground.dart' show lanGroundMissing;
 import 'package:uplink_routes/lora/lora_carrier.dart' show LoraCarrier;
 import 'package:uplink_routes/lora/mesh_link.dart' show boardPlaces;
 import '../../net/ledger.dart';
-import '../../net/name_watch.dart';
 import '../../net/net.dart';
 import '../../net/hub_carrier.dart' show HubRelay;
 import '../../net/p2p/node.dart';
@@ -32,7 +32,6 @@ import '../chat/compose.dart';
 import 'relay_host_section.dart';
 import 'relay_pill.dart' show officialRelayWords, relayPillKey, relayPillShown;
 import 'relay_web.dart';
-import '../../net/auto_relay.dart';
 import '../../net/circle_fallback.dart';
 import 'circle_fallback_ui.dart';
 import '../../net/official_relays.dart';
@@ -75,13 +74,13 @@ const inviteText = 'Join me on Uplink: calls and private chats straight between 
 /// Each route's icon in Settings › Routes.
 LucideIcon _routeIcon(String id) => switch (id) { 'hub' => Lucide.globe, 'sms' => Lucide.messageSquare, 'lan' => Lucide.wifi, P2pCarrier.routeId => Lucide.link2, LoraCarrier.routeId => Lucide.waves, _ => Lucide.network };
 
-/// How one route stands, for under its name: [on] is the network's own switch, [off] the route's switched off, and
-/// [anyone] whether there is somebody to reach yet.
-String _routeLine(Carrier c, {required bool on, required bool anyone, required bool off}) {
+/// How one route stands, for under its name, or null for one that is ready: [on] is the network's own switch, [off] the
+/// route's switched off, and [anyone] whether there is somebody to reach yet.
+String? _routeLine(Carrier c, {required bool on, required bool anyone, required bool off}) {
   if (off || !on) return 'Off';
   if (!anyone) return 'Waiting until there is someone to reach';
   return switch (c.state.value) {
-    CarrierState.up => 'Ready',
+    CarrierState.up => null,
     CarrierState.connecting => 'Connecting…',
     CarrierState.down => c.problem ?? 'Not working now',
     CarrierState.off => 'Off',
@@ -438,7 +437,7 @@ String nameWatchHint(int lastAsked, {required int now}) => lastAsked <= 0
 /// day, and "Check now" (once a minute at most). Then the name watch, which needs no direct route. In a build with no
 /// direct route ([ledger] null) it says the relay is checked only by the name watch, shows that alone, and dials
 /// nothing.
-PaneSection relayCheckSection(BuildContext context, {required Ledger? ledger, required LedgerCheck? check, required NameWatch? watch, required String relay, bool directOn = true, bool directOffered = false, String Function(String id)? nameOf, int? now}) {
+PaneSection relayCheckSection(BuildContext context, {required Ledger? ledger, required LedgerCheck? check, required NamesWatched? watch, required String relay, bool directOn = true, bool directOffered = false, String Function(String id)? nameOf, int? now}) {
   Widget icon(LucideIcon i) => AppIcon(i, size: 18);
   final at = now ?? DateTime.now().millisecondsSinceEpoch;
   String who(String id) {
@@ -506,16 +505,16 @@ PaneSection relayCheckSection(BuildContext context, {required Ledger? ledger, re
     rows.add(SettingRow(
       key: const ValueKey('names-watched'),
       icon: icon(Lucide.atSign),
-      label: nameWatchWords(watch.watching),
-      hint: Text(nameWatchHint(watch.lastAsked, now: at)),
+      label: nameWatchWords(watch.watched),
+      hint: Text(nameWatchHint(watch.asked, now: at)),
     ));
     // In the rows' own ink, with what usually causes each said (the review, M1 and M2).
     final own = watch.own;
     if (own != null) rows.add(SettingRow(key: const ValueKey('names-own'), icon: icon(Lucide.info), label: ownNameWords(own), hint: Text('${dayWords(own.at)}. ${ownNameHint(own)}')));
-    for (final (i, t) in watch.toldMe.reversed.indexed) {
+    for (final (i, t) in watch.told.reversed.indexed) {
       rows.add(SettingRow(key: ValueKey('names-told-$i'), icon: icon(Lucide.info), label: toldWords(who(t.by ?? ''), t.username), hint: Text('${dayWords(t.at)}. $toldHint')));
     }
-    for (final (i, c) in watch.changes.indexed) {
+    for (final (i, c) in watch.friends.indexed) {
       rows.add(SettingRow(key: ValueKey('names-changed-$i'), icon: icon(Lucide.info), label: friendNameChangedLabel(c.change.username), hint: Text('${dayWords(c.change.at)}. ${friendNameChangedHint(who(c.friend))}')));
     }
   }
@@ -666,11 +665,12 @@ List<Widget> networkPane(BuildContext context, SettingsModel m) {
 /// own page draws the same row as Routes' list.
 Widget _routeRow(Net net, Carrier c, {VoidCallback? onPress, String keyed = 'route-'}) {
   final board = net.board!;
+  final line = _routeLine(c, on: net.on, anyone: net.people.isNotEmpty, off: board.off.contains(c.id));
   return SettingRow(
     key: ValueKey('$keyed${c.id}'),
     icon: AppIcon(_routeIcon(c.id), size: 18),
     label: c.name,
-    hint: Text(_routeLine(c, on: net.on, anyone: net.people.isNotEmpty, off: board.off.contains(c.id))),
+    hint: line == null ? null : Text(line),
     control: GlacierSwitch(checked: !board.off.contains(c.id), onCheckedChange: (v) => net.setRoute(c.id, v), ariaLabel: c.name),
     onPress: onPress,
   );
@@ -691,8 +691,8 @@ String _checkLine(Net net) {
   final r = net.ledger?.relays[net.hubUrl];
   final now = DateTime.now().millisecondsSinceEpoch;
   if (net.check != null && r != null && r.lastChecked > 0) return relayCheckedWords(r.lastChecked, r.devices, now: now);
-  final watch = NameWatch.instance;
-  return watch == null ? relayCheckedWords(0, 0, now: now) : nameWatchWords(watch.watching);
+  final watch = Buddies.instance.names.value;
+  return watch == null ? relayCheckedWords(0, 0, now: now) : nameWatchWords(watch.watched);
 }
 
 /// The top of a route's own page: what the route is, and its row with its switch, as on Routes' list.
@@ -721,17 +721,17 @@ List<Widget> routesRelayPage(BuildContext context, SettingsModel m) {
         description: const Tr('They pass messages to each other, so friends on any of them reach you. Press one to use it.'),
         children: [
           const SettingRowBox(key: ValueKey('relay-web'), child: RelayWeb()),
-          // The fastest relay picked by itself (lib/net/auto_relay.dart): on until someone chooses one.
+          // The fastest relay picked by itself (lib/net/official_relays.dart): on until someone chooses one.
           SettingRow(
             key: const ValueKey('relay-auto'),
             icon: const AppIcon(Lucide.gauge, size: 18),
             label: 'Use the fastest relay',
             hint: const Tr('Moves to the nearest of Uplink\'s relays by itself. Choosing one turns this off.'),
             control: GlacierSwitch(
-              checked: AutoRelay.onIn(m.app),
+              checked: OfficialRelays.picksIn(m.app),
               onCheckedChange: (v) {
-                m.app.set(AutoRelay.choice, v ? 'on' : 'off');
-                if (v) unawaited(AutoRelay.instance.look());
+                m.app.set(OfficialRelays.picksKey, v ? 'on' : 'off');
+                if (v) OfficialRelays.instance.look();
               },
               ariaLabel: 'Use the fastest relay',
             ),
@@ -761,7 +761,7 @@ List<Widget> routesRelayPage(BuildContext context, SettingsModel m) {
 PaneSection relaySection(BuildContext context, Net net) {
   Widget icon(LucideIcon i) => AppIcon(i, size: 18);
   return PaneSection(
-    description: const Tr('It sees which installs talk and when, never what they say. You can run your own and use it here instead of ours.'),
+    description: const Tr('It sees which devices talk and when, never what they say. You can run your own and use it here instead of ours.'),
     footer: const Text(relayLimitsWords),
     children: [
       SettingRow(
@@ -861,15 +861,13 @@ List<Widget> routesLoraPage(BuildContext context, SettingsModel m) {
   ];
 }
 
-/// Settings › Routes › Host a relay on this device (lib/relay_host).
-
 /// Settings › Routes › Checking the relay: what comparing over direct links found, and the name watch, which needs no
 /// direct route.
 List<Widget> routesCheckPage(BuildContext context, SettingsModel m) {
   final net = Net.instance;
   if (net.board == null) return const [];
   return [
-    relayCheckSection(context, ledger: net.ledger, check: net.check, watch: NameWatch.instance, relay: net.hubUrl, directOn: net.p2p?.on ?? false, directOffered: net.directOffered && net.directProblem == null),
+    relayCheckSection(context, ledger: net.ledger, check: net.check, watch: Buddies.instance.names.value, relay: net.hubUrl, directOn: net.p2p?.on ?? false, directOffered: net.directOffered && net.directProblem == null),
   ];
 }
 
@@ -978,8 +976,8 @@ List<Widget> routesLatelyPage(BuildContext context, SettingsModel m) {
   ];
 }
 
-/// The summary over Settings › Routes' switches: how the routes stand as a whole, how many are ready, a mark for each,
-/// lit while it is ready, and the routes' own switch, as a VPN app's is.
+/// The summary over Settings › Routes' switches: how the routes stand as a whole, how many are ready, and the routes'
+/// own switch, as a VPN app's is.
 class RoutesSummary extends StatelessWidget implements PaneFindable {
   const RoutesSummary({super.key});
 
@@ -1096,10 +1094,6 @@ class RoutesSummary extends StatelessWidget implements PaneFindable {
                     SizedBox(width: t.space(2)),
                     GlacierSwitch(key: const ValueKey('routes-on'), checked: net.on, onCheckedChange: net.setOn, ariaLabel: routesOnLabel),
                   ]),
-                  if (marks.isNotEmpty) ...[
-                    SizedBox(height: t.space(3)),
-                    ExcludeSemantics(child: Wrap(spacing: t.space(2), runSpacing: t.space(2), children: [for (final r in marks) _RouteMarkChip(r)])),
-                  ],
                   SizedBox(height: t.space(2)),
                   Text(routesOnLabel.t, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
                   if (!wide) ...[SizedBox(height: t.space(3)), const IgnorePointer(child: SizedBox(height: 112, child: map))],
@@ -1114,35 +1108,6 @@ class RoutesSummary extends StatelessWidget implements PaneFindable {
           ),
         );
       },
-    );
-  }
-}
-
-/// One route's mark in the summary: its icon and name, in the section's hue while ready, the warning colour on its
-/// way, the danger colour where it isn't working, faint while off.
-class _RouteMarkChip extends StatelessWidget {
-  const _RouteMarkChip(this.r);
-  final RouteMark r;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    final lit = r.state == RouteMarkState.ready;
-    final ink = switch (r.state) {
-      RouteMarkState.ready => settingsHue(t),
-      RouteMarkState.coming => t.warn,
-      RouteMarkState.trouble => t.danger,
-      RouteMarkState.off => t.color('app-ink-3'),
-    };
-    return Container(
-      key: ValueKey('routes-mark-${r.id}'),
-      padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1)),
-      decoration: BoxDecoration(color: lit ? settingsHueWash(t) : t.color('app-paper-3'), borderRadius: BorderRadius.circular(t.radius('full'))),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        r.state == RouteMarkState.coming ? const GhostSpinner(size: 14) : AppIcon(_routeIcon(r.id), size: 14, color: ink),
-        SizedBox(width: t.space(1)),
-        Text(r.label.t, style: pageText(t, t.fontSize('sm'), weight: 'medium', color: r.state == RouteMarkState.off ? t.color('app-ink-3') : t.color('app-ink'))),
-      ]),
     );
   }
 }

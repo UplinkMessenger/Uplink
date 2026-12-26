@@ -16,6 +16,7 @@ import '../platform_info.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../games/game_activity.dart';
 import '../appearance/accent.dart';
@@ -32,7 +33,6 @@ import '../ui/common/text_scale.dart';
 import '../main.dart' show InkOverrides, ghostTypography, startAppInbox;
 import '../app/sounds.dart';
 import '../app/keys.dart';
-import '../net/circle_fallback.dart' show CircleFallback;
 import '../net/net.dart';
 import '../net/p2p/node_factory.dart';
 import '../sms.dart';
@@ -260,7 +260,7 @@ Future<void> _startDesktop({
   DeskOwnCalls? own;
   if (adopted) {
     own = DeskOwnCalls(calls, ownDir, keychain: store.keychain);
-    await own.load();
+    if (!await own.load()) return runApp(const StoreUnreadableNotice(device: 'computer'));
   }
   if (!alone) Sms.calls = own ?? calls;
   // The look, for the launch splash (lib/desktop/ui/launch_splash.dart): it shows while the app looks for an update
@@ -296,6 +296,8 @@ Future<void> _startDesktop({
   // hours. A Mac swaps in the Mac's zip; Windows runs the new installer from satellite.im, silently; Linux swaps in the
   // folder's new archive, or for the .deb says the command that installs it (GMFB-32).
   final macUpdates = updates && (PlatformInfo.isMacOS || PlatformInfo.isWindows || PlatformInfo.isLinux) ? MacUpdates.fromEnvironment(env, windows: PlatformInfo.isWindows, linux: PlatformInfo.isLinux) : null;
+  // Made ready beside the rest of the start, for the list's first texts.
+  unawaited(core.readyTextRules());
   InstalledPlugins.instance = InstalledPlugins(root: profile.subdirNative('plugins'));
   if (macUpdates != null) {
     InstalledPlugins.instance.prepare(appVersion);
@@ -391,8 +393,8 @@ Future<VoidCallback> startDesktopServices(
   }
   // Woken from sleep, with routes of its own: the relay's connection is looked at at once, or as the window is shown.
   if (alone || own != null) {
-    final woken = WakeWatch(resume: Net.instance.resume, hub: () => Net.instance.hub?.state.value, every: CircleFallback.instance.every);
-    CircleFallback.instance.onTick = woken.look;
+    final woken = WakeWatch(resume: Net.instance.resume, hub: () => Net.instance.hub?.state.value);
+    Timer.periodic(woken.every, (_) => woken.look());
     AppSeen.follow();
     AppSeen.now.addListener(woken.look);
   }
@@ -535,19 +537,13 @@ VoidCallback watchDeskHandover(PhoneLink link, LinkCalls calls, DeskOwnCalls? ow
         mark = settled = null;
         final sent = own.buddyJson;
         r = await ask({'buddies': sent, 'gone': Buddies.instance.gone, 'id': ?Net.instance.id});
-        // A friend made here while the lists crossed is not on the phone yet.
-        final took = own.buddyJson == sent;
         final theirs = '${r['buddies'] ?? ''}';
         // Taken off the list on the phone, or here: a phone from before has them still, and gave them back each time.
         final gone = {...Buddies.instance.gone};
         Buddies.readGone(r['gone']).forEach((id, at) => gone.update(id, (here) => max(here, at), ifAbsent: () => at));
-        if (theirs.isNotEmpty && own.takeBuddies(theirs, gone: gone)) {
-          final merged = own.buddyJson;
-          await Buddies.instance.takeAll(merged);
-          if (took) settled = merged;
-        } else if (took) {
-          settled = sent;
-        }
+        if (theirs.isNotEmpty) await Buddies.instance.join(theirs, gone: gone);
+        // Where it is another now, by what the phone said or by a friend made here meanwhile, it goes to the phone once more.
+        if (own.buddyJson == sent) settled = sent;
         if (r['stamp'] is String) mark = r['stamp'] as String;
       }
       // The phone's account, as it is now (a phone from before says nothing, and what was known stays).
@@ -757,7 +753,7 @@ class _DesktopAppState extends State<DesktopApp> {
   String _syncProgress() {
     final calls = Sms.calls;
     final own = calls is DeskTexts ? calls.own : calls;
-    final chats = own is StandaloneCalls ? own.chats.threads.length : 0;
+    final chats = own is StandaloneCalls ? own.chats.all.length : 0;
     final discord = Inbox.instance.named('discord');
     final servers = discord is InboxWorkspaces ? (discord as InboxWorkspaces).everyWorkspace.length : 0;
     final count = Circles.instance.all.length;
@@ -774,7 +770,7 @@ class _DesktopAppState extends State<DesktopApp> {
       final saved = await review.savedMemberships(account, device);
       if (!mounted || app.choice('acct_address', '') != account || app.choice('acct_device', '') != device) return;
       if (circles.all.isNotEmpty || app.choice('acct_taken', '').isNotEmpty) return;
-      if (circles.fromAccount(saved) > 0) {
+      if (await circles.fromAccount(saved) > 0) {
         setState(() {
           review.watching = true;
           _savedMemberships = true;

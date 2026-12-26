@@ -186,14 +186,14 @@ List<Widget> _appearance(BuildContext context, SettingsModel m, OpenSettingsSect
       else if (Look.themes.contains(look))
         SettingRow(
           label: 'Mode',
-          value: Text(look.dark ? 'Dark'.t : 'Light'.t),
+          hint: Text(look.dark ? 'Dark'.t : 'Light'.t),
           control: RowAction(
             onPress: () {
               CustomTheme.chooseLook(app, Look.ghost);
               app.setTheme('system');
               app.set(Look.pref, '');
             },
-            child: const Tr('Use system'),
+            child: const Tr('Use system theme'),
           ),
         )
       else
@@ -203,8 +203,7 @@ List<Widget> _appearance(BuildContext context, SettingsModel m, OpenSettingsSect
         ),
       SettingRow(
         key: const ValueKey('settings-part-manage-looks'),
-        label: 'Look',
-        value: Text(own?.name ?? look.label),
+        label: 'Manage looks',
         onPress: () => openSection(context, m, 'manage-looks'),
       ),
       SettingRow(
@@ -283,7 +282,7 @@ List<Widget> _manageLooks(BuildContext context, SettingsModel m) {
   return [
     PaneSection(
       title: 'Look',
-      footer: const Tr('How the whole app looks. Each look brings its own colour for your bubbles, which you can change in Appearance. Make your own from four colours and a font, and share it as a code or a file.'),
+      footer: const Tr('Each look brings its own colour for your bubbles. Change it in Appearance.'),
       children: [
         SettingRowBox(child: LookPicker(app: app)),
         // Your own looks (GMFB-41, from the Uplink gap review: "custom CSS-style themes"): made from four colours, or
@@ -292,14 +291,12 @@ List<Widget> _manageLooks(BuildContext context, SettingsModel m) {
           key: const ValueKey('make-own-look'),
           icon: _icon(Lucide.palette),
           label: 'Make your own look',
-          hint: const Tr('Choose the background, surface, text and accent colours'),
           onPress: () => push<void>(context, (_) => CustomThemeEditor(app: app)),
         ),
         SettingRow(
           key: const ValueKey('paste-look'),
           icon: _icon(Lucide.clipboardPaste),
           label: 'Paste a look\'s code',
-          hint: const Tr('One someone shared with you'),
           onPress: () => pasteTheme(context, app),
         ),
         // A look kept as a file (GMFB-41, "Custom themes as a file you can import/share (colours and fonts)"):
@@ -322,9 +319,9 @@ List<Widget> _manageLooks(BuildContext context, SettingsModel m) {
         ),
       ],
     ),
-    // What the look in use is drawn with (lib/ui/look/resource_packs_ui.dart): its own, or one of its packs. A look of
-    // one's own has none.
-    if (own == null) texturesSection(context, app),
+    // What the look in use is drawn with (lib/ui/look/resource_packs_ui.dart): its own, or one of its packs, where it
+    // has any.
+    if (own == null && app.look.family.packs.isNotEmpty) texturesSection(context, app),
   ];
 }
 

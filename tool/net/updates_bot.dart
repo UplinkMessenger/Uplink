@@ -6,8 +6,7 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/circles/circle.dart';
-import 'package:ghost_messaging/circles/circles.dart' show CircleRoom;
-import 'package:ghost_messaging/circles/welcome.dart' show readOnlyRoomOf;
+import 'package:ghost_messaging/circles/welcome.dart' show ReadOnlyRoom;
 import 'package:ghost_messaging/files/files_api.dart' show FilesApi;
 import 'package:ghost_messaging/files/files_http.dart' show IoFilesHttp;
 import 'package:ghost_messaging/files/files_store.dart';
@@ -18,6 +17,8 @@ import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/files/chat_uploads.dart' show OutgoingFile;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
+
+import '../../test/support/circle_records.dart';
 
 /// "Team Uplink" (until 2026-12-12 "Uplink Bugfixes"): an identity of its own that posts the progress of bug fixes in
 /// the Alpha testers circle's Updates space. Run as the live relay checks are:
@@ -187,26 +188,10 @@ Future<HubCarrier> _connect(NetKeys keys) async {
 }
 
 /// The circle as its room says it now: the newest manifest any member hands over, or what the saved link said.
-Future<(Circle, CircleRoom)> _circle(HubVoiceRoute route, Circle from) async {
-  var circle = from;
-  final got = Completer<void>();
-  late final CircleRoom room;
-  room = CircleRoom(
-    circle: circle,
-    route: route,
-    onManifest: (c, m) {
-      final next = c.merged(m);
-      if (next != null) {
-        circle = next;
-        room.circle = next;
-      }
-      if (!got.isCompleted) got.complete();
-    },
-  );
+Future<(Circle, RoomByHand)> _circle(HubVoiceRoute route, Circle from) async {
+  final room = RoomByHand(from, route);
   await room.open();
-  await got.future.timeout(const Duration(seconds: 12), onTimeout: () {});
-  // Every device with a newer one may answer, the lowest id first: listen a while longer and keep the newest.
-  await Future<void>.delayed(const Duration(seconds: 5));
+  final circle = await room.read();
   stdout.writeln('ghost-updates-bot: circle at version ${circle.manifest.version}, admin list ${circle.manifest.grantsVersion} (${circle.manifest.adminGrants.length} admins)');
   return (circle, room);
 }
@@ -262,8 +247,11 @@ void main() {
         await room.close();
         final space = circle.spaces.where((s) => s.name.toLowerCase() == spaceName.toLowerCase()).firstOrNull;
         if (space == null) fail('no space "$spaceName" in ${circle.manifest.name}: ${circle.spaces.map((s) => s.name).join(', ')}');
-        final ro = readOnlyRoomOf(circle.manifest, space);
-        final isAdmin = circle.manifest.adminGrants.containsKey(keys.id) || circle.manifest.owner == NetCrypto.hex(keys.public);
+        final ro = switch (space.said.chat) {
+          (:final room, :final join) => ReadOnlyRoom(room, join),
+          _ => null,
+        };
+        final isAdmin = circle.manifest.canSign(keys.id);
         stdout.writeln('ghost-updates-bot: "${space.name}" is ${ro == null ? 'not read-only' : 'read-only'}; this bot is ${isAdmin ? 'an admin' : 'NOT an admin'}');
         stdout.writeln('ghost-updates-bot: its roles here: ${circle.manifest.rolesOf(keys.id).map((r) => r.name).join(', ')}${circle.manifest.removed.contains(keys.id) ? ' (removed from the circle)' : ''}');
         if (doing == 'check') return;

@@ -295,8 +295,7 @@ void main() {
     expect([of(1).pinned, of(2).pinned, of(3).pinned], [true, true, false]);
     feed.remove([5, 6]);
     expect(ids(), isNot(anyOf(contains(5), contains(6))));
-    expect(feed.has(7), isTrue);
-    expect(feed.has(5), isFalse);
+    expect(ids(), contains(7));
   });
 
   testWidgets('the archive is asked for by name, all at once, and read again whole at any change', (tester) async {

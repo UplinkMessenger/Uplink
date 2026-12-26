@@ -160,7 +160,6 @@ class _VoicePaneState extends State<VoicePane> {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       PaneSection(
         title: 'Microphone',
-        footer: !Sms.browser && v.inputVolume > 100 ? const Tr('Input is boosted above 100%.') : null,
         children: [
           SettingRow(icon: icon(Lucide.mic), label: 'Input', value: _named('audioinput', _inputs, v.input, v.inputName), onPress: () => _pick('Microphone', _inputs, v.input, _useInput)),
           if (!Sms.browser) _Level(label: 'Input level', value: v.inputVolume, onChanged: (p) => set('voice_in_volume', '$p')),
@@ -171,7 +170,6 @@ class _VoicePaneState extends State<VoicePane> {
       gap,
       PaneSection(
         title: 'Speaker & video',
-        footer: Sms.browser ? const Tr('How loud everyone is in a call. A browser plays nobody louder than they arrive.') : v.outputVolume > 100 ? const Tr('Output is boosted above 100%.') : null,
         children: [
           // A browser that can't send a page's sound to a speaker of its choosing (Safari) plays through the computer's.
           if (CallSound.canChooseOutput)

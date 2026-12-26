@@ -31,7 +31,7 @@ The [catalog test](../../test/plugins/plugin_release_test.dart) compares the reg
 
 These changes use existing connections and grant plugins no additional access. The [integration tests](../../test/ui/inbox/discord_slack_test.dart) use synthetic accounts and helper responses.
 
-Choose **Save source on this device** or **Follow changes on this device** on an eligible workspace message. Use **Saved sources** in that workspace to check status, open the source or remove it. The composer shows **Forms** only when an eligible form is installed and enabled. A user can try a form with sample data from the review screen without connecting an account.
+Choose **Save message** or **Follow replies and edits** on an eligible workspace message. Use **Saved messages** in that workspace to check status, open the message or remove it. The composer shows **Forms** only when an eligible form is installed and enabled. A user can try a form with sample data from the review screen without connecting an account.
 
 | Capability | Contract |
 | --- | --- |

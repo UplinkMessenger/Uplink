@@ -57,7 +57,7 @@ void threadMenu(BuildContext context, {required VoidCallback open, VoidCallback?
 /// Under a message whose thread has any, pressed to open it: a card with the thread's mark and how many replies, and
 /// the newest reply itself, its writer's face, name and first line and when (GMFB-135, Matt: "Inside the message list
 /// itself threads show as a small reply button, show the last reply to the thread and better iconography showing its a
-/// thread"; then: a card with the last reply). A bar of the accent at its start ties it to the message over it.
+/// thread"; then: a card with the last reply).
 class ThreadLine extends StatelessWidget {
   const ThreadLine({super.key, required this.count, required this.who, required this.at, required this.onOpen, this.onJump, this.onWrite, this.words = '', this.face, this.indent = 0, this.open = false, this.end = false});
   final int count;
@@ -102,42 +102,34 @@ class ThreadLine extends StatelessWidget {
             semanticLabel: who.isEmpty ? 'Open the thread, $replies' : 'Open the thread, $replies, the newest from $who',
             builder: (context, state) => Container(
               key: const ValueKey('thread-card'),
+              width: double.infinity,
               padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2), t.space(3), t.space(2)),
               decoration: BoxDecoration(
                 color: t.color(open || state.pressed ? 'app-paper-3' : 'app-paper-2'),
                 borderRadius: BorderRadius.circular(t.radius('md')),
                 border: Border.all(color: t.color(open ? 'app-accent' : 'app-rule'), width: open ? 1 : t.len('glacier-hairline')),
               ),
-              child: IntrinsicHeight(
-                child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  // The bar that ties it to its message.
-                  Container(width: 2, decoration: BoxDecoration(color: t.color('app-accent'), borderRadius: BorderRadius.circular(1))),
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(mainAxisSize: MainAxisSize.min, children: [
+                  _ThreadMark(color: t.color('app-accent'), size: 15),
+                  SizedBox(width: t.space(1)),
+                  RollText(replies, key: const ValueKey('thread-count'), value: count, style: pageText(t, t.fontSize('xs'), weight: 'bold', color: t.color('app-accent'))),
                   SizedBox(width: t.space(2)),
-                  Flexible(
-                    child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Row(mainAxisSize: MainAxisSize.min, children: [
-                        _ThreadMark(color: t.color('app-accent'), size: 15),
-                        SizedBox(width: t.space(1)),
-                        RollText(replies, key: const ValueKey('thread-count'), value: count, style: pageText(t, t.fontSize('xs'), weight: 'bold', color: t.color('app-accent'))),
-                        SizedBox(width: t.space(2)),
-                        Flexible(child: Text(ago(at), maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3')))),
-                      ]),
-                      if (who.isNotEmpty) ...[
-                        SizedBox(height: t.space(1)),
-                        Row(mainAxisSize: MainAxisSize.min, children: [
-                          face?.call(faceSize) ?? _Initial(name: who, size: faceSize),
-                          SizedBox(width: t.space(2)),
-                          Flexible(child: Text(who, key: const ValueKey('thread-who'), maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'bold', color: t.color('app-ink')))),
-                          if (line.isNotEmpty) ...[
-                            SizedBox(width: t.space(2)),
-                            Flexible(child: Text(line, key: const ValueKey('thread-words'), maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2')))),
-                          ],
-                        ]),
-                      ],
-                    ]),
-                  ),
+                  Flexible(child: Text(ago(at), maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3')))),
                 ]),
-              ),
+                if (who.isNotEmpty) ...[
+                  SizedBox(height: t.space(1)),
+                  Row(mainAxisSize: MainAxisSize.min, children: [
+                    face?.call(faceSize) ?? _Initial(name: who, size: faceSize),
+                    SizedBox(width: t.space(2)),
+                    Flexible(child: Text(who, key: const ValueKey('thread-who'), maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'bold', color: t.color('app-ink')))),
+                    if (line.isNotEmpty) ...[
+                      SizedBox(width: t.space(2)),
+                      Flexible(child: Text(line, key: const ValueKey('thread-words'), maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2')))),
+                    ],
+                  ]),
+                ],
+              ]),
             ),
           )),
         ),

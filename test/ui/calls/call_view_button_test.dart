@@ -109,7 +109,7 @@ void main() {
           expect(keyed('call-faces'), findsOneWidget, reason: why);
 
           // The button: in the header, beside the menu's and before it as the app is read, the same size.
-          final view = tester.getRect(keyed('call-view')), more = tester.getRect(find.bySemanticsLabel('More: invite, devices, settings, leave'));
+          final view = tester.getRect(keyed('call-view')), more = tester.getRect(find.bySemanticsLabel('More: invite, devices, settings'));
           expect(view.size, more.size, reason: why);
           expect(view.center.dy, closeTo(more.center.dy, 0.5), reason: why);
           final t = tester.element(keyed('call-view')).tokens;
@@ -150,7 +150,7 @@ void main() {
           expect(rows(tester), [('Automatic', 'Picks the layout for you'), ('Grid', 'Everyone the same size'), ('Speaker', 'Whoever is talking, large'), ('Faces', 'Round faces, for a big call')], reason: why);
           await h.again(tester, 'space-${place.key}-${way.name}-menu', dark: true, dir: probes);
           // The header's own menu is not open with it.
-          expect(find.text('Leave voice'), findsNothing, reason: why);
+          expect(find.text('Devices'), findsNothing, reason: why);
 
           // A press anywhere else puts it away and changes nothing.
           await tester.tapAt(Offset(size.width / 2, size.height - 20));
@@ -187,13 +187,13 @@ void main() {
           expect(keyed('call-faces'), findsOneWidget, reason: why);
 
           // The header's own menu still opens, alone.
-          await tester.tap(find.bySemanticsLabel('More: invite, devices, settings, leave'));
+          await tester.tap(find.bySemanticsLabel('More: invite, devices, settings'));
           await settle(tester);
-          expect(find.text('Leave voice'), findsOneWidget, reason: why);
+          expect(find.text('Devices'), findsOneWidget, reason: why);
           expect(keyed('call-view-menu'), findsNothing, reason: why);
           await tester.tapAt(Offset(size.width / 2, size.height - 20));
           await settle(tester);
-          expect(find.text('Leave voice'), findsNothing, reason: why);
+          expect(find.text('Devices'), findsNothing, reason: why);
           await away(tester);
         });
       }

@@ -231,7 +231,7 @@ void main() {
     testWidgets('blocking someone, a friend made and signing out are told and shown', (tester) async {
       final port = FakePort('+15551239999');
       Friends.instance = Friends(port);
-      await Friends.instance.refresh();
+      await Friends.instance.start();
       world(contacts: 20);
       final search = ContactSearch();
       addTearDown(search.dispose);
@@ -260,7 +260,7 @@ void main() {
       told = 0;
       ContactSearch.gathered = 0;
       port.stand('+15550100007', friend: 'yes');
-      await Friends.instance.refresh();
+      await tester.pump(const Duration(milliseconds: 200));
       expect(told, greaterThanOrEqualTo(1));
       final first = search.people.first;
       expect(first.name, 'Phone 007');

@@ -6,26 +6,17 @@ import 'package:ghost_messaging/relay_host/words.dart';
 
 import '../support/host_support.dart';
 
-/// What the screens say of a relay hosted from the app, held to what is true (the second review, 2026-11-23): what a
-/// friend sends waits on their relay, about 200 at most, for three days, and is lost if it restarts; what this app sends
-/// to friends elsewhere doesn't reach them while the link is down; a hosted relay keeps no accounts; a closed Android
-/// app can't check one. And the local network's door: listed and taken only at private addresses, never mobile data.
+/// What the screens say of a relay hosted from the app, held to what is true (the second review, 2026-11-23): a hosted
+/// relay keeps no accounts; a closed Android app can't check one. And the local network's door: listed and taken only at
+/// private addresses, never mobile data.
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => HttpOverrides.global = null);
 
-  test('moving onto it says what waits where, and for how long, and what doesn\'t work there', () {
-    final w = moveHereWords('gogho.st');
-    expect(w, contains('about 200 messages at most, for up to three days, and lost if that relay restarts'));
-    expect(w, contains('what you send to friends elsewhere doesn\'t reach them until it is back'));
-    expect(w, isNot(contains('a week')), reason: 'nothing waits a week');
-    expect(w, contains(keepsNoAccountsWords));
-    expect(keepsNoAccountsWords, allOf(contains('adding a device'), contains('backup'), contains('deleting your account'), contains('by username')));
-  });
-
-  test('a joiner is told it keeps no accounts, and that a closed Android app can\'t check it', () {
+  test('a joiner is told what doesn\'t work there, as it keeps no accounts, and that a closed Android app can\'t check it', () {
     expect(joinHostedWords, contains(keepsNoAccountsWords));
+    expect(keepsNoAccountsWords, allOf(contains('adding a device'), contains('backup'), contains('deleting your account'), contains('by username')));
     expect(joinHostedWords, contains(closedPhoneWords));
   });
 

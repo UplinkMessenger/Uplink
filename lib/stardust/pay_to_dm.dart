@@ -101,17 +101,16 @@ class PayToDm extends ChangeNotifier {
     }
   }
 
-  /// [b]'s request was answered (accepted or declined): the Stardust goes back to them.
-  Future<void> answered(Buddy b) => _settle(b, 'answer');
+  /// The request [id] paid [pay] for was answered (accepted or declined): the Stardust goes back to them.
+  Future<void> answered(String id, String pay) => _settle(id, pay, 'answer');
 
-  /// [b] was blocked: the Stardust is this account's, less Uplink's share.
-  Future<void> kept(Buddy b) => _settle(b, 'keep');
+  /// They were blocked: the Stardust is this account's, less Uplink's share.
+  Future<void> kept(String id, String pay) => _settle(id, pay, 'keep');
 
-  Future<void> _settle(Buddy b, String op) async {
-    if (b.pay.isEmpty) return;
+  Future<void> _settle(String id, String pay, String op) async {
     try {
-      final d = await _api().dm(op, b.pay);
-      _held[b.id] = d;
+      final d = await _api().dm(op, pay);
+      _held[id] = d;
       notifyListeners();
     } catch (_) {
       // Unanswered at the relay: it goes back by itself after its days.

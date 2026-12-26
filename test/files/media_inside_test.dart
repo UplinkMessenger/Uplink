@@ -13,6 +13,7 @@ import 'package:uplink_crypto/file_seal.dart';
 import 'package:ghost_messaging/ui/calls/video_engine.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
+import '../support/chunk_seal.dart';
 import '../support/fake_video.dart';
 import '../support/media_tricks.dart';
 
@@ -36,7 +37,7 @@ class _Given extends FakeVideoPlayer {
 FileStream _served(Directory dir, String name, Uint8List data, {String mime = 'video/mp4'}) {
   final key = NetCrypto.randomBytes(32), prefix = NetCrypto.randomBytes(8);
   final id = NetCrypto.hex(NetCrypto.randomBytes(16));
-  final sealed = FileSeal.sealRun(SealRun(key: key, prefix: prefix, fileId: id, size: data.length, first: 0, plain: data));
+  final sealed = sealRun(key: key, prefix: prefix, fileId: id, size: data.length, first: 0, plain: data);
   return FileStream(
     file: SpaceFile(id: id, name: name, size: data.length, mime: mime, sha: NetCrypto.hex(NetCrypto.sha256(data)), key: key, prefix: prefix, by: 'x', byName: 'x', at: 0),
     cacheDir: Directory('${dir.path}/cache'),

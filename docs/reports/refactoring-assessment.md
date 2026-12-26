@@ -181,7 +181,7 @@ For Hangout, follow the existing [HangoutOutbox extraction](../../lib/voice/hang
 
 ## 3. Where Rust can help
 
-Uplink already uses Rust for [P2P networking](https://github.com/UplinkMessenger/p2p/blob/main/Cargo.toml), [updates](../../native/uplink-update/Cargo.toml), and [audio filtering](https://github.com/UplinkMessenger/voicefx/blob/main/deepfilter/Cargo.toml). The best first candidate for reuse is the updater's [file_hash](../../native/uplink-update/src/lib.rs#L236). Dart already exposes it through [nativeUpdateDigest](../../lib/desktop/update_native_io.dart#L52), and the [helper store](../../lib/inbox/helper_store.dart#L217) already uses it.
+Uplink already uses Rust for [P2P networking](https://github.com/UplinkMessenger/p2p/blob/main/Cargo.toml), [updates](https://github.com/UplinkMessenger/Uplink/blob/b8ed1e536/native/uplink-update/Cargo.toml), and [audio filtering](https://github.com/UplinkMessenger/voicefx/blob/main/deepfilter/Cargo.toml). The best first candidate for reuse is the updater's [file_hash](../../native/uplink-update/src/lib.rs#L236). Dart already exposes it through [nativeUpdateDigest](../../lib/desktop/update_native_io.dart#L52), and the [helper store](../../lib/inbox/helper_store.dart#L217) already uses it.
 
 ### Local file checksum benchmark
 
@@ -261,7 +261,7 @@ Coordinate edits to shared source guards. After one development cycle, review ho
 
 ## 6. Verification and limitations
 
-- **Rust** — Three library tests passed with `cargo test --release --offline --locked --lib` in [native/uplink-update](../../native/uplink-update/).
+- **Rust** — Three library tests passed with `cargo test --release --offline --locked --lib` in [native/uplink-update](https://github.com/UplinkMessenger/Uplink/tree/b8ed1e536/native/uplink-update).
 - **Flutter setup** — The local Flutter 3.50.0 SDK could not satisfy the committed lockfile offline. CI pins Flutter 3.47.6. In a temporary copy only, offline dependency resolution added `listen 1.0.1` and updated `test_api` from 0.7.12 to 0.7.14. The worktree lockfile stayed unchanged.
 - **Flutter tests** — With the Rust test library explicitly supplied, 74 tests passed across six suites. Two macOS TDLib cases were skipped on Linux. The suites covered [file checksums](../../test/files/files_sha_test.dart), [streaming](../../test/files/files_stream_test.dart), [incremental updates](../../test/desktop/desk_update_chunks_test.dart), [pending sends](../../test/ui/chat/thread_pending_test.dart), [settings](../../test/ui/settings/settings_test.dart), and [Telegram](../../test/inbox/inbox_telegram_test.dart).
 - **Platform coverage** — The Flutter compiler warned about possible Windows compilation issues in [ion_name.frag](../../shaders/ion_name.frag). This assessment did not run Windows, macOS, mobile, or browser builds. The Linux results do not establish parity with the pinned CI environment.

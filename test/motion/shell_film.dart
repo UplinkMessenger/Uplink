@@ -169,7 +169,7 @@ void main() {
   }, () => data);
 
   film('lock', 'The lock: digits, a wrong one, and in', (f) async {
-    final lock = AppLock(store: _Kept(), platform: _NoReader(), hasher: PinHash.here, memoryKiB: 16, passes: 1, timers: false);
+    final lock = AppLock(store: _Kept(), platform: _NoReader(), memoryKiB: 16, passes: 1, timers: false);
     await lock.load();
     await lock.setPin('2468');
     await f.open(size: const Size(412, 860), platform: 'mobile', over: (child) => AppLockGate(lock: lock, child: child));

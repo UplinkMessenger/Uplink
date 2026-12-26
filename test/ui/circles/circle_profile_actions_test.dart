@@ -20,6 +20,7 @@ import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 import 'package:uplink_voice/rtc.dart';
 
+import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 import '../../support/open_space_fakes.dart';
 import '../../support/space_call_harness.dart';
@@ -85,7 +86,7 @@ void main() {
     team = CircleRole.make('Organizers', hue: 'blue', perms: {CirclePerm.spaces, CirclePerm.roles});
     guest = CircleRole.make('Guests', hue: 'amber');
     final pub = NetCrypto.hex(owner.public);
-    final grant = NetCrypto.hex(NetCrypto.sign(owner, CircleManifest.grantMessage(pub, moderator.id)));
+    final grant = NetCrypto.hex(NetCrypto.sign(owner, grantMessage(pub, moderator.id)));
     final m = CircleManifest(owner: pub, name: 'Study Group', version: 1, spaces: [CircleSpace.make('Lounge')], adminGrants: {moderator.id: grant});
     final roles = m.withRoles(
       roles: [team, guest],
@@ -96,7 +97,7 @@ void main() {
     final signed = await m.next(extra: roles).signedBy(owner.id, owner.public, (b) async => NetCrypto.sign(owner, b));
     circle = Circle(seed: NetCrypto.hex(NetCrypto.randomBytes(32)), owner: pub, manifest: signed, mine: true);
     circles.signerOverride = KeysSigner(owner);
-    circles.join(circle);
+    await circles.join(circle);
   });
   tearDown(() async {
     Voice.instance.putLook(circle.channels.single.room, []);

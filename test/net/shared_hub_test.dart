@@ -10,12 +10,12 @@ import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/net/official_relays.dart';
-import 'package:ghost_messaging/net/relay_choice.dart';
 import 'package:ghost_messaging/souls/souls_send.dart';
 import 'package:ghost_messaging/stardust/stardust_bridge_api.dart';
 import 'package:ghost_messaging/ui/account/account_screens.dart' show noAccountWords, signInRelayWords;
 import 'package:ghost_messaging/ui/settings/feedback_screen.dart' show feedbackGoesWords;
 import 'package:ghost_messaging/voice/voice.dart' show HubVoiceRoute;
+import 'package:uplink_core/uplink_core.dart';
 
 void main() {
   test('every official relay sends what is kept for everyone to the box', () {
@@ -28,12 +28,12 @@ void main() {
 
   test('links and sign-in treat every official relay as Uplink\'s', () {
     for (final r in officialRelays) {
-      expect(relayHostForLinks(r.hub), isNull, reason: r.code);
+      expect(relayForLinks(r.hub), isNull, reason: r.code);
       expect(signInRelayWords(r.hub), isNull, reason: r.code);
       expect(noAccountWords(r.hub), 'No account has that username.', reason: r.code);
       expect(feedbackGoesWords(r.hub), 'It goes to the Uplink team.', reason: r.code);
     }
-    expect(relayHostForLinks('wss://relay.example.com/hub'), 'relay.example.com');
+    expect(relayForLinks('wss://relay.example.com/hub'), 'relay.example.com');
     expect(signInRelayWords('wss://relay.example.com/hub'), isNotNull);
   });
 

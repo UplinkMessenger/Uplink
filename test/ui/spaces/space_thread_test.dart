@@ -14,6 +14,7 @@ import 'package:ghost_messaging/ui/chat/thread_aside.dart' show ThreadAside;
 import 'package:ghost_messaging/voice/hangout.dart' show HangoutMessage, HangoutRoom;
 import 'package:ghost_messaging/voice/voice.dart' show SpaceKind;
 
+import '../../support/circle_records.dart';
 import '../../support/list_harness.dart' show ListPhone, pumpScreen, settle;
 import '../../support/space_call_harness.dart';
 
@@ -137,7 +138,7 @@ void main() {
       owner: '',
       manifest: CircleManifest(owner: '', version: 1, name: 'Night Owls', hue: 'indigo', icon: 'sparkles', spaces: [CircleSpace(seed: '7a' * 32, name: 'General', kind: SpaceKind.text)]),
     );
-    Circles.instance.join(circle);
+    await Circles.instance.join(circle);
     addTearDown(Circles.instance.clear);
     final room = h.room(threaded: true);
     await pumpScreen(tester, h.sheet, const AppShell(), AppState()..set(NavStyle.pref, NavStyle.classic.name), size: SpaceHarness.computer);

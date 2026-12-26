@@ -21,6 +21,6 @@ Besides those:
 | [live](live/) | Tests against real relays, off unless `UPLINK_LIVE=1` |
 | [site](site/) | What the app and the website must agree on. Skipped unless `make website` has cloned it |
 | [perf_live](perf_live/), [perf_audit](perf_audit/) | Measurements of the running app |
-| [native_compute](native_compute/) | The Rust library beside its Dart twin |
+| [core](core/) | What older versions sealed, opened by the Rust core. The core's own tests are in [its repository](https://github.com/UplinkMessenger/core) |
 | [tool](tool/) | Tests of the scripts in [tool](../tool/) |
 | [motion](motion/), [studio](studio/) | Films and galleries made for review. They check nothing |

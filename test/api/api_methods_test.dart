@@ -251,7 +251,7 @@ void main() {
 
     test('messages.delete deletes the one message of that kind and id', () async {
       await call('messages.delete', {'kind': 'mms', 'id': 1234});
-      expect(argsOf('deleteMessage'), {'kind': 'mms', 'id': 1234});
+      expect(argsOf('deleteMessage'), {'kind': 'mms', 'id': 1234, 'address': ''});
     });
 
     test('contacts.get says who a number is, as the contacts have them', () async {

@@ -302,7 +302,7 @@ class _ReportFormState extends State<ReportForm> {
             gap,
             PaneSection(
               title: 'What goes with it',
-              description: const Tr('The relay can\'t read your chats, so the message and a few either side go with the report, sealed for the reviewer alone.'),
+              description: const Tr('The message and a few either side go with the report.'),
               children: [
                 for (final m in _t.messages)
                   SettingRow(
@@ -331,13 +331,13 @@ class _ReportFormState extends State<ReportForm> {
           ],
           gap,
           PaneSection(
-            footer: const Tr('Sealed on this device to the reviewer\'s key: nobody else, the relay included, can open it. The person isn\'t told who reported them.'),
+            footer: const Tr('The person isn\'t told who reported them.'),
             children: [
               SettingRow(
                 key: const ValueKey('report-send'),
                 icon: AppIcon(Lucide.send, size: 18),
                 label: _sending ? 'Sending…' : 'Send report',
-                hint: Text(_reason == null ? 'Choose why first.' : 'It goes to the Uplink reviewer.'),
+                hint: _reason == null ? const Tr('Choose why first.') : null,
                 disabled: !_ready,
                 onPress: _ready ? () => unawaited(_send()) : null,
               ),

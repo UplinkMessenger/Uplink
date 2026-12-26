@@ -2,14 +2,21 @@
 /// optional Open action so the menu never has to import either screen.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/services.dart' show TextCapitalization;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../../analytics/analytics.dart';
+import '../../appearance/backgrounds.dart' show strongFill;
 import '../../art/app_icon.dart';
-import '../../kit/settings_kit.dart';
+import '../../kit/settings_kit.dart' show pageText;
+import '../../l10n/words.dart';
 import '../../plugins/watch_together.dart';
 import '../../ui/common/common.dart';
+import '../../ui/dialup/bevel.dart';
+import '../../ui/dialup/retro_button.dart';
 import '../../voice/channels.dart';
 import '../../voice/voice.dart';
 import '../../voice/watch_together.dart';
@@ -51,7 +58,7 @@ void showFileMenu(BuildContext context, VoiceChannel c, SpaceFile f, {required F
     if (FilePlatform.canReveal) if (store.cached(f) case final String path) Choice('Reveal in folder', Lucide.folder, () => FilePlatform.reveal(path)),
     if (FilePlatform.canSave) Choice(saveFileLabel, LucideMore.download, () => fileAction(context, c, f, store, (path) => FilePlatform.save(path, f.name, f.mime), doneWords: true)),
     if (FilePlatform.canShare) Choice('Share', Lucide.share2, () => fileAction(context, c, f, store, (path) => FilePlatform.share(path, f.name, f.mime))),
-    if (may) Choice('Rename', Lucide.pencil, () => askFileWords(context, title: 'Rename', initial: f.name, then: (n) => store.rename(c, f, n))),
+    if (may) Choice('Rename', Lucide.pencil, () => askFileWords(context, title: 'Rename', save: 'Rename', initial: f.name, then: (n) => store.rename(c, f, n))),
     if (may) Choice('Move to folder', Lucide.folderInput, () => _moveTo(context, c, f, store, here: here)),
     if (may)
       Choice('Delete', Lucide.trash2, () {
@@ -83,7 +90,7 @@ void _moveTo(BuildContext context, VoiceChannel c, SpaceFile f, FilesStore store
     if (f.folder != null) Choice('The top of the space', Lucide.layoutGrid, () => move(null)),
     for (final d in folders)
       if (d != f.folder) Choice(SpaceFile.folderName(d), Lucide.folder, () => move(d), hint: SpaceFile.folderParent(d) == null ? null : folderWhere(SpaceFile.folderParent(d)!)),
-    Choice('New folder', Lucide.folderPlus, () => askFileWords(context, title: 'New folder', hint: into == null ? 'At the top of the space.' : 'In ${SpaceFile.folderName(into)}.', then: (name) async {
+    Choice('New folder', Lucide.folderPlus, () => askFileWords(context, title: 'New folder', save: 'Create'.t, hint: into == null ? 'At the top of the space.' : 'In ${SpaceFile.folderName(into)}.', then: (name) async {
           final d = SpaceFile.joinFolder(into, name);
           if (d == null || !await store.newFolder(c, name, parent: into)) {
             if (context.mounted) toast(context, "Couldn't make that folder.", tone: GlacierToastTone.danger);
@@ -109,24 +116,24 @@ Future<void> fileAction(BuildContext context, VoiceChannel c, SpaceFile f, Files
   }
 }
 
-/// Asks for a line of words (a name, a folder), then gives it to [then].
-void askFileWords(BuildContext context, {required String title, String initial = '', String? hint, required void Function(String words) then}) {
-  push<void>(context, (_) => _WordsPage(title: title, initial: initial, hint: hint, then: then));
+/// Asks for a name in a small dialog, then gives it to [then]. [save] is what its button says.
+void askFileWords(BuildContext context, {required String title, String save = 'Save', String initial = '', String? hint, required void Function(String words) then}) {
+  unawaited(showPanel<void>(context, (_) => _WordsDialog(title: title, save: save, initial: initial, hint: hint, then: then)));
 }
 
-/// The page [askFileWords] opens: one field and Done. An empty answer is not taken.
-class _WordsPage extends StatefulWidget {
-  const _WordsPage({required this.title, required this.initial, required this.then, this.hint});
-  final String title;
+/// The dialog [askFileWords] opens: one field and one button. An empty answer is not taken.
+class _WordsDialog extends StatefulWidget {
+  const _WordsDialog({required this.title, required this.save, required this.initial, required this.then, this.hint});
+  final String title, save;
   final String initial;
   final String? hint;
   final void Function(String words) then;
 
   @override
-  State<_WordsPage> createState() => _WordsPageState();
+  State<_WordsDialog> createState() => _WordsDialogState();
 }
 
-class _WordsPageState extends State<_WordsPage> {
+class _WordsDialogState extends State<_WordsDialog> {
   late final _words = TextEditingController(text: widget.initial);
 
   @override
@@ -144,28 +151,99 @@ class _WordsPageState extends State<_WordsPage> {
   }
 
   void _done() {
-    if (_words.text.trim().isEmpty) return;
-    widget.then(_words.text.trim());
-    Navigator.of(context).maybePop();
+    final words = _words.text.trim();
+    // Pressed again while it closes, the same name is not given twice.
+    if (words.isEmpty || ModalRoute.of(context)?.isCurrent != true) return;
+    Navigator.of(context).pop();
+    widget.then(words);
   }
+
+  @override
+  Widget build(BuildContext context) => FileDialog(
+        title: widget.title,
+        words: widget.hint,
+        field: GlacierInput(controller: _words, ariaLabel: widget.title, autoFocus: true, autoCapitalize: TextCapitalization.sentences, size: GlacierFieldSize.md, onSubmitted: (_) => _done()),
+        action: FilePill(key: const ValueKey('file-words-save'), label: widget.save, icon: Lucide.check, strong: true, onPressed: _done),
+      );
+}
+
+/// A small dialog over the files (a sheet on a phone): what it is about, [words] under that, a [field] where something
+/// is typed, and one button at its end.
+class FileDialog extends StatelessWidget implements UsagePage {
+  const FileDialog({super.key, required this.title, this.words, this.field, required this.action});
+  final String title;
+  final String? words;
+  final Widget? field;
+  final Widget action;
+
+  /// What usage events call this page (lib/analytics).
+  @override
+  String get usagePage => Analytics.instance.named('files', title);
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    return GhostPage(
-      title: widget.title,
-      body: ListView(
-        padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(2), t.space(4), t.space(8)),
-        children: [
-          PaneSection(
-            description: widget.hint == null ? null : Text(widget.hint!),
-            children: [
-              SettingRowBox(child: GlacierInput(controller: _words, ariaLabel: widget.title, autoFocus: true, autoCapitalize: TextCapitalization.sentences, size: GlacierFieldSize.md, onSubmitted: (_) => _done())),
-            ],
+    final bevel = isBevelChrome(t);
+    final safe = MediaQuery.paddingOf(context);
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    return Align(
+      alignment: panelAlignment(context),
+      child: Padding(
+        padding: EdgeInsetsDirectional.fromSTEB(t.space(3), safe.top + t.space(3), t.space(3), (keyboard > 0 ? keyboard : safe.bottom) + t.space(3)),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: t.lenOf('25rem')),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(bevel ? 0 : t.radius('xl')),
+            child: ColoredBox(
+              color: t.color('app-paper-2'),
+              child: SingleChildScrollView(
+                padding: EdgeInsets.all(t.space(4)),
+                child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Text(title.t, style: pageText(t, t.fontSize('lg'), weight: 'bold', color: t.color('app-ink'))),
+                  if (words != null) ...[
+                    SizedBox(height: t.space(1)),
+                    Text(words!.t, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2'), height: 1.4)),
+                  ],
+                  if (field != null) ...[SizedBox(height: t.space(3)), field!],
+                  SizedBox(height: t.space(4)),
+                  Align(alignment: AlignmentDirectional.centerEnd, child: action),
+                ]),
+              ),
+            ),
           ),
-          SizedBox(height: t.space(4)),
-          PaneSection(children: [SettingRow(key: const ValueKey('file-words-save'), icon: AppIcon(Lucide.check, size: 18), label: 'Save', onPress: _done)]),
-        ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A button of the files' pages (Open, Save, Share, Try again): an icon and a word; the [strong] one is the main action.
+class FilePill extends StatelessWidget {
+  const FilePill({super.key, required this.label, required this.icon, required this.onPressed, this.strong = false});
+  final String label;
+  final LucideIcon icon;
+  final VoidCallback onPressed;
+  final bool strong;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    if (isBevelChrome(t)) return RetroButton(onPressed: onPressed, icon: icon, label: label.t, primary: strong);
+    // The strong one in the screen's one strong fill, as Upload's (teal in Mist, not a near-black beside the accent).
+    final (strongColour, onStrong) = strongFill(t);
+    final fill = strong ? strongColour : t.color('app-paper-2');
+    final ink = strong ? onStrong : t.color('app-ink');
+    return GlacierPressable(
+      onPressed: onPressed,
+      semanticLabel: label.t,
+      builder: (context, state) => Container(
+        padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(2) + 2),
+        decoration: BoxDecoration(color: fill.withValues(alpha: state.buttonOpacity(.85)), borderRadius: BorderRadius.circular(t.radius('full'))),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          AppIcon(icon, size: 16, color: ink, wash: false),
+          SizedBox(width: t.space(2)),
+          Text(label.t, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: ink)),
+        ]),
       ),
     );
   }

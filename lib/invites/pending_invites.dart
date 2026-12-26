@@ -29,7 +29,7 @@ import 'invite_seal.dart';
 /// Where an opened invite goes: the app's circles and spaces, or a test's.
 abstract class InviteOffers {
   /// Offers [invite]; true once it is held here (offered, or the place already joined), so the relay's copy can go.
-  bool offer(WaitingInvite invite);
+  FutureOr<bool> offer(WaitingInvite invite);
 }
 
 /// Who an opened invite is said to be from: a friend's name where that friend's install signed it, never the name
@@ -42,20 +42,17 @@ String inviteFrom(WaitingInvite invite, {Buddies? buddies}) {
   return 'Someone (not a friend)';
 }
 
-/// The app's: a circle as an invite to Join or put off (Circles.offer), a space as an offer on the ring (Voice
+/// The app's: a circle as an invite to Join or put off (Circles.offerLink), a space as an offer on the ring (Voice
 /// .offerSpace), neither joined before Join is pressed.
 class AppInviteOffers implements InviteOffers {
   const AppInviteOffers();
 
   @override
-  bool offer(WaitingInvite invite) {
+  Future<bool> offer(WaitingInvite invite) async {
     final from = inviteFrom(invite);
     if (invite.circle) {
-      final c = Circle.fromLink(invite.link);
-      if (c == null) return true;
-      final circles = Circles.instance;
-      circles.offer(c, from: from, link: true);
-      return circles.bySeed(c.seed) != null || circles.inviteFor(c.seed) != null;
+      final got = await Circles.instance.offerLink(invite.link, from: from);
+      return got == null || got.held != null || got.invite != null;
     }
     final c = VoiceChannel.fromLink(invite.link);
     if (c == null) return true;
@@ -157,7 +154,7 @@ class PendingInvites {
         drop.add(e['i'] as String);
         continue;
       }
-      if (_offers.offer(invite)) {
+      if (await _offers.offer(invite)) {
         drop.add(e['i'] as String);
         offered++;
       }

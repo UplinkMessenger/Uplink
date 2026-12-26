@@ -34,6 +34,7 @@ import 'package:ghost_messaging/wallet/wallet.dart';
 import 'package:glacier/glacier.dart';
 import 'package:qr/qr.dart';
 
+import '../support/chunk_seal.dart';
 import '../support/list_harness.dart';
 import '../support/open_space_fakes.dart' show FakeHub, FakeRoute;
 import '../support/wallet_harness.dart';
@@ -315,7 +316,7 @@ void main() {
     expect(so(), isTrue, reason: 'waited three seconds and more');
   }
 
-  final sealed = FileSeal.sealRun(SealRun(key: report.key, prefix: report.prefix, fileId: report.id, size: size, first: 0, plain: Uint8List(size)));
+  final sealed = sealRun(key: report.key, prefix: report.prefix, fileId: report.id, size: size, first: 0, plain: Uint8List(size));
   var sent = 0;
 
   /// The report asked for, and its first byte waited for.
@@ -342,7 +343,8 @@ void main() {
   }
 
   Finder within(SpaceFile f, Finder what) => find.descendant(of: find.byWidgetPredicate((w) => w is FileRow && w.file.id == f.id || w is FileTile && w.file.id == f.id), matching: what);
-  Finder tick(SpaceFile f) => within(f, find.byWidgetPredicate((w) => w is AppIcon && w.semanticLabel == 'On this device'));
+  // Said of the file that is here, to a screen reader.
+  Finder kept(SpaceFile f) => within(f, find.byWidgetPredicate((w) => w is GlacierPressable && (w.semanticLabel ?? '').endsWith(', on this device')));
   Finder bar(SpaceFile f) => within(f, find.byType(GlacierProgressBar));
 
   for (final grid in [false, true]) {
@@ -352,7 +354,7 @@ void main() {
       await open(tester, documents, grid: grid);
       final built = find.byType(grid ? FileTile : FileRow).evaluate().length;
       expect(built, inInclusiveRange(12, 80));
-      expect(tick(report), findsNothing);
+      expect(kept(report), findsNothing);
       await begin(tester);
       expect(bar(report), findsOneWidget);
       final from = tester.widget<GlacierProgressBar>(bar(report)).value!;
@@ -369,9 +371,9 @@ void main() {
       expect(drawn.widgets, lessThan(300));
       // The list lies in a LayoutBuilder, which Flutter lays out and paints again whenever something in it is built.
       expect(drawn.painted, lessThan(grid ? 2000 : 3500));
-      expect(tick(report), findsNothing);
+      expect(kept(report), findsNothing);
       await finish(tester);
-      expect(tick(report), findsOneWidget, reason: 'the tick comes as the download ends');
+      expect(kept(report), findsOneWidget, reason: 'said as the download ends');
       expect(bar(report), findsNothing);
 
       // With nothing moving, the page is drawn again for whatever a call or a room says.
@@ -384,7 +386,7 @@ void main() {
       });
       _perf('spaces21', 'disk asked if a file is here, while calls and rooms say 10 things, $view of 200 documents ($built drawn)', told, 'looks');
       expect(told, 0);
-      expect(tick(report), findsOneWidget);
+      expect(kept(report), findsOneWidget);
       await leave(tester);
     });
 
@@ -396,7 +398,7 @@ void main() {
       _perf('spaces21', 'disk asked if a file is here, while drawing 10 steps of a download, $view of 200 pictures without small ones ($built drawn)', looks, 'looks');
       expect(looks, 0);
       await finish(tester);
-      expect(tick(report), findsOneWidget);
+      expect(kept(report), findsOneWidget);
       await leave(tester);
     });
   }
@@ -442,7 +444,7 @@ void main() {
     await tester.pump();
     expect(said('Added'), findsOneWidget);
     final up = store.of(space).files.values.singleWhere((f) => f.name == 'Backup.zip');
-    expect(tick(up), findsOneWidget, reason: 'what went up from here is here');
+    expect(kept(up), findsOneWidget, reason: 'what went up from here is here');
     // The row goes three seconds after the queue on disk is without it.
     await until(tester, () => row.evaluate().isEmpty, step: const Duration(milliseconds: 100));
     await leave(tester);
@@ -727,11 +729,11 @@ void main() {
       await open(tester, documents, grid: false);
       await begin(tester);
       await finish(tester);
-      expect(tick(report), findsOneWidget);
+      expect(kept(report), findsOneWidget);
       File(store.cachedPath(report)).deleteSync();
       await tester.pump(store.poll);
       await tester.pump();
-      expect(tick(report), findsNothing);
+      expect(kept(report), findsNothing);
       await leave(tester);
     });
 
@@ -739,12 +741,12 @@ void main() {
       await open(tester, [mine, ...documents.skip(1)], grid: false);
       await begin(tester);
       await finish(tester);
-      expect(tick(mine), findsOneWidget);
+      expect(kept(mine), findsOneWidget);
       unawaited(store.rename(space, mine, 'Minutes.pdf'));
       await until(tester, () => store.of(space).files[mine.id]!.name == 'Minutes.pdf');
       await tester.pump();
       expect(within(mine, find.text('Minutes.pdf')), findsOneWidget);
-      expect(tick(mine), findsOneWidget);
+      expect(kept(mine), findsOneWidget);
       expect(File(store.cachedPath(store.of(space).files[mine.id]!)).existsSync(), isTrue);
       await leave(tester);
     });
@@ -791,7 +793,7 @@ void main() {
         return (await (await r.endRecording().toImage(64, 40)).toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List();
       }))!;
       final f = file(1, 'Beach.png', size: png.length);
-      return (f, FileSeal.sealRun(SealRun(key: f.key, prefix: f.prefix, fileId: f.id, size: png.length, first: 0, plain: png)));
+      return (f, sealRun(key: f.key, prefix: f.prefix, fileId: f.id, size: png.length, first: 0, plain: png));
     }
 
     testWidgets('for a picture in the list, which shows its own small one once it has come down', (tester) async {
@@ -802,7 +804,7 @@ void main() {
       await until(tester, () => relay.blob.hasListener);
       relay.blob.add(bytes);
       await until(tester, () => within(photo, find.byType(Image)).evaluate().isNotEmpty);
-      expect(tick(photo), findsOneWidget);
+      expect(kept(photo), findsOneWidget);
       await leave(tester);
     });
 
@@ -815,11 +817,11 @@ void main() {
       await until(tester, () => store.downloading(photo) == null, step: const Duration(milliseconds: 20));
       await tester.pump();
       expect(original, findsNothing);
-      expect(tick(photo), findsNothing);
+      expect(kept(photo), findsNothing);
       relay.blob = StreamController<List<int>>()..add(bytes);
       unawaited(store.fetch(space, photo));
       await until(tester, () => original.evaluate().isNotEmpty);
-      expect(tick(photo), findsOneWidget);
+      expect(kept(photo), findsOneWidget);
       await leave(tester);
     });
   });

@@ -11,6 +11,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' show RelayAt;
 
 import '../circles/circles.dart';
 import '../platform_info.dart';
@@ -20,12 +21,11 @@ import 'relay_choice.dart';
 /// first, where more than one did), its [place], and how it answered.
 @immutable
 class CircleRelayPlace {
-  const CircleRelayPlace({required this.name, required this.circle, required this.place, required this.up, this.ms, required this.at});
+  const CircleRelayPlace({required this.name, required this.circle, required this.place, required this.up, this.ms});
   final String name, circle;
-  final RelayPlace place;
+  final RelayAt place;
   final bool up;
   final int? ms;
-  final DateTime at;
 }
 
 typedef CircleRelaysNow = List<({String name, String addr, String circle})> Function();
@@ -83,7 +83,7 @@ class CircleRelayPlaces extends ChangeNotifier {
           changed |= _placed.remove(r.name) != null;
           continue;
         }
-        _placed[r.name] = CircleRelayPlace(name: r.name, circle: r.circle, place: place, up: a.ok, ms: a.took?.inMilliseconds, at: DateTime.now());
+        _placed[r.name] = CircleRelayPlace(name: r.name, circle: r.circle, place: place, up: a.ok, ms: a.took?.inMilliseconds);
         changed = true;
       }
       if (changed) notifyListeners();

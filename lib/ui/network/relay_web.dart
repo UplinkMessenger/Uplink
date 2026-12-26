@@ -17,8 +17,8 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart';
 
-import '../common/boned.dart';
 import '../../kit/semantic_colors.dart';
 import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
@@ -26,10 +26,9 @@ import '../../net/added_relays.dart';
 import '../../net/circle_relay_places.dart';
 import '../../net/net.dart';
 import '../../net/official_relays.dart';
-import '../../net/relay_choice.dart' show RelayPlace, tidyRelayAddress;
 import 'added_relays_section.dart' show useAddedRelay;
 import '../shell/nav_bar.dart' show HoverTip;
-import 'relay_pill.dart' show RelaySources, addedStatus, pickRelay, pingText, pingWords, relayHue;
+import 'relay_pill.dart' show RelaySources, pickRelay, pingText, pingWords, relayHue;
 import 'world_tiles.dart';
 
 /// The part of the world the web draws, in degrees: the whole of it from Alaska east, from the Arctic shores to Cape
@@ -95,9 +94,8 @@ class RelayWeb extends StatelessWidget {
         final here = officialRelayAt(n.hubUrl);
         final placed = mine.placed;
         final circled = theirs.placed;
-        final hub = tidyRelayAddress(n.hubUrl) ?? n.hubUrl;
+        final hub = relayTidy(n.hubUrl) ?? n.hubUrl;
         final links = rs.links;
-        final up = links.where((l) => l.up).length;
         bool tall(double width) => !_small && !trueShape && width < 520;
         final map = Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -158,9 +156,9 @@ class RelayWeb extends StatelessWidget {
                           if (!_small) _named(context, of, here, rs, rects: taken);
                           return [
                             for (final a in placed)
-                              _diamond(context, a.url, a.place, at(a.place.lon, a.place.lat), addedStatus(mine.statusOf(a.url)), a.url == hub, n, taken: taken),
+                              _diamond(context, a.url, a.place, at(a.place.lon, a.place.lat), mine.statusOf(a.url), a.url == hub, n, taken: taken),
                             for (final c in circled)
-                              _diamond(context, 'circle-${c.name}', c.place, at(c.place.lon, c.place.lat), RelayStatus(up: c.up, ms: c.ms, at: c.at), false, n, taken: taken, circle: c.circle),
+                              _diamond(context, 'circle-${c.name}', c.place, at(c.place.lon, c.place.lat), RelayStatus(up: c.up, ms: c.ms), false, n, taken: taken, circle: c.circle),
                           ];
                         }(),
                       ],
@@ -170,16 +168,10 @@ class RelayWeb extends StatelessWidget {
               ),
               ),
             ),
-            if (!_small) SizedBox(height: t.space(3)),
-            if (!_small)
-              bonedWhile(!rs.asked, label: 'Asking each relay how it stands…', Text(
-                [
-                  if (here != null) 'Using {city}'.tf({'city': here.city}),
-                  '{up} of {all} links between the relays up'.tf({'up': up, 'all': officialRelays.length * (officialRelays.length - 1) ~/ 2}),
-                ].join(' · '),
-                key: const ValueKey('relay-web-said'),
-                style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')),
-              )),
+            if (!_small && here != null) ...[
+              SizedBox(height: t.space(3)),
+              Text('Using {city}'.tf({'city': here.city}), key: const ValueKey('relay-web-said'), style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
+            ],
           ],
         );
         if (!_small || overview) return map;
@@ -432,7 +424,7 @@ class RelayWeb extends StatelessWidget {
 /// under it where they cover no relay and no other added relay's (each placed name is added to [taken]). On the small
 /// map behind Routes, the diamond alone.
 extension on RelayWeb {
-  Widget _diamond(BuildContext context, String url, RelayPlace place, Offset at, RelayStatus? s, bool inUse, Net n, {required List<Rect> taken, String? circle}) {
+  Widget _diamond(BuildContext context, String url, RelayAt place, Offset at, RelayStatus? s, bool inUse, Net n, {required List<Rect> taken, String? circle}) {
     final t = context.tokens;
     final hue = relayHue(t, s);
     final side = _small ? (inUse ? 9.0 : 7.0) : (inUse ? 12.0 : 9.0);

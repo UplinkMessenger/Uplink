@@ -11,6 +11,7 @@ import 'package:ghost_messaging/l10n/words.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/move_statement.dart';
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/net/moves.dart';
 import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/sms.dart' show Person;
@@ -23,6 +24,7 @@ import '../support/list_harness.dart';
 /// the same friend under the new id, contested where two new keys are claimed, picked by this person after comparing.
 void main() {
   late Moves moves;
+  late AppCore seat;
   late _Port port;
   late Buddies buddies;
   final me = KeysSigner(NetKeys.generate());
@@ -33,7 +35,7 @@ void main() {
 
   Future<void> start(List<Buddy> list) async {
     port = _Port(me, jsonEncode([for (final b in list) b.toJson()]));
-    buddies = Buddies(port);
+    buddies = Buddies(port, seat: seat);
     await buddies.start();
   }
 
@@ -41,7 +43,7 @@ void main() {
     maya = KeysSigner(NetKeys.generate());
     mayaNew = KeysSigner(NetKeys.generate());
     thief = KeysSigner(NetKeys.generate());
-    Moves.instance = moves = Moves();
+    Moves.instance = moves = Moves()..follow(seat = AppCore());
   });
   tearDown(() {
     buddies.dispose();
@@ -51,8 +53,8 @@ void main() {
   group('folded', () {
     test('the same friend under the new id and key: username, name and what they said kept, the old id in was, kept on the phone', () async {
       await start([friend(maya)]);
-      expect(moves.take(await MoveStatement.make(maya, mayaNew)), MoveTake.first);
-      await buddies.foldMoves();
+      expect(await moves.take(await MoveStatement.make(maya, mayaNew)), MoveTook.first);
+      await pumpEventQueue();
       final b = buddies.byId(mayaNew.id)!;
       expect(b.key, b64(mayaNew));
       expect((b.username, b.name, b.bio, b.state), ('maya', 'Maya Chen', 'hi', 'yes'));
@@ -63,15 +65,17 @@ void main() {
       expect(kept.single.id, mayaNew.id);
       expect(kept.single.was, [maya.id]);
       // Heard again: nothing changes.
-      expect(moves.take(await MoveStatement.make(maya, mayaNew)), MoveTake.repeat);
-      expect(await buddies.foldMoves(), 0);
+      port.list = 'as it was';
+      expect(await moves.take(await MoveStatement.make(maya, mayaNew)), MoveTook.repeat);
+      await pumpEventQueue();
+      expect(port.list, 'as it was');
     });
 
     test('a move comes in an envelope of kind moved, in the clear; one for a stranger is dropped', () async {
       await start([friend(maya)]);
-      port.hello(mayaNew.id, Envelope(kind: Buddies.movedKind, body: {'m': (await MoveStatement.make(maya, mayaNew)).toJson()}));
+      port.hello(mayaNew.id, Envelope(kind: 'moved', body: {'m': (await MoveStatement.make(maya, mayaNew)).toJson()}));
       final stranger = KeysSigner(NetKeys.generate());
-      port.hello(stranger.id, Envelope(kind: Buddies.movedKind, body: {'m': (await MoveStatement.make(stranger, thief)).toJson()}));
+      port.hello(stranger.id, Envelope(kind: 'moved', body: {'m': (await MoveStatement.make(stranger, thief)).toJson()}));
       await _settle();
       expect(buddies.byId(mayaNew.id)?.was, [maya.id]);
       expect(moves.retired(stranger.id), isFalse);
@@ -83,8 +87,8 @@ void main() {
 
     test('a blocked person who starts over stays blocked under the new id', () async {
       await start([friend(maya, state: 'blocked')]);
-      moves.take(await MoveStatement.make(maya, mayaNew));
-      await buddies.foldMoves();
+      await moves.take(await MoveStatement.make(maya, mayaNew));
+      await pumpEventQueue();
       expect(buddies.isBlocked(mayaNew.id), isTrue);
     });
   });
@@ -92,10 +96,10 @@ void main() {
   group('contested', () {
     test('a second new id claimed for the old one: sent nothing, then the one picked after comparing is the friend and the other is blocked', () async {
       await start([friend(maya)]);
-      moves.take(await MoveStatement.make(maya, mayaNew));
-      await buddies.foldMoves();
-      moves.take(await MoveStatement.make(maya, thief));
-      await buddies.foldMoves();
+      await moves.take(await MoveStatement.make(maya, mayaNew));
+      await pumpEventQueue();
+      await moves.take(await MoveStatement.make(maya, thief));
+      await pumpEventQueue();
       final b = buddies.byId(mayaNew.id)!;
       expect(b.state, Buddies.contestedState);
       expect(buddies.friends, isEmpty, reason: 'nothing is sealed to either while it is contested');
@@ -112,10 +116,10 @@ void main() {
 
     test('picking the first heard keeps the record and makes it a friend again', () async {
       // Both heard before the list was read (this device was away while the race ran).
-      moves.take(await MoveStatement.make(maya, mayaNew));
-      moves.take(await MoveStatement.make(maya, thief));
+      await moves.take(await MoveStatement.make(maya, mayaNew));
+      await moves.take(await MoveStatement.make(maya, thief));
       await start([friend(maya)]);
-      await buddies.foldMoves();
+      await pumpEventQueue();
       final b = buddies.contested.single;
       expect(b.id, maya.id, reason: 'heard together: still under the old id, sent nothing');
       await buddies.chooseMove(b, mayaNew.id);
@@ -136,7 +140,7 @@ void main() {
       final done = <String>{};
       expect(await buddies.tellMoved(mv, done), (told: 2, of: 2));
       expect(port.sent.map((s) => s.to), unorderedEquals([maya.id, sam.id]));
-      expect(port.sent.every((s) => s.envelope.kind == Buddies.movedKind && !s.sealed), isTrue);
+      expect(port.sent.every((s) => s.envelope.kind == 'moved' && !s.sealed), isTrue);
       expect(MoveStatement.check(port.sent.first.envelope.body['m'])?.n, mv.n);
       expect(await buddies.tellMoved(mv, done), (told: 2, of: 2));
       expect(port.sent.length, 2, reason: 'nobody told twice');
@@ -155,9 +159,9 @@ void main() {
       await tester.runAsync(() async {
         await start([friend(maya)]);
         Buddies.instance = buddies;
-        moves.take(await MoveStatement.make(maya, mayaNew));
-        if (contest) moves.take(await MoveStatement.make(maya, thief));
-        await buddies.foldMoves();
+        await moves.take(await MoveStatement.make(maya, mayaNew));
+        if (contest) await moves.take(await MoveStatement.make(maya, thief));
+        await pumpEventQueue();
       });
     }
 

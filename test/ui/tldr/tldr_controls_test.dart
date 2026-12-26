@@ -38,6 +38,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 
 import '../../inbox/inbox_account_helper_test.dart' as helper show FakeHelper, settle;
 import '../../inbox/inbox_screens_test.dart' show FakeNetwork;
+import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 import '../../support/spotify_stand_ins.dart' show FakeHub, FakeRoute;
 
@@ -524,7 +525,7 @@ void main() {
       owner: '',
       manifest: CircleManifest(owner: '', version: 1, name: 'Drawing', spaces: [CircleSpace.make('Lounge')]),
     );
-    Circles.instance.join(circle);
+    await Circles.instance.join(circle);
     room = circle.channels.single;
     Voice.instance.putLook(room.room, ['ava']);
     Voice.instance.putHangout(
@@ -537,10 +538,7 @@ void main() {
     expect(inside('live', 'Drawing · Lounge'), findsOneWidget);
     await tap(
       t,
-      find.descendant(
-        of: by('widget-live'),
-        matching: find.byWidgetPredicate((w) => w is IconTap && w.label == 'Join'),
-      ),
+      inside('live', 'Join'),
     );
     expect(joined, [room.room]);
     expect(t.widget<HangoutScreen>(find.byType(HangoutScreen)).channel.room, room.room);
@@ -558,7 +556,7 @@ void main() {
         spaces: [CircleSpace.make('Hall'), CircleSpace.make('Lounge', order: 1)],
       ),
     );
-    Circles.instance.join(circle);
+    await Circles.instance.join(circle);
     final hall = circle.channels.first;
     room = circle.channels.last;
     Voice.instance.putLook(hall.room, ['mia']);
@@ -705,7 +703,7 @@ void main() {
         spaces: [for (var i = 0; i < 10; i++) CircleSpace.make('Chapter $i', kind: SpaceKind.text, order: i)],
       ),
     );
-    Circles.instance.join(circle);
+    await Circles.instance.join(circle);
     final scope = TldrScope.circle(circle);
     scope.setEnabled(app, true);
     app.setFlag('summaries', true);
@@ -873,7 +871,7 @@ void main() {
     expect(by('ai-thinking'), findsNothing);
     await tap(t, by('week'));
     expect(find.text('Start weekly catch-up'), findsNothing);
-    expect(find.text('Weekly catch-up'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('choice-menu')), matching: find.text('Weekly catch-up')), findsOneWidget);
     await close(t);
   });
 }

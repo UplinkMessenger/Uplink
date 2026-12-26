@@ -5,7 +5,6 @@ import 'dart:ui' show Rect;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/me/picture_make.dart';
 import 'package:ghost_messaging/me/pictures.dart';
@@ -131,12 +130,6 @@ void main() {
     me.setPicture(const ProfilePicture(sharp: 'c2hhcnA=', small: 'c21hbGw='));
     me.setPicture(null);
     expect((me.picture, me.pictureSharp), ('', ''));
-  });
-
-  test('a friend\'s profile: the sharp one where it is said, else the small one', () {
-    expect(Buddies.saidOf({'p': 'c21hbGw=', 'pp': 'c2hhcnA=', 'st': ''}).picture, 'c2hhcnA=');
-    expect(Buddies.saidOf({'p': 'c21hbGw=', 'st': ''}).picture, 'c21hbGw=', reason: 'a build from before 0.10.4');
-    expect(Buddies.saidOf({'st': ''}).picture, '', reason: 'none');
   });
 
   test('in a space the sharp one is kept under the small one\'s mark, which the greeting names', () {

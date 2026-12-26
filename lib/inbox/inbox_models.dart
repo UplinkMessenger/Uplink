@@ -327,7 +327,7 @@ class InboxMessage {
 }
 
 /// One of an app's cards under a message ([InboxMessage.cards]), as Slack's attachments and Block Kit lay one out:
-/// a colour down its edge, a line above it, who it is from, a title (a link where [link] is given), words, labelled
+/// the app's colour, a line above it, who it is from, a title (a link where [link] is given), words, labelled
 /// fields (two to a row where [InboxCardField.short]), a footer and its time, and buttons that open an address.
 @immutable
 class InboxCard {

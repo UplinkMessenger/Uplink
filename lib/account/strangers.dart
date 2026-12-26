@@ -13,9 +13,9 @@ import 'account.dart' show AccountDevice;
 /// sign in to the relay's hub as one more device of the identity, with a name of their own making, and offer prekeys of
 /// their own, so friends seal to it too; the account's list of devices (Settings › Me › Signed in on these devices)
 /// never shows it, as only an app that lists itself is on it. What the account's own devices can see is the prekeys
-/// offered to them, in the copies of conversations its devices send each other (ForwardSecrecy.targets of the account's
-/// own id): each comes with the name of the device that offered it, the name it has on the hub, and the list says each
-/// listed device's hub name too (AccountDevice.hub, GMFB-53).
+/// offered to them, in the copies of conversations its devices send each other: each comes with the name of the device
+/// that offered it, the name it has on the hub, and the list says each listed device's hub name too (AccountDevice.hub,
+/// GMFB-53).
 ///
 /// **When it warns.** A device of the identity heard from, by its hub name, that:
 /// - isn't on the list as it was asked for in the last hour ([StrangerWatch.listEvery]), nor the computer linked to
@@ -23,8 +23,8 @@ import 'account.dart' show AccountDevice;
 ///   copies as it does), nor one marked as the person's own ([mine]);
 /// - was first heard from unlisted at least [settle] ago, so a device signing in, which lists itself as it does,
 ///   isn't taken for one; and
-/// - has offered a newer prekey since then (each device makes one every 6 hours as it talks,
-///   ForwardSecrecy.rotateEvery): it is still in use. A reinstall, or a device signed out, makes no more, and its old name is let go after [dropAfter].
+/// - has offered a newer prekey since then (each device makes one every 6 hours as it talks): it is still in use. A
+///   reinstall, or a device signed out, makes no more, and its old name is let go after [dropAfter].
 /// Listed devices without a hub name (listed by a build from before GMFB-53; each lists itself again with it as it
 /// starts, Account.check) may be any of them: as many of these as there are cover as many devices heard from, and
 /// nothing is said for those.

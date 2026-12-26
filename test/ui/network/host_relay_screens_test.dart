@@ -730,6 +730,16 @@ void main() {
     expect(sizeOf('public'), '{used} of {share}'.tf({'used': '0 B', 'share': '2.4 TB'}));
     expect(sizeOf('b'), contains('1.2 TB'));
     expect(host.rooms, isEmpty, reason: 'a dashboard alone: the pane gives the circles\' rooms');
+    // Done keeps what was changed.
+    tester.widget<StepSlider>(find.byKey(const ValueKey('host-disk'))).onChanged(0);
+    await tester.pump();
+    expect(host.limits!.disk, 6000 * _gb);
+    await tester.tap(find.byKey(const ValueKey('host-limits-edit')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(host.limits!.disk, lessThan(6000 * _gb));
+    expect(find.byKey(const ValueKey('host-shares')), findsNothing);
+    await tester.pump(const Duration(seconds: 6));
   });
 
   testWidgets('a relay on another device: paired by its code, then the same dashboard over the link', (tester) async {

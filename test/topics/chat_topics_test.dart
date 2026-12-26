@@ -29,14 +29,7 @@ class _CountedMark extends RailMark {
 
 /// Names every piece of [marks] as the test's model would, at once.
 String? Function(TopicChunk) _named(List<RailMark> marks) {
-  final earlier = <String>[];
-  final names = <String, String?>{};
-  for (final c in ChatTopics.chunksOf(marks)) {
-    final said = ChatTopics.tidy(nameTopic(c.lines, earlier));
-    final name = said == null ? null : (earlier.where((e) => ChatTopics.sameTopic(e, said)).firstOrNull ?? said);
-    if (name != null && !earlier.any((e) => ChatTopics.sameTopic(e, name))) earlier.add(name);
-    names[c.key] = name;
-  }
+  final names = {for (final c in ChatTopics.chunksOf(marks)) c.key: nameTopic(c.lines)};
   return (c) => names[c.key];
 }
 
@@ -177,29 +170,10 @@ void main() {
     expect(chunk.section.excerpts(marks).last?.text, lines[2]);
   });
 
-  group('names', () {
-    test('a model\'s answer made a short name', () {
-      expect(ChatTopics.tidy('Topic: "New game".'), 'New game');
-      expect(ChatTopics.tidy('the topic is money'), 'Money');
-      expect(ChatTopics.tidy('dog\nbecause they talk about a dog'), 'Dog');
-      expect(ChatTopics.tidy('Planning the big weekend trip'), 'Planning the big', reason: 'three words at most');
-      expect(ChatTopics.tidy('They are talking about many different things at once here'), isNull, reason: 'a sentence is no name');
-      expect(ChatTopics.tidy('  '), isNull);
-    });
-
-    test('one topic by its words', () {
-      expect(ChatTopics.sameTopic('New game', 'Game'), isTrue);
-      expect(ChatTopics.sameTopic("Maya's dog", 'Dog'), isTrue);
-      expect(ChatTopics.sameTopic('Dogs', 'dog'), isTrue);
-      expect(ChatTopics.sameTopic('Being broke', 'Game'), isFalse);
-      expect(ChatTopics.sameTopic('Rent', 'Money'), isFalse);
-    });
-
-    test('from a summary, where the device\'s model only sums up', () {
-      const lines = 'Maya Chen: my dog ate a sock\nSam Okafor: is the dog ok\nMaya Chen: the vet says the dog is fine';
-      expect(topicFromSummary('Maya says her dog ate a sock and the vet says he is fine.', lines), 'Dog');
-      expect(topicFromSummary('Maya says her dog ate a sock.', lines, earlier: ["Maya's dog"]), "Maya's dog", reason: 'an earlier topic with that word');
-    });
+  test('the words that say something: none of the commonest, a plural or a possessive as the word itself', () {
+    expect(ChatTopics.wordsOf('New game'), {'game'});
+    expect(ChatTopics.wordsOf("Maya's dogs"), {'maya', 'dog'});
+    expect(ChatTopics.wordsOf('Being broke'), {'being', 'broke'});
   });
 
   group('stretches', () {
@@ -207,7 +181,7 @@ void main() {
       final marks = topicMarks(_now);
       final topics = ChatTopics.topicsOf(marks, ChatTopics.chunksOf(marks), _named(marks));
       expect(topics.map((t) => t.label), ['New game', "Maya's dog", 'Being broke', 'New game']);
-      expect(topics.map((t) => t.group), [0, 1, 2, 0], reason: 'the return to the game is the game, by name and colour');
+      expect(topics.map((t) => t.group), [0, 1, 2, 0], reason: 'the return to the game is the game, by its colour');
       // Where each began, from the oldest, and each runs up to where the next begins.
       final n = marks.length;
       expect([for (final t in topics) n - 1 - t.oldest], topicStarts);
@@ -227,7 +201,7 @@ void main() {
       final names = <String, String?>{};
       // (A piece of fewer than four is never asked about.)
       for (final c in chunks.where((c) => c.size >= ChatTopics.fewest)) {
-        final said = nameTopic(c.lines, const []);
+        final said = nameTopic(c.lines);
         names[c.key] = said == 'New game' ? gameNames[games++ % gameNames.length] : said;
       }
       expect(games, 2, reason: 'each return to the game is a separate section');
@@ -241,7 +215,7 @@ void main() {
     test('pieces that only share a word or two are not linked', () {
       final marks = topicMarks(_now);
       final chunks = ChatTopics.chunksOf(marks);
-      final names = {for (final c in chunks) c.key: nameTopic(c.lines, const [])};
+      final names = {for (final c in chunks) c.key: nameTopic(c.lines)};
       final groups = ChatTopics.topicsOf(marks, chunks, (c) => names[c.key]).map((t) => t.group).toSet();
       expect(groups, hasLength(3), reason: 'the game, the dog and being broke stay three topics');
     });
@@ -311,7 +285,7 @@ void main() {
         if (method != 'summarize') return null;
         kinds.add(args['kind']);
         asked.add(args['text'] as String);
-        return nameTopic(args['text'] as String, const []);
+        return nameTopic(args['text'] as String);
       };
     });
     tearDown(() {

@@ -2,7 +2,7 @@
 /// One install of the app, headless, on one of Uplink's real relays, for the live tests of friends and direct messages
 /// (test/live/friends_*_live_test.dart). Everything of the app's from the hub's route up is the app's own code, wired as
 /// lib/net/net.dart wires it: the hub's route (HubCarrier, saying its device as the app does), home records (Homes),
-/// forward secrecy with post-quantum on (ForwardSecrecy, as Net.start makes it), the switchboard, the account's own room
+/// the switchboard with keys of its own and post-quantum on (as Net.start makes it), the account's own room
 /// (OwnRoom, where the install is one device of an account), friends by username (Buddies), and the friends' messages
 /// (Friends) kept in the app's own store for them (UsernameChats, as lib/standalone/standalone.dart keeps it). Only the
 /// phone's side is stood in for: the choices (an AppState whose platform channel answers nothing), the friends list as
@@ -18,13 +18,15 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/friends/friends.dart';
 import 'package:ghost_messaging/me/me.dart' show tidyHandle;
 import 'package:uplink_routes/carrier.dart';
+import 'package:uplink_core/uplink_core.dart' show OwnHow;
 import 'package:uplink_crypto/crypto.dart';
-import 'package:uplink_crypto/forward_secrecy.dart';
+import 'package:uplink_crypto/stores.dart';
 import 'package:ghost_messaging/net/homes.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/hub_link.dart';
@@ -36,6 +38,7 @@ import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/standalone/chats.dart';
 
 import 'live_kit.dart';
+import '../support/peers_of.dart';
 
 /// What a friends test sets up once: the binding (the app's choices go through a platform channel, answered here with
 /// nothing), and the network let through.
@@ -52,14 +55,20 @@ String testUsername() => 'e2e${NetCrypto.hex(NetCrypto.randomBytes(5))}';
 /// account sent its own name (`stamp`), as an app does (HubCarrier.device, one name for a whole process; a test that
 /// holds several installs gives each connection its own here).
 class _DeviceLink implements HubLink, HubLinkEnd {
-  _DeviceLink(this._link, this._device);
+  _DeviceLink(this._link, this._device, this._came);
   final HubLink _link;
   final String _device;
+
+  /// Told whom each packet for this account is from.
+  final void Function(String from) _came;
 
   @override
   int? get closeCode => switch (_link) { final HubLinkEnd end => end.closeCode, _ => null };
   @override
-  Stream<Object> get said => _link.said;
+  Stream<Object> get said => _link.said.map((it) {
+        if (it is Uint8List && it.length > 17 && (it[0] == 1 || it[0] == 7)) _came(NetCrypto.hex(it.sublist(1, 17)));
+        return it;
+      });
   @override
   void say(Object message) {
     if (message is String && message.contains('"sig"')) {
@@ -120,7 +129,6 @@ class LiveFriend implements PeerBook, BuddiesPort, BuddiesAcross, BuddiesSigner,
   late final HubCarrier hub;
   @override
   late final Homes homes;
-  late final ForwardSecrecy fs;
   late final Switchboard board;
   late final Buddies buddies;
   late final UsernameChats chats;
@@ -171,41 +179,19 @@ class LiveFriend implements PeerBook, BuddiesPort, BuddiesAcross, BuddiesSigner,
     was._claimed = false;
     all.add(f);
     addTearDown(f.stop);
-    await f._start(claim: false, chats: was.chats.toJson());
+    await f._start(claim: false, chats: await was.chats.oldForm());
     return f;
   }
 
   bool _stopped = false;
   bool _claimed = false;
 
-  Future<void> _start({required bool claim, Map<String, Object?>? chats}) async {
-    hub = HubCarrier(url: relay.hub, signer: signer, dial: (url) async => _DeviceLink(await dialHub(url), device));
-    homes = Homes(signer: signer, read: recall, write: remember)..attach(hub);
-    fs = ForwardSecrecy(device: device, secrets: fsSecrets, plain: fsPlain)..wantsPq = true;
-    await fs.tryLoad();
-    board = Switchboard(me: id, peers: this, carriers: [hub], fs: fs);
-    final key = mine;
-    if (key != null) {
-      final b = board;
-      final room = own = OwnRoom(
-        hub: hub,
-        key: key,
-        device: device,
-        read: recall,
-        write: remember,
-        handled: () async {
-          await b.handled;
-          await Future<void>.delayed(Duration.zero);
-        },
-      );
-      b
-        ..add(room.kept)
-        ..add(room.live);
-      // As the app does as it comes into the room, and to a device heard there for the first time (Net._sayHere).
-      room.state.addListener(() => unawaited(_sayHereAsApp()));
-      _subs.add(room.firstHeard.listen((_) => unawaited(_sayHereAsApp(soon: true))));
-      room.start();
-    }
+  Future<void> _start({required bool claim, Uint8List? chats}) async {
+    hub = HubCarrier(url: relay.hub, signer: signer, dial: (url) async => _DeviceLink(await dialHub(url), device, (from) => rawFrom[from] = (rawFrom[from] ?? 0) + 1), kept: {...app.withPrefix('')}, keep: app.keep);
+    homes = Homes(signer: signer, read: recall, write: remember, core: hub.core)..attach(hub);
+    board = Switchboard(me: id, peers: this, carriers: [hub], core: hub.core, device: device, secrets: fsSecrets, kept: fsPlain.kept, keep: fsPlain.write)..postQuantum = true;
+    await board.unlock();
+    if (mine case final key?) own = OwnRoom(hub: hub, key: key, device: device, handled: () => Future<void>.delayed(Duration.zero));
     _subs.add(board.received.listen((r) {
       heard.add((from: r.peer.id, envelope: r.envelope, via: r.via, device: r.device, at: DateTime.now()));
       _in.add((from: r.peer.id, envelope: r.envelope));
@@ -215,21 +201,24 @@ class LiveFriend implements PeerBook, BuddiesPort, BuddiesAcross, BuddiesSigner,
       _hellos.add((from: s.from, envelope: s.envelope));
     }));
     _subs.add(board.acked.listen((id) => acks.putIfAbsent(id, DateTime.now)));
-    _subs.add(hub.arrived.listen((a) {
-      final from = a.from;
-      if (from != null) rawFrom[from] = (rawFrom[from] ?? 0) + 1;
-    }));
     hub.state.addListener(_bumpIt);
     // In the app's order (lib/friends/people.dart): friends by username first, which has the hub dialled, each friend watched
     // on it for their presence; the routes; then Friends, which hears what came before it listened (_AppPort's early).
-    buddies = Buddies(this);
-    this.chats = UsernameChats(save: () {}, buddies: () => buddies.all, onRead: (address, at) => friends.noteRead(address, at));
-    if (chats != null) this.chats.load(chats);
+    buddies = Buddies(this)..addListener(board.know);
+    this.chats = UsernameChats(buddies: () => buddies.all);
+    await this.chats.open(record: chats);
+    for (final chat in this.chats.all) {
+      await _readRows(chat.id);
+    }
+    _subs.add(Sms.instance.changes.stream.listen(_readRows));
     port = LivePort(this);
     friends = Friends(port);
     this.chats.sendBy = friends.sendText;
     await buddies.start();
-    void hear() => hub.watch([for (final b in buddies.friends) if (!buddies.apart(b)) b.id]);
+    void hear() {
+      this.chats.directoryChanged();
+      hub.watch([for (final b in buddies.friends) if (!buddies.apart(b)) b.id]);
+    }
     buddies.addListener(hear);
     hear();
     unawaited(hub.start());
@@ -240,6 +229,9 @@ class LiveFriend implements PeerBook, BuddiesPort, BuddiesAcross, BuddiesSigner,
   }
 
   void _bumpIt() => _bump.value++;
+
+  /// How many of its messages the other app has not said that it has.
+  int get unanswered => switch (app.choice('friends_out', '')) { '' => 0, final out => (jsonDecode(out) as List).length };
 
   /// Claims [username] on the network (what Settings › Me does: Me.claimUsername).
   Future<void> claimName() async {
@@ -268,45 +260,8 @@ class LiveFriend implements PeerBook, BuddiesPort, BuddiesAcross, BuddiesSigner,
     }
   }
 
-  bool _helloOwed = false, _sayingHere = false;
-  Timer? _helloLater;
-
-  /// What the app does as it comes into the account's own room and as a device is heard there for the first time
-  /// (Net._sayHere): says it is here, kept in the room, where it has not in a week as the room is kept now (a minute,
-  /// [soon], for a device heard for the first time); again a minute later where the room did not keep it.
-  Future<void> _sayHereAsApp({bool soon = false}) async {
-    final room = own;
-    if (room == null || _stopped) return;
-    if (!room.joined) {
-      if (soon) _helloOwed = true;
-      return;
-    }
-    if (_sayingHere) return;
-    final name = 'own_hello|${room.device}|${roomsKeptAt(hub.url, hub.roomsAt)}|${room.room}';
-    final now = DateTime.now().millisecondsSinceEpoch;
-    final last = int.tryParse(recall(name)) ?? 0;
-    final every = soon || _helloOwed ? const Duration(minutes: 1) : const Duration(days: 7);
-    if (last <= now && now - last < every.inMilliseconds) return;
-    _sayingHere = true;
-    var said = false;
-    try {
-      final d = await sayHere();
-      said = d.sent && d.handed == Handed.held;
-    } catch (_) {
-    } finally {
-      _sayingHere = false;
-    }
-    _helloLater?.cancel();
-    if (said) {
-      remember(name, '$now');
-      _helloOwed = false;
-    } else if (!_stopped) {
-      _helloLater = Timer(const Duration(minutes: 1), () => unawaited(_sayHereAsApp(soon: true)));
-    }
-  }
-
-  /// Says to the account's own room that this device is here, kept for the devices away (Net._sayHere).
-  Future<Delivery> sayHere() => sendToOwn(board, self, Envelope(kind: OwnRoom.helloKind, body: {'d': device}, ack: false), hubOnly: true, room: 'kept', own: own, relay: false);
+  /// Says to the account's own room that this device is here, kept for the devices away, as it does by itself when it first comes in.
+  Future<Delivery> sayHere() => board.sendToOwn(Envelope(kind: OwnRoom.helloKind, body: {'d': device}, ack: false), key: mine, hubOnly: true, room: OwnHow.kept, relay: false);
 
   /// The app put away with no network (a phone in a pocket): its connection to the relay goes, and nothing else.
   Future<void> away() => hub.stop();
@@ -324,7 +279,6 @@ class LiveFriend implements PeerBook, BuddiesPort, BuddiesAcross, BuddiesSigner,
   Future<void> stop({bool release = true}) async {
     if (_stopped) return;
     _stopped = true;
-    _helloLater?.cancel();
     if (release) {
       try {
         await releaseName();
@@ -344,12 +298,13 @@ class LiveFriend implements PeerBook, BuddiesPort, BuddiesAcross, BuddiesSigner,
     }
     _subs.clear();
     await port.dispose();
-    await own?.dispose();
+    own?.dispose();
     try {
       await hub.stop();
     } catch (_) {}
     try {
       await board.dispose();
+      await hub.dispose();
     } catch (_) {}
     all.remove(this);
   }
@@ -360,19 +315,30 @@ class LiveFriend implements PeerBook, BuddiesPort, BuddiesAcross, BuddiesSigner,
   Buddy? buddyNamed(String username) => buddies.all.where((b) => b.username.toLowerCase() == username.toLowerCase()).firstOrNull;
 
   /// The conversation with [other] as this install's store holds it: each message's words and whether it was its own.
-  List<(String, bool)> said(String address) => [for (final r in chats.threadWith(address).rows) (r.body, r.out)];
+  List<(String, bool)> said(String address) => [for (final r in rows(address)) (r.body, r.outgoing)];
 
-  /// The rows of the conversation with [address].
-  List<ChatRow> rows(String address) => chats.threadWith(address).rows;
+  /// The rows of the conversation with [address], the oldest first, as they were when it last changed.
+  List<Message> rows(String address) => _rows[address] ?? const [];
+  final _rows = <String, List<Message>>{};
+
+  Future<void> _readRows(int thread) async {
+    if (chats[thread] case final chat?) _rows[chat.address] = [for (final m in (await chats.messages(thread, 0)).reversed) Message.from(m)];
+  }
 
   /// The words of every text that came from [from], in order.
   List<String> textsFrom(String from) => [for (final h in heard) if (h.from == from && h.envelope.kind == 'text') '${h.envelope.body['t']}'];
 
-  // --- the people the routes reach (Net.byId: the account's own name, and UsernameChats.peersOf) -------------------
+  // --- the people the routes reach (Net.byId: the account's own name, and FriendDirectory.peers) -------------------
   Peer get self => Peer(id: id, key: mine);
 
   String? _peersOf;
   Map<String, Peer> _peers = {};
+
+  @override
+  Iterable<Peer> get people {
+    byId('');
+    return _peers.values;
+  }
 
   @override
   Peer? byId(String id) {
@@ -380,7 +346,7 @@ class LiveFriend implements PeerBook, BuddiesPort, BuddiesAcross, BuddiesSigner,
     if (_peersOf != list) {
       _peersOf = list;
       _peers = {
-        for (final p in UsernameChats.peersOf(buddies.all, keys)) p['id']! as String: Peer(id: p['id']! as String, key: p['key']! as Uint8List, address: (p['address']! as String).isEmpty ? null : p['address']! as String),
+        for (final p in peersOf(buddies.all, keys)) p['id']! as String: Peer(id: p['id']! as String, key: p['key']! as Uint8List, address: (p['address']! as String).isEmpty ? null : p['address']! as String),
       };
     }
     return _peers[id];
@@ -388,12 +354,12 @@ class LiveFriend implements PeerBook, BuddiesPort, BuddiesAcross, BuddiesSigner,
 
   // --- what Buddies stands on (lib/friends/buddies.dart _AppBuddiesPort) ------------------------------------------
 
-  /// To the account's other devices, as the app's port does (Buddies.toOwnDevices, Net.sendMine); nothing where this
+  /// To the account's other devices, as the app's port does (Net.sendMine); nothing where this
   /// install has no other devices' key.
   @override
   Future<bool> sendMine(Envelope envelope, {bool keep = true}) async {
     if (mine == null || _stopped) return false;
-    return (await sendToOwn(board, self, envelope, room: keep ? 'kept' : 'live', own: own)).sent;
+    return (await board.sendToOwn(envelope, key: mine, room: keep ? OwnHow.kept : OwnHow.live)).sent;
   }
 
   @override
@@ -450,7 +416,7 @@ class LiveFriend implements PeerBook, BuddiesPort, BuddiesAcross, BuddiesSigner,
 
 /// What Friends stands on for a [LiveFriend] (lib/friends/friends.dart _AppPort, as a computer or an iPhone has it:
 /// friends by username alone): its real routes, and its conversations kept in the app's own store for them.
-class LivePort implements FriendsPort {
+class LivePort extends Fake implements FriendsPort {
   LivePort(this.f) {
     // What the routes bring before Friends listens is kept for it, as the app's own port keeps it (_AppPort's early):
     // the routes have answered that it arrived.
@@ -474,6 +440,9 @@ class LivePort implements FriendsPort {
   }
 
   @override
+  AppCore get seat => f.chats.seat;
+
+  @override
   Peer? peer(String id) => f.byId(id);
 
   @override
@@ -488,25 +457,24 @@ class LivePort implements FriendsPort {
   Stream<String> get acked => f.board.acked;
 
   @override
-  Future<List<E2eState>> states() async => [for (final m in f.chats.states()) E2eState.from(m)];
+  Future<List<E2eState>> states() async => [for (final m in f.chats.friends.states()) E2eState.from(m)];
 
   @override
   bool get numbers => false;
 
   @override
-  bool knows(String id) => f.buddies.byId(id) != null;
+  List<String> get listed => [for (final b in f.buddies.all) b.id];
+  @override
+  List<String> get blocked => const [];
   @override
   Future<void> setFriend(String address, String state) async {}
   @override
   Future<void> offerKeys(String address) async {}
 
   @override
-  Future<int> storeOut(String address, String words, {int? at, String? id, String? state}) async => f.chats.textOut(address, words, at: at, mid: id, state: state);
-
-  @override
   Future<Delivery> sendMine(Envelope envelope, {bool hubOnly = false, String? room, bool relay = true}) async {
     if (f.mine == null) return Delivery(envelope.id, tried: const ['no account here to send to']);
-    return sendToOwn(f.board, f.self, envelope, hubOnly: hubOnly, room: room, own: f.own, relay: relay);
+    return f.board.sendToOwn(envelope, key: f.mine, hubOnly: hubOnly, room: OwnHow.values.asNameMap()[room], relay: relay);
   }
 
   @override
@@ -515,20 +483,6 @@ class LivePort implements FriendsPort {
   @override
   bool isMine(Peer peer) => peer.id == f.id && peer.key != null;
 
-  @override
-  Future<List<Held>> history({int? keptSince, int? keptBefore}) async => Friends.heldIn(f.chats.historyAnswer(keptSince: keptSince, keptBefore: keptBefore));
-
-  @override
-  Future<int> keepHistory(String address, List<PastRow> rows, {int? readAt, List<String?>? ids}) async {
-    final j = Friends.rowsOf(rows, ids);
-    return f.chats.keepHistory(address, UsernameChats.pastRows(j), readAt: readAt, ids: UsernameChats.pastIds(j));
-  }
-
-  @override
-  Future<Map<String, int>?> readMarks() async => f.chats.readMarks();
-  @override
-  Future<bool> keepRead(String address, int at) async => f.chats.readUpTo(address, at);
-
   /// Each device of the account is listed by its name on the hub, which is its number here.
   @override
   ({String device, String name})? get thisDevice => f.mine == null ? null : (device: f.device, name: 'Device ${f.device.substring(0, 6)}');
@@ -536,13 +490,6 @@ class LivePort implements FriendsPort {
   Future<String?> vouch(String device, String hub) async => device == hub ? 'Device ${device.substring(0, device.length < 6 ? device.length : 6)}' : null;
   @override
   Future<List<String>?> listedDevices() async => null;
-
-  @override
-  Future<void> rowState(int id, String state) async => f.chats.textState(id, state);
-  @override
-  Future<void> dropRow(int id) async => f.chats.dropRow(id);
-  @override
-  Future<int?> storeIn(String address, String words, int at, {bool fresh = true, String? id, String? score}) async => f.chats.textIn(address, words, at, fresh: fresh, mid: id).at;
 
   @override
   Listenable get changed => f._bump;

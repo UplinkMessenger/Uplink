@@ -10,9 +10,9 @@ import '../common/common.dart' show IconTap;
 import 'feedback_screen.dart' show FeedbackButton;
 import '../shell/update_banner.dart' show updateGradient;
 
-// Share feedback over the compose box: once someone has sent a few messages, a strip
-// tucked behind the top of the box a message is written in: Help us improve Uplink, Share feedback, and a cross. Pressed
-// either way it goes for good.
+// Share feedback over the compose box: once someone has sent a few messages, a strip tucked behind the top of the box a
+// message is written in, the whole of it Share feedback's button but for a cross at its end. Pressed either way it goes
+// for good.
 
 /// Counts the messages sent from here and says when the strip is due.
 class FeedbackNudge extends ChangeNotifier {
@@ -128,33 +128,37 @@ class _FeedbackTabState extends State<FeedbackTab> {
                     alignment: Alignment.topCenter,
                     child: SizedBox(
                       height: strip,
-                      child: Padding(
-                        padding: EdgeInsetsDirectional.fromSTEB(t.space(3), 0, t.space(1), 0),
-                        child: Row(children: [
-                          AppIcon(LucideMore.messageSquareWarning, size: 15, color: accent, wash: false),
-                          SizedBox(width: t.space(2)),
-                          Expanded(
-                            child: Text('Help us improve Uplink'.t, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'medium', color: ink)),
-                          ),
-                          GlacierPressable(
+                      child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                        Expanded(
+                          child: GlacierPressable(
                             key: const ValueKey('feedback-tab-open'),
                             onPressed: () {
                               nudge.done();
                               FeedbackButton.open(context);
                             },
-                            semanticLabel: 'Share feedback',
-                            builder: (context, state) => Padding(
-                              padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.space(1)),
-                              child: Text(
-                                'Share feedback'.t,
-                                style: pageText(t, t.fontSize('sm'), weight: 'bold', color: ink.withValues(alpha: state.pressed ? 0.7 : 1))
-                                    .copyWith(decoration: TextDecoration.underline, decorationColor: ink, decorationThickness: 1.6),
+                            // Its ground stays inside the strip's round corners.
+                            builder: (context, state) => HoverShape(
+                              radius: t.radius('md'),
+                              inset: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.space(1)),
+                              child: Opacity(
+                                opacity: state.pressed ? 0.7 : 1,
+                                child: Padding(
+                                  padding: EdgeInsetsDirectional.only(start: t.space(3), end: t.space(2)),
+                                  child: Row(children: [
+                                    AppIcon(LucideMore.messageSquareWarning, size: 15, color: accent, wash: false),
+                                    SizedBox(width: t.space(2)),
+                                    Expanded(
+                                      child: Text('Share feedback'.t, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'medium', color: ink)),
+                                    ),
+                                  ]),
+                                ),
                               ),
                             ),
                           ),
-                          IconTap(key: const ValueKey('feedback-tab-close'), icon: Lucide.x, label: 'Not now', size: 16, box: t.lenOf('2rem'), color: t.color('app-ink-2'), onPressed: nudge.done),
-                        ]),
-                      ),
+                        ),
+                        Center(child: IconTap(key: const ValueKey('feedback-tab-close'), icon: Lucide.x, label: 'Not now', size: 16, box: t.lenOf('2rem'), color: t.color('app-ink-2'), onPressed: nudge.done)),
+                        SizedBox(width: t.space(1)),
+                      ]),
                     ),
                   ),
                 ),

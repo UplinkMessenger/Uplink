@@ -7,11 +7,17 @@ import 'package:ghost_messaging/desktop/link/link.dart';
 import 'package:ghost_messaging/desktop/own_calls.dart';
 import 'package:ghost_messaging/desktop/remote.dart';
 import 'package:ghost_messaging/desktop/store.dart';
+import 'package:ghost_messaging/friends/friends.dart';
 import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/standalone/chat_notice.dart';
 import 'package:ghost_messaging/standalone/chats.dart';
 import 'package:ghost_messaging/standalone/overlay.dart';
+
+import '../support/chat_words.dart';
+import '../support/fake_friends.dart';
+import '../support/version_before.dart';
 
 /// A computer paired with a phone, with friends and circles of its own (lib/desktop/own_calls.dart): the phone's
 /// identity taken on here, friends by username kept and written to here, texts
@@ -58,6 +64,9 @@ void main() {
 
   test('the phone\'s identity, friends and conversations are taken on; friends are this computer\'s, texts the phone\'s', () async {
     final keys = NetKeys.generate();
+    final onPhone = UsernameChats(base: UsernameOverlay.base, buddies: () => const []);
+    await onPhone.open();
+    await onPhone.textOut('@kevin', 'Hello', at: 1);
     final dir = Directory('${root.path}/own');
     expect(DeskOwnCalls.adoptedIn(dir), isFalse);
     await DeskOwnCalls.adopt(
@@ -67,6 +76,7 @@ void main() {
         'buddies': jsonEncode([
           {'u': 'kevin', 'i': 'k1', 'k': base64Encode(NetKeys.generate().public), 'n': 'Kevin', 'b': '', 's': 'yes', 'a': 0},
         ]),
+        'chats': jsonDecode(utf8.decode(await onPhone.oldForm())),
       },
       keychain: false,
     );
@@ -86,9 +96,10 @@ void main() {
     expect(phone.asked, isNot(contains('netIdentity')));
 
     // Kevin's conversation is kept here, beside the phone's texts.
+    expect(await wordsWith(own.chats, '@kevin'), ['Hello']);
     final thread = (await own.invokeMethod<int>('threadFor', {'addresses': ['@kevin']}))!;
     expect(thread, greaterThanOrEqualTo(UsernameOverlay.base));
-    await own.invokeMethod('netTextIn', {'address': '@kevin', 'body': 'You there?', 'at': 5});
+    await own.chats.textIn('@kevin', 'You there?', 5);
     final page = (await own.invokeMethod<Map>('conversationsPage', {'offset': 0, 'limit': 50}))!;
     final items = page['items'] as List;
     expect(items.length, 2, reason: 'the phone\'s conversation, and Kevin\'s kept here');
@@ -99,23 +110,27 @@ void main() {
   });
 
   for (final connected in [false, true]) {
-    test('a delayed preview never crosses desktop notification sessions (connected $connected)', () {
+    test('a delayed preview never crosses desktop notification sessions (connected $connected)', () async {
       final original = ChatNotice.onComputer;
       addTearDown(() => ChatNotice.onComputer = original);
       final old = <String>[], next = <String>[];
       ChatNotice.onComputer = connected ? (notice) => old.add(notice['body'] as String) : null;
-      final chats = UsernameChats(save: () {}, buddies: () => const []);
+      final chats = UsernameChats(buddies: () => const []);
+      await chats.open();
       final notices = ChatNotice(chats, say: (notice) => ChatNotice.onComputer?.call(notice));
       fakeAsync((clock) {
-        chats.textIn('@alex', 'Earlier session', 5);
-        notices.soon(chats.threadWith('@alex'), 'Earlier session');
+        void comes(String address, String words) {
+          chats.textIn(address, words, 5).then((kept) => notices.soon(kept.thread, words));
+          clock.flushMicrotasks();
+        }
+
+        comes('@alex', 'Earlier session');
         ChatNotice.onComputer = (notice) => next.add(notice['body'] as String);
         clock.elapse(ChatNotice.after);
         expect(old, isEmpty);
         expect(next, isEmpty);
 
-        chats.textIn('@riley', 'Current session', 6);
-        notices.soon(chats.threadWith('@riley'), 'Current session');
+        comes('@riley', 'Current session');
         clock.elapse(ChatNotice.after);
         expect(next, ['Current session']);
       });
@@ -149,7 +164,12 @@ void main() {
     final phone = _Phone(root);
     final own = DeskOwnCalls(phone, dir, keychain: false);
     await own.load();
-    await own.invokeMethod('netTextIn', {'address': '@kevin', 'body': 'You there?', 'at': 5});
+    final port = FakePort('@matt', chats: own.chats)..stand('@kevin', friend: 'yes');
+    final friends = Friends(port);
+    addTearDown(friends.shutdown);
+    await friends.start();
+    port.arriveAgain('@kevin', Envelope(kind: 'text', body: {'t': 'You there?'}));
+    await pumpEventQueue();
     final thread = (await own.invokeMethod<int>('threadFor', {'addresses': ['@kevin']}))!;
     expect(said.single['thread'], thread);
     expect(said.single['who'], 'Kevin');
@@ -163,12 +183,5 @@ void main() {
     // A text's conversation is the phone's to mark read.
     await own.invokeMethod('markRead', {'thread': 7});
     expect(phone.asked, contains('markRead'));
-  });
-
-  test('each side\'s friends are taken in by the other, the further along kept', () {
-    String list(List<(String, String)> b) => jsonEncode([for (final (u, s) in b) {'u': u, 'i': u, 'k': 'k', 'n': '', 'b': '', 's': s, 'a': 0}]);
-    final merged = jsonDecode(DeskOwnCalls.mergeBuddies(list([('kevin', 'asked'), ('jo', 'yes')]), list([('kevin', 'yes'), ('sam', 'invited')]))) as List;
-    final states = {for (final b in merged) (b as Map)['u']: b['s']};
-    expect(states, {'kevin': 'yes', 'jo': 'yes', 'sam': 'invited'});
   });
 }

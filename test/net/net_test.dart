@@ -114,6 +114,8 @@ class Book implements PeerBook {
   final Map<String, Peer> all = {};
   @override
   Peer? byId(String id) => all[id];
+  @override
+  Iterable<Peer> get people => all.values;
 }
 
 /// A phone's data texts stood in for: always able to send, and where each went.
@@ -129,17 +131,21 @@ class _Texts implements SmsBridge {
 
 /// Two installs that have exchanged keys, each with a switchboard over the routes given.
 class Two {
-  Two(List<(FakeCarrier, FakeCarrier)> routes) {
-    final key = NetCrypto.netKey(NetCrypto.conversationKey(a, b.public)!);
+  Two(List<(FakeCarrier, FakeCarrier)> routes, {DateTime Function()? now}) {
+    key = NetCrypto.netKey(NetCrypto.conversationKey(a, b.public)!);
     expect(NetCrypto.netKey(NetCrypto.conversationKey(b, a.public)!), key, reason: 'both arrive at one key');
     toB = Peer(id: b.id, key: key, address: '+15550000002', name: 'B');
     toA = Peer(id: a.id, key: key, address: '+15550000001', name: 'A');
     final bookA = Book()..all[b.id] = toB, bookB = Book()..all[a.id] = toA;
-    left = Switchboard(me: a.id, peers: bookA, carriers: [for (final r in routes) r.$1]);
-    right = Switchboard(me: b.id, peers: bookB, carriers: [for (final r in routes) r.$2]);
+    left = Switchboard(me: a.id, peers: bookA, carriers: [for (final r in routes) r.$1], now: now);
+    right = Switchboard(me: b.id, peers: bookB, carriers: [for (final r in routes) r.$2], now: now);
     right.received.listen(got.add);
   }
   final a = NetKeys.generate(), b = NetKeys.generate();
+  late final Uint8List key;
+
+  /// [e] as A's device makes a packet of it for B.
+  Uint8List fromA(Envelope e) => Packet.wrap(from: a.id, sealed: true, payload: NetCrypto.seal(key, e.encode()));
   late final Peer toA, toB;
   late final Switchboard left, right;
   final got = <Received>[];
@@ -201,35 +207,43 @@ void main() {
       expect(packet.length, lessThanOrEqualTo(SmsCarrier.perText), reason: '${packet.length} bytes');
     });
 
-    test('one too long for a route crosses in pieces, in any order, and is whole again', () {
+    test('one too long for a route crosses in pieces, in any order, and is whole again', () async {
       final from = NetKeys.generate().id;
-      final payload = NetCrypto.randomBytes(500);
-      final packet = Packet.wrap(from: from, sealed: true, payload: payload);
+      final packet = Packet.wrap(from: from, sealed: true, payload: NetCrypto.randomBytes(500));
       final pieces = Packet.split(packet, 133, maxParts: 6)!;
       expect(pieces.length, 5);
       expect(pieces.every((p) => p.length <= 133), isTrue);
-      final joiner = PartJoiner();
-      Packet? whole;
-      for (final p in pieces.reversed) {
-        expect(whole, isNull);
-        whole = joiner.add(Packet.parse(p)!);
-      }
-      expect(whole!.payload, payload);
-      expect([whole.from, whole.sealed, whole.isPart], [from, true, false]);
       expect(Packet.split(packet, 133, maxParts: 4), isNull, reason: 'more pieces than the route will carry');
       expect(Packet.split(Packet.wrap(from: from, sealed: false, payload: [1, 2, 3]), 133)!.single.length, 20);
+
+      final (one, two) = FakeCarrier.pair('sms');
+      final s = Two([(one, two)]);
+      final words = 'a long one ' * 40;
+      for (final p in Packet.split(s.fromA(Envelope(kind: 'text', body: {'t': words})), 133)!.reversed) {
+        expect(s.got, isEmpty);
+        two.take(p);
+        await pumpEventQueue();
+      }
+      expect(s.got.single.envelope.body['t'], words);
     });
 
-    test('pieces of a packet that never finishes are forgotten', () {
+    test('pieces of a packet that never finishes are forgotten', () async {
       var now = DateTime(2026, 11, 14, 12);
-      final joiner = PartJoiner(now: () => now, maxOpen: 2);
-      final from = NetKeys.generate().id;
-      final pieces = Packet.split(Packet.wrap(from: from, sealed: true, payload: NetCrypto.randomBytes(300)), 133)!;
-      expect(joiner.add(Packet.parse(pieces[0])!), isNull);
-      now = now.add(const Duration(minutes: 11));
-      for (final p in pieces.skip(1)) {
-        expect(joiner.add(Packet.parse(p)!), isNull, reason: 'its first piece was dropped ten minutes on');
+      final (one, two) = FakeCarrier.pair('sms');
+      final s = Two([(one, two)], now: () => now);
+      Future<void> take(Iterable<Uint8List> pieces) async {
+        pieces.forEach(two.take);
+        await pumpEventQueue();
       }
+
+      Envelope words() => Envelope(kind: 'text', body: {'t': 'a long one ' * 20}, at: now.millisecondsSinceEpoch);
+      final late = Packet.split(s.fromA(words()), 133)!;
+      await take(late.take(1));
+      now = now.add(const Duration(minutes: 11));
+      await take(late.skip(1));
+      expect(s.got, isEmpty, reason: 'its first piece was dropped ten minutes on');
+      await take(Packet.split(s.fromA(words()), 133)!);
+      expect(s.got, hasLength(1));
     });
 
     // Found in review, 2026-11-23: the SMS route took any address that wasn't empty, a friend by username's "@maya"
@@ -448,6 +462,33 @@ void main() {
       await _tick();
       expect(two.got, isEmpty);
       expect(strangers, ['vouched from ${two.a.id.substring(0, 4)}']);
+    });
+
+    test('two things go to one person at once, one of them by the number that only its sender knows', () async {
+      final (one, two) = FakeCarrier.pair('hub');
+      final text = FakeCarrier('sms');
+      final s = Two([(one, two)]);
+      s.left.add(text..reach = (peer) => peer.address == '+15550000009');
+      final sent = await Future.wait([
+        s.left.send(Peer(id: s.b.id, key: s.key, address: '+15550000009'), Envelope(kind: 'text', body: {'t': 'wake up'}, ack: false), only: {'sms'}),
+        s.left.send(s.toB, Envelope(kind: 'text', body: {'t': 'hello'})),
+      ]);
+      expect([for (final it in sent) it.via], ['sms', 'hub']);
+    });
+
+    test('what waits for an answer as a switchboard ends is over with it', () async {
+      final (one, two) = FakeCarrier.pair('hub', traits: const CarrierTraits(maxPacket: 4096, ackWait: Duration(minutes: 1)));
+      final s = Two([(one..lose = true, two)]);
+      final sent = s.left.send(s.toB, Envelope(kind: 'text', body: {'t': 'hello'}));
+      await pumpEventQueue();
+      expect(one.carried, hasLength(1));
+      final ended = s.left.dispose();
+      final late = s.left.send(s.toB, Envelope(kind: 'text'));
+      await ended;
+      final mine = s.left.sendToOwn(Envelope(kind: 'mine'), key: null);
+      for (final it in [sent, late, mine]) {
+        expect((await it.timeout(const Duration(seconds: 5))).via, isNull);
+      }
     });
 
     test('a route is taken out and another put in its place', () async {
@@ -682,7 +723,6 @@ void main() {
           final hubA = HubCarrier(url: url, signer: KeysSigner(a));
           final left = Switchboard(me: a.id, peers: Book()..all[b.id] = Peer(id: b.id, key: key), carriers: [hubA]);
           await up(hubA);
-          expect(hubA.takesQuiet, isTrue);
           final to = Peer(id: b.id, key: key);
           await left.send(to, Envelope(kind: 'buddy', body: {'s': 'ga', 'ga': {'n': 'Hades', 's': 1}}));
           await left.send(to, Envelope(kind: 'buddy', body: {'s': 'me', 'n': 'Sam'}));

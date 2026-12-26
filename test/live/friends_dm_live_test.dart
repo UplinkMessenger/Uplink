@@ -18,6 +18,7 @@ import 'package:uplink_crypto/crypto.dart';
 import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/chat/typing.dart';
 
+import '../support/friend_home.dart';
 import 'friends_live_kit.dart';
 import 'live_kit.dart';
 
@@ -53,7 +54,7 @@ void main() {
     final two = await write(b, a, 'hello from London');
     expect(a.said('@${b.username}'), [('hello from Sydney', true), ('hello from London', false)]);
     expect(b.said('@${a.username}'), [('hello from Sydney', false), ('hello from London', true)]);
-    expect([a.friends.unanswered, b.friends.unanswered], [0, 0], reason: 'nothing left to send again');
+    expect([a.unanswered, b.unanswered], [0, 0], reason: 'nothing left to send again');
     expect([one.there, two.there], everyElement(lessThan(10000)), reason: 'each across the world in under ten seconds');
   }, skip: unlessLive, timeout: _three);
 
@@ -91,11 +92,8 @@ void main() {
     await until(() => b.buddies.requests.any((r) => r.id == a.id), () => 'the request never reached Tokyo');
     await b.buddies.decline(b.buddies.requests.single);
     expect(b.buddies.all, isEmpty);
-    // What Seattle's app does by itself a little after it starts and every five minutes for two weeks (Buddies.askAgain,
-    // askEvery): each request with no answer is sent again.
-    final hellos = b.hellos.length;
-    await a.buddies.askAgain();
-    await until(() => b.hellos.length > hellos || a.buddies.all.isEmpty, () => 'neither the no reached Seattle nor did a re-ask reach Tokyo');
+    // Seattle's app sends each request with no answer again by itself, every five minutes for two weeks: not one that was answered.
+    await until(() => a.buddies.all.isEmpty, () => 'the no never reached Seattle');
     await Future<void>.delayed(const Duration(seconds: 2));
     expect(b.buddies.requests, isEmpty, reason: 'declined once, the request came back by itself: Seattle never heard the no and asked again');
   }, skip: unlessLive, timeout: _three);
@@ -213,7 +211,7 @@ void main() {
     expect(await a.friends.sendText('@${b.username}', 'written while you were closed'), isTrue, reason: a.friends.lastRefusal);
     final t0 = DateTime.now();
     b = await LiveFriend.reopen(b, relay('ams'));
-    await until(() => b.said('@${a.username}').contains(('written while you were closed', false)), () => 'never came on Amsterdam: ${b.said('@${a.username}')}; Toronto still sends it again: ${a.friends.unanswered}', within: const Duration(minutes: 4));
+    await until(() => b.said('@${a.username}').contains(('written while you were closed', false)), () => 'never came on Amsterdam: ${b.said('@${a.username}')}; Toronto still sends it again: ${a.unanswered}', within: const Duration(minutes: 4));
     print('opened elsewhere: there ${DateTime.now().difference(t0).inMilliseconds} ms after it opened on ams');
     await until(() => a.rows('@${b.username}').every((r) => r.state == 'delivered'), () => 'never marked delivered: ${[for (final r in a.rows('@${b.username}')) r.state]}');
     expect(b.said('@${a.username}'), [('first', false), ('written while you were closed', false)]);
@@ -236,7 +234,7 @@ void main() {
     await a.friends.sendTyping('@${b.username}', false);
     await until(() => !Typing.instance.inChat(chat).contains(a.id), () => 'typing never stopped in Singapore');
     // Nothing of it is kept: no row, and nothing to send again.
-    expect([b.said('@${a.username}'), a.friends.unanswered], [isEmpty, 0]);
+    expect([b.said('@${a.username}'), a.unanswered], [isEmpty, 0]);
   }, skip: unlessLive, timeout: _three);
 
   test('twenty in a row each way at once (Tokyo, Santiago): every one once, in the order written, all delivered', () async {
@@ -254,7 +252,7 @@ void main() {
     bool all(LiveFriend x, LiveFriend from) => x.said('@${from.username}').where((s) => !s.$2).length == 20;
     await until(() => all(a, b) && all(b, a), () => 'Tokyo has ${a.said('@${b.username}').where((s) => !s.$2).length}, Santiago ${b.said('@${a.username}').where((s) => !s.$2).length}', within: const Duration(seconds: 90));
     print('40 messages crossed in ${DateTime.now().difference(t0).inMilliseconds} ms');
-    await until(() => a.friends.unanswered == 0 && b.friends.unanswered == 0, () => 'unanswered: ${a.friends.unanswered} / ${b.friends.unanswered}', within: const Duration(seconds: 90));
+    await until(() => a.unanswered == 0 && b.unanswered == 0, () => 'unanswered: ${a.unanswered} / ${b.unanswered}', within: const Duration(seconds: 90));
     print('and all delivered in ${DateTime.now().difference(t0).inMilliseconds} ms');
     expect([for (final s in b.said('@${a.username}')) if (!s.$2) s.$1], [for (var i = 0; i < 20; i++) 'nrt $i']);
     expect([for (final s in a.said('@${b.username}')) if (!s.$2) s.$1], [for (var i = 0; i < 20; i++) 'scl $i']);
@@ -308,7 +306,7 @@ void main() {
     await until(() => b.buddyNamed(a.username)?.name == 'Ada Live', () => 'the new name never reached Sydney: ${b.buddyNamed(a.username)?.name}');
     // A vouches that B is who they say (GMFB-33): B's app counts it.
     await a.buddies.vouch(a.buddies.friends.single);
-    expect(a.buddies.vouchedFor(a.buddies.friends.single), isTrue);
+    expect(a.buddies.vouchRunsOut(a.buddies.friends.single), isNotNull);
     await until(() => b.buddies.vouchersOf(null).any((v) => v.id == a.id), () => 'the vouch never counted in Sydney: ${b.buddies.vouchersOf(null).map((v) => v.username)}');
     // And taken back.
     await a.buddies.vouch(a.buddies.friends.single, on: false);

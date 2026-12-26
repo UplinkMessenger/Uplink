@@ -39,6 +39,7 @@ import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart' show SpaceKind, VoiceChannel, VoiceRoute;
 
 import '../inbox/inbox_account_helper_test.dart' as helper show FakeHelper, settle;
+import '../support/circle_records.dart';
 import '../support/list_harness.dart';
 
 /// The sixth performance audit, batch "tldr": the TL;DR's counting again (rail1), the chat map's sections (rail3) and
@@ -402,7 +403,7 @@ void main() {
           CircleSpace(seed: '6b' * 32, name: 'music', kind: SpaceKind.text, order: 1),
         ]),
       );
-      Circles.instance.join(circle);
+      await Circles.instance.join(circle);
       final inCircle = [for (final (i, c) in circle.channels.indexed) _room(c, _said(20 + i, 30))];
       final day = _Day(app: AppState(), clock: () => now)..start();
       final home = _Day(app: AppState(), scope: TldrScope.circle(circle), clock: () => now)..start();
@@ -1003,7 +1004,7 @@ void main() {
         owner: NetCrypto.hex(_mine.public),
         manifest: CircleManifest(owner: NetCrypto.hex(_mine.public), version: 1, name: 'Night Owls', hue: 'indigo', icon: 'sparkles', spaces: [CircleSpace(seed: '7a' * 32, name: 'general', kind: SpaceKind.text)]),
       );
-      Circles.instance.join(circle);
+      await Circles.instance.join(circle);
       final room = _room(circle.channels.single, _said(0, 300));
       final sheet = await loadSheet(tester);
       await pumpScreen(tester, sheet, const AppShell(), AppState(), size: const Size(1400, 900), platform: 'desktop');

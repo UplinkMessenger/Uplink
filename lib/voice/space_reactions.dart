@@ -38,8 +38,6 @@ class SpaceReactions {
   /// At most this many kinds of emoji on one message from one person.
   static const perPerson = 20;
 
-  bool get isEmpty => _all.isEmpty;
-
   /// Takes [person]'s word that [emoji] is [on] [message] at [at], with their [seal] where it came signed; true where it
   /// changed anything.
   bool take(String message, String person, String emoji, {required bool on, required int at, String? seal}) {
@@ -69,18 +67,12 @@ class SpaceReactions {
     if (had != null && had.at == at) _all[message]![person]![emoji] = ReactionSay(on: had.on, at: at, seal: seal);
   }
 
-  /// When [person] last said anything of [emoji] on [message]; null where never.
-  int? atOf(String message, String person, String emoji) => _all[message]?[person]?[emoji]?.at;
-
   /// Whether [person]'s word on [emoji] on [message] at [at] is held already, and with a seal where [sealed]: one heard
   /// again (the relay hands its kept packets over at each coming, a history answer every reaction) is not checked again.
   bool holds(String message, String person, String emoji, int at, {required bool sealed}) {
     final had = _all[message]?[person]?[emoji];
     return had != null && (had.at > at || (had.at == at && (!sealed || had.seal != null)));
   }
-
-  /// Whether [person] has [emoji] on [message] now.
-  bool has(String message, String person, String emoji) => _all[message]?[person]?[emoji]?.on ?? false;
 
   /// [message]'s reactions, in the order they were first put there, with [me]'s marked. [same] tells whether two ids are
   /// one person (a phone and its computer).

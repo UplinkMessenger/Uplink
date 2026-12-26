@@ -40,8 +40,9 @@ import 'package:ghost_messaging/wallet/eth_tx.dart';
 import 'package:ghost_messaging/wallet/own_wallet.dart';
 import 'package:ghost_messaging/wallet/rpc.dart';
 import 'package:ghost_messaging/wallet/wallet.dart' show WalletError;
-import 'package:pointycastle/export.dart' show ECCurve_secp256r1;
+import 'package:uplink_core/uplink_core.dart' as core;
 
+import '../support/vpn_harness.dart';
 import 'live_kit.dart';
 
 // --- what the deployment record says (test/fixtures/contracts/monad-testnet.json) ----------------------------------------
@@ -153,7 +154,7 @@ Future<String> ecrecoverOnChain(List<int> digest, List<int> sig) async {
 
 /// A P-256 key's (x, y), from the 33 bytes the app keeps.
 ({Uint8List x, Uint8List y}) uncompressed(List<int> compressed) {
-  final p = ECCurve_secp256r1().curve.decodePoint(compressed)!.getEncoded(false);
+  final p = core.publicPoint(Uint8List.fromList(compressed))!;
   return (x: Uint8List.fromList(p.sublist(1, 33)), y: Uint8List.fromList(p.sublist(33, 65)));
 }
 
@@ -656,7 +657,7 @@ void main() {
     test('the app\'s CirclePass calls decode on the real contract, its reads through the relay, a receipt it signs', () async {
       final circleOwner = await freshWallet(), member = await freshWallet();
       final p = CirclePay(owner: circleOwner.wallet.address, tag: CirclePay.newTag(), chain: Testnet.chainId, contract: OwnChain.circlePass!, price: StardustUnits.of(10), periodDays: 30, postPrice: StardustUnits.of(1));
-      expect(p.here, isTrue);
+      expect(p.chain, OwnChain.chain.id);
       final id = NetKeys.generate().id;
       // Read as the app reads: PaidAccess through the relay's /chain.
       final access = PaidAccess();

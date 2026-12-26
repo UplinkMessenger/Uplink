@@ -19,10 +19,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:uplink_routes/carrier.dart';
 import 'package:uplink_crypto/crypto.dart';
+import 'package:ghost_messaging/net/homes.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/hub_link.dart';
 import 'package:ghost_messaging/net/hub_link_io.dart' as io;
-import 'package:ghost_messaging/net/relay_ask.dart';
 import 'package:ghost_messaging/net/relay_choice.dart';
 import 'package:ghost_messaging/net/tunnel/tor_core.dart';
 import 'package:ghost_messaging/net/tunnel/tunnel.dart';
@@ -125,7 +125,7 @@ void main() {
     // username looked up at a friend's relay. Each is given as long as a dial through Tor is (dialGiven), not its own
     // eight or ten seconds, which a cold onion (17 to 85 s) outran (found with the live suite, 2026-12-11).
     print(JourneyStep.torRelayCheck.marker);
-    expect([dialGiven(box.hub, checkRelayWithin), dialGiven(box.hub, whoisAtWithin)], everyElement(greaterThan(const Duration(seconds: 60))));
+    expect([for (final within in [checkRelayWithin, const Duration(seconds: 10)]) dialGiven(box.hub, within)], everyElement(greaterThan(const Duration(seconds: 60))));
     t = DateTime.now();
     final check = await checkRelay(box.hub, connect: _tunnelDial);
     print('the box checked through Tor in ${DateTime.now().difference(t).inMilliseconds} ms: ${check.problem ?? 'answered'}');
@@ -134,7 +134,9 @@ void main() {
     print(JourneyStep.torLookup.marker);
     t = DateTime.now();
     final nobody = 'nobody${NetCrypto.hex(NetCrypto.randomBytes(5))}';
-    expect(await whoisAt(box.hub, nobody, dial: _tunnelDial), isNull, reason: 'a name nobody holds');
+    final homes = Homes(signer: KeysSigner(NetKeys.generate()), read: (_) => '', write: (_, _) {}, dial: _tunnelDial);
+    addTearDown(homes.dispose);
+    expect(await homes.whois(nobody, backendHost), isNull, reason: 'a name nobody holds');
     print('a username looked up at the box through Tor in ${DateTime.now().difference(t).inMilliseconds} ms');
     expect(_connections.where((c) => c.host == backendHost).toList().reversed.take(2).map((c) => c.onion), [onion, onion], reason: 'each asked at the onion: $_connections');
   }, skip: unlessLive, timeout: const Timeout(Duration(minutes: 8)));

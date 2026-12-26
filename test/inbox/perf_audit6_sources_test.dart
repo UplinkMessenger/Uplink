@@ -14,7 +14,8 @@ import 'package:ghost_messaging/account/account.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/app/command_search.dart';
-import 'package:ghost_messaging/compute/search_factory.dart';
+import 'package:ghost_messaging/app/finding.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:ghost_messaging/files/drive.dart';
 import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
@@ -44,6 +45,7 @@ import 'package:ghost_messaging/voice/hangout.dart' show HangoutMessage;
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart' show GlacierPressable;
 
+import '../support/circle_records.dart';
 import 'inbox_account_helper_test.dart' show FakeHelper;
 import 'inbox_account_helper_test.dart' as helper show settle;
 import 'inbox_matrix_test.dart' as mx;
@@ -86,27 +88,25 @@ class _Chats extends FakeNetwork {
   }
 }
 
-/// Keep the production worker. Fake time advances the source scan and its
-/// debounce, but the isolate needs real event-loop turns for each batch.
-class _AuditSearch implements MessageWorker {
-  _AuditSearch(SearchInput input) : _worker = platformSearch!(input);
+/// The core as the app has it, with the questions it has still to answer counted: fake time does not bring those.
+class _AuditSearch implements MessageSearch {
+  _AuditSearch(this.length, this.message) : _search = MessageSearch(length, message);
 
-  final MessageWorker _worker;
+  final MessageSearch _search;
+  @override
+  final int length;
+  @override
+  final core.SearchMessage Function(int) message;
   static int pending = 0;
 
   @override
-  FutureOr<MessageReply?> find(MessageQuery query) {
-    final result = _worker.find(query);
-    if (result is! Future<MessageReply?>) return result;
+  Future<core.SearchFound?> find(String typed) {
     pending++;
-    return result.whenComplete(() => pending--);
+    return _search.find(typed).whenComplete(() => pending--);
   }
 
   @override
-  void cancel() => _worker.cancel();
-
-  @override
-  void close() => _worker.close();
+  void close() => _search.close();
 }
 
 class _Account extends Account {
@@ -332,8 +332,8 @@ void main() {
     late AppShellState shell;
 
     setUp(() {
-      CommandPalette.debugSearchWorker = _AuditSearch.new;
-      addTearDown(() => CommandPalette.debugSearchWorker = null);
+      CommandPalette.debugMessageSearch = _AuditSearch.new;
+      addTearDown(() => CommandPalette.debugMessageSearch = null);
       app = AppState()
         ..setTheme('dark')
         ..set(NavStyle.pref, NavStyle.rail.name);
@@ -885,7 +885,9 @@ void main() {
       AppHangoutStore(app).keepMessages(circle.channels.single.chatRoom, [
         for (final who in const ['cleo', 'dan']) HangoutMessage(id: who, from: who, name: who, text: 'A lantern, says $who', at: now.millisecondsSinceEpoch),
       ]);
-      Circles.instance.join(circle);
+      // Followed by this test, and no other before it.
+      await Circles.instance.clear();
+      await Circles.instance.join(circle);
       addTearDown(() async {
         Buddies.instance = null;
         await Circles.instance.clear();
@@ -985,7 +987,7 @@ void main() {
       await still(t);
       await still(t);
       expect(who(), all);
-      unawaited(Circles.instance.leave(circle));
+      await Circles.instance.leave(circle);
       chats.removeLast();
       network.notifyListeners();
       await t.pump(const Duration(milliseconds: 301));
@@ -1268,10 +1270,10 @@ void main() {
       }
 
       // Something of the server saved to come back to: its line is on the page.
-      expect(find.text('Saved sources'), findsNothing);
+      expect(find.text('Saved messages'), findsNothing);
       n.sources.save('tool', WorkspaceRef.capture(n, id(1), message: n.messagesOf(id(1)).single)!, 'Hello');
       await tester.pump(const Duration(milliseconds: 16));
-      expect(find.text('Saved sources'), findsOneWidget);
+      expect(find.text('Saved messages'), findsOneWidget);
       n.aside = false;
 
       // The whole server muted for a while. The mute runs out by itself: the next word from anywhere shows it.

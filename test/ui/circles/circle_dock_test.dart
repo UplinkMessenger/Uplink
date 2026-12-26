@@ -9,7 +9,6 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/circles/invite_word.dart';
 import 'package:ghost_messaging/invites/invite_relay.dart' show InviteRelayError;
-import 'package:ghost_messaging/invites/invite_seal.dart' show inviteWorker;
 import 'package:ghost_messaging/kit/graphite.dart';
 import 'package:uplink_crypto/crypto.dart' show NetKeys, NetCrypto;
 import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent, KeysSigner;
@@ -42,7 +41,9 @@ import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart' show SpaceKind, VoiceChannel, VoiceRoute;
 import 'package:glacier/glacier.dart' show GlacierContext;
 
+import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
+import '../../support/relay_words.dart';
 
 /// The dock inside a circle, its members in a drawer with Add
 /// people at its top ("the member list should show up as a drawer like the add user, it should include a button to
@@ -68,7 +69,6 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(_fonts);
   // An invite word's slow key made in place: a widget test's clock is its own, and another isolate's answer would wait on it.
-  setUpAll(() => inviteWorker = <R>(work) async => await work());
   setUp(() => ListPhone([ListPhone.conversation(1, '+15551230001', 'See you at 7', name: 'Maya Chen')]).install());
   tearDown(() async {
     await Circles.instance.clear();
@@ -76,7 +76,7 @@ void main() {
 
   for (final (name, size) in [('a phone', const Size(412, 892)), ('a wide window', const Size(900, 832))]) {
     testWidgets('on $name the dock is the circle\'s while it is open, and Home takes it back to the main layout', (tester) async {
-      Circles.instance.join(_circle);
+      await Circles.instance.join(_circle);
       final sheet = await loadSheet(tester);
       await pumpScreen(tester, sheet, const AppShell(), AppState()..set(NavStyle.pref, NavStyle.classic.name), size: size);
       expect(_ring('messages'), findsOneWidget);
@@ -107,7 +107,7 @@ void main() {
   // given circle we shoould click the circle name and chevron in the top of the sidebar and replace "about this circle"
   // with "Circle Settings"".
   testWidgets('the dock\'s Settings is the app\'s; the circle\'s are in its menu, over the whole window', (tester) async {
-    Circles.instance.join(_circle);
+    await Circles.instance.join(_circle);
     final sheet = await loadSheet(tester);
     await pumpScreen(tester, sheet, const AppShell(), AppState()..set(NavStyle.pref, NavStyle.classic.name), size: const Size(900, 832));
     AppShellState.live!.openCircle(_circle);
@@ -146,7 +146,7 @@ void main() {
   });
 
   testWidgets('the header holds only Add people, and the dock leads with Home, Invite in the face\'s room', (tester) async {
-    Circles.instance.join(_circle);
+    await Circles.instance.join(_circle);
     final sheet = await loadSheet(tester);
     await pumpScreen(tester, sheet, const AppShell(), AppState()..set(NavStyle.pref, NavStyle.classic.name));
     AppShellState.live!.openCircle(_circle);
@@ -160,7 +160,7 @@ void main() {
   });
 
   testWidgets('from a circle, Home then a ring of the app\'s dock: that place in the main layout, nothing of the circle\'s', (tester) async {
-    Circles.instance.join(_circle);
+    await Circles.instance.join(_circle);
     final sheet = await loadSheet(tester);
     await pumpScreen(tester, sheet, const AppShell(), AppState()..set(NavStyle.pref, NavStyle.classic.name), size: const Size(900, 832));
     final shell = AppShellState.live!;
@@ -180,7 +180,7 @@ void main() {
 
   // Matt, 2026-11-23: "add a \"mark as read\" to the context menu for circles".
   testWidgets('a circle\'s menu has Mark as read: every space in it is read, and its unread count is gone', (tester) async {
-    Circles.instance.join(_circle);
+    await Circles.instance.join(_circle);
     final mine = NetKeys.generate();
     final now = DateTime.now().millisecondsSinceEpoch;
     final v = Voice.instance;
@@ -219,7 +219,7 @@ void main() {
     ('a wide window', const Size(1100, 832), 'wide'),
   ]) {
     testWidgets('Members opens the circle\'s people in an aside at the window\'s end, not a drawer, on $name; Members again or its close button puts it away', (tester) async {
-      Circles.instance.join(_circle);
+      await Circles.instance.join(_circle);
       final sheet = await loadSheet(tester);
       await pumpScreen(tester, sheet, const AppShell(), AppState()..set(NavStyle.pref, NavStyle.classic.name), size: size);
       // Beside the chat only where the window has room for three columns.
@@ -293,7 +293,7 @@ void main() {
   }
 
   testWidgets('the line between the chat and the members is dragged to make them wider or narrower, kept, and put back with a double tap', (tester) async {
-    Circles.instance.join(_circle);
+    await Circles.instance.join(_circle);
     final sheet = await loadSheet(tester);
     final app = AppState()..set(NavStyle.pref, NavStyle.classic.name);
     await pumpScreen(tester, sheet, const AppShell(), app, size: const Size(1100, 832), platform: 'desktop');
@@ -361,7 +361,7 @@ void main() {
   });
 
   testWidgets('the members\' width kept is theirs when the app opens again; right to left the line is dragged the other way; over a phone\'s page there is no line', (tester) async {
-    Circles.instance.join(_circle);
+    await Circles.instance.join(_circle);
     final sheet = await loadSheet(tester);
     final app = AppState()..set(NavStyle.pref, NavStyle.classic.name);
     PaneWidth.keep(app, 'members', 320);
@@ -398,7 +398,7 @@ void main() {
   });
 
   testWidgets('every Members button is the one aside: the space\'s own opens it and the dock\'s closes it, and the other way round', (tester) async {
-    Circles.instance.join(_circle);
+    await Circles.instance.join(_circle);
     final sheet = await loadSheet(tester);
     await pumpScreen(tester, sheet, const AppShell(), AppState()..set(NavStyle.pref, NavStyle.classic.name), size: const Size(1100, 832));
     AppShellState.live!.openCircle(_circle);
@@ -427,7 +427,7 @@ void main() {
   });
 
   testWidgets('Graphite keeps the Messages divider in place and opens the space menu below its title', (tester) async {
-    Circles.instance.join(_circle);
+    await Circles.instance.join(_circle);
     final c = _circle.channelOf(_circle.manifest.spaces.first);
     final mine = NetKeys.generate();
     final store = MemoryHangoutStore()..keepRoster(c.chatRoom, Roster.first(c.owner, kind: SpaceKind.text));
@@ -461,7 +461,7 @@ void main() {
 
   for (final (width, theme) in [(320.0, 'dark'), (390.0, 'dark'), (412.0, 'light')]) {
     testWidgets('phone shares the circle tree, title menu and roster at $width in $theme', (tester) async {
-      Circles.instance.join(_circle);
+      await Circles.instance.join(_circle);
       Circles.instance.noteSeen(_circle, {
         'c' * 32: 'Cara Diaz',
         'd' * 32: 'Dina Park',
@@ -510,7 +510,7 @@ void main() {
 
   testWidgets('on Graphite the face stack is the single Members control', (tester) async {
     final mine = NetKeys.generate();
-    Circles.instance.join(_circle);
+    await Circles.instance.join(_circle);
     Circles.instance.noteSeen(_circle, {'cccccccccccccccccccccccccccccccc': 'Cara Diaz'});
     final c = _circle.channelOf(_circle.manifest.spaces.first);
     final store = MemoryHangoutStore()..keepRoster(c.chatRoom, Roster.first(c.owner, kind: SpaceKind.text));
@@ -532,7 +532,7 @@ void main() {
 
   testWidgets('a circle\'s space has Members where the shield was, listing the circle\'s people in it (Matt, 2026-11-20: "remove the shield icon for the quick space settings, instead show a members icon there")', (tester) async {
     final mine = NetKeys.generate();
-    Circles.instance.join(_circle);
+    await Circles.instance.join(_circle);
     Circles.instance.noteSeen(_circle, {'cccccccccccccccccccccccccccccccc': 'Cara Diaz'});
     final c = _circle.channelOf(_circle.manifest.spaces.first);
     final store = MemoryHangoutStore()..keepRoster(c.chatRoom, Roster.first(c.owner, kind: SpaceKind.text));
@@ -617,6 +617,7 @@ void main() {
     });
     tearDown(() async {
       circles.signerOverride = null;
+      await circles.clear();
       openCircleSpaceSeed.value = null;
       HangoutChat.threadAsked.value = null;
       voice.clearHangouts();
@@ -647,7 +648,7 @@ void main() {
     }
 
     Future<CircleView> list(WidgetTester tester) async {
-      circles.join(c);
+      await circles.join(c);
       await render(tester, CircleScreen(seed: c.seed));
       return tester.widget<CircleList>(find.byType(CircleList)).view;
     }
@@ -693,7 +694,7 @@ void main() {
     }
 
     testWidgets('a failed call from a wide sidebar leaves the chat open with the error', (tester) async {
-      circles.join(c);
+      await circles.join(c);
       final room = offlineRoom(c.spaces[1]);
       final joining = <String>[];
       final old = joinPressedSpace;
@@ -716,7 +717,7 @@ void main() {
     });
 
     testWidgets('a new space opened inside the shell stays in the selected circle', (tester) async {
-      circles.join(c);
+      await circles.join(c);
       await render(tester, const AppShell());
       AppShellState.live!.openCircle(c);
       await settle(tester);
@@ -730,7 +731,7 @@ void main() {
 
     for (final joined in [true, false]) {
       testWidgets('the alpha banner respects existing membership and otherwise opens the joined circle, joined=$joined', (tester) async {
-        if (joined) circles.join(c);
+        if (joined) await circles.join(c);
         final state = AppState()..set(alphaInviteKey, alphaInviteDue);
         await render(
           tester,
@@ -756,18 +757,18 @@ void main() {
       });
     }
 
-    Future<({Circle guest, BlendInvite invite})> shared(WidgetTester tester) async {
-      circles.join(c);
+    Future<({Circle guest, BlendInvite invite})> shared() async {
+      await circles.join(c);
       final seed = c.spaces.first.seed;
-      final guest = (await tester.runAsync(() => circles.make(name: 'Visitors', hue: 'mint')))!;
-      expect(await tester.runAsync(() => circles.blends.enable(c, seed)), isTrue);
-      final invite = (await tester.runAsync(() => circles.blends.invite(circles.bySeed(c.seed)!, seed)))!;
-      expect(await tester.runAsync(() => circles.blends.accept(guest, invite)), isTrue);
+      final guest = (await circles.make(name: 'Visitors', hue: 'mint'))!;
+      expect(await circles.blends.enable(c, seed), isTrue);
+      final invite = (await circles.blends.invite(circles.bySeed(c.seed)!, seed))!;
+      expect(await circles.blends.accept(guest, invite), isTrue);
       return (guest: circles.bySeed(guest.seed)!, invite: invite);
     }
 
     testWidgets('a joined blend link opens its chat and the speaker can switch circles', (tester) async {
-      final pair = await shared(tester);
+      final pair = await shared();
       await render(tester, const AppShell());
       final shell = AppShellState.live!;
       expect(openCircleLink(shell, pair.invite.link), isTrue);
@@ -783,7 +784,7 @@ void main() {
 
     for (final removed in [false, true]) {
       testWidgets('the guest space menu distinguishes leaving from removing a stale blend, removed=$removed', (tester) async {
-        final pair = await shared(tester);
+        final pair = await shared();
         final guest = pair.guest;
         final space = guest.space(pair.invite.seed)!;
         await render(tester, CircleScreen(seed: guest.seed));
@@ -919,7 +920,7 @@ void main() {
           ask: (m) async {
             asked.add(m['dir'] as String);
             if (state == 'refused') throw const InviteRelayError('This directory is offline');
-            return {if (state == 'found') 'b': sealInviteWord(word, c.link)};
+            return {if (state == 'found') 'b': await sealInviteWord(word, c.link)};
           },
         );
         expect(openCircleLink(AppShellState.live!, 'https://uplinkmessenger.com/c/$word', words: words), isTrue);

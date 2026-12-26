@@ -14,15 +14,15 @@ import 'package:ghost_messaging/circles/pending_link.dart';
 import 'package:ghost_messaging/desktop/mini_window.dart';
 import 'package:ghost_messaging/desktop/ui/desk_title_bar.dart';
 import 'package:ghost_messaging/drop/host.dart' show Transfers;
+import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/workspaces.dart' show InboxWorkspace;
 import 'package:ghost_messaging/invites/invite_relay.dart';
-import 'package:ghost_messaging/invites/invite_seal.dart' show inviteWorker;
 import 'package:ghost_messaging/app/keys.dart';
+import 'package:uplink_core/uplink_core.dart' show NameKind;
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
-import 'package:ghost_messaging/net/name_watch.dart';
 import 'package:uplink_crypto/packet.dart' show Envelope;
 import 'package:ghost_messaging/plugins/pack/pack.dart' show InstalledPlugins, PackNotice;
 import 'package:ghost_messaging/sms.dart';
@@ -42,7 +42,10 @@ import 'package:glacier/glacier.dart' show TokenSheet;
 
 import '../../inbox/inbox_account_helper_test.dart' as bridge show FakeHelper, settle;
 import '../../support/call_crowd.dart';
+import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
+import '../../support/relay_words.dart';
+import '../../support/vouch_world.dart';
 
 final _team = Circle(
   seed: '4' * 64,
@@ -94,7 +97,6 @@ void main() {
   late int reviews;
 
   // An invite word's slow key made in place: a widget test's clock is its own, and another isolate's answer would wait on it.
-  setUpAll(() => inviteWorker = <R>(work) async => await work());
   setUp(() {
     phone = ListPhone([
       ListPhone.conversation(1, '+15550100', 'Call me when you land', name: 'Maya'),
@@ -188,7 +190,7 @@ void main() {
     final signed = await manifest.signedBy(owner.id, owner.public, (bytes) async => NetCrypto.sign(owner, bytes));
     Circles.instance.signerOverride = KeysSigner(owner);
     addTearDown(() => Circles.instance.signerOverride = null);
-    final group = Circles.instance.join(Circle(seed: '4d' * 32, owner: pub, manifest: signed, mine: true));
+    final group = await Circles.instance.join(Circle(seed: '4d' * 32, owner: pub, manifest: signed, mine: true));
     final shell = await open(tester);
     shell.openCircle(group);
     await settle(tester);
@@ -314,7 +316,7 @@ void main() {
   });
 
   testWidgets('circle notices can navigate to the destination, then report removal', (tester) async {
-    final group = Circles.instance.join(_team);
+    final group = await Circles.instance.join(_team);
     final shell = await open(tester);
     final now = DateTime.now().millisecondsSinceEpoch;
     Circles.instance.heardJoined(group, 'maya', 'Maya', now + 1);
@@ -398,7 +400,7 @@ void main() {
       final words = InviteWords(ask: (what) async {
         requests.add(what);
         if (answer == 'offline') throw const InviteRelayError('No relay');
-        return {if (answer == 'found') 'b': sealInviteWord('film-club', _team.link)};
+        return {if (answer == 'found') 'b': await sealInviteWord('film-club', _team.link)};
       });
       final shell = await invite(tester, 'film-club', held: false, words: words);
       expect(requests.single['dir'], 'word');
@@ -422,7 +424,7 @@ void main() {
   for (final small in [false, true]) {
     testWidgets('Spaces restores the correct place on each circle dock (compact: $small)', (tester) async {
       state.set(NavStyle.pref, NavStyle.classic.name);
-      final group = Circles.instance.join(_team);
+      final group = await Circles.instance.join(_team);
       final shell = await open(tester, phoneSize: small);
       shell.openCircle(group);
       await settle(tester);
@@ -622,27 +624,30 @@ void main() {
   });
 
   testWidgets('a sealed warning from a friend is shown to the active account', (tester) async {
-    final previous = NameWatch.instance;
-    final watch = NameWatch.instance = NameWatch(
-      me: () => 'a' * 32,
-      username: () => 'sam',
-      friends: () => const [WatchedName('maya', 'maya-id', 'key')],
-      whois: (_) async => null,
-      tell: (_, _) async {},
-      read: (_) => '',
-      write: (_, _) {},
-    );
+    final world = VouchWorld(), sam = VouchPort(world, 'sam'), maya = VouchPort(world, 'maya');
+    final books = (await tester.runAsync(() => makeFriends([(sam, maya)])))!;
+    Buddies.instance = books[sam];
     addTearDown(() {
-      NameWatch.instance = previous;
-      watch.dispose();
+      Buddies.instance = null;
+      for (final b in books.values) {
+        b.dispose();
+      }
     });
     await open(tester);
-    final notice = Envelope(kind: NameWatch.kind, body: {'u': 'sam', 'i': 'b' * 32});
-    watch.heard('unknown', notice);
-    expect(watch.notice.value, isNull);
-    watch.heard('maya-id', notice);
-    await settle(tester);
-    expect(find.text(nameNoticeWords(watch.notice.value!, who: 'A friend')), findsOneWidget);
+    final notice = Envelope(kind: 'name', body: {'u': 'sam', 'i': 'b' * 32});
+    Future<void> say(VouchPort from) async {
+      await tester.runAsync(() async {
+        from.deliver(sam, notice);
+        await pumpEventQueue();
+      });
+      await settle(tester);
+    }
+
+    final said = find.text(nameNoticeWords((username: 'sam', other: 'b' * 32, at: 0, kind: NameKind.told, by: maya.keys.id), who: 'maya'));
+    await say(VouchPort(world, 'stranger'));
+    expect(said, findsNothing);
+    await say(maya);
+    expect(said, findsOneWidget);
   });
 
   testWidgets('a withdrawn plugin has a review action, a pause is informational', (tester) async {
@@ -668,7 +673,7 @@ void main() {
   });
 
   testWidgets('wallet takes over the pane and leaves the circle, with no duplicate history', (tester) async {
-    final circle = Circles.instance.join(_team);
+    final circle = await Circles.instance.join(_team);
     final shell = await open(tester);
     shell.openCircle(circle);
     await settle(tester);
@@ -703,7 +708,7 @@ void main() {
   });
 
   testWidgets('a circle request arriving as the app starts uses the mounted sidebar', (tester) async {
-    final circle = Circles.instance.join(_team);
+    final circle = await Circles.instance.join(_team);
     final shell = await open(tester, onMount: (s) => s.openCircle(circle, bare: true));
     expect(shell.openCircleSeed, circle.seed);
     expect(find.byType(CircleScreen), findsOneWidget);
@@ -717,7 +722,7 @@ void main() {
 
   testWidgets('an empty circle can put a detail page away and return to Spaces', (tester) async {
     state.set(NavStyle.pref, NavStyle.classic.name);
-    final circle = Circles.instance.join(Circle(
+    final circle = await Circles.instance.join(Circle(
       seed: '5' * 64, owner: '', manifest: CircleManifest(owner: '', version: 1, name: 'Empty'),
     ));
     final shell = await open(tester);
@@ -732,7 +737,7 @@ void main() {
   });
 
   testWidgets('immediate Back after switching from Archive to a circle restores the archived list', (tester) async {
-    final circle = Circles.instance.join(_team);
+    final circle = await Circles.instance.join(_team);
     final shell = await open(tester);
     shell.go('archive');
     await settle(tester);
@@ -747,7 +752,7 @@ void main() {
   });
 
   testWidgets('history restores Archive from a circle and back again', (tester) async {
-    final circle = Circles.instance.join(_team);
+    final circle = await Circles.instance.join(_team);
     final shell = await open(tester);
     shell.go('archive');
     await settle(tester);
@@ -809,7 +814,7 @@ void main() {
 
   testWidgets('a circle dock press arriving while membership is removed safely closes the old sidebar', (tester) async {
     state.set(NavStyle.pref, NavStyle.classic.name);
-    final circle = Circles.instance.join(_team);
+    final circle = await Circles.instance.join(_team);
     final shell = await open(tester);
     shell.openCircle(circle, bare: true);
     await settle(tester);

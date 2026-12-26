@@ -76,7 +76,7 @@ void main() {
     expect(giftWords(award), 'You were given the Bug hunter badge');
   });
 
-  for (final action in ['invite', 'feedback', 'send', 'relay', 'chain']) {
+  for (final action in ['invite', 'feedback', 'relay', 'chain']) {
     testWidgets('the Stardust drawer shows the correct $action action for this account', (t) async {
       final previous = Net.homeHub;
       final originalAsk = Me.instance.asking;
@@ -125,13 +125,8 @@ void main() {
         default:
           await t.tap(target);
           await settle(t);
-          if (action == 'send') {
-            expect(find.text('Press + in a chat to send a friend Stardust'), findsWidgets);
-            expect(sheet, findsOneWidget);
-          } else {
-            expect(sheet, findsNothing);
-            expect(find.byType(action == 'invite' ? ReferralPage : FeedbackScreen), findsOneWidget);
-          }
+          expect(sheet, findsNothing);
+          expect(find.byType(action == 'invite' ? ReferralPage : FeedbackScreen), findsOneWidget);
       }
       await t.pumpWidget(const SizedBox());
       await t.pump(const Duration(seconds: 6));
@@ -156,7 +151,7 @@ void main() {
     // count.
     expect(find.text('Bug hunter'), findsNothing);
     expect(find.byKey(const ValueKey('showcase-bughunter')), findsNothing);
-    for (final k in ['souls-guide', 'souls-feedback', 'souls-invite', 'souls-send', 'souls-shop']) {
+    for (final k in ['souls-guide', 'souls-feedback', 'souls-invite', 'souls-shop']) {
       expect(find.byKey(ValueKey(k)), findsOneWidget, reason: k);
     }
     expect(tester.getSize(find.byKey(const ValueKey('souls-shop'))).height, lessThan(90), reason: 'a small button, not a wide card');

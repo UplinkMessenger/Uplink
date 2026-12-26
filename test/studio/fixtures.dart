@@ -18,6 +18,7 @@ import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner, RoomEvent
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/ui/shell/nav_style.dart';
 import 'package:ghost_messaging/ui/circles/circle_picture.dart' show circleBannerOf;
+import '../support/circle_records.dart';
 import 'media.dart';
 import 'package:ghost_messaging/ui/shell/rail_order.dart';
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
@@ -493,7 +494,7 @@ class StudioData {
     for (final (i, _) in names.indexed) {
       if (_images['$i'] case final String p) ProfilePictures.instance.keep('p$i', p);
     }
-    seedCircle();
+    await seedCircle();
     final work = WorkspaceFixture(false), orbit = WorkspaceFixture(true);
     slack = AccountHelper(slackService, link: () async => work, folder: 'studio-slack');
     discord = AccountHelper(discordService, link: () async => orbit, folder: 'studio-discord');
@@ -511,14 +512,14 @@ class StudioData {
     }
     final items = [RailOrder.circleKey(circle.seed), RailOrder.workspaceKey('slack:T1'), RailOrder.workspaceKey('discord:100')];
     final order = RailOrder.of(state);
-    final folder = order.combine(items, items.last, items[1]);
-    if (folder != null) order.toggle(folder);
+    final folder = await order.change.railCombine(present: items, key: items.last, onto: items[1]);
+    if (folder != null) await order.change.railToggle(folder);
   }
 
-  void seedCircle() {
+  Future<void> seedCircle() async {
     if (Circles.instance.bySeed(circle.seed) != null) return;
     Circles.instance.signerOverride = KeysSigner(keys);
-    Circles.instance.join(circle);
+    await Circles.instance.join(circle);
     for (final ch in circle.channels) {
       if (ch.kind == SpaceKind.files) continue;
       final launch = ch.name == 'Launch room';

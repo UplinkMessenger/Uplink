@@ -50,7 +50,7 @@ void main() {
   test('every key the app lists is a key', () {
     for (final key in updateKeys) {
       expect(key, matches(RegExp(r'^0[23][0-9a-f]{64}$')));
-      expect(NetCrypto.curve.curve.decodePoint(NetCrypto.unhex(key)), isNotNull);
+      expect(NetCrypto.isPoint(NetCrypto.unhex(key)), isTrue);
     }
   });
 

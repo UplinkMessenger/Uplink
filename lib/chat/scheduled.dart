@@ -22,7 +22,7 @@ import '../friends/friends.dart';
 import '../friends/groups.dart';
 import '../inbox/inbox.dart';
 import '../sms.dart';
-import '../standalone/chats.dart';
+import '../standalone/friend_directory.dart';
 import '../voice/channels.dart';
 
 /// One message waiting for its time. Kept as JSON under short keys ([toJson]).
@@ -245,9 +245,9 @@ Future<bool> sendScheduled(ScheduledMessage m) async {
       final to = m.target.split(',').where((a) => a.isNotEmpty).toList();
       if (to.isEmpty) return false;
       // As thread.dart's Send: to a friend by the app's routes where one is up, else as a text.
-      final own = !Sms.paired || (Sms.ownNetwork && to.length == 1 && UsernameChats.isUsername(to.first));
+      final own = !Sms.paired || (Sms.ownNetwork && to.length == 1 && FriendDirectory.isUsername(to.first));
       final byRoute = to.length == 1 && own && await Friends.instance.sendText(to.first, m.text);
-      if (!byRoute && to.any(UsernameChats.isUsername)) return false;
+      if (!byRoute && to.any(FriendDirectory.isUsername)) return false;
       if (!byRoute) await Sms.instance.send(to, m.text);
       return true;
     case 'group':

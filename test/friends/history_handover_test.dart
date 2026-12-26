@@ -1,9 +1,9 @@
 // GMFB-53 (@kevin): "Upon logging in on web, none of my messages appear in the sidebar and only my circles appear."
 // The account's backup carries friends and circles, never conversations, and the copies an account's devices pass
-// each other (Friends.copyKind) carry only what is said from then on: so any device signed in on (a browser, an iPhone
+// each other (Own.copy) carry only what is said from then on: so any device signed in on (a browser, an iPhone
 // or a computer of its own) had its friends and an empty list. Now a device asks its account's other devices for the
-// conversations they hold until one answers to the end, and keeps them in place (Friends.historyAsk, historyKind,
-// historyGot; UsernameChats history and keepHistory). With what the independent review of it found (H1-H6).
+// conversations they hold until one answers to the end, and keeps them in place (Own.historyAsk, past,
+// historyGot; native/core/src/friends/history.rs). With what the independent review of it found (H1-H6).
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
@@ -17,13 +17,19 @@ import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/standalone/chats.dart';
 
+import '../support/chat_words.dart';
 import '../support/fake_friends.dart';
+import '../support/given_time.dart';
 
+/// Waits until [done], for a quarter of an hour at most: longer than the devices leave between one asking and the next.
 Future<void> until(bool Function() done) async {
-  for (var i = 0; i < 400 && !done(); i++) {
-    await Future<void>.delayed(const Duration(milliseconds: 20));
+  for (var i = 0; i < 9000 && !done(); i++) {
+    await Future<void>.delayed(const Duration(milliseconds: 100));
   }
 }
+
+/// How a message ends that was cut to fit its part.
+const cutNote = '… (cut: the whole message is on your other device)';
 
 /// A friend by username, as Buddies keeps one.
 Buddy friend(String username) => Buddy.fromJson({'u': username, 'i': 'id-$username', 'k': base64Encode(List.filled(65, 4)), 's': 'yes'})!;
@@ -38,8 +44,6 @@ class _Relay implements AccountRelay {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() {
-    Friends.historyPace = Duration.zero;
-    Friends.sinceSettle = Duration.zero;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (_) async => null);
   });
 
@@ -62,7 +66,7 @@ void main() {
     return (phone: phone, browser: browser, onPhone: onPhone, onBrowser: onBrowser);
   }
 
-  test('a device signed in on asks, another answers it to the end, and it keeps what it was given and asks no more', () async {
+  timedTest('a device signed in on asks, another answers it to the end, and it keeps what it was given and asks no more', () async {
     final app = AppState();
     final held = {
       '@ben': <PastRow>[(t: 'Dinner at 8?', at: 1000, o: true), (t: 'Sure!', at: 2000, o: false)],
@@ -72,26 +76,26 @@ void main() {
     final w = await pair(held, browserApp: app);
     await until(() => app.flag('history_done', fallback: false));
     expect(w.browser.pastKept['@ben'], held['@ben']);
-    expect(w.browser.pastKept['@amy'], held['@amy']!.sublist(400 - Friends.historyMost));
-    expect(w.phone.mineSent.where((e) => e.kind == Friends.historyKind).length, greaterThan(3), reason: 'Amy\'s in parts, then the end');
+    expect(w.browser.pastKept['@amy'], held['@amy']!.sublist(400 - 300));
+    expect(w.phone.mineSent.where((e) => e.kind == Own.past).length, greaterThan(3), reason: 'Amy\'s in parts, then the end');
     // It said it had it all.
-    await until(() => w.browser.mineSent.any((e) => e.kind == Friends.historyGot));
+    await until(() => w.browser.mineSent.any((e) => e.kind == Own.historyGot));
     expect(w.phone.pastKept, isEmpty, reason: 'the phone kept nothing of its own answer');
     // Started again: done, so not asked again.
-    final asked = w.browser.mineSent.where((e) => e.kind == Friends.historyAsk).length;
+    final asked = w.browser.mineSent.where((e) => e.kind == Own.historyAsk).length;
     await w.onBrowser.shutdown();
     final again = Friends(w.browser);
     addTearDown(again.shutdown);
     await again.start(app);
     await Future<void>.delayed(const Duration(milliseconds: 100));
-    expect(w.browser.mineSent.where((e) => e.kind == Friends.historyAsk).length, asked);
+    expect(w.browser.mineSent.where((e) => e.kind == Own.historyAsk).length, asked);
   });
 
   // H2 (P1, P2): every part goes by the real route, whose packets are 60 KB at most; FakePort refuses a longer one.
-  test('every part fits a route: words full of quotes and long lines are counted as the JSON that goes, and one message too long is cut', () async {
+  timedTest('every part fits a route: words full of quotes and long lines are counted as the JSON that goes, and one message too long is cut', () async {
     final held = {
-      '@ben': [for (var i = 0; i < 300; i++) (t: '"' * 200, at: 1000 + i, o: true)],
-      '@amy': [for (var i = 0; i < 300; i++) (t: 'y\n' * 115, at: 5000 + i, o: false)],
+      '@ben': [for (var i = 0; i < 300; i++) (t: '$i${'"' * 200}', at: 1000 + i, o: true)],
+      '@amy': [for (var i = 0; i < 300; i++) (t: '$i${'y\n' * 115}', at: 5000 + i, o: false)],
       '@cat': <PastRow>[(t: 'z' * 100000, at: 9000, o: true), (t: 'after it', at: 9001, o: false)],
     };
     final app = AppState();
@@ -103,21 +107,21 @@ void main() {
     expect(w.browser.pastKept['@ben']!.length, 300);
     expect(w.browser.pastKept['@amy']!.length, 300);
     expect(w.browser.pastKept['@cat']!.map((r) => r.t.length).toList(), [lessThan(100000), 'after it'.length]);
-    expect(w.browser.pastKept['@cat']!.first.t, allOf(startsWith('zzzz'), endsWith(Friends.cutNote)));
+    expect(w.browser.pastKept['@cat']!.first.t, allOf(startsWith('zzzz'), endsWith(cutNote)));
   });
 
   // D1: cut on a letter's edge, never between the two halves of one written as two code units.
-  test('a message cut to fit is cut between letters and says so', () async {
+  timedTest('a message cut to fit is cut between letters and says so', () async {
     final app = AppState();
     final w = await pair({'@ben': <PastRow>[(t: '😀' * 40000, at: 1, o: true)]}, browserApp: app);
     await until(() => app.flag('history_done', fallback: false));
     final t = w.browser.pastKept['@ben']!.single.t;
-    expect(t, endsWith(Friends.cutNote));
+    expect(t, endsWith(cutNote));
     expect(utf8.decode(utf8.encode(t)), t, reason: 'no half of a letter left over');
-    expect(t.replaceAll(Friends.cutNote, '').runes.every((r) => r == 0x1F600), isTrue);
+    expect(t.replaceAll(cutNote, '').runes.every((r) => r == 0x1F600), isTrue);
   });
 
-  test('a part no route takes is not passed over: the answer stops, and the device is answered when it asks again', () async {
+  timedTest('a part no route takes is not passed over: the answer stops, and the device is answered when it asks again', () async {
     final app = AppState(), phoneApp = AppState();
     final w = await pair({'@ben': <PastRow>[(t: 'hi', at: 1, o: true)]}, browserApp: app, phoneApp: phoneApp, startBrowser: false);
     // The account's mailbox full for whatever the phone sends.
@@ -138,37 +142,35 @@ void main() {
   });
 
   // H4: the answer can be taken by another device (an old build) or never come; the device keeps asking, further apart.
-  test('no answer: asked again at a later start once due, further apart each time; a device holding nothing says so', () async {
+  timedTest('no answer: asked again at a later start once due, further apart each time; a device holding nothing says so', () async {
     final app = AppState();
     final lone = FakePort('@kevin'); // its asking reaches a device that never answers (an old build)
     lone.twin = FakePort('@kevin');
     final f = Friends(lone);
     addTearDown(f.shutdown);
     await f.start(app);
-    await until(() => lone.mineSent.any((e) => e.kind == Friends.historyAsk));
+    await until(() => app.choice('history_tries', '').isNotEmpty);
     expect(app.choice('history_tries', ''), '1');
     // Started again at once: not due yet.
     await f.shutdown();
     await f.start(app);
     await Future<void>.delayed(const Duration(milliseconds: 100));
-    expect(lone.mineSent.where((e) => e.kind == Friends.historyAsk).length, 1);
-    expect(Friends.historyBackoff(0), const Duration(seconds: 30));
-    expect(Friends.historyBackoff(3), const Duration(minutes: 4));
-    expect(Friends.historyBackoff(40), const Duration(hours: 12));
+    expect(lone.mineSent.where((e) => e.kind == Own.historyAsk).length, 1);
     // Once due, asked again.
     app.set('history_last', '1');
     await f.shutdown();
     await f.start(app);
-    await until(() => lone.mineSent.where((e) => e.kind == Friends.historyAsk).length == 2);
+    await until(() => app.choice('history_tries', '') != '1');
+    expect(lone.mineSent.where((e) => e.kind == Own.historyAsk).length, 2);
     expect(app.choice('history_tries', ''), '2');
   });
 
   // C1: a fresh device that had the asking first (another browser) answers with nothing; that ends nothing.
-  test('an answer with nothing ends no asking, until every other listed device has said so; one with something ends it', () async {
+  timedTest('an answer with nothing ends no asking, until every other listed device has said so; one with something ends it', () async {
     final app = AppState();
     final w = await pair(const {}, browserApp: app);
-    await until(() => w.phone.mineSent.any((e) => e.kind == Friends.historyKind));
-    final end = w.phone.mineSent.where((e) => e.kind == Friends.historyKind).single.body;
+    await until(() => w.phone.mineSent.any((e) => e.kind == Own.past));
+    final end = w.phone.mineSent.where((e) => e.kind == Own.past).single.body;
     expect(end, allOf(containsPair('e', 1), containsPair('c', 0), containsPair('d', w.phone.device)));
     await Future<void>.delayed(const Duration(milliseconds: 100));
     expect(app.flag('history_done', fallback: false), isFalse);
@@ -190,82 +192,86 @@ void main() {
   });
 
   // B1: the device an asking names must be the one the hub says sent it, and listed with that hub name.
-  test('an asking naming a listed device it didn\'t come from is not answered; askings go by the hub alone', () async {
+  timedTest('an asking naming a listed device it didn\'t come from is not answered; askings go by the hub alone', () async {
     final w = await pair({'@ben': <PastRow>[(t: 'hi', at: 1, o: false)]});
-    await until(() => w.browser.pastKept.isNotEmpty);
-    expect(w.browser.mineSent.where((e) => e.kind == Friends.historyAsk).every((e) => w.browser.hubOnly.contains(e.id)), isTrue);
+    await until(() => w.browser.mineSent.any((e) => e.kind == Own.historyGot));
+    expect(w.browser.mineSent.where((e) => e.kind == Own.historyAsk).every((e) => w.browser.hubOnly.contains(e.id)), isTrue);
     w.phone.onList = {'device-real-mac'};
     final before = w.phone.mineSent.length;
     // Someone holding the account's key names the Mac: from no device the hub vouches for (the direct route, a relay
     // from before), or from their own.
     for (final from in [null, 'hub-a-thief', 'hub-${w.browser.device}']) {
-      w.phone.arriveFrom('mine', '', Envelope(kind: Friends.historyAsk, body: {'n': 'thief-${from ?? 'none'}', 'd': 'device-real-mac'}), device: from);
+      w.phone.arriveFrom('mine', '', Envelope(kind: Own.historyAsk, body: {'n': 'thief-${from ?? 'none'}', 'd': 'device-real-mac'}), device: from);
     }
     await Future<void>.delayed(const Duration(milliseconds: 300));
-    expect(w.phone.mineSent.skip(before).where((e) => e.kind == Friends.historyKind), isEmpty);
+    expect(w.phone.mineSent.skip(before).where((e) => e.kind == Own.past), isEmpty);
     // The Mac itself, through the hub: answered.
-    w.phone.arriveFrom('mine', '', Envelope(kind: Friends.historyAsk, body: {'n': 'mac', 'd': 'device-real-mac'}), device: 'hub-device-real-mac');
-    await until(() => w.phone.mineSent.skip(before).any((e) => e.kind == Friends.historyKind && e.body['n'] == 'mac'));
-    expect(w.phone.mineSent.skip(before).where((e) => e.kind == Friends.historyKind && e.body['n'] == 'mac'), isNotEmpty);
+    w.phone.arriveFrom('mine', '', Envelope(kind: Own.historyAsk, body: {'n': 'mac', 'd': 'device-real-mac'}), device: 'hub-device-real-mac');
+    await until(() => w.phone.mineSent.skip(before).any((e) => e.kind == Own.past && e.body['n'] == 'mac'));
+    expect(w.phone.mineSent.skip(before).where((e) => e.kind == Own.past && e.body['n'] == 'mac'), isNotEmpty);
   });
 
   // B2: "had it all" ends the answering of a device only for the asking it was answered, said by that device.
-  test('a forged "had it" changes nothing; the real one, kept with the choices, stops answers to that device for good', () async {
+  timedTest('a forged "had it" changes nothing; the real one, kept with the choices, stops answers to that device for good', () async {
     final phoneApp = AppState();
     final w = await pair(const {}, phoneApp: phoneApp, startBrowser: false);
-    w.phone.pastHeld['@ben'] = [(t: 'hi', at: 1, o: false)];
+    await w.phone.hold('@ben', [(t: 'hi', at: 1, o: false)]);
     Map entry(String d) => ((jsonDecode(phoneApp.choice('history_answered', '{}')) as Map)[d] as Map?) ?? const {};
     // Before any answer: taken from nobody.
-    w.phone.arriveFrom('mine', '', Envelope(kind: Friends.historyGot, body: {'n': 'whatever', 'd': 'device-mac'}), device: 'hub-device-mac');
+    w.phone.arriveFrom('mine', '', Envelope(kind: Own.historyGot, body: {'n': 'whatever', 'd': 'device-mac'}), device: 'hub-device-mac');
     await Future<void>.delayed(const Duration(milliseconds: 50));
     expect(phoneApp.choice('history_answered', '{}'), '{}');
     // The Mac asks and is answered; a "had it" for another asking, or from another device, is passed over.
-    w.phone.arriveFrom('mine', '', Envelope(kind: Friends.historyAsk, body: {'n': 'mac-n', 'd': 'device-mac'}), device: 'hub-device-mac');
+    w.phone.arriveFrom('mine', '', Envelope(kind: Own.historyAsk, body: {'n': 'mac-n', 'd': 'device-mac'}), device: 'hub-device-mac');
     await until(() => entry('device-mac')['n'] == 'mac-n');
-    w.phone.arriveFrom('mine', '', Envelope(kind: Friends.historyGot, body: {'n': 'other-n', 'd': 'device-mac'}), device: 'hub-device-mac');
-    w.phone.arriveFrom('mine', '', Envelope(kind: Friends.historyGot, body: {'n': 'mac-n', 'd': 'device-mac'}), device: 'hub-a-thief');
+    w.phone.arriveFrom('mine', '', Envelope(kind: Own.historyGot, body: {'n': 'other-n', 'd': 'device-mac'}), device: 'hub-device-mac');
+    w.phone.arriveFrom('mine', '', Envelope(kind: Own.historyGot, body: {'n': 'mac-n', 'd': 'device-mac'}), device: 'hub-a-thief');
     await Future<void>.delayed(const Duration(milliseconds: 50));
     expect(entry('device-mac')['got'], isNot(true));
-    w.phone.arriveFrom('mine', '', Envelope(kind: Friends.historyGot, body: {'n': 'mac-n', 'd': 'device-mac'}), device: 'hub-device-mac');
+    w.phone.arriveFrom('mine', '', Envelope(kind: Own.historyGot, body: {'n': 'mac-n', 'd': 'device-mac'}), device: 'hub-device-mac');
     await until(() => entry('device-mac')['got'] == true);
     // The phone started again, a day on: the Mac asking again is not answered.
-    await w.onPhone.shutdown();
-    final again = Friends(w.phone);
-    addTearDown(again.shutdown);
-    phoneApp.set('history_answered', jsonEncode({'device-mac': {...entry('device-mac'), 'at': 1}}));
-    await again.start(phoneApp);
+    var running = w.onPhone;
+    Future<void> startAgain(Map<String, Object?> answered) async {
+      await running.shutdown();
+      phoneApp.set('history_answered', jsonEncode({'device-mac': answered}));
+      addTearDown((running = Friends(w.phone)).shutdown);
+      await running.start(phoneApp);
+    }
+
+    await startAgain({...entry('device-mac').cast(), 'at': 1});
     final before = w.phone.mineSent.length;
-    w.phone.arriveFrom('mine', '', Envelope(kind: Friends.historyAsk, body: {'n': 'mac-n2', 'd': 'device-mac'}), device: 'hub-device-mac');
+    w.phone.arriveFrom('mine', '', Envelope(kind: Own.historyAsk, body: {'n': 'mac-n2', 'd': 'device-mac'}), device: 'hub-device-mac');
     await Future<void>.delayed(const Duration(milliseconds: 300));
-    expect(w.phone.mineSent.skip(before).where((e) => e.kind == Friends.historyKind), isEmpty);
+    expect(w.phone.mineSent.skip(before).where((e) => e.kind == Own.past), isEmpty);
     // One that never said it had it is answered again a day on.
-    phoneApp.set('history_answered', jsonEncode({'device-mac': {'n': 'mac-n', 'h': 'hub-device-mac', 'at': 1}}));
-    w.phone.arriveFrom('mine', '', Envelope(kind: Friends.historyAsk, body: {'n': 'mac-n3', 'd': 'device-mac'}), device: 'hub-device-mac');
-    await until(() => w.phone.mineSent.skip(before).any((e) => e.kind == Friends.historyKind));
-    expect(w.phone.mineSent.skip(before).where((e) => e.kind == Friends.historyKind), isNotEmpty);
+    await startAgain({'n': 'mac-n', 'h': 'hub-device-mac', 'at': 1});
+    w.phone.arriveFrom('mine', '', Envelope(kind: Own.historyAsk, body: {'n': 'mac-n3', 'd': 'device-mac'}), device: 'hub-device-mac');
+    await until(() => w.phone.mineSent.skip(before).any((e) => e.kind == Own.past));
+    expect(w.phone.mineSent.skip(before).where((e) => e.kind == Own.past), isNotEmpty);
   });
 
-  test('an answer cut at its most parts says so, and the list says older conversations stay on the other device', () async {
+  timedTest('an answer cut at its most parts says so, and the list says older conversations stay on the other device', () async {
     final app = AppState();
-    final held = {for (var c = 0; c < Friends.historyParts + 3; c++) '@f$c': <PastRow>[(t: 'hi $c', at: 1000 + c, o: true)]};
+    final held = {for (var c = 0; c < 12 + 3; c++) '@f$c': <PastRow>[(t: 'hi $c', at: 1000 + c, o: true)]};
     final w = await pair(held, browserApp: app);
     await until(() => app.flag('history_done', fallback: false));
-    expect(w.phone.mineSent.where((e) => e.kind == Friends.historyKind).last.body, allOf(containsPair('e', 2), containsPair('c', Friends.historyParts)));
+    expect(w.phone.mineSent.where((e) => e.kind == Own.past).last.body, allOf(containsPair('e', 2), containsPair('c', 12)));
     expect(app.flag('history_partial', fallback: false), isTrue);
     // The newest conversations are the ones that came.
-    expect(w.browser.pastKept.keys, contains('@f${Friends.historyParts + 2}'));
+    expect(w.browser.pastKept.keys, contains('@f14'));
     expect(w.browser.pastKept.keys, isNot(contains('@f0')));
   });
 
   // H5: a stolen account key can't pull the past on demand.
-  test('only a device on the account\'s list is answered, once (kept), and the person is told where it went', () async {
+  timedTest('only a device on the account\'s list is answered, once (kept), and the person is told where it went', () async {
     final phoneApp = AppState();
     final w = await pair({'@ben': <PastRow>[(t: 'hi', at: 1, o: true)]}, phoneApp: phoneApp, startBrowser: false);
     w.phone.onList = {}; // the asker isn't on the list: removed, or someone with the key who never signed in
     final app = AppState();
     await w.onBrowser.start(app);
     await Future<void>.delayed(const Duration(milliseconds: 300));
-    expect(w.phone.mineSent.where((e) => e.kind == Friends.historyKind), isEmpty);
+    expect(w.phone.mineSent.where((e) => e.kind == Own.past), isEmpty);
     expect(w.browser.pastKept, isEmpty);
     // Listed: answered, and said in Settings › Devices.
     w.phone.onList = {w.browser.device};
@@ -292,11 +298,11 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 300));
     // Nothing of the past a second time. Its catching up is answered as any listed device's is (test/circles/catch_up_test.dart):
     // with nothing newer than a month here, only the end that says so.
-    expect([for (final e in w.phone.mineSent.skip(before)) e.kind], everyElement(Friends.sinceEnd));
+    expect([for (final e in w.phone.mineSent.skip(before)) e.kind], everyElement(Own.end));
   });
 
   // H3 (P3): the row is stamped with the envelope's time, so every device holds a message at one moment.
-  test('a message sent is kept at the moment its envelope says, which is what its copy carries', () async {
+  timedTest('a message sent is kept at the moment its envelope says, which is what its copy carries', () async {
     final phone = FakePort('@kevin'), ben = FakePort('@ben');
     phone.other = ben;
     ben.other = phone;
@@ -309,69 +315,79 @@ void main() {
     await f.start();
     await b.start();
     expect(await f.sendText('@ben', 'see you at 8'), isTrue);
-    await until(() => phone.mineSent.any((e) => e.kind == Friends.copyKind));
-    final copy = phone.mineSent.firstWhere((e) => e.kind == Friends.copyKind);
-    expect(phone.keptAt.values.single, copy.body['at']);
+    await until(() => phone.mineSent.any((e) => e.kind == Own.copy));
+    final copy = phone.mineSent.firstWhere((e) => e.kind == Own.copy);
+    expect(phone.keptAt.single, copy.body['at']);
   });
 
   group('kept by UsernameChats', () {
     final friends = [friend('ben'), friend('amy')];
-    UsernameChats chats() => UsernameChats(save: () {}, buddies: () => friends);
+    Future<UsernameChats> chats() async {
+      final c = UsernameChats(buddies: () => friends);
+      await c.open();
+      return c;
+    }
 
-    test('in place by when each was written, once each, as past messages: nothing unread', () {
-      final c = chats();
-      c.textIn('@ben', 'live, after sign-in', 5000);
-      final t = c.threadWith('@ben')..unread = false;
-      final past = <PastRow>[(t: 'first', at: 1000, o: true), (t: 'second', at: 2000, o: false), (t: 'live, after sign-in', at: 5000, o: false)];
-      expect(c.keepHistory('@ben', past), 2);
-      expect([for (final r in t.rows) r.body], ['first', 'second', 'live, after sign-in']);
-      expect(t.rows.first.state, 'sent');
-      expect(t.unread, isFalse);
-      expect(c.keepHistory('@ben', past), 0);
-      expect(UsernameChats.pastRows([['a', 1, 1], ['b', 2, 0], 'junk', [3, 4, 5]]), [(t: 'a', at: 1, o: true), (t: 'b', at: 2, o: false)]);
+    /// Has [c] keep what another device holds of the conversation with [address]. Each of [rows]: the words, when, and 1
+    /// where they are ours.
+    Future<int> keeps(UsernameChats c, String address, List<List<Object>> rows) => c.keepHistory(address, [
+      for (final r in rows) (body: r[0] as String, at: r[1] as int, out: r[2] == 1, mid: '', kept: 0),
+    ]);
+
+    test('in place by when each was written, once each, as past messages: nothing unread', () async {
+      final c = await chats();
+      final ben = (await c.textIn('@ben', 'live, after sign-in', 5000)).thread;
+      await c.markRead(ben);
+      const past = [['first', 1000, 1], ['second', 2000, 0], ['live, after sign-in', 5000, 0], ['read over there', 6000, 0]];
+      expect(await keeps(c, '@ben', past), 3);
+      final rows = (await c.messages(ben, 0)).reversed;
+      expect([for (final r in rows) r['body']], ['first', 'second', 'live, after sign-in', 'read over there']);
+      expect(rows.first['state'], 'sent');
+      expect(c[ben]!.unread, isFalse);
+      expect(await keeps(c, '@ben', past), 0);
     });
 
     // P3: two devices hold one message a few milliseconds apart (one from before the stamping fix).
-    test('the same words the same way a moment apart are one message; the same words much later are another', () {
-      final c = chats();
-      expect(c.keepHistory('@ben', [(t: 'see you at 8', at: 1700000000000, o: true)]), 1);
-      expect(c.keepHistory('@ben', [(t: 'see you at 8', at: 1700000000004, o: true)]), 0);
-      expect(c.keepHistory('@ben', [(t: 'see you at 8', at: 1700000000004, o: false)]), 1, reason: 'theirs, not ours');
-      expect(c.keepHistory('@ben', [(t: 'see you at 8', at: 1700000600000, o: true)]), 1, reason: 'ten minutes on');
+    test('the same words the same way a moment apart are one message; the same words much later are another', () async {
+      final c = await chats();
+      expect(await keeps(c, '@ben', [['see you at 8', 1700000000000, 1]]), 1);
+      expect(await keeps(c, '@ben', [['see you at 8', 1700000000004, 1]]), 0);
+      expect(await keeps(c, '@ben', [['see you at 8', 1700000000004, 0]]), 1, reason: 'theirs, not ours');
+      expect(await keeps(c, '@ben', [['see you at 8', 1700000600000, 1]]), 1, reason: 'ten minutes on');
     });
 
     // P4, H6: nothing kept for anyone who isn't a friend, and no more than [historyMost] at once.
-    test('no conversation made for anyone who isn\'t a friend; at most 300 at once; quick with a long conversation', () {
-      final c = chats();
+    test('no conversation made for anyone who isn\'t a friend; at most 300 at once; quick with a long conversation', () async {
+      final c = await chats();
       for (var i = 0; i < 50; i++) {
-        expect(c.keepHistory('@nobody$i', [(t: 'x', at: 1, o: false)]), 0);
+        expect(await keeps(c, '@nobody$i', [['x', 1, 0]]), 0);
       }
-      expect(c.threads, isEmpty);
-      expect(c.keepHistory('@amy', [for (var i = 0; i < 400; i++) (t: 'x$i', at: 10000 + i, o: false)]), 300);
+      expect(c.all, isEmpty);
+      expect(await keeps(c, '@amy', [for (var i = 0; i < 400; i++) ['x$i', 10000 + i, 0]]), 300);
       final clock = Stopwatch()..start();
       for (var k = 0; k < 20; k++) {
-        c.keepHistory('@amy', [for (var i = 0; i < 300; i++) (t: 'y$k $i', at: 50000 + k * 1000 + i, o: true)]);
+        await keeps(c, '@amy', [for (var i = 0; i < 300; i++) ['y$k $i', 50000 + k * 1000 + i, 1]]);
       }
-      expect(c.threadWith('@amy').rows.length, 300 + 20 * 300);
+      expect(await c.messages(c.all.single.id, 0), hasLength(300 + 20 * 300));
       expect(clock.elapsedMilliseconds, lessThan(3000));
     });
 
     // H1 (P5): another account's conversations, kept at a plain sign-out, go to nobody.
-    test('only conversations with a friend of the account signed in now are handed over', () {
-      final c = chats();
-      c.textIn('@alice_of_account_a', 'my bank pin is 1234', 1000);
-      c.textIn('@ben', 'hello', 2000);
-      expect([for (final h in c.history()) h.address], ['@ben']);
+    test('only conversations with a friend of the account signed in now are handed over', () async {
+      final c = await chats();
+      await c.textIn('@alice_of_account_a', 'my bank pin is 1234', 1000);
+      await c.textIn('@ben', 'hello', 2000);
+      expect([for (final held in await c.history()) held.address], ['@ben']);
     });
   });
 
   // H6: what one asking takes in is bounded per address, however many parts come.
-  test('one asking takes at most 300 messages of a conversation, however many parts arrive', () async {
+  timedTest('one asking takes at most 300 messages of a conversation, however many parts arrive', () async {
     final app = AppState();
     final w = await pair(const {}, browserApp: app, startBrowser: false);
     await w.onBrowser.start(app);
-    await until(() => w.browser.mineSent.any((e) => e.kind == Friends.historyAsk));
-    final n = w.browser.mineSent.firstWhere((e) => e.kind == Friends.historyAsk).body['n'];
+    await until(() => w.browser.mineSent.any((e) => e.kind == Own.historyAsk));
+    final n = w.browser.mineSent.firstWhere((e) => e.kind == Own.historyAsk).body['n'];
     for (var k = 0; k < 10; k++) {
       w.browser.arriveFrom('mine', '', Envelope0.part(n as String, '@ben', [for (var i = 0; i < 100; i++) ['m$k $i', k * 1000 + i, 0]]));
     }
@@ -381,7 +397,7 @@ void main() {
   });
 
   // H1: the asking and the answers are the account's, let go at sign-out with the rest.
-  test('signing out lets go of the history\'s asking, answers and note, so the next account asks for its own', () async {
+  timedTest('signing out lets go of the history\'s asking, answers and note, so the next account asks for its own', () async {
     final app = AppState();
     for (final k in ['history_n', 'history_tries', 'history_last', 'history_answered', 'history_note']) {
       app.set(k, 'x');
@@ -400,5 +416,5 @@ void main() {
 
 /// A part of an answer, as a device of the account sends it.
 class Envelope0 {
-  static Envelope part(String n, String address, List<List<Object>> rows) => Envelope(kind: Friends.historyKind, body: {'n': n, 'a': address, 'r': rows});
+  static Envelope part(String n, String address, List<List<Object>> rows) => Envelope(kind: Own.past, body: {'n': n, 'a': address, 'r': rows});
 }

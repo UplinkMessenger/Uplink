@@ -26,7 +26,7 @@ import '../look/cosmetics_picker.dart';
 import '../shell/shell.dart' show AppShell;
 import '../../me/cosmetics.dart' show CosmeticKind;
 import '../shop/shop_page.dart' show ShopCta;
-import 'profile_card.dart' show ProfileFace;
+import 'profile_card.dart' show ProfileFace, ProfileSubject, showProfile;
 import 'your_callsign.dart';
 import '../settings/settings_profile.dart';
 import '../account/sign_up_from.dart';
@@ -82,9 +82,13 @@ Future<void> openProfileEditor(BuildContext context) async {
 
 /// Your profile in a window of its own over the app (openProfileEditor, in a wide window): the page on one side, Your
 /// look beside it where the window has room, a cross to close it, and a press outside or Escape closing it too. What
-/// the page opens (the shop, a kind's pieces) opens in its place in the window, with the way back to it.
+/// the page opens (the shop, a kind's pieces, changing the username, placing a picture) opens in its place in the
+/// window, with the way back to it: never a window over this one.
 class ProfileModal extends StatefulWidget {
   const ProfileModal({super.key});
+
+  /// The window's own pages where [context] is in it, Your look beside them included; null anywhere else.
+  static NavigatorState? pagesOf(BuildContext context) => context.findAncestorStateOfType<_ProfileModalState>()?._pages.currentState;
 
   /// How wide the window must be to have Your look beside the page.
   static const lookFrom = 900.0;
@@ -218,6 +222,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   @override
   void dispose() {
+    // After this frame: the page goes while what is under it is being built, and keeping them tells that to build again.
+    final (name, bio, status) = (_name.text, _bio.text, _status.text);
+    scheduleMicrotask(() => _keep(name, bio, status));
     _name.dispose();
     _bio.dispose();
     _status.dispose();
@@ -233,25 +240,43 @@ class _ProfileScreenState extends State<ProfileScreen> {
       if (p.bio.isNotEmpty && _bio.text.trim().isEmpty) _bio.text = p.bio;
     });
     if (p.picture != null) Me.instance.setPicture(p.picture);
-    toast(context, 'Filled in from ${p.from}. Save your profile and choose your username separately.');
+    _save();
+    toast(context, 'Filled in from {name}. Now choose your username.'.tf({'name': p.from}));
   }
 
-  void _saveProfile() {
+  /// Keeps what was written here and tells friends; false where nothing was.
+  bool _keep(String nameField, String bioField, String statusField) {
     final me = Me.instance;
     // Apply only fields edited here. Another device can update the rest
     // while this editor is open, including a status set from the rail.
     String? change(String input, String saved, String current) => input == saved || input == current ? null : input;
-    final name = change(_name.text.trim(), _savedName, me.displayName);
-    final bio = change(_bio.text.trim(), _savedBio, me.bio);
-    final status = change(_status.text.trim().replaceAll(RegExp(r'\s+'), ' '), _savedStatus, me.status);
-    final changed = name != null || bio != null || status != null;
-    if (changed) me.setProfile(displayName: name, bio: bio, status: status);
-    _name.text = _savedName = me.displayName;
-    _bio.text = _savedBio = me.bio;
-    _status.text = _savedStatus = me.status;
-    if (!changed) return;
+    final name = change(nameField.trim(), _savedName, me.displayName);
+    final bio = change(bioField.trim(), _savedBio, me.bio);
+    final status = change(statusField.trim().replaceAll(RegExp(r'\s+'), ' '), _savedStatus, me.status);
+    if (name == null && bio == null && status == null) return false;
+    me.setProfile(displayName: name, bio: bio, status: status);
     Buddies.instance.shareProfile();
-    toast(context, 'Saved. Your friends will see it.');
+    return true;
+  }
+
+  /// Keeps the fields and has them show what was kept; true where something was.
+  bool _save() {
+    final kept = _keep(_name.text, _bio.text, _status.text);
+    String shown(TextEditingController field, String words) {
+      if (field.text != words) field.text = words;
+      return words;
+    }
+
+    final me = Me.instance;
+    _savedName = shown(_name, me.displayName);
+    _savedBio = shown(_bio, me.bio);
+    _savedStatus = shown(_status, me.status);
+    return kept;
+  }
+
+  /// A field was left, or Enter pressed in it.
+  void _left() {
+    if (_save()) toast(context, 'Saved. Your friends will see it.');
   }
 
   /// A picture chosen, made square and sharp (lib/me/picture_make.dart), kept and sent to friends at once.
@@ -284,6 +309,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
             autoCorrect: false,
             autoCapitalize: TextCapitalization.sentences,
             size: GlacierFieldSize.md,
+            onSubmitted: (_) => _left(),
+            onBlur: _left,
           ),
         );
     return GhostPage(
@@ -329,7 +356,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         SizedBox(height: t.space(6)),
                       ],
                       // Before a username is claimed, the profile can be filled in from an account the person has:
-                      // the username, name and status put in the fields to look over, the picture set.
+                      // its name, status and picture set, its username offered.
                       if (me.username == null) ...[
                         SignUpFromSection(onFilled: _fill),
                         SizedBox(height: t.space(6)),
@@ -365,7 +392,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               ariaLabel: 'Show friends my number and linked accounts',
                             ),
                           ),
-                          SettingRow(icon: AppIcon(Lucide.check, size: 18), label: 'Save profile', onPress: _saveProfile),
                         ],
                       ),
                       SizedBox(height: t.space(6)),
@@ -376,15 +402,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         children: [
                           for (final (mode, label, hint) in const [
                             ('online', 'Online', 'Green while you use the app, away when you put it away'),
-                            ('away', 'Away', 'Away all the time'),
+                            ('away', 'Away', null),
                             ('busy', 'Busy', 'A red mark, so people know you\'re heads down'),
-                            ('invisible', 'Invisible', 'Shown as offline'),
+                            ('invisible', 'Invisible', null),
                           ])
                             SettingRow(
                               key: ValueKey('presence-mode-$mode'),
                               icon: ModeMark(mode: mode),
                               label: label,
-                              hint: Text(hint),
+                              hint: hint == null ? null : Text(hint),
                               control: me.presenceMode == mode ? AppIcon(Lucide.check, size: 18, color: t.color('app-ink')) : null,
                               onPress: () => me.setPresenceMode(mode),
                             ),
@@ -568,9 +594,8 @@ class _BuddiesScreenState extends State<BuddiesScreen> {
                     SettingRow(
                       icon: AppIcon(Lucide.userRound, size: 18),
                       label: f.shown,
-                      hint: Text(f.name.isEmpty ? (f.bio.isEmpty ? 'Friends' : f.bio) : '@${f.username}${f.bio.isEmpty ? '' : ' · ${f.bio}'}'),
-                      pressIsMenu: true,
-                      onPress: () => showChoices(context, title: f.shown, choices: [
+                      hint: f.name.isEmpty && f.bio.isEmpty ? null : Text([if (f.name.isNotEmpty) '@${f.username}', if (f.bio.isNotEmpty) f.bio].join(' · ')),
+                      onPress: () => showProfile(context, ProfileSubject.ghost(id: f.id, username: f.username, name: f.shown), more: [
                         Choice('Remove friend', Lucide.userX, () => b.remove(f), danger: true),
                       ]),
                     ),
@@ -583,7 +608,6 @@ class _BuddiesScreenState extends State<BuddiesScreen> {
                     SettingRow(
                       icon: AppIcon(Lucide.clock, size: 18),
                       label: a.shown,
-                      hint: const Tr('Asked'),
                       onPress: () => showChoices(context, title: 'Take back your request to @${a.username}?', choices: [
                         Choice('Take it back', Lucide.x, () => b.remove(a), danger: true),
                       ]),

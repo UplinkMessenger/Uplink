@@ -208,7 +208,7 @@ void main() {
     await settle(tester);
     final consent = _key('market-consent');
     expect(consent, findsOneWidget);
-    for (final line in ['By @maya', 'Reviewed by Uplink', 'Reads texts from numbers not in your contacts', 'Sorts texts into its own tabs and kinds', 'Can mark texts as read', 'Copies to your clipboard when you ask', 'WHAT CHANGES', 'A Bills tab in the list', 'A kind in the list\'s filter: Receipts', 'Can mark Receipts texts as read as they come, once you switch it on']) {
+    for (final line in ['By @maya', 'Reads texts from numbers not in your contacts', 'Sorts texts into its own tabs and kinds', 'Can mark texts as read', 'Copies to your clipboard when you ask', 'WHAT CHANGES', 'A Bills tab in the list', 'A kind in the list\'s filter: Receipts', 'Can mark Receipts texts as read as they come, once you switch it on']) {
       expect(find.descendant(of: consent, matching: find.text(line)), findsOneWidget, reason: line);
     }
     expect(_key('market-consent-dev'), findsNothing);
@@ -433,7 +433,7 @@ void main() {
     await page(tester, marketPluginsScreen(open: 'xbills'));
     expect(_key('plugins-detail-xbills'), findsOneWidget);
     expect(tester.widget<Text>(_key('plugins-detail-source')).data, 'By @maya\nReviewed by Uplink');
-    expect(_key('plugins-detail-reviewed'), findsOneWidget);
+    expect(_key('plugins-detail-status'), findsNothing, reason: 'added is the usual: its button says Remove');
     expect(_key('plugins-detail-dev'), findsNothing);
     expect(find.text('Uplink keeps the primary category. Extra tabs may also show matches from visible categories.'), findsOneWidget);
     expect(_key('plugins-report-xbills'), findsOneWidget);
@@ -851,13 +851,14 @@ void main() {
       }
     });
     await settle(tester);
-    expect(find.descendant(of: _key('market-catalog-checking'), matching: find.text('Checking 3 plugins from other developers…')), findsOneWidget);
+    // Nothing comes in over the shelves to say so, and goes again: what is there stays where it is.
+    expect(find.textContaining('Checking'), findsNothing);
+    expect(find.text('No user submissions are listed yet. Submit yours in Plugin settings.'), findsNothing);
     await tester.runAsync(() async {
       gate.complete();
       await refreshing;
     });
     await settle(tester);
-    expect(_key('market-catalog-checking'), findsNothing);
     expect(market.listings, hasLength(3));
   });
 
@@ -944,7 +945,7 @@ void main() {
     await page(tester, marketPluginsScreen(open: 'xbills'));
     expect(_key('plugins-detail-dev'), findsOneWidget);
     expect(tester.widget<Text>(_key('plugins-detail-source')).data, 'By @maya · In development · not reviewed');
-    expect(_key('plugins-detail-reviewed'), findsNothing);
+    expect(_key('plugins-detail-status'), findsNothing);
     expect(_key('plugins-report-xbills'), findsNothing);
     await tester.tap(find.descendant(of: _key('plugins-detail-xbills'), matching: _key('plugins-add-xbills')));
     await settle(tester);

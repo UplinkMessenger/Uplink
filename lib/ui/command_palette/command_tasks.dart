@@ -216,9 +216,6 @@ class _PaletteTasks with WidgetsBindingObserver {
         final targets = index.matches(rule.spec).map((h) => h.target);
         library.run(rule, targets, now, automatic: true);
       }
-    } on SearchUnavailable {
-      // Leave a failed rule due. Never advance its cursor on incomplete results.
-      return;
     } finally {
       _plan();
       _running = false;

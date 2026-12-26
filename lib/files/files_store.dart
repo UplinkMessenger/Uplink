@@ -7,8 +7,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import '../platform_info.dart';
-import 'package:uplink_crypto/aside.dart';
-import '../compute/native_compute.dart' show FileThumbnail, largeLosslessWebP, nativeThumbnail, thumbnailSourceLimit, useNativeCompute;
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -20,15 +19,12 @@ import '../inbox/kept_writer.dart';
 import '../me/me.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:uplink_crypto/file_seal.dart';
-import 'transfer_crypto.dart';
 import '../net/hub_carrier.dart' show NetSigner;
 import '../net/official_relays.dart' show sharedHubHere;
 import '../voice/channels.dart';
 import '../voice/roles.dart';
-import '../voice/seal_check.dart' show signSeal;
 import 'chat_uploads.dart' show ChatUploads, OutgoingFile;
 import '../voice/voice.dart';
-import 'package:uplink_crypto/file_seal_async.dart';
 import 'file_digest.dart';
 import 'file_cache_manager.dart';
 import 'drive.dart';
@@ -40,10 +36,11 @@ import 'files_api.dart';
 import 'files_http.dart';
 import 'files_model.dart';
 import 'kept_log.dart';
+import 'local_thumbs.dart' show LocalThumbs;
 import 'received_file.dart' show markFromInternet;
 import '../analytics/analytics.dart';
 
-export 'file_digest.dart' show shaOfFile, shaOfFileAside;
+export 'file_digest.dart' show shaOfFile;
 export 'file_kinds.dart';
 export 'file_stream.dart' show FileStream, StreamedMedia;
 export 'files_api.dart' show FilesError, FilesInfo, FilesPart;
@@ -61,7 +58,7 @@ export 'file_sink.dart' show HeldFiles;
 /// - **Live.** When a device adds to the log it says `{"t": "files", "seq": n}` in the space's chat room, sealed with
 ///   the space's key; everyone with the space open reads the log again. An older build ignores the word. A device that
 ///   was away catches up from its last number on opening, and an open space looks again every [poll] besides.
-/// - **Going up** ([upload]): one file at a time, sealed in chunks (packages/uplink_crypto/lib/file_seal.dart) a few megabytes a request.
+/// - **Going up** ([upload]): one file at a time, sealed in chunks (packages/crypto/lib/file_seal.dart) a few megabytes a request.
 ///   The queue is kept on disk, so a file half sent when the app closes picks up where the relay says it got to.
 ///   On a phone the picked file is first copied into the app's own folder ([FilePlatform.keep]), since Android's
 ///   permission to read what was picked ends with the app. Once it is all there it is added to the log, and a line is
@@ -204,14 +201,15 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   set circleKeys(CircleKeys? k) => _circleKeys = k;
   CircleKeys? _circleKeys;
 
-  /// [op] sealed for [c]'s log: in a circle's Files space with [CircleKeys.files] on, under the circle's newest key
-  /// (purpose `files`), as its chat is; otherwise, and in a circle whose key this device holds none of, with the
-  /// space's files key alone, as before (FileOp.seal). Where a newer key of the circle is known than this device
+  /// [op] sealed for [c]'s log: in a circle's Files space under the circle's newest key (purpose `files`), as its chat
+  /// is (D10): each file's own key and its small picture travel in its entry, so someone put out, who still holds the
+  /// seed, opens neither the entries written after nor the files. Otherwise, and in a circle whose key this device holds
+  /// none of, with the space's files key alone, as before (FileOp.seal). Where a newer key of the circle is known than this device
   /// holds, nothing is sealed under an older one someone put out may hold: it asks for the key and throws as a relay
   /// out of reach does, so an upload waits and is tried again by itself.
   Uint8List _sealEntry(VoiceChannel c, Uint8List key, Map<String, Object?> op) {
     final circle = c.circle, k = circleKeys;
-    if (circle == null || k == null || c.blend || !CircleKeys.files) return FileOp.seal(key, op);
+    if (circle == null || k == null || c.blend) return FileOp.seal(key, op);
     final sealed = k.seal(circle, key, 'files', utf8.encode(jsonEncode(op)));
     if (sealed != null) return sealed;
     k.missing(circle);
@@ -219,8 +217,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   }
 
   /// An entry of [c]'s log opened (D10): in a circle's Files space under whichever of the circle's keys it was sealed
-  /// with, old ones too (a file from before a new key stays readable), or the old way with the files key alone; on
-  /// every build with this, whether or not [CircleKeys.files] is on, so entries a device with it on wrote are read.
+  /// with, old ones too (a file from before a new key stays readable), or the old way with the files key alone.
   /// [waiting] where it was sealed under a key of the circle this device doesn't hold yet and a newer key is known
   /// than it holds (named in the circle's signed manifest): the log is read no further until the key comes. An entry
   /// under a key no signed manifest names is skipped as one that doesn't open, so nobody holding the seed can stop
@@ -233,12 +230,12 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
     return (op: FileOp.read(o.clear), waiting: o.clear == null && o.unknown && k.lacking(circle));
   }
 
-  /// What is in each of [sealed], a page of [c]'s log, opened by the browser itself beside the page (SealAsync.openEach):
-  /// in Dart a photo's entry holds the page still for some tens of milliseconds. Only what opens under the keys held now;
+  /// What is in each of [sealed], a page of [c]'s log, opened together. Only what opens under the keys held now;
   /// null for the rest, which [_openEntry] is asked of in its turn: it alone says that one waits for a key.
-  Future<List<Uint8List?>> _openPage(VoiceChannel c, Uint8List key, List<Uint8List> sealed) {
+  Future<List<Uint8List?>> _openPage(VoiceChannel c, Uint8List key, List<Uint8List> sealed) async {
     final circle = c.circle, k = circleKeys;
-    return SealAsync.openEach([for (final s in sealed) circle == null || k == null || c.blend ? NetCrypto.boxOf(key, s) : k.boxOf(circle, key, 'files', s)]);
+    if (circle != null && k != null && !c.blend) return k.openAll(circle, key, 'files', sealed);
+    return core.unsealAll([for (final s in sealed) NetCrypto.boxOf(key, s)]);
   }
   String? _meOf(VoiceChannel c) => Drive.signerOf(c)?.id ?? _me();
 
@@ -807,7 +804,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
     Future<int> add(Map<String, Object?> o, int rv) async {
       final at = s.seq, last = s._log.lastOrNull;
       final ph = last != null && last.seq == at ? last.sh ?? '' : '';
-      final signed = await FileOp.sign(o, space: room, prev: at, prevHash: ph, rv: rv, publicKey: signer.publicKey, sign: (words) => signSeal(signer, Uint8List.fromList(words)));
+      final signed = await FileOp.sign(o, space: room, prev: at, prevHash: ph, rv: rv, publicKey: signer.publicKey, sign: (words) => signer.sign(Uint8List.fromList(words)));
       return api.append(_sealEntry(c, key, signed), after: at);
     }
 
@@ -1101,7 +1098,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   Future<String> _shaOf(Transfer t, void Function(int read)? told) {
     final src = t.source;
     if (src != null) return shaOfSource(src, told: told);
-    return _shaAside(t.path!, told: told);
+    return shaOfFile(t.path!, told: told);
   }
 
   bool _pumping = false;
@@ -1202,7 +1199,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
         // Its small picture, for everyone's list and grid: a picture's own (a GIF's first frame), or a video's frame from
         // its first minute (lib/files/video_frame.dart).
         final kind = FileKind.of(t.name, t.mime);
-        if (thumbnails && kind == FileKind.image && t.size <= thumbnailSourceLimit) {
+        if (thumbnails && kind == FileKind.image && t.size <= LocalThumbs.largest) {
           final made = src != null ? await thumbnailOf(await src.read(0, t.size), most: t.thumbMost) : await thumbnailOfFile(path!, kind, most: t.thumbMost);
           t.thumb = made?.png;
           t.width = made?.width ?? 0;
@@ -1262,29 +1259,26 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
       t.status = null;
       const step = FileSeal.chunk + FileSeal.tag;
       final total = FileSeal.chunks(t.size);
-      // Each piece is read and sealed on its own (its own handle on the file, so one sealed ahead while another goes up
-      // never shares a position), across several cores (_sealParallel).
+      // Each piece is read, sealed and given its checksum by the core.
       Future<UploadBody> sealPiece(int first) async {
         final count = math.min(piece, total - first);
-        final from = first * FileSeal.chunk;
-        final length = math.min(t.size - from, count * FileSeal.chunk);
+        final whole = (key: t.fileKey!, prefix: t.prefix!, id: t.blob!, size: t.size, chunk: FileSeal.chunk);
         if (file == null) {
-          // A browser's: the piece read from the picked file, sealed by the browser's own AES-GCM (SealAsync).
+          // A browser's, which the core can't read for itself.
+          final from = first * FileSeal.chunk;
+          final length = math.min(t.size - from, count * FileSeal.chunk);
           final plain = await src!.read(from, length);
           if (plain.length != length) throw const FileSystemException('The file changed while it was going up.');
-          return UploadBody.raw(await SealAsync.sealRun(SealRun(key: t.fileKey!, prefix: t.prefix!, fileId: t.blob!, size: t.size, first: first, plain: plain)));
+          return UploadBody(await core.sealChunks(file: whole, first: first, plain: plain));
         }
-        final raf = await file.open();
+        final core.SealedPiece? sealed;
         try {
-          await raf.setPosition(from);
-          final plain = await raf.read(length);
-          if (plain.length != length) throw const FileSystemException('The file changed while it was going up.');
-          final run = SealRun(key: t.fileKey!, prefix: t.prefix!, fileId: t.blob!, size: t.size, first: first, plain: plain);
-          if (useNativeCompute && length >= 256 * 1024) return await UploadBody.prepare(run);
-          return UploadBody.raw(length > 64 * 1024 ? await sealUploadBatch(run) : sealFileRun(run));
-        } finally {
-          await raf.close();
+          sealed = await core.sealPiece(file: whole, path: file.path, first: first, count: count);
+        } on core.CoreRefusal catch (refusal) {
+          throw FileSystemException(refusal.why, file.path);
         }
+        if (sealed == null) throw const FileSystemException('The file changed while it was going up.');
+        return UploadBody(sealed.bytes, sealed.sha);
       }
 
       // The next piece is sealed while this one goes up, so
@@ -1771,7 +1765,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
       out = null;
       if (f.sha.isNotEmpty) {
         final path = part.path;
-        final sha = await _shaAside(path);
+        final sha = await shaOfFile(path);
         if (sha != f.sha) {
           _deleteQuietly(part.path);
           throw FilesError(-2, 'The file came down different from what was added.');
@@ -1823,14 +1817,13 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
       got(0);
       await Future<void>.delayed(Duration(milliseconds: 400 * (tries + 1)));
     }
-    final run = OpenRun(key: f.key, prefix: f.prefix, fileId: f.id, size: f.size, first: first, sealed: sealed, chunkSize: f.chunk);
-    final plain = need > 64 * 1024 ? await _openAside(run) : openFileRun(run);
+    final plain = await core.openChunks(file: f.sealed, first: first, sealed: sealed);
     if (plain == null) throw FilesError(-2, 'The file didn\'t open: it was changed on the way, or isn\'t whole.');
     return plain;
   }
 
   /// A browser's download (docs/network/open-network.md, part 6): read from the relay as it streams, opened [16] chunks at a
-  /// time by the browser's own AES-GCM, each handed to the tab as it opens ([HeldFiles]) and hashed as it goes, then
+  /// time by the core, each handed to the tab as it opens ([HeldFiles]) and hashed as it goes, then
   /// checked against its SHA-256 as the app checks its part file. Held for the tab's life under the address [fetch]
   /// gives; nothing is kept once the tab closes. Stopped, nothing is held. A cut connection is read again from the
   /// last whole lot, twice, as a stream's is (lib/files/file_stream.dart).
@@ -1864,7 +1857,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
               final need = bytesOf(index), lot = lotOf(index), first = index;
               final bytes = buffer.takeBytes();
               buffer.add(Uint8List.sublistView(bytes, need));
-              final plain = await SealAsync.openRun(OpenRun(key: f.key, prefix: f.prefix, fileId: f.id, size: f.size, first: first, sealed: Uint8List.sublistView(bytes, 0, need), chunkSize: f.chunk));
+              final plain = await core.openChunks(file: f.sealed, first: first, sealed: Uint8List.sublistView(bytes, 0, need));
               if (plain == null) throw FilesError(-2, 'The file didn\'t open: it was changed on the way, or isn\'t whole.');
               if (t._cancel) throw FilesError(-1, 'Stopped.');
               out.add(plain);
@@ -1918,47 +1911,39 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   }
 
   /// Videos' small pictures being made while they go up, by their upload.
-  final Map<Object, Future<FileThumbnail?>> _videoThumbs = {};
+  final Map<Object, Future<core.SmallPicture?>> _videoThumbs = {};
 
   /// A small PNG of the picture or video at [path] ([kind] says which), no more than 160 across and 18 KB: what the list
   /// and grid show of it. A video's is a frame from its first minute.
-  static Future<FileThumbnail?> thumbnailOfFile(String path, FileKind kind, {int most = SpaceFile.maxThumb}) async {
+  static Future<core.SmallPicture?> thumbnailOfFile(String path, FileKind kind, {int most = SpaceFile.maxThumb}) async {
     if (most <= 0) return null;
     try {
       if (kind == FileKind.video) {
         final frame = await videoFrame(path);
         return frame == null ? null : await thumbnailOf(frame, most: most);
       }
-      if (useNativeCompute) {
-        final result = await runAside(() => nativeThumbnail(most, path: path));
-        if (!result.useCodec) return result.image;
-      }
-      return await codecThumbnail(await File(path).readAsBytes(), most);
+      final small = await core.fileThumbnail(path, most);
+      return small.codec ? await codecThumbnail(await File(path).readAsBytes(), most) : small.made;
     } catch (_) {
       return null;
     }
   }
 
   /// A small PNG of the encoded picture [bytes], no more than 160 across and [most] bytes (18 KB).
-  static Future<FileThumbnail?> thumbnailOf(Uint8List bytes, {int most = SpaceFile.maxThumb}) async {
-    if (most <= 0) return null;
-    if (useNativeCompute) {
-      if (bytes.length > thumbnailSourceLimit) return null;
-      if (largeLosslessWebP(bytes)) return codecThumbnail(bytes, most);
-      try {
-        final result = await runAside(() => nativeThumbnail(most, bytes: bytes));
-        if (!result.useCodec) return result.image;
-      } catch (_) {
-        // Previews are optional. A failed worker must not abort an upload.
-        return null;
-      }
+  static Future<core.SmallPicture?> thumbnailOf(Uint8List bytes, {int most = SpaceFile.maxThumb}) async {
+    if (most <= 0 || bytes.length > LocalThumbs.largest) return null;
+    try {
+      final small = await core.thumbnail(bytes, most);
+      return small.codec ? await codecThumbnail(bytes, most) : small.made;
+    } catch (_) {
+      // A file goes up as well without one.
+      return null;
     }
-    return codecThumbnail(bytes, most);
   }
 
-  /// Browser, other platforms and formats handled by the device (e.g. HEIC).
+  /// By the device's own codec: what the core leaves to it, such as a HEIC.
   @visibleForTesting
-  static Future<FileThumbnail?> codecThumbnail(Uint8List bytes, int most) async {
+  static Future<core.SmallPicture?> codecThumbnail(Uint8List bytes, int most) async {
     try {
       final full = await ui.ImmutableBuffer.fromUint8List(bytes);
       final desc = await ui.ImageDescriptor.encoded(full);
@@ -1983,40 +1968,11 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
 
 // The heavy work on an isolate of its own, from functions at the top so that what crosses is the one argument and
 // nothing of the store around it (a closure made inside a method carries that method's whole context with it).
-Future<String> _shaAside(String path, {void Function(int read)? told}) => shaOfFileAside(path, told: told);
-Future<Uint8List> _sealAside(SealRun run) => runAside(() => FileSeal.sealRun(run));
 
 /// How many lots a download reads and opens at once: as uploads seal, two in a call and four at most otherwise, and
 /// never more than the cores spare. Two at least, so reading goes on while a lot is opened.
 @visibleForTesting
 int downloadWays() => math.max(2, math.min(Voice.instance.session != null ? 2 : 4, PlatformInfo.numberOfProcessors - 1));
-
-/// Native transfers use one worker per batch to keep cores available for calls.
-/// Other platforms retain their existing parallelism.
-Future<Uint8List> sealUploadBatch(SealRun run, {@visibleForTesting bool plainDart = false}) async {
-  if (useNativeCompute && !plainDart) return runAside(() => sealFileRun(run));
-  final n = FileSeal.chunks(run.size, chunkSize: run.chunkSize);
-  final count = (run.plain.length + run.chunkSize - 1) ~/ run.chunkSize;
-  // In a call, two at most: the call's sound and pictures need the cores more than an upload needs to be quick
-  // (GMFB-6, @matt: "The app is super laggy when in a voice call and uploading a video to the files").
-  final most = Voice.instance.session != null ? 2 : 4;
-  final ways = math.min(math.min(most, math.max(1, PlatformInfo.numberOfProcessors - 1)), count);
-  if (ways <= 1 || run.first + count > n) return _sealAside(run);
-  final per = (count + ways - 1) ~/ ways;
-  final parts = <Future<Uint8List>>[];
-  for (var k = 0; k < count; k += per) {
-    final from = k * run.chunkSize;
-    final to = math.min(run.plain.length, (k + per) * run.chunkSize);
-    parts.add(_sealAside(SealRun(key: run.key, prefix: run.prefix, fileId: run.fileId, size: run.size, first: run.first + k, plain: Uint8List.sublistView(run.plain, from, to), chunkSize: run.chunkSize)));
-  }
-  final out = BytesBuilder(copy: false);
-  for (final p in await Future.wait(parts)) {
-    out.add(p);
-  }
-  return out.takeBytes();
-}
-Future<Uint8List?> _openAside(OpenRun run) => runAside(() => openFileRun(run));
-Future<List<LoggedOp>> _checkAside(List<LoggedOp> log, String space) => runAside(() => checkAll(log, space));
 
 /// What the roster of a space's chat room says of its files (lib/voice/roles.dart): adding needs Add files; renaming,
 /// moving and removing someone else's needs Manage files and a higher role, or being the owner. A space from before
@@ -2344,16 +2300,9 @@ class FilesSpace {
       if (more && !waiting && cursor == before) throw FilesError(0, 'Incomplete files log.');
     }
     _waitKey(waiting);
-    // Each entry's signature, author and place checked as it comes (FileOp.check): a few at once here, a page of them
-    // on another isolate; in a browser, which has none, the signatures by the browser itself (checkAllBy).
+    // Each entry's signature, author and place checked as it comes (FileOp.check).
     final room = FileSeal.filesRoom(channel.seed);
-    if (_store.browser) {
-      fresh = await checkAllBy(fresh, room);
-    } else if (fresh.length > 8) {
-      fresh = await _checkAside(fresh, room);
-    } else {
-      fresh = checkAll(fresh, room);
-    }
+    fresh = await checkAll(fresh, room);
     // Older relays return metadata separately. Publish the cursor only
     // when every page and its verified operations are ready.
     final got = metadata ?? await api.info();

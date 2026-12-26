@@ -132,7 +132,7 @@ void main() {
       store.set('inbox_on_messenger', 'off'); // the shared store carries a switch between the two runs; start each off
       await h.shoot(tester, const SettingsSectionScreen('inbox-messenger'), 'helper-settings', dark: dark);
       // A plugin is off until switched on; then its warning and sign-in show.
-      expect(find.text('Connect Messenger'), findsOneWidget);
+      expect(find.text('Use Messenger'), findsOneWidget);
       expect(find.text('Sign in'), findsNothing);
       await tester.tap(find.descendant(of: find.byKey(const ValueKey('plugin-switch')), matching: find.byType(GlacierSwitch)));
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));

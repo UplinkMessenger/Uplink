@@ -90,7 +90,7 @@ class FilesHost extends InheritedWidget {
 /// An account's own drive (My files; lib/files/drive.dart, GMFB-37) is shown by this same page: it has no room, so no
 /// chat, invite or roles, and its words say whose it is.
 class FilesSpaceScreen extends StatelessWidget implements UsagePage {
-  const FilesSpaceScreen({super.key, required this.channel, this.store, this.above, this.sidebar, this.pickSources});
+  const FilesSpaceScreen({super.key, required this.channel, this.store, this.sync, this.pickFolder, this.sidebar, this.pickSources});
 
   /// Supplies browser selections to a Files space. Defaults to the tab's picker.
   final Future<List<FileSource>> Function()? pickSources;
@@ -99,8 +99,9 @@ class FilesSpaceScreen extends StatelessWidget implements UsagePage {
   final ValueNotifier<Widget?>? sidebar;
   final VoiceChannel channel;
 
-  /// Shown over the files, under the folders' row: My files' "Sync a folder" on a computer (GMFB-38).
-  final Widget? above;
+  /// The folder of this computer kept in step with My files (GMFB-38), and what chooses it, the system's where null.
+  final FolderSync? sync;
+  final Future<String?> Function()? pickFolder;
 
   /// The files store to show, the app's where null (a test gives its own).
   final FilesStore? store;
@@ -133,10 +134,11 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
   /// "Sync a folder" for a Files space on a computer, as My files has (GMFB-38: "a Files space or the personal
   /// drive"): for someone who may add files here, or who chose a folder before and may want to stop. The app's own
   /// store only (a test's shows none), and never a chat's files.
-  Widget? _spaceSync(bool canUpload) {
+  FolderSync? _folderSync(bool canUpload) {
+    if (widget.page.sync case final sync?) return sync;
     if (_mine || widget.page.store != null || !FolderSync.here || _c.kind != SpaceKind.files) return null;
     final sync = FolderSync.forSpace(_c)..load();
-    return canUpload || sync.root != null ? FolderSyncEntry(sync: sync) : null;
+    return canUpload || sync.root != null ? sync : null;
   }
 
   @override
@@ -313,7 +315,7 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
       toast(context, 'Folders go at most ${SpaceFile.maxDepth} deep.');
       return;
     }
-    askFileWords(context, title: 'New folder', hint: into == null ? 'At the top of the space.' : 'In ${SpaceFile.folderName(into)}.', then: (name) async {
+    askFileWords(context, title: 'New folder', save: 'Create'.t, hint: into == null ? 'At the top of the space.' : 'In ${SpaceFile.folderName(into)}.', then: (name) async {
       final ok = await _store.newFolder(_c, name, parent: into);
       if (!mounted) return;
       if (ok) {
@@ -342,7 +344,7 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
       Choice('Share as a link', Lucide.link, () => shareAsLink(context, _c, [for (final f in space.files.values) if (f.folder == path || (f.folder ?? '').startsWith('$path/')) f], store: _store, title: name)),
       if (may && SpaceFile.folderNames(path).length < SpaceFile.maxDepth) Choice('New folder in it', Lucide.folderPlus, () => _newFolder(path)),
       if (may)
-        Choice('Rename', Lucide.pencil, () => askFileWords(context, title: 'Rename folder', initial: name, then: (n) async {
+        Choice('Rename', Lucide.pencil, () => askFileWords(context, title: 'Rename folder', save: 'Rename', initial: name, then: (n) async {
               final to = SpaceFile.joinFolder(SpaceFile.folderParent(path), n);
               if (to == null || to == path) return;
               final why = _store.whyNotMoveFolder(_c, path, to);
@@ -452,7 +454,7 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
         final room = heldSpace;
         final space = _store.of(_c);
         final count = space.files.length;
-        final line = count == 0 && _unread(space) ? null : count == 0 ? 'No files yet' : '$count ${count == 1 ? 'file' : 'files'} · ${fileSize(space.bytes)}';
+        final line = count == 0 && _unread(space) ? null : count == 0 ? 'No files yet' : '$count ${count == 1 ? 'file' : 'files'}';
         final view = _view(app);
         final search = t.attrs['platform'] == 'desktop' && !isBevelChrome(t) ? FilesHost.maybeOf(context)?.search : null;
         final headerSearch = (search != null || box.maxWidth >= 700) && !isBevelChrome(t) && (count > 0 || space.hasFolders || _query.isNotEmpty);
@@ -469,6 +471,14 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
               padding: EdgeInsetsDirectional.only(end: t.space(2)),
               child: SizedBox(width: (box.maxWidth * .26).clamp(190, 340), child: _searchField(t)),
             ),
+          if (!_chat)
+            if (_folderSync(_store.canUpload(_c)) case final sync?)
+              ListenableBuilder(
+                listenable: sync,
+                builder: (context, _) => sync.root != null
+                    ? const SizedBox.shrink()
+                    : IconTap(key: const ValueKey('folder-sync-choose'), icon: Lucide.folderInput, label: 'Sync a folder', onPressed: () => chooseSyncFolder(this.context, sync, pick: widget.page.pickFolder)),
+              ),
           // A deal room's links to this space's files (lib/files/ui/deal_room.dart), in My files too.
           if (!_chat && !_hasSidebar) IconTap(key: const ValueKey('files-deal-links'), icon: Lucide.link, label: 'Shared links', onPressed: () => openDealLinks(context, _c, store: _store)),
           if (!_mine) ...[
@@ -498,7 +508,7 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                   Text(_c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('lg'), weight: 'bold')),
                   if (!_chat && line == null)
-                    BonedText('12 files · 48 MB', key: const ValueKey('files-line'), label: null, style: pageText(t, t.fontSize('xs')))
+                    BonedText('12 files', key: const ValueKey('files-line'), label: null, style: pageText(t, t.fontSize('xs')))
                   else
                     Text(_chat ? 'Chat' : line!, key: const ValueKey('files-line'), maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
                 ]),
@@ -638,7 +648,7 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
     final quota = space.info;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       d == null ? toolbar : ColoredBox(color: d.chrome, child: toolbar),
-      ?(widget.page.above ?? _spaceSync(canUpload)),
+      if (_folderSync(canUpload) case final sync?) FolderSyncEntry(sync: sync),
       if (err != null)
         Padding(
           padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(1), t.space(3), t.space(2)),
@@ -720,6 +730,8 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
     final folder = _folder;
     final tabs = _showTabs(view, narrow, _query.trim().isNotEmpty);
     final trail = _folderTrail(t, view, tabs);
+    // At the top there is no way back to show: the page's title names the place.
+    final inside = folder != null || tabs || _kind != null;
     return Padding(
       padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2), t.space(3), t.space(2)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -749,7 +761,7 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
             ],
             if (!narrow) ...[
               if (!headerSearch) SizedBox(width: t.space(2)),
-              Expanded(flex: 2, child: trail),
+              Expanded(flex: 2, child: inside ? trail : const SizedBox.shrink()),
               if (folder != null) IconTap(icon: Lucide.ellipsis, label: 'Folder options', onPressed: () => _folderMenu(folder)),
             ],
             if (!empty && view != _FilesView.activity) _sortButton(t, app, sort, compact: narrow),
@@ -758,7 +770,7 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
               ...actions,
             ],
           ]),
-          if (narrow && (folder != null || tabs || _kind != null)) trail,
+          if (narrow && inside) trail,
         ],
       ]),
     );
@@ -856,7 +868,6 @@ class FileRow extends StatelessWidget {
       face: FileFace(file: file, size: selected == null ? 40 : 24),
       detail: selected == null ? detail : showFolder && file.folder != null ? folderWhere(file.folder!) : null,
       selected: selected,
-      cached: here,
       coming: coming == null ? null : _Coming(store: store, transfer: coming),
       onPressed: onPressed,
       onMenu: onMenu,
@@ -936,13 +947,13 @@ class _FileRowActionState extends State<_FileRowAction> {
 class _BrowserEntry extends StatelessWidget {
   const _BrowserEntry({
     required this.name, required this.label, required this.face, required this.detail,
-    required this.onPressed, required this.onMenu, this.selected, this.folder = false, this.cached = false, this.coming,
+    required this.onPressed, required this.onMenu, this.selected, this.folder = false, this.coming,
   });
   final String name, label;
   final String? detail;
   final Widget face;
   final bool? selected;
-  final bool folder, cached;
+  final bool folder;
   final Widget? coming;
   final VoidCallback? onPressed, onMenu;
 
@@ -979,10 +990,6 @@ class _BrowserEntry extends StatelessWidget {
             else if (detail != null)
               Text(detail!, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
           ])),
-          if (cached) ...[
-            const SizedBox(width: 4),
-            AppIcon(Lucide.circleCheck, size: 15, color: t.color('app-ink-3'), semanticLabel: 'On this device'),
-          ],
           const SizedBox(width: 4),
           // Reserve the same slot for the resting chevron, the menu and an empty file end.
           // Inserting a 30px button on hover used to grow both the row and its text inset.
@@ -1031,10 +1038,11 @@ class FileTile extends StatelessWidget {
     final bevel = isBevelChrome(t);
     final d = bevel ? DialupColors.of(t) : null;
     final coming = store.downloading(file);
+    final here = coming == null && store.cachedSeen(file) != null;
     return GlacierPressable(
       onPressed: onPressed,
       onLongPress: onMenu,
-      semanticLabel: '${file.name}, ${file.kind.label}, ${fileSize(file.size)}',
+      semanticLabel: '${file.name}, ${file.kind.label}, ${fileSize(file.size)}${here ? ', on this device' : ''}',
       builder: (context, state) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Expanded(
           child: Container(
@@ -1050,8 +1058,6 @@ class FileTile extends StatelessWidget {
                 FileTilePicture(file: file),
               if (coming != null)
                 PositionedDirectional(start: t.space(2), end: t.space(2), bottom: t.space(2), child: _Coming(store: store, transfer: coming)),
-              if (coming == null && store.cachedSeen(file) != null)
-                PositionedDirectional(top: 6, end: 6, child: _Corner(child: Padding(padding: const EdgeInsets.all(3), child: AppIcon(Lucide.circleCheck, size: 14, color: t.color('app-ink-2'), wash: false, semanticLabel: 'On this device')))),
             ]),
           ),
         ),

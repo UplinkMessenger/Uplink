@@ -43,6 +43,8 @@ import 'package:ghost_messaging/web/settings.dart';
 import 'package:ghost_messaging/web/store.dart';
 import 'package:glacier/glacier.dart';
 
+import '../support/chat_words.dart';
+
 /// Uplink in a web page (lib/web), as far as it can be held without a browser:
 /// what the page keeps and how, being the one tab, where its hub is, what it says in the app's place, and what the
 /// screens leave out and call themselves there. The page itself in real browser engines is tool/web/e2e.mjs.
@@ -107,10 +109,11 @@ void main() {
       await c.invokeMethod('setPref', {'key': 'theme', 'value': 'dark'});
       // A circle's seed kept by the circles beside their list, and a message: in the JSON, which is sealed too.
       await c.invokeMethod('setPref', {'key': 'circles_joined_at', 'value': '{"${'5e' * 32}":1}'});
-      await c.invokeMethod('netTextIn', {'address': '@sam', 'body': 'a canary nobody else wrote', 'at': 1000});
+      await c.chats.textIn('@sam', 'a canary nobody else wrote', 1000);
       await c.flushed();
       expect(profile.store.plain, isEmpty);
-      expect(profile.store.sealed.keys, unorderedEquals([WebStandaloneStore.stateName, WebStandaloneStore.identityName, 'secret:account-words']));
+      const names = [WebStandaloneStore.stateName, WebStandaloneStore.identityName, WebStandaloneStore.historyName, 'chats:heads', 'chats:rows-0'];
+      expect(profile.store.sealed.keys, unorderedEquals([...names, 'secret:account-words']));
       // Nothing is anywhere as it was given: not the key, not the secret, not the seed, not the message.
       for (final kept in profile.store.sealed.values) {
         for (final given in [scalar, 'twelve words nobody else has', '5e' * 32, 'a canary nobody else wrote', 'theme']) {
@@ -122,38 +125,8 @@ void main() {
       expect((jsonDecode((await profile.store.readSealed(WebStandaloneStore.stateName))!) as Map)['prefs'], containsPair('theme', 'dark'));
       expect((await (await page(profile)).invokeMethod<Map>('prefs'))!['theme'], 'dark');
       await c.invokeMethod('secretKeep', {'name': 'account-words', 'value': ''});
-      expect(profile.store.sealed.keys, unorderedEquals([WebStandaloneStore.stateName, WebStandaloneStore.identityName]));
+      expect(profile.store.sealed.keys, unorderedEquals(names));
       expect(await c.invokeMethod('secretRead', {'name': 'account-words'}), isNull);
-    });
-
-    test('a sealed split record returns to the format older tabs read, and their updates survive', () async {
-      final profile = MemoryBrowserProfile();
-      final first = await page(profile);
-      first.chats.textOut('@sam', 'before');
-      await first.flushed();
-      final db = profile.store;
-      final header = jsonEncode({'prefs': {'language': 'en'}, 'buddies': '[]', 'history': 1});
-      await db.writeSealed(WebStandaloneStore.stateName, header);
-      await db.writeSealed(WebStandaloneStore.historyName, '{}');
-      await expectLater(page(profile), throwsFormatException);
-      expect(await db.readSealed(WebStandaloneStore.stateName), header);
-      await db.writeSealed(WebStandaloneStore.historyName, jsonEncode(first.chats.toJson()));
-      final current = await page(profile);
-      expect(await db.readSealed(WebStandaloneStore.historyName), isNull);
-      expect((jsonDecode((await db.readSealed(WebStandaloneStore.stateName))!) as Map)['threads'], first.chats.toJson()['threads']);
-      current.chats.textOut('@sam', 'after');
-      await current.invokeMethod('setPref', {'key': 'theme', 'value': 'dark'});
-      await current.flushed();
-      final legacy = jsonDecode((await db.readSealed(WebStandaloneStore.stateName))!) as Map;
-      expect(legacy['threads'], current.chats.toJson()['threads']);
-      expect(legacy['next'], current.chats.toJson()['next']);
-      expect(legacy['prefs'], {'language': 'en', 'theme': 'dark'});
-      (legacy['prefs'] as Map)['theme'] = 'light';
-      await db.writeSealed(WebStandaloneStore.stateName, jsonEncode(legacy));
-      final reopened = await page(profile);
-      expect(reopened.chats.threads.values.single.rows, hasLength(2));
-      expect(await reopened.invokeMethod('prefs'), containsPair('theme', 'light'));
-      expect(db.plain, isEmpty);
     });
 
     test('a JSON record a build from before kept plain is read, and sealed in its place', () async {
@@ -179,6 +152,13 @@ void main() {
       await (await page(other)).invokeMethod('setPref', {'key': 'acct_address', 'value': '0xabc'});
       other.store.sealed[WebStandaloneStore.stateName] = 'changed';
       await expectLater(page(other), throwsA(isA<StoreLost>()));
+      // Some of the conversations the same.
+      final chats = MemoryBrowserProfile();
+      final talking = await page(chats);
+      await talking.chats.textIn('@sam', 'before', 1000);
+      await talking.flushed();
+      chats.store.sealed['chats:rows-0'] = 'changed';
+      await expectLater(page(chats), throwsA(isA<StoreLost>()));
       // An identity gone from a store that has the rest: the same.
       final third = MemoryBrowserProfile();
       final c = await page(third);
@@ -200,7 +180,7 @@ void main() {
     test('wiped, nothing is kept and nothing more is written; the page is told why for the welcome', () async {
       final profile = MemoryBrowserProfile();
       final c = await page(profile);
-      await c.invokeMethod('netTextIn', {'address': '@sam', 'body': 'before', 'at': 1000});
+      await c.chats.textIn('@sam', 'before', 1000);
       await c.invokeMethod('secretKeep', {'name': 'circle_keys', 'value': 'keys'});
       await c.flushed();
       await c.invokeMethod('wipeHere', {'note': 'signed-out'});
@@ -208,7 +188,7 @@ void main() {
       expect(profile.store.sealed, isEmpty);
       expect(c.endNote, 'signed-out');
       // Whatever is asked after is let go: the routes may still be finishing.
-      await c.invokeMethod('netTextIn', {'address': '@sam', 'body': 'after', 'at': 2000});
+      await c.chats.textIn('@sam', 'after', 2000);
       await c.invokeMethod('secretKeep', {'name': 'circle_keys', 'value': 'again'});
       await c.invokeMethod('identityImport', {'scalar': NetKeys.generate().scalar});
       await c.flushed();
@@ -256,15 +236,15 @@ void main() {
     await c.load();
     Sms.calls = c;
     try {
-      await c.invokeMethod('netTextIn', {'address': '@sam', 'body': 'heard before handing over', 'at': 1000});
+      await c.chats.textIn('@sam', 'heard before handing over', 1000);
       await letGo();
       expect(c.closed, isTrue);
-      final kept = (await profile.store.readSealed(WebStandaloneStore.stateName))!;
-      expect(kept, contains('heard before handing over'));
+      final kept = {...profile.store.sealed};
+      expect(utf8.decode((await profile.store.readAll('chats:rows'))['chats:rows-0']!), contains('heard before handing over'));
       // A message heard after (the routes were stopped first, so none should be) is never written over the other tab's.
-      await c.invokeMethod('netTextIn', {'address': '@sam', 'body': 'heard after', 'at': 2000});
+      await c.chats.textIn('@sam', 'heard after', 2000);
       await c.flushed();
-      expect((await profile.store.readSealed(WebStandaloneStore.stateName))!, kept);
+      expect(profile.store.sealed, kept);
       expect(profile.store.closed, isTrue);
     } finally {
       Sms.calls = before;
@@ -469,7 +449,7 @@ void main() {
       final profile = MemoryBrowserProfile();
       final c = StandaloneCalls.on(WebStandaloneStore(profile.store));
       await c.load();
-      await c.invokeMethod('netTextIn', {'address': '@sam', 'body': 'kept', 'at': 1000});
+      await c.chats.textIn('@sam', 'kept', 1000);
       await c.flushed();
       final kept = {...profile.store.sealed};
       profile.store.failReads = true;

@@ -39,9 +39,9 @@ List<SettingsSection> browserSettings() => [
           PaneSection(title: 'Uplink in a browser', children: [
             const SettingRow(icon: AppIcon(Lucide.ghost, size: 18), label: 'Version', value: Text(appVersion)),
             // The release notes again (lib/ui/shell/whats_new.dart).
-            SettingRow(icon: const AppIcon(Lucide.sparkles, size: 18), label: 'What\'s new', hint: const Tr('What the last update brought.'), onPress: () => showWhatsNew(context)),
+            SettingRow(icon: const AppIcon(Lucide.sparkles, size: 18), label: 'What\'s new', onPress: () => showWhatsNew(context)),
             // satellite.im/docs, in a tab beside this one.
-            const SettingRow(icon: AppIcon(Lucide.bookOpen, size: 18), label: 'Help and docs', hint: Tr('How everything works, step by step, at uplinkmessenger.com/docs.'), onPress: openDocs),
+            const SettingRow(icon: AppIcon(Lucide.bookOpen, size: 18), label: 'Help and docs', onPress: openDocs),
             // What lib/web/store.dart says, in fewer words: what is sealed, against what, and what isn't kept at all.
             const SettingRow(
               icon: AppIcon(Lucide.lock, size: 18),

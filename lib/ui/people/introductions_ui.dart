@@ -2,17 +2,21 @@
 // Part of lib/ui/people/username_friends.dart.
 part of 'username_friends.dart';
 
-class _IntroductionsRow extends StatelessWidget {
-  const _IntroductionsRow(this.buddies);
-  final Buddies buddies;
+/// The page over [context]'s, and then the chat it was left for.
+Future<void> openIntroductions(BuildContext context, Buddies buddies) async {
+  final id = await push<String>(context, (_) => IntroductionsPage(buddies: buddies));
+  if (id == null || !context.mounted) return;
+  final peer = buddies.introductions.chatPeer(id);
+  if (peer == null) return;
+  await openReach(context, peer.shown, Reach.phone('@${peer.username}'));
+}
 
-  Future<void> _show(BuildContext context) async {
-    final id = await push<String>(context, (_) => IntroductionsPage(buddies: buddies));
-    if (id == null || !context.mounted) return;
-    final peer = buddies.introductions.chatPeer(id);
-    if (peer == null) return;
-    await openReach(context, peer.shown, Reach.phone('@${peer.username}'));
-  }
+/// The way to them: first in Contacts while there is an introduction to answer or read, and in the Add a friend drawer
+/// to ask for one.
+class IntroductionsRow extends StatelessWidget {
+  const IntroductionsRow({super.key, required this.buddies, required this.onPress});
+  final Buddies buddies;
+  final VoidCallback onPress;
 
   @override
   Widget build(BuildContext context) {
@@ -30,7 +34,7 @@ class _IntroductionsRow extends StatelessWidget {
           : flow.items.isNotEmpty
           ? 'View your introductions'.t
           : 'Ask friends who they know'.t,
-      onPress: () => _show(context),
+      onPress: onPress,
       trailing: AppIcon(Lucide.chevronRight, size: 18, color: t.color('app-ink-3')),
     );
   }
@@ -144,7 +148,7 @@ class _IntroductionsPageState extends State<IntroductionsPage> {
         _title('You and @${i.username} are now friends.')
       else if (i.needsAnswer && !mutual) ...[
         _line(
-          'If you both accept, you’ll share @${i.mine} and your public messaging key and become Uplink friends. Your usual friend profile settings will apply.',
+          'If you both accept, you’ll share @${flow.myName} and your public messaging key and become Uplink friends. Your usual friend profile settings will apply.',
         ),
         if (sharedLinks.isNotEmpty) ...[_line('Your profile shares these details with friends'.t), _line(sharedLinks.join('\n'))],
       ] else if (i.approved)

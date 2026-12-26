@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'package:uplink_crypto/account_crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../app_state.dart';
 import '../desktop/platform.dart' show KeychainUnavailable, MacPlatform;
 import '../desktop/private_files.dart';
@@ -244,7 +245,7 @@ class AppLock extends ChangeNotifier {
     final hash = await _hasher(pin, salt, memoryKiB, passes);
     final r = _record;
     // A new PIN keeps the choices and the second step.
-    final next = LockRecord(salt: _hex(salt), hash: _hex(hash), memoryKiB: memoryKiB, passes: passes, after: after, bio: biometric, code: r?.code, codeStep: r?.codeStep ?? 0, keyUser: r?.keyUser, keys: r?.keys ?? const []);
+    final next = LockRecord(salt: NetCrypto.hex(salt), hash: NetCrypto.hex(hash), memoryKiB: memoryKiB, passes: passes, after: after, bio: biometric, code: r?.code, codeStep: r?.codeStep ?? 0, keyUser: r?.keyUser, keys: r?.keys ?? const []);
     await store.write(jsonEncode(next.toJson()));
     _record = next;
     unawaited(platform.secure(true));
@@ -262,7 +263,7 @@ class AppLock extends ChangeNotifier {
     var right = false;
     if (PinHash.valid(pin)) {
       try {
-        right = PinHash.same(await _hasher(pin, _unhex(r.salt), r.memoryKiB, r.passes), _unhex(r.hash));
+        right = PinHash.same(await _hasher(pin, NetCrypto.unhex(r.salt), r.memoryKiB, r.passes), NetCrypto.unhex(r.hash));
       } catch (_) {}
     }
     // Set aside or changed while the hash was worked out.
@@ -377,7 +378,7 @@ class AppLock extends ChangeNotifier {
       if (key == null) return null;
       final authData = SecurityKey.unb64(auth);
       final ok = SecurityKey.verify(
-        xy: _unhex(key.xy),
+        xy: NetCrypto.unhex(key.xy),
         authData: authData,
         sig: SecurityKey.unb64(sig),
         challenge: challenge,
@@ -434,11 +435,11 @@ class AppLock extends ChangeNotifier {
     if (r == null) throw StateError('A second step needs a PIN set first.');
     if (_asking) return null;
     keyError = null;
-    final user = r.keyUser ?? _hex(_random(16));
+    final user = r.keyUser ?? NetCrypto.hex(_random(16));
     Map<String, Object?>? got;
     _asking = true;
     try {
-      got = await keyPlatform.make(userId: _unhex(user), userName: userName, challenge: _random(32));
+      got = await keyPlatform.make(userId: NetCrypto.unhex(user), userName: userName, challenge: _random(32));
     } catch (_) {
       got = null;
     } finally {
@@ -456,7 +457,7 @@ class AppLock extends ChangeNotifier {
       final cose = pub is String ? SecurityKey.unb64(pub) : authData == null ? null : SecurityKey.coseFromAuthData(authData);
       final xy = cose == null ? null : SecurityKey.coseToXY(cose);
       if (xy == null) return null;
-      final key = LockKey(id: id, xy: _hex(xy), name: name.trim().isEmpty ? 'Security key' : name.trim(), counter: authData == null ? 0 : SecurityKey.counterOf(authData));
+      final key = LockKey(id: id, xy: NetCrypto.hex(xy), name: name.trim().isEmpty ? 'Security key' : name.trim(), counter: authData == null ? 0 : SecurityKey.counterOf(authData));
       await _keepOrThrow(r.copyWith(keyUser: user, keys: [for (final k in r.keys) if (k.id != id) k, key]));
       if (!canKey) await askCanKey();
       notifyListeners();
@@ -616,15 +617,13 @@ class AppLock extends ChangeNotifier {
     sayTo?.call(state);
   }
 
-  static String _hex(List<int> bytes) => [for (final b in bytes) b.toRadixString(16).padLeft(2, '0')].join();
-  static Uint8List _unhex(String hex) => Uint8List.fromList([for (var i = 0; i + 1 < hex.length; i += 2) int.parse(hex.substring(i, i + 2), radix: 16)]);
 }
 
 /// Works a PIN and its salt into the hash that is kept: [PinHash.of] in the app, something quick in a test.
 typedef PinHasher = Future<Uint8List> Function(String pin, Uint8List salt, int memoryKiB, int passes);
 
-/// The PIN's hash: Argon2id (pointycastle's, as the account's password is hashed, packages/uplink_crypto/lib/account_crypto.dart)
-/// under a salt of its own, off the main isolate. Lighter than a password's (19 MiB, 2 passes: a few tenths of a
+/// The PIN's hash: Argon2id, as the account's password is hashed (packages/crypto/lib/account_crypto.dart), under a salt
+/// of its own. Lighter than a password's (19 MiB, 2 passes: a few tenths of a
 /// second on a phone) since it is run at every unlock; with at most a hundred million PINs no setting would keep the
 /// hash safe from someone who holds it.
 class PinHash {
@@ -633,10 +632,7 @@ class PinHash {
   /// Four to eight digits.
   static bool valid(String pin) => RegExp(r'^[0-9]{4,8}$').hasMatch(pin);
 
-  static Future<Uint8List> of(String pin, Uint8List salt, int memoryKiB, int passes) => AccountCrypto.passwordKeyAway(pin, salt, memoryKiB: memoryKiB, passes: passes);
-
-  /// The same, where it is run: for a test.
-  static Future<Uint8List> here(String pin, Uint8List salt, int memoryKiB, int passes) async => AccountCrypto.passwordKey(pin, salt, memoryKiB: memoryKiB, passes: passes);
+  static Future<Uint8List> of(String pin, Uint8List salt, int memoryKiB, int passes) => AccountCrypto.passwordKey(pin, salt, memoryKiB: memoryKiB, passes: passes);
 
   /// Whether two hashes are the same, in the same time whichever byte differs.
   static bool same(List<int> a, List<int> b) {

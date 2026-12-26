@@ -27,13 +27,13 @@ import 'package:ghost_messaging/vpn/vpn.dart';
 
 class _PaidAnswers extends PayToDm {
   _PaidAnswers() : super(api: () => throw StateError('No wallet in this offline phone'));
-  final settled = <(String, Buddy)>[];
+  final settled = <(String, String, String)>[];
 
   @override
-  Future<void> answered(Buddy b) async => settled.add(('refund', b));
+  Future<void> answered(String id, String pay) async => settled.add(('refund', id, pay));
 
   @override
-  Future<void> kept(Buddy b) async => settled.add(('keep', b));
+  Future<void> kept(String id, String pay) async => settled.add(('keep', id, pay));
 }
 
 void main() => phoneBoot(screenless: false);
@@ -170,10 +170,9 @@ void phoneBoot({required bool screenless}) {
     if (StoreBuild.on) {
       expect(Buddies.onPaidAnswer, isNull);
     } else {
-      const invite = Buddy(username: 'maya', id: 'a', key: 'key', state: 'invited', pay: 'token');
-      Buddies.onPaidAnswer!(invite, false);
-      Buddies.onPaidAnswer!(invite, true);
-      expect(payments.settled, [('refund', invite), ('keep', invite)]);
+      Buddies.onPaidAnswer!('a', 'token', false);
+      Buddies.onPaidAnswer!('a', 'token', true);
+      expect(payments.settled, [('refund', 'a', 'token'), ('keep', 'a', 'token')]);
     }
     expect(find.byType(GhostMessagingApp), findsOneWidget);
     expect(find.byType(AppShell), findsOneWidget);

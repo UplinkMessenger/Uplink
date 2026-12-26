@@ -102,13 +102,12 @@ class _FoldButton extends StatelessWidget {
 }
 
 class _TopicList extends StatefulWidget {
-  const _TopicList({required this.sections, required this.marks, required this.summaries, required this.colors, required this.saved, required this.collapsed,
+  const _TopicList({required this.sections, required this.marks, required this.summaries, required this.saved, required this.collapsed,
     required this.current, required this.onJump, required this.onToggle, required this.onExpandAll, required this.onClose});
 
   final List<ChatSection> sections;
   final List<RailMark> marks;
   final Map<int, RailTopic> summaries;
-  final Map<int, Color> colors;
   final Set<int> saved;
   final Map<Object, List<Object>> collapsed;
   final ChatSection? Function() current;
@@ -151,7 +150,13 @@ class _TopicListState extends State<_TopicList> {
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         Row(children: [
           const SizedBox(width: 10),
-          Expanded(child: Text('Chat topics'.t, overflow: TextOverflow.ellipsis, maxLines: 1, style: pageText(t, 16, weight: 'bold', color: ink))),
+          Expanded(child: Row(children: [
+            Flexible(child: Text('Chat topics'.t, overflow: TextOverflow.ellipsis, maxLines: 1, style: pageText(t, 16, weight: 'bold', color: ink))),
+            if (widget.summaries.isNotEmpty) ...[
+              const SizedBox(width: 6),
+              AppIcon(Lucide.brain, size: 14, wash: false, color: secondary, semanticLabel: 'On-device summary'.t),
+            ],
+          ])),
           if (widget.collapsed.isNotEmpty) _FoldButton(collapsed: true, onPressed: widget.onExpandAll),
           IconTap(label: 'Close', icon: Lucide.x, size: 18, box: 44, onPressed: widget.onClose),
         ]),
@@ -170,8 +175,6 @@ class _TopicListState extends State<_TopicList> {
             final quotes = summary == null ? s.excerpts(widget.marks) : null;
             final title = summary?.label ?? quotes?.first?.quote ?? 'A message'.t;
             final when = messageWhen(DateTime.fromMillisecondsSinceEpoch(first.at));
-            final details = '${_messageCount(s.count)}  ·  $when';
-            final color = widget.colors[s.oldest]!;
             return Container(
               margin: const EdgeInsets.symmetric(vertical: 2),
               padding: const EdgeInsetsDirectional.only(end: 6),
@@ -189,33 +192,18 @@ class _TopicListState extends State<_TopicList> {
                       borderRadius: BorderRadius.circular(10),
                       color: state.focused || state.pressed ? ink.withValues(alpha: .1) : null,
                     ),
-                    child: Row(children: [
-                      Container(
-                        width: 3,
-                        height: folded ? 12 : 40,
-                        decoration: BoxDecoration(
-                          color: color.withValues(alpha: s == active ? 1 : .8),
-                          borderRadius: BorderRadius.circular(3),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Flexible(child: Text(title, maxLines: quotes?.last == null ? lines : 1, overflow: TextOverflow.ellipsis, style: pageText(t, 13.5, height: 1.25, color: folded ? secondary : ink, weight: 'semibold'))),
-                        if (quotes?.last case final last?)
-                          Flexible(child: Text(last.quote, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, 13, height: 1.25, color: secondary))),
-                        const SizedBox(height: 4),
-                        Row(children: [
-                          if (widget.saved.contains(s.oldest)) ...[
-                            AppIcon(Lucide.bookmarkCheck, size: 13, wash: false, color: secondary, semanticLabel: 'Bookmarked'.t),
-                            const SizedBox(width: 4),
-                          ],
-                          if (summary != null) ...[
-                            AppIcon(Lucide.brain, size: 12, wash: false, color: secondary, semanticLabel: 'On-device summary'.t),
-                            const SizedBox(width: 4),
-                          ],
-                          Expanded(child: Text(details, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, 11.5, color: secondary))),
-                        ]),
-                      ])),
+                    child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Flexible(child: Text(title, maxLines: quotes?.last == null ? lines : 1, overflow: TextOverflow.ellipsis, style: pageText(t, 13.5, height: 1.25, color: folded ? secondary : ink, weight: 'semibold'))),
+                      if (quotes?.last case final last?)
+                        Flexible(child: Text(last.quote, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, 13, height: 1.25, color: secondary))),
+                      const SizedBox(height: 4),
+                      Row(children: [
+                        if (widget.saved.contains(s.oldest)) ...[
+                          AppIcon(Lucide.bookmarkCheck, size: 13, wash: false, color: secondary, semanticLabel: 'Bookmarked'.t),
+                          const SizedBox(width: 4),
+                        ],
+                        Expanded(child: Text(when, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, 11.5, color: secondary))),
+                      ]),
                     ]),
                   ),
                 )),
@@ -265,23 +253,12 @@ class _FoldedExchange extends StatelessWidget {
             AppIcon(Directionality.of(context) == TextDirection.rtl ? Lucide.chevronLeft : Lucide.chevronRight, size: 18, color: color, wash: false),
             const SizedBox(width: 8),
             Expanded(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(title, maxLines: summary != null ? 6 : quotes?.last == null ? 3 : 1, overflow: TextOverflow.ellipsis, style: pageText(t, 13.5, weight: 'semibold', color: ink, height: 1.25)),
+              Text(title, semanticsLabel: summary == null ? null : '${'On-device summary'.t}. $title', maxLines: summary != null ? 6 : quotes?.last == null ? 3 : 1, overflow: TextOverflow.ellipsis, style: pageText(t, 13.5, weight: 'semibold', color: ink, height: 1.25)),
               if (quotes?.last case final last?)
                 Text(last.quote, maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, 13, height: 1.3, color: secondary)),
               const SizedBox(height: 3),
-              Row(children: [
-                if (summary != null) ...[
-                  AppIcon(Lucide.brain, size: 12, wash: false, color: secondary, semanticLabel: 'On-device summary'.t),
-                  const SizedBox(width: 4),
-                ],
-                Expanded(child: Text('${_messageCount(section.count)}  ·  $when', maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, 11.5, color: secondary))),
-              ]),
+              Text('${_messageCount(section.count)}  ·  $when', maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, 11.5, color: secondary)),
             ])),
-            const SizedBox(width: 8),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 72),
-              child: FittedBox(fit: BoxFit.scaleDown, child: Text('Expand'.t, style: pageText(t, 12, weight: 'semibold', color: ink))),
-            ),
           ]),
         ),
       ),

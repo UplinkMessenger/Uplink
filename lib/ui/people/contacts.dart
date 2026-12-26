@@ -149,7 +149,7 @@ class _ContactsScreenState extends State<ContactsScreen> {
       ];
 
   /// Someone's menu, from a finger held on their row or a mouse's other button: each way to write to them, their
-  /// number to copy, and Block or Unblock for a number the phone can block (lib/ui/people/blocking.dart).
+  /// number to copy, and Block for a number the phone can block (lib/ui/people/blocking.dart), undone in Blocked.
   void _menu(Someone s) {
     final number = s.number;
     // An Uplink friend (an `@username` here): blocked in one step, as from their card (App Review 1.2).
@@ -162,7 +162,7 @@ class _ContactsScreenState extends State<ContactsScreen> {
           toast(context, 'Copied');
         }, hint: number),
       if (number != null && number.isNotEmpty && !number.startsWith('@') && Sms.can('setBlocked'))
-        Choice('Block', Lucide.ban, () => showPersonBlock(context, BlockTarget.number(number, s.name)), danger: true),
+        blockChoice(context, BlockTarget.number(number, s.name), blocked: false),
       if (buddy != null)
         Choice('Block', Lucide.ban, () => unawaited(askBlockGhost(context, id: buddy.id, username: buddy.username, name: buddy.name, key: buddy.key)), danger: true),
     ]);

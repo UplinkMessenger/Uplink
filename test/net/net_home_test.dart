@@ -1,3 +1,4 @@
+import '../support/home_records.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -214,8 +215,8 @@ void main() {
     }
     await _until(() => one.hub.seenOf(maya.id) != null && one.hub.seenOf(anna.id) != null, 'the relay never saw them go');
     // Maya has since moved to another relay, as her record says; Anna lives on this one.
-    final moved = (await HomeRecord.make(maya, addresses: ['wss://b.example/hub'], count: 2)).toJson();
-    final here = (await HomeRecord.make(anna, addresses: [one.url], count: 1)).toJson();
+    final moved = (await homeRecord(maya, addresses: ['wss://b.example/hub'], count: 2)).toJson();
+    final here = (await homeRecord(anna, addresses: [one.url], count: 1)).toJson();
     Buddies.instance = Buddies(_Friends(jsonEncode([
       Buddy(username: 'maya@b.example', id: maya.id, key: base64Encode(maya.publicKey), home: moved).toJson(),
       Buddy(username: 'anna', id: anna.id, key: base64Encode(anna.publicKey), home: here).toJson(),
@@ -225,6 +226,7 @@ void main() {
       Buddies.instance = null;
     });
     await Buddies.instance.start();
+    await pumpEventQueue();
     expect([for (final b in Buddies.instance.friends) Buddies.instance.elsewhere(b)], [true, false]);
     // Asked of the relay for both, as an app from before would: it says when it last saw each.
     Net.instance.watchToo([maya.id, anna.id]);
@@ -254,7 +256,7 @@ void main() {
     });
 
     test('the add-friend screen, an add-me link on a relay of one\'s own, a friend\'s card and a call say what is true', () {
-      expect(addFriendWords('matt'), 'Type their username. For someone on another relay, add the relay after it: @name@their.relay. You\'re @matt.');
+      expect(addFriendWords(), 'For someone on another relay, type @name@their.relay');
       expect(addUnreachedWords('maya@relay.example'), 'Found @maya@relay.example, but your relay doesn\'t pass messages to theirs yet. The request is kept, and sent again by itself for two weeks.');
       expect(addUnreachedWords('maya@relay.example', 'their relay would not take it'), 'Found @maya@relay.example, but their relay would not take it. The request is kept, and sent again by itself for two weeks.');
       final link = addMeElsewhereWords('wss://relay.example.com/hub', 'maya');

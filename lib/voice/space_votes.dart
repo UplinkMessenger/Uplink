@@ -24,8 +24,6 @@ class SpaceVotes {
   /// Each vote's author seal, by poll id and voter id, when the held vote came signed (`vs` beside `votes`).
   final Map<String, Map<String, String>> _seals = {};
 
-  bool get isEmpty => _votes.isEmpty;
-
   Iterable<MapEntry<String, PollVote>> votesFor(String poll) => _votes[poll]?.entries ?? const [];
 
   /// Each local change must sort after this voter's last entry, even when

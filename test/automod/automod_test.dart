@@ -1,5 +1,5 @@
-// The automod, from its word lists to its review pages. The engine must answer test/automod_vectors.json as the SDK
-// does, and the relay's copy in services/relay/lib/automod must stay the very same files.
+// The automod, from its word lists to its review pages. The engine, which the relay and the app share
+// (services/relay/lib/automod), must answer test/automod_vectors.json as the SDK does.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -9,7 +9,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/appearance/looks.dart';
-import 'package:ghost_messaging/automod/automod.dart';
+import 'package:ghost_relay/automod/automod.dart';
 import 'package:ghost_messaging/automod/automod_ai.dart';
 import 'package:ghost_messaging/automod/automod_signed.dart';
 import 'package:ghost_messaging/circles/circle.dart';
@@ -19,6 +19,7 @@ import 'package:ghost_messaging/ai/local_ai.dart';
 import 'package:ghost_messaging/main.dart' show InkOverrides, ghostTypography;
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
+import 'package:ghost_messaging/ui/common/boned.dart';
 import 'package:ghost_messaging/ui/spaces/automod_screens.dart';
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:ghost_messaging/voice/hangout.dart';
@@ -26,6 +27,7 @@ import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart';
 
+import '../support/circle_records.dart';
 import '../support/circle_sample.dart' show sampleCircle;
 import '../support/list_harness.dart' show settle;
 
@@ -45,9 +47,9 @@ class _ReviewQueue implements AutomodReviewer {
 
 /// The automod (lib/automod/).
 ///
-/// Its engine is the SDK's Dart one, copied (sdk dart/lib/src/automod.dart), and answers the SDK's shared
-/// cases (test/automod_vectors.json, a copy of sdk vectors/automod.json) as every Uplink library must; the
-/// relay's copy is the same file. The hub is stood in for as in hangout_test, keeping what the relay keeps.
+/// Its engine is the relay's (services/relay/lib/automod), which is the SDK's Dart one, copied (sdk
+/// dart/lib/src/automod.dart), and answers the SDK's shared cases (test/automod_vectors.json, a copy of sdk
+/// vectors/automod.json) as every Uplink library must. The hub is stood in for as in hangout_test, keeping what the relay keeps.
 class _Hub {
   final Map<String, Map<String, _Route>> rooms = {};
 
@@ -249,12 +251,6 @@ void main() {
         expect(automodWords(automodTextOf(m)), c['h'], reason: c['about'] as String);
       }
       // And a poll and files as the app writes them, read by the SDK in test/live/automod_sdk_live_test.dart.
-    });
-
-    test('the relay\'s copy is this one', () {
-      for (final f in ['automod.dart', 'automod_lexicon.dart']) {
-        expect(File('services/relay/lib/automod/$f').readAsStringSync(), File('lib/automod/$f').readAsStringSync(), reason: f);
-      }
     });
   });
 
@@ -954,6 +950,15 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
         await settle(tester);
         expect(rooms.where((r) => r.opened), isEmpty);
+      });
+
+      testWidgets('nothing is said to wait until every room has opened', (tester) async {
+        final bones = find.ancestor(of: find.byKey(const ValueKey('automod-held-none')), matching: find.byType(Boned));
+        await page(tester, pane(const AutomodReview(rooms: [], opening: true)));
+        expect(bones, findsOneWidget);
+        await page(tester, pane(const AutomodReview(rooms: [])));
+        expect(bones, findsNothing);
+        expect(find.text('Nothing is waiting'), findsOneWidget);
       });
 
       test('review results are scoped to the message and a failed request can be retried', () async {

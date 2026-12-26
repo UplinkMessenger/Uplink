@@ -44,11 +44,6 @@ void main() {
       expect((AppState()..set('text_scale', '999')).textPercent, 150);
       expect((AppState()..set('text_scale', 'big')).textPercent, 100);
     });
-
-    test('a message is not multiplied a second time', () {
-      expect((AppState()..setTextPercent(150)).textScale, 1.0);
-      expect((AppState()..set('text_size', 'large')).textScale, 1.0);
-    });
   });
 
   group('over the app', () {

@@ -125,10 +125,11 @@ void main() {
       await tester.tap(find.text('BTC/USDT long'));
       await tester.pump(const Duration(milliseconds: 200));
       expect(opened, ['https://trade.example/t/123/open', 'https://trade.example/t/123']);
-      // The accent down the start edge.
-      final card = tester.getRect(find.byKey(const ValueKey('message-card-trade')));
+      // The app's accent, a dot before the host's name.
+      final host = tester.getRect(find.byKey(const ValueKey('message-card-host')));
       final accent = tester.getRect(find.byKey(const ValueKey('message-card-accent')));
-      expect(direction == TextDirection.ltr ? accent.left : card.right - accent.right, closeTo(direction == TextDirection.ltr ? card.left : 0, 1.5));
+      expect(accent.size, const Size.square(8));
+      expect(direction == TextDirection.ltr ? host.left - accent.right : accent.left - host.right, closeTo(6, .01));
       expect(tester.takeException(), isNull);
     });
   }

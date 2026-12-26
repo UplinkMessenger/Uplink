@@ -41,8 +41,6 @@ enum UplinkStarter {
     sdk => "I'd like to use the Uplink SDK to".t,
   };
 
-  static String get hint => 'Includes repository locations, build steps and pull request guidance.'.t;
-
   static void choose(BuildContext chip, ValueChanged<UplinkStarter> start) {
     final box = chip.tokens.desktopMenus ? null : chip.findRenderObject();
     final rtl = Directionality.of(chip) == TextDirection.rtl;
@@ -51,7 +49,7 @@ enum UplinkStarter {
       chip,
       anchor: RightClick.inOverlay(chip, at),
       anchorRight: !rtl,
-      title: hint,
+      title: 'Uplink prompts'.t,
       choices: [for (final starter in values) Choice(starter.label, starter.icon, () => start(starter))],
     );
   }
@@ -91,11 +89,10 @@ enum TaskLayout {
 /// Both plugins use the normal inbox composer and thread panel. Only the list
 /// of roots is laid out here. All views act on the same underlying task.
 class AssistantTasks extends StatelessWidget {
-  const AssistantTasks({super.key, required this.network, required this.threads, required this.open, required this.menu, required this.start, this.selected});
+  const AssistantTasks({super.key, required this.network, required this.threads, required this.open, required this.menu, this.selected});
   final ClaudeNetwork network;
   final InboxThreads threads;
   final void Function(InboxMessage) open, menu;
-  final ValueChanged<UplinkStarter> start;
   final String? selected;
 
   @override
@@ -178,41 +175,6 @@ class AssistantTasks extends StatelessWidget {
                       ),
                     ),
                   ),
-                const SizedBox(height: 20),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 408),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      for (final starter in UplinkStarter.values)
-                        GlacierPressable(
-                          key: ValueKey('starter-${starter.name}'),
-                          semanticLabel: starter.label,
-                          onPressed: () => start(starter),
-                          builder: (_, state) => Container(
-                            margin: const EdgeInsets.symmetric(vertical: 3),
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                            constraints: const BoxConstraints(minHeight: 48),
-                            decoration: BoxDecoration(
-                              color: t.color(state.focused || state.pressed ? 'app-paper-3' : 'app-paper-2'),
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Row(
-                              children: [
-                                AppIcon(starter.icon, size: 18, color: accent),
-                                const SizedBox(width: 12),
-                                Expanded(child: Text('${starter.opening}…', style: pageText(t, 14, weight: 'medium', height: 1.35))),
-                                const SizedBox(width: 8),
-                                AppIcon(Lucide.arrowRight, size: 15, color: t.color('app-ink-3')),
-                              ],
-                            ),
-                          ),
-                        ),
-                      const SizedBox(height: 8),
-                      Text(UplinkStarter.hint, textAlign: TextAlign.center, style: pageText(t, 12, color: t.color('app-ink-2'), height: 1.4)),
-                    ],
-                  ),
-                ),
               ],
             ),
           ),
@@ -350,10 +312,12 @@ class AssistantTasks extends StatelessWidget {
       );
     }
 
+    final every = network.dm.tasks;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Container(
+        // Over a handful of tasks there is nothing to narrow, unless some of them are put away.
+        if (filter != 'all' || every.length > 5 || every.any((m) => network.dm.archived(m.id))) Container(
           decoration: BoxDecoration(
             border: Border(bottom: BorderSide(color: rule)),
           ),
@@ -363,7 +327,8 @@ class AssistantTasks extends StatelessWidget {
             child: Row(
               children: [
                 for (final f in network.filtersIn(network.id))
-                  GlacierPressable(
+                  // The board's lanes are the rest of them.
+                  if (layout != TaskLayout.board || f.id == 'all' || f.id == 'archived' || f.id == filter) GlacierPressable(
                     key: ValueKey('filter-${f.id}'),
                     selected: f.id == filter,
                     onPressed: () => network.setFilterIn(network.id, f.id),

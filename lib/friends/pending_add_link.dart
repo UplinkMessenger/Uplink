@@ -1,10 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart';
 
 import '../circles/pending_link.dart';
 import '../net/net.dart';
-import '../net/relay_choice.dart';
 import '../platform_info.dart';
 import 'add_link.dart';
 
@@ -23,7 +23,7 @@ class PendingAddLink {
     if (code == null) return null;
     final net = Net.instance;
     final relay = addLinkRelay(value);
-    if (relay == relayHostForLinks(net.hubUrl) || (relay != null && net.homes?.isHere(relay) == true)) return code;
+    if (relay == relayForLinks(net.hubUrl) || (relay != null && net.homes?.isHere(relay) == true)) return code;
     return null;
   }
 

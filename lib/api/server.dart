@@ -16,10 +16,10 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_crypto/crypto.dart';
 
 import '../agents/agents.dart' show AgentsManager, LocalAgentRecord;
 import '../app_state.dart';
-import '../desktop/link/crypto.dart' show DeskCrypto;
 import 'api.dart';
 import '../store_build.dart';
 
@@ -50,7 +50,7 @@ class ApiServer {
   static String token(AppState app) {
     final t = app.choice('api_token', '');
     if (t.length >= 32) return t;
-    final made = DeskCrypto.hex(DeskCrypto.randomBytes(24));
+    final made = NetCrypto.hex(NetCrypto.randomBytes(24));
     app.set('api_token', made);
     return made;
   }
@@ -68,7 +68,7 @@ class ApiServer {
   }
 
   /// A new token; whoever had the old one is shut out.
-  static void newToken(AppState app) => app.set('api_token', DeskCrypto.hex(DeskCrypto.randomBytes(24)));
+  static void newToken(AppState app) => app.set('api_token', NetCrypto.hex(NetCrypto.randomBytes(24)));
 
   /// Serving as the person's choices say: started, stopped, or started again where the port or Wi-Fi changed.
   Future<void> apply(AppState app) async {

@@ -8,7 +8,7 @@
 /// install answers (`h`, its id on the hub), what to call that device (`hn`) and the model (`m`), so every member's app
 /// offers @Claude, and knows whose messages to draw as Claude's.
 ///
-/// **Asking.** "@Claude" in a space's chat, picked from the mention list (the mention's id is [claudeMentionId]) or
+/// **Asking.** "@Claude" in a space's chat, picked from the mention list (the mention's id is [ClaudeCircle.pluginId]) or
 /// typed, from anyone whose roles give Ask Claude ([CirclePerm.claude]; everyone's by default) in that space. The
 /// answering device sends the question, with the chat before it, to Anthropic, and writes the answer into the space
 /// as a reply to the question, in the question's thread (one started on it where it was asked in the chat itself: Matt,
@@ -43,7 +43,7 @@ import '../art/app_icon.dart';
 import '../claude/assistant.dart';
 import '../claude/openai.dart';
 import '../me/me.dart';
-import 'package:uplink_crypto/forward_secrecy.dart' show FsStore;
+import 'package:uplink_crypto/stores.dart' show FsStore;
 import '../platform_info.dart';
 import '../sms.dart';
 import '../voice/hangout.dart';
@@ -55,9 +55,6 @@ import 'claude_voice.dart';
 import 'claude_notion.dart';
 import '../plugins/notion.dart' show NotionCircle;
 import '../store_build.dart';
-
-/// The id a mention of Claude names (Mention.id): no install's id looks like it.
-const claudeMentionId = 'claude';
 
 /// What a message from Claude is called.
 const claudeName = 'Claude';

@@ -8,6 +8,7 @@ import 'package:flutter/services.dart' show FontLoader;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent;
 import 'package:ghost_messaging/ui/calls/recording_float.dart';
 import 'package:ghost_messaging/ui/calls/recording_ui.dart' show RecordingBanner, RecordingStudio, RecordingsScreen, TranscriptScreen;
@@ -21,10 +22,11 @@ import 'package:ghost_messaging/voice/voice.dart';
 
 import '../../support/list_harness.dart';
 import '../../support/space_call_harness.dart';
+import '../../support/voice_files.dart';
 
 /// The recording over the app (lib/ui/calls/recording_float.dart). Pictures in build/themes/recording.
 void main() {
-  test('the meter reads each voice\'s file a tenth of a second at a time, the loudest sample of each', () {
+  test('the meter reads each voice\'s file a tenth of a second at a time, the loudest sample of each', () async {
     final dir = Directory.systemTemp.createTempSync('ghost-meter');
     addTearDown(() => dir.deleteSync(recursive: true));
     final f = File('${dir.path}/me.pcm');
@@ -34,16 +36,16 @@ void main() {
     d.setInt16((RecordingMeter.step + 20) * 2, -8000, Endian.little);
     f.writeAsBytesSync(d.buffer.asUint8List());
     final m = RecordingMeter();
-    m.read({'me': f.path});
+    await m.readAsync({'me': f.path});
     expect(m.levels['me'], [0.0, 0.5]);
     // The rest of the third step comes: it is read, and only it.
     f.writeAsBytesSync(Uint8List(RecordingMeter.step), mode: FileMode.append);
-    m.read({'me': f.path, 'gone': '${dir.path}/none.pcm'});
+    await m.readAsync({'me': f.path, 'gone': '${dir.path}/none.pcm'});
     expect(m.levels['me'], [0.0, 0.5, 0.0]);
     expect(m.levels.containsKey('gone'), isFalse);
   });
 
-  test('the meter says each voice now: its peak and its average power, silence once it stops, and a clip that stays', () {
+  test('the meter says each voice now: its peak and its average power, silence once it stops, and a clip that stays', () async {
     final dir = Directory.systemTemp.createTempSync('ghost-meter-now');
     addTearDown(() => dir.deleteSync(recursive: true));
     final f = File('${dir.path}/me.pcm');
@@ -54,20 +56,20 @@ void main() {
     }
     f.writeAsBytesSync(d.buffer.asUint8List());
     final m = RecordingMeter();
-    m.read({'me': f.path});
+    await m.readAsync({'me': f.path});
     expect(m.now['me']!.peak, closeTo(0.5, 0.001));
     expect(m.now['me']!.rms, closeTo(0.5, 0.001));
     expect(m.clipped, isEmpty);
     // Nothing more written: the voice has stopped, and its meter falls to nothing.
-    m.read({'me': f.path});
+    await m.readAsync({'me': f.path});
     expect(m.now['me'], (peak: 0.0, rms: 0.0));
     // A sample at the top: clipped, and still so after quieter sound, until cleared.
     final loud = ByteData(RecordingMeter.window * 2)..setInt16(100, 32767, Endian.little);
     f.writeAsBytesSync(loud.buffer.asUint8List(), mode: FileMode.append);
-    m.read({'me': f.path});
+    await m.readAsync({'me': f.path});
     expect(m.clipped, {'me'});
     f.writeAsBytesSync(Uint8List(RecordingMeter.window * 2), mode: FileMode.append);
-    m.read({'me': f.path});
+    await m.readAsync({'me': f.path});
     expect(m.now['me']!.peak, 0);
     expect(m.clipped, {'me'});
     m.clearClip('me');
@@ -101,7 +103,7 @@ void main() {
     expect(mix.gainAt('a', 0), 1, reason: 'as recorded before its first change');
   });
 
-  test('the mix follows the faders as they were moved, with no click at a change; each voice\'s own file is untouched', () {
+  test('the mix follows the faders as they were moved, with no click at a change; each voice\'s own file is untouched', () async {
     final dir = Directory.systemTemp.createTempSync('ghost-mix-gain');
     addTearDown(() => dir.deleteSync(recursive: true));
     // Two voices, three seconds each, steady at 8000 and 4000.
@@ -116,10 +118,10 @@ void main() {
     final a = steady('a', 8000), b = steady('b', 4000);
     final before = a.readAsBytesSync();
     // a: halved from the first second, muted from the second (across a block's edge). b: as recorded.
-    mixPcm([a.path, b.path], '${dir.path}/mix.pcm', gains: [
-      [(sample: 48000, gain: 0.5), (sample: 96000, gain: 0.0)],
-      const [],
-    ]);
+    await core.mixVoices(voices: [
+      (path: a.path, gains: const [(sample: 48000, gain: 0.5), (sample: 96000, gain: 0.0)], alone: null),
+      (path: b.path, gains: const [], alone: null),
+    ], header: 0, out: '${dir.path}/mix.pcm');
     final d = ByteData.sublistView(File('${dir.path}/mix.pcm').readAsBytesSync());
     int at(int sample) => d.getInt16(sample * 2, Endian.little);
     expect(d.lengthInBytes, 48000 * 3 * 2);
@@ -136,7 +138,7 @@ void main() {
     expect(jump, lessThan(64));
     expect(a.readAsBytesSync(), before);
     // With no gains it is the plain sum.
-    mixPcm([a.path, b.path], '${dir.path}/plain.pcm');
+    await core.mixVoices(voices: [for (final f in [a, b]) (path: f.path, gains: const [], alone: null)], header: 0, out: '${dir.path}/plain.pcm');
     expect(ByteData.sublistView(File('${dir.path}/plain.pcm').readAsBytesSync()).getInt16(100000 * 2, Endian.little), 12000);
   });
 
@@ -310,7 +312,7 @@ void main() {
     });
   }
 
-  test('a saved recording\'s track decoded at another rate or in stereo becomes 48 kHz mono; its waveform and level read from it', () {
+  test('a saved recording\'s track decoded at another rate or in stereo becomes 48 kHz mono; its waveform and level read from it', () async {
     final dir = Directory.systemTemp.createTempSync('ghost-playback');
     addTearDown(() => dir.deleteSync(recursive: true));
     // A second of stereo at 24 kHz: left at 0.5, right at 0.25.
@@ -320,29 +322,15 @@ void main() {
       raw.setInt16(i * 4 + 2, 8192, Endian.little);
     }
     File('${dir.path}/t.raw').writeAsBytesSync(raw.buffer.asUint8List());
-    toMono48k('${dir.path}/t.raw', '${dir.path}/t.pcm', fromRate: 24000, channels: 2);
-    final pcm = File('${dir.path}/t.pcm').readAsBytesSync();
-    expect(pcm.length, 48000 * 2, reason: 'a second at 48 kHz, one channel');
-    expect(ByteData.sublistView(pcm).getInt16(1000 * 2, Endian.little), 12288, reason: 'the channels averaged');
-    // As made (48 kHz mono): a copy.
-    toMono48k('${dir.path}/t.pcm', '${dir.path}/same.pcm', fromRate: 48000, channels: 1);
-    expect(File('${dir.path}/same.pcm').readAsBytesSync(), pcm);
-    final wave = waveform('${dir.path}/t.pcm');
-    expect(wave, hasLength(10));
-    expect(wave.first, closeTo(0.375, 0.001));
-    final f = File('${dir.path}/t.pcm').openSync();
+    final wave = await core.voiceWav(raw: '${dir.path}/t.raw', rate: 24000, channels: 2, wav: '${dir.path}/t.wav');
+    expect(wave.peaks, List.filled(10, 0.375));
+    // A second at 48 kHz, one channel, the two averaged.
+    final voice = Uint8List.sublistView(Int16List(48000)..fillRange(0, 48000, 12288));
+    expect(File('${dir.path}/t.wav').readAsBytesSync(), wavOf(voice));
+    final f = File('${dir.path}/t.wav').openSync();
     addTearDown(f.closeSync);
-    expect(levelAt(f, 24000).peak, closeTo(0.375, 0.001));
-    expect(levelAt(f, 24000).rms, closeTo(0.375, 0.001));
-    expect(levelAt(f, 96000), (peak: 0.0, rms: 0.0), reason: 'past its end');
-    // A WAV for its player: the header says 48 kHz mono 16-bit and how much follows.
-    wrapWav('${dir.path}/t.pcm', '${dir.path}/t.wav');
-    final wav = ByteData.sublistView(File('${dir.path}/t.wav').readAsBytesSync());
-    expect(String.fromCharCodes(File('${dir.path}/t.wav').readAsBytesSync().sublist(0, 4)), 'RIFF');
-    expect(wav.getUint32(24, Endian.little), 48000);
-    expect(wav.getUint16(22, Endian.little), 1);
-    expect(wav.getUint32(40, Endian.little), 48000 * 2);
-    expect(wav.lengthInBytes, 44 + 48000 * 2);
+    expect(levelAt(f, 24000, header: 44), (peak: 0.375, rms: 0.375));
+    expect(levelAt(f, 96000, header: 44), (peak: 0.0, rms: 0.0), reason: 'past its end');
   });
 
   test('a recording mixed again in the mixer is kept with the one it came from', () {

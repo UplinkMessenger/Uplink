@@ -5,13 +5,14 @@ import 'dart:convert';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/automod/automod.dart';
+import 'package:ghost_relay/automod/automod.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/discord_clone/archive.dart';
 import 'package:ghost_messaging/ui/inbox/discord_archive_view.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
 import '../support/archive_fake.dart';
+import '../support/circle_records.dart';
 import '../support/list_harness.dart';
 
 final _png = base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC');
@@ -92,7 +93,7 @@ void main() {
 
   testWidgets('a circle applies its own moderation to archives and invalid pictures fall back to text', (t) async {
     const rules = AutomodRules(block: ['opening']);
-    Circles.instance.join(
+    await Circles.instance.join(
       Circle(
         seed: 'c' * 64,
         owner: '',

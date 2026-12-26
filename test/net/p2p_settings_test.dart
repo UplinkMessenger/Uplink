@@ -303,7 +303,8 @@ void main() {
       await _until(tester, () => Net.instance.p2p?.card != null);
       expect([made, state.choice(Net.directName, ''), state.choice('net_off', 'x')], [1, 'on', 'x']);
       expect(routes(), ['route-hub', 'route-p2p', 'route-sms', 'route-lora', 'route-page-p2p']);
-      expect(_words(tester, 'route-p2p'), ['Direct', 'Ready']);
+      // (Its switch says that it is on; words come only where something is amiss.)
+      expect(_words(tester, 'route-p2p'), ['Direct']);
       expect(tester.widget<GlacierSwitch>(_switchIn('route-p2p')).checked, isTrue);
       expect(find.text(directOnWords), findsOneWidget);
       expect(_words(tester, 'direct-known'), ['No friend\'s device known yet', directKnownHint(0)]);
@@ -338,7 +339,7 @@ void main() {
       // And on again: the same node.
       await _flip(tester, 'route-p2p', true);
       await _until(tester, () => Net.instance.p2p?.card != null);
-      expect([made, _words(tester, 'route-p2p').last], [1, 'Ready']);
+      expect([made, ..._words(tester, 'route-p2p')], [1, 'Direct']);
       // Everything that was started is stopped before the page goes.
       await tester.runAsync(() => Net.instance.shutdown());
       await tester.pumpWidget(const SizedBox());

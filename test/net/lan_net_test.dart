@@ -278,7 +278,8 @@ void main() {
       });
       await tester.pump(const Duration(milliseconds: 50));
       expect(state.choice(Net.lanName, ''), 'on');
-      expect(_words(tester, 'route-lan').last, 'Ready');
+      // (Its switch says that it is on; words come only where something is amiss.)
+      expect(_words(tester, 'route-lan'), ['Local network']);
       expect(find.text('LOCAL NETWORK'), findsOneWidget);
       expect(_words(tester, 'lan-seen').first, 'Nobody\'s device found on this network yet');
       expect(_words(tester, 'lan-linked'), ['Not linked to any now']);

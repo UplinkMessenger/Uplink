@@ -143,11 +143,6 @@ object Groups {
         return view(context, o)
     }
 
-    /** Forgets a group. Its conversation is left as it is, for the person to keep or delete. */
-    fun forget(context: Context, id: String) {
-        prefs(context).edit().remove("g:$id").apply()
-    }
-
     /**
      * A group for the screens: its record, and each member with whether they are this phone, whether an admin, and
      * who they are: the address the record lists them under (`address`, which goes back into the record as it is

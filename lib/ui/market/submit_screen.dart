@@ -999,15 +999,19 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
                 },
               ),
             ),
-            _PressToggle(
+            SettingRow(
               key: const ValueKey('market-submit-agree'),
+              icon: const AppIcon(Lucide.circleCheck, size: 18),
               label: 'I made this plugin, and it follows the Marketplace guidelines',
-              checked: _agree,
-              disabled: _sending,
-              onChanged: (on) => setState(() {
-                _agree = on;
-                _keep();
-              }),
+              control: GlacierSwitch(
+                checked: _agree,
+                disabled: _sending,
+                ariaLabel: 'I made this plugin, and it follows the Marketplace guidelines',
+                onCheckedChange: (on) => setState(() {
+                  _agree = on;
+                  _keep();
+                }),
+              ),
             ),
             SettingRow(key: const ValueKey('market-submit-guidelines'), icon: const AppIcon(Lucide.bookOpen, size: 18), label: 'Read the Marketplace guidelines', onPress: () => openDocs('plugin-guidelines')),
           ],
@@ -1089,27 +1093,6 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
       ]),
     );
   }
-}
-
-/// A row with a switch whose whole row toggles it: the agreement, which is read before it is switched.
-class _PressToggle extends StatelessWidget implements PaneRow {
-  const _PressToggle({super.key, required this.label, required this.checked, required this.onChanged, this.disabled = false});
-  final String label;
-  final bool checked, disabled;
-  final ValueChanged<bool> onChanged;
-
-  @override
-  Widget build(BuildContext context) => GlacierPressable(
-        // The switch already supplies keyboard focus and the accessible label.
-        canRequestFocus: false,
-        excludeSemantics: true,
-        onPressed: disabled ? null : () => onChanged(!checked),
-        builder: (context, state) => settingsRowSurface(context, state, SettingRow(
-          icon: const AppIcon(Lucide.circleCheck, size: 18),
-          label: label,
-          control: GlacierSwitch(checked: checked, disabled: disabled, onCheckedChange: onChanged, ariaLabel: label),
-        )),
-      );
 }
 
 /// The list's rows for the sample texts [pack] sorts, each as the list draws a sorted conversation (its tab or kind,

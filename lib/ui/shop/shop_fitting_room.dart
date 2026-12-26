@@ -420,6 +420,8 @@ class _OrderSummary extends StatelessWidget {
     final t = context.tokens;
     final total = _total(items);
     final left = Me.instance.souls - total;
+    // Bought one at a time: with several, no press pays the sum, so only what is missing for all of them is said.
+    final several = items.where((c) => !c.openTo(Me.instance.held)).length > 1;
     return Padding(
       key: const ValueKey('shop-order'),
       padding: const EdgeInsets.all(10),
@@ -434,27 +436,30 @@ class _OrderSummary extends StatelessWidget {
           const SizedBox(height: 8),
           for (final c in items) _OrderLine(piece: c),
           const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Total'.t,
-                  style: pageText(t, 14, weight: 'bold', color: t.color('app-ink')),
+          if (!several) ...[
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Total'.t,
+                    style: pageText(t, 14, weight: 'bold', color: t.color('app-ink')),
+                  ),
                 ),
-              ),
-              _Price(total),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Row(
-            children: [
-              Expanded(
-                child: Text(left < 0 ? 'Still needed'.t : 'Balance after purchase'.t, style: pageText(t, 13, color: t.color('app-ink-2'))),
-              ),
-              _Price(left.abs(), textKey: const ValueKey('shop-remaining')),
-            ],
-          ),
-          if (items.where((c) => !c.openTo(Me.instance.held)).length > 1)
+                _Price(total),
+              ],
+            ),
+            const SizedBox(height: 6),
+          ],
+          if (!several || left < 0)
+            Row(
+              children: [
+                Expanded(
+                  child: Text(left < 0 ? 'Still needed'.t : 'Balance after purchase'.t, style: pageText(t, 13, color: t.color('app-ink-2'))),
+                ),
+                _Price(left.abs(), textKey: const ValueKey('shop-remaining')),
+              ],
+            ),
+          if (several)
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: Text('Each item is purchased separately.'.t, style: pageText(t, 13, color: t.color('app-ink-2'))),

@@ -117,6 +117,9 @@ void main() {
     await settle(tester);
     expect(n.dm.stateOf('t1').status, ClaudeTaskStatus.stopped);
     expect(claude.dm.stateOf('t1').status, ClaudeTaskStatus.running);
+    expect(find.byKey(const ValueKey('filter-you')), findsNothing, reason: 'five tasks need no filter');
+    n.dm.write('Name the new release');
+    await settle(tester);
     await tester.tap(find.byKey(const ValueKey('filter-you')));
     await settle(tester);
     expect(claude.filterIn(claude.id), 'all');
@@ -347,9 +350,11 @@ void main() {
       if (autoUpdateGoldenFiles) await expectLater(find.byType(WidgetsApp), matchesGoldenFile('../build/assistant-layouts/starters-${a.name}.png'));
       final field = find.byType(EditableText);
       EditableText editor() => tester.widget<EditableText>(field);
+      final menu = find.byKey(const ValueKey('uplink-prompts'));
       for (final starter in UplinkStarter.values) {
-        expect(find.text('${starter.opening}…'), findsOneWidget);
-        await tester.tap(find.byKey(ValueKey('starter-${starter.name}')));
+        await tester.tap(menu);
+        await settle(tester);
+        await tester.tap(find.text(starter.label));
         await settle(tester);
         expect(editor().controller.text, '${starter.opening} ');
         expect(editor().controller.selection.extentOffset, editor().controller.text.length);
@@ -359,7 +364,6 @@ void main() {
 
       const draft = 'sorts receipts';
       await tester.enterText(field, draft);
-      final menu = find.byKey(const ValueKey('uplink-prompts'));
       await tester.tap(menu);
       await settle(tester);
       if (autoUpdateGoldenFiles) await expectLater(find.byType(WidgetsApp), matchesGoldenFile('../build/assistant-layouts/prompts-${a.name}.png'));
@@ -375,7 +379,6 @@ void main() {
       expect(n.dm.tasks.single.model, a.defaultModel);
       expect(n.dm.tasks.single.effort, 'high');
       expect(editor().controller.text, isEmpty);
-      expect(find.byKey(const ValueKey('starter-plugin')), findsNothing);
 
       await tester.tap(menu);
       await settle(tester);

@@ -11,14 +11,13 @@ import 'package:ghost_messaging/circles/claude.dart';
 import 'package:ghost_messaging/circles/claude_fix.dart';
 import 'package:ghost_messaging/claude/assistant.dart';
 import 'package:ghost_messaging/claude/claude_agent.dart';
-import 'package:ghost_messaging/claude/claude_dm.dart';
 import 'package:ghost_messaging/claude/claude_network.dart';
 import 'package:ghost_messaging/claude/claude_runner.dart';
 import 'package:ghost_messaging/claude/local_models.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/threads.dart';
 import 'package:uplink_crypto/crypto.dart';
-import 'package:uplink_crypto/forward_secrecy.dart' show MemoryFsStore;
+import 'package:uplink_crypto/stores.dart' show MemoryFsStore;
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/ui/assistant/assistant_tasks.dart';
 import 'package:ghost_messaging/ui/assistant/claude_settings.dart';
@@ -27,6 +26,7 @@ import 'package:ghost_messaging/ui/settings/settings.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart';
 
+import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 
 class _Local extends Ollama {
@@ -179,6 +179,17 @@ void main() {
     await close(t);
   });
 
+  testWidgets('Clearing the chat asks before anything goes', (t) async {
+    final dm = ClaudeNetwork.instance.dm..write('Draft the release notes');
+    await pumpScreen(t, await loadSheet(t), const SettingsSectionScreen('claude'), app, size: const Size(412, 1800));
+    await tap(t, by('claude-clear'));
+    expect(find.textContaining('Your other devices keep theirs'), findsOneWidget);
+    expect(dm.tasks, hasLength(1));
+    await t.tap(find.text('Clear'));
+    await settle(t);
+    expect(dm.tasks, isEmpty);
+  });
+
   testWidgets('A remote task client shows where tasks run and hides local controls', (t) async {
     await screen(t, ListView(children: const [ClaudeSettingsPane(assistant: Assistant.codex, canRun: false)]));
     expect(find.text('Computers'), findsOneWidget);
@@ -197,7 +208,6 @@ void main() {
         threads: InboxThreads.of([]),
         open: (_) {},
         menu: (_) {},
-        start: (_) {},
       ),
     );
     expect(find.text('Give Codex a task'), findsOneWidget);
@@ -228,7 +238,6 @@ void main() {
         threads: InboxThreads.of([root, reply]),
         open: (_) {},
         menu: (m) => chosen = m,
-        start: (_) {},
       ),
     );
     expect(find.text('questions.txt'), findsOneWidget);
@@ -245,10 +254,6 @@ void main() {
     addTearDown(m.dispose);
     final summary = claudeSettingsSections().firstWhere((s) => s.id == 'claude').summary!;
     expect(summary(m), 'Runs tasks on this computer');
-    expect(
-      ClaudeTaskStatus.values.map(claudeStatusWords),
-      unorderedEquals(['Waiting for a computer', 'Working', 'Waiting for your answer', 'Done', 'Failed', 'Stopped']),
-    );
     await screen(t, const SettingsSectionScreen('claude'));
     final n = ClaudeNetwork.instance;
     await tap(t, find.text(ClaudeNetwork.effortShort('low')));
@@ -344,7 +349,7 @@ void main() {
       return m.signedBy(owner.id, owner.public, (b) async => NetCrypto.sign(owner, b));
     }))!;
     Circles.instance.signerOverride = KeysSigner(owner);
-    Circles.instance.join(Circle(seed: id ?? seed, owner: m.owner, manifest: m));
+    await Circles.instance.join(Circle(seed: id ?? seed, owner: m.owner, manifest: m));
     return Circles.instance.bySeed(id ?? seed)!;
   }
 
@@ -405,7 +410,6 @@ void main() {
         threads: InboxThreads.of([]),
         open: (_) => fail('no tasks'),
         menu: (_) => fail('no tasks'),
-        start: (_) => fail('no request'),
       ),
     );
     expect(find.text('Give Claude a task'), findsOneWidget);

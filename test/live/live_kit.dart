@@ -46,6 +46,12 @@ OfficialRelay get box => officialRelayByCode(homeCode)!;
 /// A relay by its code ('ewr').
 OfficialRelay relay(String code) => officialRelayByCode(code)!;
 
+/// The links to the others of Uplink's relays that one says it has (`/mesh`), by their codes.
+Map<String, ({bool up, int? ms})> linksIn(Object? mesh) => {
+      for (final link in ((mesh is Map ? mesh['links'] : null) as List? ?? const []).cast<Map>())
+        if (officialRelayAt('${link['url']}') case final to?) to.code: (up: link['up'] == true, ms: link['ms'] as int?),
+    };
+
 /// Lets the test reach the network: flutter_test answers every HttpClient with 400 unless this is undone. Call first.
 void openNetwork() => HttpOverrides.global = null;
 

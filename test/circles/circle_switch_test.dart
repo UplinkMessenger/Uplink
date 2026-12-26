@@ -5,6 +5,7 @@ import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/ui/shell/shell.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
+import '../support/circle_records.dart';
 import '../support/list_harness.dart';
 
 // From one circle to another its list is in place on the
@@ -27,8 +28,8 @@ void main() {
 
   Future<AppShellState> open(WidgetTester tester, Size size, String platform) async {
     ListPhone([ListPhone.conversation(1, '+15550100', 'Call me when you land', name: 'Dad')]).install();
-    Circles.instance.join(_one);
-    Circles.instance.join(_two);
+    await Circles.instance.join(_one);
+    await Circles.instance.join(_two);
     final sheet = await loadSheet(tester);
     await pumpScreen(tester, sheet, const AppShell(), AppState(), size: size, platform: platform);
     return AppShellState.live!;

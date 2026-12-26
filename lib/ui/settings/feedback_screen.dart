@@ -118,11 +118,10 @@ class FeedbackButton extends StatelessWidget {
 Future<void> showFeedbackDrawer(BuildContext context, {FeedbackSend? send, String? username, Future<List<({String name, Uint8List bytes})>> Function()? pickPictures}) => showMembersDrawer(
       context,
       title: 'Share feedback',
-      subtitle: 'It goes to the Uplink team',
       list: (_) => FeedbackScreen(key: const ValueKey('feedback-drawer'), drawer: true, send: send, username: username, pickPictures: pickPictures),
     );
 
-/// The feedback page: what it is (a select of [FeedbackType]), a short title, what happened, up to three
+/// The feedback page: what it is (one of [FeedbackType]), a short title, what happened, up to three
 /// screenshots, and whether to say the username, for a bug bounty. [drawer]: the form alone, for the drawer
 /// ([showFeedbackDrawer]), as tall as what it holds.
 class FeedbackScreen extends StatefulWidget implements UsagePage {
@@ -192,10 +191,6 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
         FeedbackType.praise => LucideMore.smile,
         FeedbackType.other => Lucide.ellipsis,
       };
-
-  void _chooseType() => showChoices(context, title: 'What is it?', choices: [
-        for (final type in FeedbackType.values) Choice(type.label, _iconOf(type), () => setState(() => _type = type)),
-      ]);
 
   /// The pictures chosen in the device's own picker, each read whole with its file's name.
   Future<List<({String name, Uint8List bytes})>> _pickFromDevice() async {
@@ -340,15 +335,15 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
             shrinkWrap: shrinkWrap,
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             children: parted(padding, [
-              PaneSection(children: [
-                SettingRow(
-                  key: const ValueKey('feedback-type'),
-                  icon: AppIcon(_iconOf(_type), size: 18).controlMotion(context, ControlEffect.feedback, value: _type),
-                  iconWash: _iconWash(t),
-                  label: 'What is it?',
-                  value: Text(_type.label),
-                  onPress: _sending ? null : _chooseType,
-                ),
+              PaneSection(title: 'What is it?', children: [
+                for (final type in FeedbackType.values)
+                  SettingRow(
+                    key: ValueKey('feedback-type-${type.name}'),
+                    icon: AppIcon(_iconOf(type), size: 18).onActivation(context, ControlEffect.feedback, _type == type),
+                    iconWash: _iconWash(t),
+                    label: type.label,
+                    control: Pick(checked: _type == type, label: type.label, disabled: _sending, onPress: () => setState(() => _type = type)),
+                  ),
               ]),
               PaneSection(title: 'Title', children: [
                 SettingRowBox(
@@ -364,13 +359,6 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
               ]),
               PaneSection(
                 title: 'What happened?',
-                description: Text(switch (_type) {
-                  FeedbackType.bug => 'What you did, what you expected, and what happened instead.',
-                  FeedbackType.feature => 'What you\'d like Uplink to do, and what it would help with.',
-                  FeedbackType.confusing => 'Where you were, and what wasn\'t clear.',
-                  FeedbackType.praise => 'What you like.',
-                  FeedbackType.other => 'Tell us anything.',
-                }),
                 children: [
                   SettingRowBox(
                     child: GestureDetector(
@@ -381,7 +369,19 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                         padding: EdgeInsets.all(t.space(3)),
                         decoration: BoxDecoration(color: _well(t), borderRadius: BorderRadius.circular(t.radius('md'))),
                         child: Stack(children: [
-                          if (_text.text.isEmpty) IgnorePointer(child: Tr('Describe it here', style: ink.copyWith(color: t.color('app-ink-3')))),
+                          if (_text.text.isEmpty)
+                            IgnorePointer(
+                              child: Text(
+                                switch (_type) {
+                                  FeedbackType.bug => 'What you did, what you expected, and what happened instead.'.t,
+                                  FeedbackType.feature => 'What you\'d like Uplink to do, and what it would help with.'.t,
+                                  FeedbackType.confusing => 'Where you were, and what wasn\'t clear.'.t,
+                                  FeedbackType.praise => 'What you like.'.t,
+                                  FeedbackType.other => 'Tell us anything.'.t,
+                                },
+                                style: ink.copyWith(color: t.color('app-ink-3')),
+                              ),
+                            ),
                           // In a browser, named and focused as a composer's words are there (composerSemantics): a bare
                           // EditableText under a label could be read and never written in with the page's tree for
                           // screen readers on. Elsewhere as it was.
@@ -470,7 +470,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                   icon: AppIcon(Lucide.send, size: 18),
                   iconWash: _iconWash(t),
                   label: _sending ? 'Sending…' : 'Send',
-                  hint: Text(_sending ? 'One moment.' : (_text.text.trim().isEmpty ? 'Say what happened first.' : feedbackGoesWords(Net.instance.hubUrl))),
+                  hint: Text(_text.text.trim().isEmpty ? 'Say what happened first.' : feedbackGoesWords(Net.instance.hubUrl)),
                   disabled: !_ready,
                   onPress: _ready ? _send : null,
                 ),

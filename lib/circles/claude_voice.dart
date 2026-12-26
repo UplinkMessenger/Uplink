@@ -18,7 +18,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import 'package:uplink_crypto/crypto.dart';
-import 'package:uplink_crypto/forward_secrecy.dart' show FsStore;
+import 'package:uplink_crypto/stores.dart' show FsStore;
 import '../net/hub_carrier.dart';
 import '../net/net.dart';
 import '../voice/hangout.dart';
@@ -92,7 +92,7 @@ class ClaudeVoice implements ClaudeSpeaker {
   /// The app's relay, as the app reaches it, with its pass phrase where it has one.
   static HubCarrier _appHub(NetSigner signer) {
     final app = Net.instance.hub;
-    final hub = HubCarrier(url: app?.url ?? Net.instance.hubUrl, signer: signer);
+    final hub = HubCarrier(url: app?.url ?? Net.instance.hubUrl, signer: signer, core: app?.core);
     hub.pass = app?.pass;
     return hub;
   }
@@ -103,7 +103,7 @@ class ClaudeVoice implements ClaudeSpeaker {
       await r.close();
     }
     _rooms.clear();
-    await _hub?.stop();
+    await _hub?.dispose();
     _hub = null;
   }
 

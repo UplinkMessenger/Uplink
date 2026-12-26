@@ -2,10 +2,10 @@ import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/account/account.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
-import 'package:ghost_messaging/desktop/link/crypto.dart';
 import 'package:ghost_messaging/desktop/link/link.dart';
 import 'package:ghost_messaging/desktop/main.dart';
 import 'package:ghost_messaging/desktop/remote.dart';
@@ -24,6 +24,7 @@ import 'package:ghost_messaging/standalone/welcome.dart';
 import 'package:ghost_messaging/ui/account/account_screens.dart';
 import 'package:ghost_messaging/ui/shell/shell.dart';
 import 'package:ghost_messaging/voice/channels.dart';
+import 'package:ghost_messaging/voice/space_history.dart';
 import 'package:ghost_messaging/voice/voice.dart' show SpaceKind;
 import 'package:glacier/glacier.dart';
 
@@ -71,6 +72,8 @@ class _Review extends ReviewSync {
 void main() {
   late Directory dir;
   setUp(() {
+    // Made here, for what it writes to be waited for in any test.
+    SpaceHistory.instance;
     dir = Directory.systemTemp.createTempSync('ghost-desk-alone');
   });
   tearDown(() {
@@ -86,8 +89,8 @@ void main() {
     addTearDown(tester.view.reset);
     final sheet = (await tester.runAsync(() => loadTokenSheet(more: const ['assets/css/ink.css', 'assets/css/app.css'])))!;
     installSettingsStyles(sheet);
-    final own = StandaloneCalls(Directory('${dir.path}/standalone'), keychain: false);
-    await tester.runAsync(own.load);
+    late final StandaloneCalls own;
+    await tester.runAsync(() => (own = StandaloneCalls(Directory('${dir.path}/standalone'), keychain: false)).load());
     Sms.calls = own;
     Sms.standalone = true;
     final meStore = MemoryMeStore();
@@ -170,8 +173,12 @@ void main() {
       await tester.tap(button);
       await settle(tester);
       await tester.tap(find.text('Replay circles and spaces only'));
-      await settle(tester);
+      // The space's history goes to the disk first.
+      for (var i = 0; i < 5 && review.restarts.isEmpty; i++) {
+        await settle(tester);
+      }
       expect(review.restarts, [true]);
+      await tester.pump(const Duration(milliseconds: 60));
       expect(find.text('Could not restart Review. Try again.'), findsOneWidget);
       await tester.tap(button);
       await settle(tester);
@@ -240,7 +247,6 @@ void main() {
   // app opens, and Settings › Your phone links one whenever it is wanted.
   testWidgets('with a username the app opens at once, no phone offered; Settings › Your phone links one later', (tester) async {
     final o = await open(tester, username: 'matt');
-    expect(find.byType(LinkOffer), findsNothing);
     expect(find.byType(DeskShell), findsOneWidget);
     final shell = tester.element(find.byType(AppShell).hitTestable());
     expect(shell.tokens.attrs['theme-preset'], 'orbit');
@@ -250,7 +256,7 @@ void main() {
     tester.state<AppShellState>(find.byType(AppShell)).settings('phone');
     await settle(tester);
     expect(find.text('Link an Android phone'), findsWidgets);
-    o.link.linked(PairedPhone(id: 'd387c0690aec58b7', name: 'Galaxy Z Fold8', key: DeskCrypto.randomBytes(32), mode: 'both', relay: 'wss://gogho.st/relay', since: DateTime.now()));
+    o.link.linked(PairedPhone(id: 'd387c0690aec58b7', name: 'Galaxy Z Fold8', key: NetCrypto.randomBytes(32), mode: 'both', relay: 'wss://gogho.st/relay', since: DateTime.now()));
     await settle(tester);
     expect(find.byType(LinkRestarting), findsOneWidget);
     expect(DeskTitleBar.setup.value, isTrue, reason: 'and off it while the app opens again on the phone');
@@ -263,7 +269,7 @@ void main() {
   // linked, the app opens at once and never again on its own; unlinked, it opens again, on its own.
   testWidgets('opened with a phone linked for its texts: the app at once, no restart; unlinked, it opens again on its own', (tester) async {
     Sms.phoneTexts = true;
-    final o = await open(tester, username: 'matt', phone: PairedPhone(id: 'd387c0690aec58b7', name: 'Galaxy Z Fold8', key: DeskCrypto.randomBytes(32), mode: 'both', relay: 'wss://gogho.st/relay', since: DateTime.now()));
+    final o = await open(tester, username: 'matt', phone: PairedPhone(id: 'd387c0690aec58b7', name: 'Galaxy Z Fold8', key: NetCrypto.randomBytes(32), mode: 'both', relay: 'wss://gogho.st/relay', since: DateTime.now()));
     expect(find.byType(DeskShell), findsOneWidget);
     expect(find.byType(LinkRestarting), findsNothing);
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 1000)));

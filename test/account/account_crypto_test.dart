@@ -7,9 +7,8 @@ import 'package:uplink_crypto/bip39_words.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_relay/keccak.dart' as relay_keccak;
 import 'package:ghost_relay/secp256k1.dart';
-import 'package:pointycastle/export.dart' show Argon2BytesGenerator, Argon2Parameters;
 
-/// An Uplink account's cryptography (packages/uplink_crypto/lib/account_crypto.dart) held to the published vectors, so
+/// An Uplink account's cryptography (packages/crypto/lib/account_crypto.dart) held to the published vectors, so
 /// the words written down open the same address in any BIP-39 wallet, and to the relay's own arithmetic, so what the
 /// app signs is what the relay recovers.
 void main() {
@@ -91,13 +90,13 @@ void main() {
       for (final words in ['hello world', '', 'x' * 300]) {
         final sig = AccountCrypto.sign(key, utf8.encode(words));
         final s = BigInt.parse(NetCrypto.hex(sig.sublist(32, 64)), radix: 16);
-        expect(s <= AccountCrypto.k1.n >> 1, isTrue);
+        expect(s <= Secp256k1.n >> 1, isTrue);
         expect([27, 28], contains(sig[64]));
         expect(Secp256k1.signer(utf8.encode(words), sig), '0x9858effd232b4033e47d90003d41ec34ecaeda94');
       }
     });
 
-    test('the relay\'s Keccak agrees with pointycastle\'s at every length around the rate', () {
+    test('the relay\'s Keccak agrees with the core\'s at every length around the rate', () {
       for (final n in [0, 1, 55, 135, 136, 137, 271, 272, 1000]) {
         final data = List.generate(n, (i) => (i * 31 + 7) & 0xff);
         expect(relay_keccak.keccak256(data), AccountCrypto.keccak(data), reason: '$n bytes');
@@ -124,13 +123,6 @@ void main() {
   });
 
   group('Argon2id and sealing', () {
-    test('pointycastle\'s Argon2id gives RFC 9106\'s test vector', () {
-      final g = Argon2BytesGenerator()
-        ..init(Argon2Parameters(Argon2Parameters.ARGON2_id, Uint8List.fromList(List.filled(16, 2)),
-            desiredKeyLength: 32, secret: Uint8List.fromList(List.filled(8, 3)), additional: Uint8List.fromList(List.filled(12, 4)), iterations: 3, memory: 32, lanes: 4, version: Argon2Parameters.ARGON2_VERSION_13));
-      expect(NetCrypto.hex(g.process(Uint8List.fromList(List.filled(32, 1)))), '0d640df58d78766c08c037a34a8b53c9d01ef0452d75b65eb52520e96b01e659');
-    });
-
     final backup = AccountBackup(words: abandon, identity: NetCrypto.hex(NetKeys.generate().scalar), mode: 'bound', username: 'maya', displayName: 'Maya Chen', bio: 'hi', keptKey: 'ab' * 32, friends: const [{'u': 'sam', 'i': '00', 'k': 'AA=='}], circles: const []);
     const address = '0x9858EfFD232B4033E47d90003D41EC34EcaEda94';
 
@@ -142,7 +134,7 @@ void main() {
         PasswordKey.leastMemoryKiB = AccountCrypto.argonMemoryKiB;
         PasswordKey.leastPasses = AccountCrypto.argonPasses;
       });
-      final blob = await AccountCrypto.sealWithPassword(backup, 'correct horse battery', address, memoryKiB: 8 * 1024, passes: 1);
+      final blob = AccountCrypto.sealWithPasswordKey(backup, await PasswordKey.make('correct horse battery', memoryKiB: 8 * 1024, passes: 1), address);
       final m = jsonDecode(blob) as Map;
       expect(m['k'], 'argon2id');
       expect(blob.contains('maya'), isFalse);
@@ -166,7 +158,7 @@ void main() {
     test('the default settings are the ones said, and take a believable time here', () async {
       expect((AccountCrypto.argonMemoryKiB, AccountCrypto.argonPasses, AccountCrypto.argonLanes), (65536, 3, 1));
       final watch = Stopwatch()..start();
-      await AccountCrypto.passwordKeyAway('pw', Uint8List(16));
+      await AccountCrypto.passwordKey('pw', Uint8List(16));
       // ignore: avoid_print
       print('Argon2id 64 MiB, 3 passes: ${watch.elapsedMilliseconds} ms');
       expect(watch.elapsed, lessThan(const Duration(seconds: 20)));

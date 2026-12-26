@@ -449,14 +449,14 @@ void main() {
       await friends.start();
       v.markRead(room.channel);
       expect(v.unreadIn(room.channel), 0);
-      for (var i = 0; i < 200 && !port.mineSent.any((e) => e.kind == Friends.readKind); i++) {
+      for (var i = 0; i < 200 && !port.mineSent.any((e) => e.kind == Own.read); i++) {
         await Future<void>.delayed(const Duration(milliseconds: 20));
       }
-      expect(port.mineSent.where((e) => e.kind == Friends.readKind).single.body['r'], {'s:${room.channel.seed}': _base + 9 * 60000});
+      expect(port.mineSent.where((e) => e.kind == Own.read).single.body['r'], {'s:${room.channel.seed}': _base + 9 * 60000});
       // Read again with nothing new: nothing more is said.
       v.markRead(room.channel);
-      await Future<void>.delayed(Friends.readSettle * 2);
-      expect(port.mineSent.where((e) => e.kind == Friends.readKind).length, 1);
+      await Future<void>.delayed(const Duration(seconds: 1));
+      expect(port.mineSent.where((e) => e.kind == Own.read).length, 1);
     });
   });
 }

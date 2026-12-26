@@ -74,19 +74,15 @@ abstract final class Eip712 {
 
   /// Half the curve's order: an s above it is the other of a signature's two forms, which Ethereum since Homestead,
   /// and OpenZeppelin's ECDSA, refuse.
-  static final BigInt _halfN = AccountCrypto.k1.n >> 1;
+  static final BigInt _halfN = BigInt.parse('7fffffffffffffffffffffffffffffff5d576e7357a4501ddfe92f46681b20a0', radix: 16);
 
   /// The address that signed [digest] with [signature] (65 bytes: r, s, v), checksummed; null where it is not a
   /// signature the bridge would take: not 65 bytes, r or s out of range, s in its high form, or v other than 27 or 28
   /// (0 and 1, which some signers write, are read as 27 and 28).
   static String? signer(List<int> digest, List<int> signature) {
     if (digest.length != 32 || signature.length != 65) return null;
-    final r = _int(signature.sublist(0, 32)), s = _int(signature.sublist(32, 64));
-    final v = signature[64] >= 27 ? signature[64] - 27 : signature[64];
-    if (v != 0 && v != 1) return null;
-    if (s > _halfN) return null;
-    final public = AccountCrypto.recover(digest, r, s, v);
-    return public == null ? null : AccountCrypto.addressOf(public);
+    if (!const {0, 1, 27, 28}.contains(signature[64]) || _int(signature.sublist(32, 64)) > _halfN) return null;
+    return AccountCrypto.hashSigner(digest, signature);
   }
 
   static BigInt _int(List<int> b) => b.fold(BigInt.zero, (v, x) => (v << 8) | BigInt.from(x & 0xff));
@@ -302,21 +298,12 @@ abstract final class StardustCalls {
   /// `Stardust.sendToApp(bytes32 code, uint256 amount)`: burns whole tokens from the caller for the app to credit.
   static final Uint8List sendToApp = selector('sendToApp(bytes32,uint256)');
 
-  /// `StardustBridge.isUsed(bytes32 id)`: whether a voucher has been claimed or cancelled.
-  static final Uint8List isUsed = selector('isUsed(bytes32)');
-
-  /// `StardustBridge.statusOf(bytes32 id)`: 0 open, 1 claimed, 2 cancelled.
-  static final Uint8List statusOf = selector('statusOf(bytes32)');
-
   /// The call data of `sendToApp(code, amount)`: [code] the 32-byte deposit code the relay gave, [amount] in the
   /// token's units. Throws where [amount] is nothing or not whole Stardust, which the token would refuse.
   static String sendToAppCall(List<int> code, BigInt amount) {
     if (amount <= BigInt.zero || !StardustUnits.isWhole(amount)) throw ArgumentError.value(amount, 'amount', 'not a whole number of Stardust');
     return hexOf([...sendToApp, ...Eip712.bytes32(code), ...Eip712.uint(amount)]);
   }
-
-  /// The call data of `isUsed(id)`, for an `eth_call` to the bridge.
-  static String isUsedCall(List<int> id) => hexOf([...isUsed, ...Eip712.bytes32(id)]);
 
   /// Bytes as JSON-RPC's call data writes them: "0x" and lower-case hex.
   static String hexOf(List<int> bytes) => '0x${NetCrypto.hex(bytes)}';

@@ -15,10 +15,10 @@ import 'package:ghost_messaging/files/file_platform.dart';
 import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/friends/file_card.dart';
-import 'package:ghost_messaging/friends/friend_devices.dart';
 import 'package:ghost_messaging/friends/friend_files.dart';
 import 'package:ghost_messaging/friends/friends.dart';
 import 'package:ghost_messaging/friends/safety_number.dart';
+import 'package:uplink_core/uplink_core.dart' show NewDevices;
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/net.dart' show Net;
 import 'package:ghost_messaging/platform_info.dart';
@@ -63,6 +63,10 @@ final _maya = Buddy(username: 'maya', id: _recipient.id, key: base64Encode(_reci
 final _me = 'd4' * 16;
 
 class _Directory extends ProfileFriends {
+  List<NewDevices> devices = const [];
+  @override
+  Stream<List<NewDevices>> newDevicesOf(String id) => Stream.value(devices);
+
   String localId = _me;
   @override
   ({String id, String key}) get me => (id: localId, key: 'local');
@@ -135,16 +139,6 @@ class _Messages extends Friends {
 class _ConversationHistory extends _Messages {
   @override
   String? idOf(String address) => address == _person.address ? _maya.id : null;
-}
-
-class _DeviceHistory extends FriendDevices {
-  _DeviceHistory(this.at) : super(MemoryMeStore());
-  final DateTime at;
-  @override
-  List<NewDeviceNote> notesFor(String peer) => [
-    NewDeviceNote(peer: peer, at: at.millisecondsSinceEpoch),
-    NewDeviceNote(peer: peer, at: at.subtract(const Duration(days: 30)).millisecondsSinceEpoch, count: 2),
-  ];
 }
 
 class _MoveHistory extends Moves {
@@ -379,24 +373,25 @@ void main() {
   }
 
   testWidgets('A partial thread places recent account notices above the latest message', (t) async {
-    final previousDevices = FriendDevices.instance;
     final previousMoves = Moves.instance;
-    final devices = _DeviceHistory(DateTime(2026, 12, 12, 12, 1));
+    final seen = DateTime(2026, 12, 12, 12, 1);
     final moves = _MoveHistory(DateTime(2026, 12, 12, 12, 2));
-    FriendDevices.instance = devices;
     Moves.instance = moves;
     addTearDown(() {
-      FriendDevices.instance = previousDevices;
       Moves.instance = previousMoves;
-      devices.dispose();
       moves.dispose();
     });
     Friends.instance = messages = _ConversationHistory();
-    directory.all = [
-      _maya.copyWith(was: ['older', 'recent']),
-    ];
+    directory
+      ..all = [
+        _maya.copyWith(was: ['older', 'recent']),
+      ]
+      ..devices = [
+        (at: seen.subtract(const Duration(days: 30)).millisecondsSinceEpoch, count: 2),
+        (at: seen.millisecondsSinceEpoch, count: 1),
+      ];
     await open(t, lines: [for (var i = 120; i > 0; i--) _line(i, 'Update $i')]);
-    final device = key('device-line-${devices.at.millisecondsSinceEpoch}');
+    final device = key('device-line-${seen.millisecondsSinceEpoch}');
     final move = key('moved-line-${moves.at.millisecondsSinceEpoch}');
     expect(device, findsOneWidget);
     expect(move, findsOneWidget);

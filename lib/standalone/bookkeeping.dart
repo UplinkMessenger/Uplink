@@ -91,14 +91,15 @@ abstract final class Bookkeeping {
   }
 
   /// What a file beside the record says over it: [text], where it names the record's [revision], and of that only what
-  /// is kept there ([of]). Null where it goes with another record or makes no sense: the record stands without it.
-  static Map<String, String>? read(String text, String revision, bool Function(String key) of) {
+  /// is kept there ([of]; all of it where that is not said). Null where it goes with another record or makes no sense:
+  /// the record stands without it.
+  static Map<String, String>? read(String text, String revision, [bool Function(String key)? of]) {
     try {
       final file = jsonDecode(text) as Map;
       if (file['base'] != revision) return null;
       return {
         for (final MapEntry(:key, :value) in (file['changes'] as Map).entries)
-          if (key is String && value is String && of(key)) key: value,
+          if (key is String && value is String && (of == null || of(key))) key: value,
       };
     } catch (_) {
       return null;

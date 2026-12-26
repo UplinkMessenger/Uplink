@@ -7,7 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
-import 'package:ghost_messaging/net/auto_relay.dart';
+import 'package:ghost_messaging/net/official_relays.dart';
 import 'package:uplink_routes/carrier.dart';
 import 'package:ghost_messaging/net/circle_fallback.dart';
 import 'package:ghost_messaging/net/homes.dart';
@@ -25,6 +25,7 @@ import 'package:ghost_messaging/ui/shell/window_chrome.dart';
 import 'package:glacier/glacier.dart' show GlacierSwitch;
 
 import '../../support/direct_world.dart';
+import 'package:uplink_core/uplink_core.dart' show OnCircle;
 import '../../support/list_harness.dart';
 import '../../support/profile_actions.dart';
 import '../../support/relay_actions.dart';
@@ -42,6 +43,8 @@ class _Hub extends Fake implements HubCarrier {
 class _Network extends RelayChoices {
   @override
   final people = [const Peer(id: 'abcdef0123456789', name: 'Robin')];
+  @override
+  Peer? byId(String id) => null;
   @override
   List<Peer> loraFriends = [const Peer(id: 'abcdef0123456789')];
   @override
@@ -92,8 +95,8 @@ class _Network extends RelayChoices {
 
 class _Fallback extends Fake with ChangeNotifier implements CircleFallback {
   @override
-  OnCircleRelays? on;
-  void update(OnCircleRelays? value) {
+  OnCircle? on;
+  void update(OnCircle? value) {
     on = value;
     notifyListeners();
   }
@@ -213,7 +216,7 @@ void main() {
     await toggle('relay-pill-shown');
     expect(relayPillShown(model.app), !before);
     await toggle('relay-auto');
-    expect(AutoRelay.onIn(model.app), isFalse);
+    expect(OfficialRelays.picksIn(model.app), isFalse);
     await drawSettings(
       tester,
       Builder(
@@ -222,7 +225,7 @@ void main() {
       app: model.app,
     );
     await toggle('relay-auto');
-    expect(AutoRelay.onIn(model.app), isTrue);
+    expect(OfficialRelays.picksIn(model.app), isTrue);
   });
   testWidgets('the relay dashboard opens the community earnings page', (tester) async {
     await show(tester, (context) => [relaySection(context, net)]);
@@ -255,7 +258,7 @@ void main() {
     addTearDown(fallback.dispose);
     await show(tester, (_) => [CircleRelaysSection(fallback: fallback)]);
     expect(keyed('relay-circle-fallback'), findsNothing);
-    fallback.update(const OnCircleRelays(circle: 'room', circleName: 'Book club', from: Net.defaultHub, to: 'wss://temporary.invalid/hub'));
+    fallback.update((circle: 'room', name: 'Book club', from: Net.defaultHub, to: 'wss://temporary.invalid/hub', via: ''));
     await settle(tester);
     expect(find.textContaining('Book club'), findsOneWidget);
     fallback.update(null);

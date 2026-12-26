@@ -25,11 +25,10 @@ class AppRecoveryWorld implements RecoveryWorld {
   @override
   Future<void> wipeIdentityKeys() async {
     try {
-      await Net.instance.board?.fs?.wipe();
-      await Net.instance.board?.seen?.wipe();
+      await Net.instance.board?.forget();
     } catch (_) {}
     try {
-      await Circles.instance.keys?.wipe();
+      await Circles.instance.keys.wipe();
     } catch (_) {}
   }
 

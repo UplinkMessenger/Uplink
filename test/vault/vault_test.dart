@@ -37,7 +37,14 @@ import '../support/plugin_modules.dart';
 import '../support/list_harness.dart';
 import '../support/space_call_harness.dart' show SpaceHarness;
 
-class _Port extends Fake implements BuddiesPort {}
+class _Port extends Fake implements BuddiesPort {
+  @override
+  String? get username => null;
+  @override
+  String get displayName => '';
+  @override
+  String get bio => '';
+}
 
 class _RemoteStore implements VaultStore {
   Json data = Vault.empty();
@@ -372,7 +379,6 @@ void main() {
     AppLock.instance = AppLock(
       platform: device,
       store: locks.MemoryStore(),
-      hasher: PinHash.here,
       memoryKiB: 16,
       passes: 1,
       timers: false,

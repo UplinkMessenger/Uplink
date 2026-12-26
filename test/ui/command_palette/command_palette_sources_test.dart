@@ -13,7 +13,6 @@ import 'package:ghost_messaging/account/account.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/art/app_icon.dart' show AppIcon, Lucide;
 import 'package:ghost_messaging/app/command_search.dart';
-import 'package:ghost_messaging/compute/native_search.dart' as native;
 import 'package:ghost_messaging/files/drive.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/circles/circles.dart';
@@ -38,6 +37,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../inbox/inbox_screens_test.dart' show FakeNetwork;
+import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 import '../../support/open_space_fakes.dart' show FakeHub, FakeMedia, FakeRoute;
 
@@ -169,7 +169,7 @@ void main() {
         : null,
   );
 
-  setUp(() {
+  setUp(() async {
     app = AppState()
       ..setTheme('dark')
       ..set(NavStyle.pref, NavStyle.rail.name);
@@ -237,7 +237,7 @@ void main() {
         ],
       ),
     );
-    Circles.instance.join(circle);
+    await Circles.instance.join(circle);
     Circles.instance.noteSeen(circle, {'robin': 'Robin Lane', 'sam': 'Sam Park'});
     chat = circle.channels.firstWhere((c) => c.kind == SpaceKind.text);
     files = circle.channels.firstWhere((c) => c.kind == SpaceKind.files);
@@ -375,10 +375,13 @@ void main() {
     await tap(t, by('filter-files'));
     await type(t, '.png');
     expect(labels(), unorderedEquals(['Lavender.png', 'Fern.png']));
+    bool? lit() => t.widget<Semantics>(find.ancestor(of: by('coverage'), matching: find.byWidgetPredicate((w) => w is Semantics && w.properties.toggled != null))).properties.toggled;
     await tap(t, by('coverage'));
-    expect(find.text('Extended cache'), findsOneWidget);
+    expect(find.text('Search older messages'), findsOneWidget);
+    expect(lit(), isTrue);
     await tap(t, by('coverage'));
-    expect(find.text('Recent only'), findsOneWidget);
+    expect(find.text('Search older messages'), findsOneWidget);
+    expect(lit(), isFalse);
     await tap(t, button('Clear search'));
     expect(labels(), contains('Species.txt'));
     await key(t, LogicalKeyboardKey.backspace);
@@ -408,6 +411,8 @@ void main() {
 
   testWidgets('Filter menus recover from unavailable values and can be cleared independently', (t) async {
     await open(t);
+    expect(by('pick-tag'), findsNothing, reason: 'the filters come with a search or a kind');
+    await tap(t, by('filter-messages'));
     await tap(t, by('pick-tag'));
     expect(labels(), contains('No tags yet'));
     await key(t, LogicalKeyboardKey.backspace);
@@ -817,7 +822,7 @@ void main() {
     final art = base64Encode(file(1, 'Garden.png').thumb!);
     final updated = circle.copyWith(manifest: circle.manifest.next(extra: {'bn': art}));
     await Circles.instance.clear();
-    Circles.instance.join(updated);
+    await Circles.instance.join(updated);
     await open(t);
     await type(t, 'Orchid');
     final banner = find.descendant(of: by('detail'), matching: find.byType(CircleBanner));
@@ -1013,6 +1018,7 @@ void main() {
   testWidgets('Automatic chat categories filter messages without invoking a plugin command', (t) async {
     PluginRegistry.instance = PluginRegistry([_ListTool()]);
     await open(t);
+    await tap(t, by('filter-messages'));
     await tap(t, by('pick-tag'));
     expect(labels(), ['Trips']);
     await key(t, LogicalKeyboardKey.enter);
@@ -1146,35 +1152,6 @@ void main() {
     };
     return () => batches;
   }
-
-  testWidgets('a failed matcher never consumes a scheduled run or opens a stale result', (t) async {
-    final previous = Account.instance;
-    Account.instance = _TestAccount()..change('account-a');
-    native.debugRejectPalette = true;
-    addTearDown(() {
-      native.debugRejectPalette = false;
-      Account.instance = previous;
-    });
-    final pref = 'local_search_v1_${paletteId(['|account-a'])}';
-    final library = SearchLibrary((raw) => app.keep(pref, raw));
-    library.searches.add(SavedSearch('Garage', SearchSpec('Parking', const [], kind: 'messages'))
-      ..configure(SearchTrigger.arrival, SearchEffect.digest)
-      ..enabledAt = 1);
-    library.commit();
-    await open(t);
-    await type(t, 'Parking');
-    expect(labels(), isEmpty);
-    expect(find.text('That did not work. Try again.', findRichText: true), findsOneWidget);
-    await key(t, LogicalKeyboardKey.enter);
-    expect(shell.paletteOpen, isTrue);
-    final saved = SearchLibrary((_) {}, raw: app.choice(pref, ''));
-    expect(saved.digest, isEmpty);
-    expect(saved.searches.single.processed, isEmpty);
-    native.debugRejectPalette = false;
-    await type(t, 'Parking garage');
-    expect(labels(), contains('Parking garage'));
-    await close(t);
-  });
 
   testWidgets('A large cached inbox search narrows to the newest result without marking conversations read', (t) async {
     manyChats();

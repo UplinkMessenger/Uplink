@@ -1,4 +1,4 @@
-import '../automod/automod.dart' show AutomodRules;
+import 'package:ghost_relay/automod/automod.dart' show AutomodRules;
 import '../automod/automod_ai.dart' show AutomodAssistant;
 import '../account/standings.dart';
 import 'space_history.dart';
@@ -7,6 +7,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' show relayTidy;
 
 import '../app/app_seen.dart';
 import '../app_state.dart';
@@ -19,7 +20,6 @@ import 'package:uplink_crypto/crypto.dart';
 import '../net/hub_carrier.dart';
 import '../net/net.dart';
 import 'package:uplink_crypto/packet.dart';
-import '../net/relay_choice.dart' show tidyRelayAddress;
 import '../net/switchboard.dart';
 import '../sms.dart';
 import '../app/keys.dart';
@@ -467,7 +467,7 @@ class Voice extends ChangeNotifier {
             for (final c in channels)
               if (c.circle == null) {'s': c.seed, 'n': c.name, if (c.group != null) 'g': c.group, if (c.mine) 'm': 1, if (c.owner.isNotEmpty) 'o': c.owner, if (c.kind != SpaceKind.voice) 'k': c.kind.wire},
           ],
-          ...Circles.instance.forDesk(),
+          ...await Circles.instance.forDesk(),
           // What was removed, here or from a computer, for every computer to take away too.
           'gone': _gone,
           'name': me.shownName,
@@ -503,7 +503,7 @@ class Voice extends ChangeNotifier {
 
   /// While an answer is taken in that came after turns gone by: the first of them. What was said since in a space the
   /// answer is the first to tell of is news here ([_listenAll]), as if the phone had been asked then; read up to now, it
-  /// would never be notified, and be read on the phone too as that next caught up (Friends.readKind).
+  /// would never be notified, and be read on the phone too as that next caught up (Friends.noteRead).
   DateTime? _newsFrom;
 
   /// On a computer: asks the phone for its channels now, and from here on every eight seconds where that is due ([_turn]).
@@ -591,7 +591,7 @@ class Voice extends ChangeNotifier {
         if (!list.any((p) => p.seed == c.seed) && !removed(c.seed)) unawaited(Sms.instance.voiceSync(_deskAdd(c)).catchError((_) => <String, dynamic>{}));
       }
       // And the phone's circles, each kept at its newest list of spaces (lib/circles/circles.dart).
-      Circles.instance.fromPhone(got);
+      await Circles.instance.fromPhone(got);
       if (changed) _look();
     } catch (_) {
       // The phone is away or older: the computer keeps what it last heard, and asks again at the next turn.
@@ -616,7 +616,7 @@ class Voice extends ChangeNotifier {
   /// before (a phone from before 2026-12-05 says satellite.im) is Uplink's.
   static String? hubFromPhone(Object? said) {
     if (said is! String || said.length > 300) return null;
-    final url = tidyRelayAddress(said);
+    final url = relayTidy(said);
     return url == null || url.isEmpty || url == Net.defaultHub || Net.isFormerDefaultHub(url) || !url.startsWith('ws') ? null : url;
   }
 
@@ -631,7 +631,7 @@ class Voice extends ChangeNotifier {
     final had = _ownHub;
     if (had == null || had.url == pairedHubUrl) return;
     _ownHub = null;
-    unawaited(had.stop());
+    unawaited(had.dispose());
     _follow();
   }
 
@@ -783,7 +783,7 @@ class Voice extends ChangeNotifier {
   /// [carryOver] for one old key; true once it is done everywhere.
   Future<bool> _carry(NetSigner old, String now) async {
     // Each circle, and its members told the old id is this identity's (lib/circles/circles.dart).
-    var done = await Circles.instance.carryOver(old, now);
+    var done = await Circles.instance.carryOver(old);
     // And each space of its own (not a circle's) made under it: its chat held while its roster is signed and said.
     final oldKey = NetCrypto.hex(old.publicKey);
     for (final c in [...own]) {
@@ -814,7 +814,7 @@ class Voice extends ChangeNotifier {
       if (c.hasVoice) route.look(c.room, c.token);
     }
     _listenAll();
-    // Spaces' read marks, from and for this account's other devices (Friends.readKind).
+    // Spaces' read marks, from and for this account's other devices (Friends.noteRead).
     Friends.spaceRead = readUpTo;
     Friends.spaceMarks = () => readMarks;
     notifyListeners();
@@ -981,7 +981,7 @@ class Voice extends ChangeNotifier {
   }
 
   /// [c]'s chat is read to its newest message, its threads' replies with it ([_newestAt]), and this account's other
-  /// devices are told (Friends.readKind): a space read on the phone was unread on the computer until it was opened
+  /// devices are told (Friends.noteRead): a space read on the phone was unread on the computer until it was opened
   /// there too.
   void markRead(VoiceChannel c) {
     final at = _newestAt(c) ?? DateTime.now().millisecondsSinceEpoch;
@@ -1347,13 +1347,13 @@ class Voice extends ChangeNotifier {
     if (!room.channel.webOpen) return;
     final m = Circles.instance.circleOf(room.channel)?.manifest;
     if (m == null) return;
-    final admins = {for (final id in m.adminGrants.keys) if (m.granted(id) && !m.removed.contains(id)) id};
+    final admins = {...m.admins.where((id) => !m.removed.contains(id))};
     unawaited(room.mirrorToWeb(
       admins: {for (final id in admins) if (m.permsOf(id).contains(CirclePerm.circle)) id},
       moderators: {for (final id in admins) if (!m.permsOf(id).contains(CirclePerm.circle)) id},
       removed: m.removed,
       changedBy: m.by ?? '',
-      rules: AutomodRules.fromJson(m.extra['am']),
+      rules: AutomodRules.fromJson(m.automod),
     ));
   }
 

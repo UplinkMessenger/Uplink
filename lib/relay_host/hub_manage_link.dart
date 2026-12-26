@@ -1,11 +1,11 @@
 import 'dart:async';
 
 import 'package:meta/meta.dart' show visibleForTesting;
+import 'package:uplink_core/uplink_core.dart';
 
 import 'package:uplink_routes/carrier.dart';
 import '../net/hub_carrier.dart';
 import '../net/net.dart';
-import '../net/home_record.dart' show canonicalHub;
 import 'manage.dart';
 import 'remote_relay.dart';
 
@@ -35,7 +35,7 @@ class HubManageLink implements RelayManageLink {
     @visibleForTesting HubCarrier Function(String url, NetSigner signer)? makeHub,
   })  : _own = own ?? (() => Net.instance.hub),
         _signer = signer ?? (() => Net.instance.hub?.signer),
-        _makeHub = makeHub ?? ((url, signer) => HubCarrier(url: url, signer: signer));
+        _makeHub = makeHub ?? ((url, signer) => HubCarrier(url: url, signer: signer, core: Net.instance.hub?.core));
 
   final HubCarrier? Function() _own;
   final NetSigner? Function() _signer;
@@ -109,8 +109,8 @@ class HubManageLink implements RelayManageLink {
   /// The connection to ask through: the app's own where [via] is its relay or none was named; else one of its own.
   Future<({HubCarrier? hub, String? otherKey})> _hubFor(String via, NetSigner signer) async {
     final own = _own();
-    final key = canonicalHub(via) ?? via;
-    if (via.isEmpty || (own != null && (canonicalHub(own.url) ?? own.url) == key)) {
+    final key = relayCanonical(via) ?? via;
+    if (via.isEmpty || (own != null && (relayCanonical(own.url) ?? own.url) == key)) {
       return (hub: own, otherKey: null);
     }
     _idle.remove(key)?.cancel();
@@ -158,7 +158,7 @@ class HubManageLink implements RelayManageLink {
     _active.remove(key);
     _idle.remove(key)?.cancel();
     if (identical(_others[key], hub)) _others.remove(key);
-    unawaited(hub.stop());
+    unawaited(hub.dispose());
   }
 
   void _releaseOther(String key) {
@@ -178,7 +178,7 @@ class HubManageLink implements RelayManageLink {
       _idle.remove(key);
       if ((_active[key] ?? 0) > 0) return;
       final hub = _others.remove(key);
-      if (hub != null) unawaited(hub.stop());
+      if (hub != null) unawaited(hub.dispose());
     });
   }
 
@@ -192,7 +192,7 @@ class HubManageLink implements RelayManageLink {
     final hubs = _others.values.toList();
     _others.clear();
     for (final hub in hubs) {
-      await hub.stop();
+      await hub.dispose();
     }
   }
 }

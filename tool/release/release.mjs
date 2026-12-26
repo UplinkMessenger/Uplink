@@ -205,7 +205,6 @@ if (existsSync(join(ROOT, 'native/bridges/matrix/SOURCE_URL'))) {
   say('> Building the Matrix helper for the phone');
   run('sh', [join(ROOT, 'tool/build/build-matrixsidecar.sh'), 'android'], { cwd: ROOT });
 }
-run('sh', [join(ROOT, 'tool/build/build-update.sh'), 'android'], { cwd: ROOT });
 // The direct network's core for the phone (native/p2p, Rust on iroh; lib/net/p2p/node_ffi.dart), built into
 // build/p2p/android, which the app's jniLibs take in. --no-p2p leaves it out, and takes away one built before so that
 // an old one is not packed by mistake: the app then has no direct route and is otherwise the same.
@@ -262,8 +261,7 @@ const out = join(ROOT, 'build/release');
 mkdirSync(out, { recursive: true });
 copyFileSync(built, join(out, APK));
 const contents = capture('unzip', ['-Z1', built]).split('\n');
-if (!contents.includes('lib/arm64-v8a/libuplink_compute.so')) fail('Missing Android message search in the APK.');
-if (!contents.includes('lib/arm64-v8a/libuplink_update.so')) fail('Missing Android update engine in the APK.');
+if (!contents.includes('lib/arm64-v8a/libuplink_core.so')) fail('The APK is without the core (native/core/dart/hook/build.dart).');
 for (const h of helpers) if (contents.some((f) => f.endsWith('/' + h.file))) fail(`The APK carries ${h.name}'s helper, which it is to fetch.`);
 const apkChunks = writeChunkMap(join(out, APK), out);
 const info = {

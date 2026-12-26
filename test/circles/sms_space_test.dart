@@ -4,6 +4,7 @@ import 'package:ghost_messaging/circles/sms_space.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
+import '../support/circle_records.dart';
 
 /// SMS spaces (lib/circles/sms_space.dart): what goes out by text, what comes in, and how a space says it is one.
 void main() {
@@ -33,7 +34,7 @@ void main() {
   test('a space says it is an SMS space, and whose phone texts for it, in its own entry; an older build passes it on', () {
     final s = CircleSpace.make('Texts', kind: SpaceKind.text, extra: {'sms': {'by': 'maya-id'}});
     expect(smsTexterOf(s), 'maya-id');
-    final again = CircleSpace.fromJson(s.toJson())!;
+    final again = spaceOf(s.toJson());
     expect(smsTexterOf(again), 'maya-id');
     expect(smsTexterOf(again.copyWith(name: 'Family texts')), 'maya-id', reason: 'renamed by someone, it stays one');
     expect(smsTexterOf(CircleSpace.make('Chat', kind: SpaceKind.text)), isNull);

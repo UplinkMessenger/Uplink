@@ -15,6 +15,7 @@ import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
+import '../support/circle_records.dart';
 import '../support/space_call_harness.dart';
 
 /// Reactions in spaces and circles: who put which
@@ -91,12 +92,12 @@ void main() {
       admin = NetKeys.generate();
       member = NetKeys.generate();
       final ownerKey = NetCrypto.hex(owner.public);
-      final grants = {admin.id: NetCrypto.hex(NetCrypto.sign(owner, CircleManifest.grantMessage(ownerKey, admin.id)))};
-      final gs = NetCrypto.hex(NetCrypto.sign(owner, CircleManifest.grantsMessage(ownerKey, 1, grants)));
+      final grants = {admin.id: NetCrypto.hex(NetCrypto.sign(owner, grantMessage(ownerKey, admin.id)))};
+      final gs = NetCrypto.hex(NetCrypto.sign(owner, grantsMessage(ownerKey, 1, grants)));
       final m = await _sign(CircleManifest(owner: ownerKey, version: 1, name: 'Night Owls', spaces: [news], adminGrants: grants, grantsVersion: 1, grantsSig: gs), owner);
       circle = Circle(seed: 'c3' * 32, owner: ownerKey, manifest: m);
       Circles.instance.signerOverride = KeysSigner(member);
-      Circles.instance.join(circle);
+      await Circles.instance.join(circle);
     });
     tearDown(() async {
       Circles.instance.signerOverride = null;
@@ -243,12 +244,12 @@ void main() {
       final h = await SpaceHarness.load(tester);
       final owner = NetKeys.generate(), admin = NetKeys.generate(), me = NetKeys.generate(), theo = NetKeys.generate();
       final ownerKey = NetCrypto.hex(owner.public);
-      final grants = {admin.id: NetCrypto.hex(NetCrypto.sign(owner, CircleManifest.grantMessage(ownerKey, admin.id)))};
+      final grants = {admin.id: NetCrypto.hex(NetCrypto.sign(owner, grantMessage(ownerKey, admin.id)))};
       final news = CircleSpace(seed: 'a1' * 32, name: 'announcements', kind: SpaceKind.text, extra: const {'rdo': true});
       final m = (await tester.runAsync(() => _sign(CircleManifest(owner: ownerKey, version: 1, name: 'Night Owls', spaces: [news], adminGrants: grants), owner)))!;
       final c = Circle(seed: 'c3' * 32, owner: ownerKey, manifest: m);
       Circles.instance.signerOverride = KeysSigner(me);
-      Circles.instance.join(c);
+      await Circles.instance.join(c);
       final channel = Circles.instance.bySeed(c.seed)!.channelOf(news);
       final r = await room(channel, me, [
         HangoutMessage(id: 'n1', from: admin.id, name: 'Maya Chen', text: 'Book club moves to Friday at 8. Bring the next three chapters read!', at: at),

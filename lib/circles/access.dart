@@ -23,98 +23,56 @@ extension PermissionNode on CirclePerm {
   };
 }
 
-enum RoleAction { add, remove, promote, demote }
+/// A step with a role: it is added, taken, or put in the place of a lower or a higher one.
+typedef RoleAction = core.RoleStep;
 
-/// A reviewed change belongs to one signed snapshot. Both menus and chat
-/// use these operations, including when several people are selected.
+/// What a person may change of what others may do. A change that was looked at first belongs to the record it was
+/// looked at with: menus and the chat's commands go the same way, also for several people at once.
 extension MemberAccess on Circles {
-  bool currentAccess(Circle c) => bySeed(c.seed)?.manifest.raw == c.manifest.raw;
+  bool currentAccess(Circle c) => bySeed(c.seed)?.manifest.said == c.manifest.said;
 
-  bool canEditMember(Circle c, String member) {
-    final m = c.manifest;
-    final actor = signer?.id;
-    return actor != null &&
-        member.isNotEmpty &&
-        member != actor &&
-        member != m.ownerId &&
-        !isOut(c, member) &&
-        m.permsOf(actor).contains(CirclePerm.roles) &&
-        m.rankOf(actor) < m.rankOf(member);
-  }
+  bool canEditMember(Circle c, String member) => !isOut(c, member) && c.manifest.mayEdit(signer?.id ?? '', member);
 
   bool canQuickEdit(Circle c, String member) =>
-      canEditMember(c, member) &&
-      !c.manifest.canSign(member) &&
-      !c.manifest.rolesOf(member).any((r) => r.signs) &&
-      (_seen[c.seed]?.containsKey(member) == true || _knownIn(c).contains(member)) &&
+      !isOut(c, member) &&
+      c.manifest.mayEdit(signer?.id ?? '', member, quickly: true) &&
+      (seenIn(c).containsKey(member) || c.manifest.roleAssignments.containsKey(member)) &&
       sameAs(member) == member;
 
-  /// An explicit destination replaces only the highest role. Another
-  /// retained role must not silently outrank a demotion's destination.
-  List<String>? roleResult(Circle c, String member, RoleAction action, String roleId) {
-    if (!canQuickEdit(c, member)) return null;
-    final m = c.manifest;
-    final roles = m.roles;
-    final held = m.rolesOf(member);
-    final rank = roles.indexWhere((r) => r.id == roleId);
-    final top = m.rankOf(member);
-    final everyone = roleId == CircleManifest.everyoneId;
-    if (everyone) {
-      if (action != RoleAction.demote || held.length != 1) return null;
-      return [];
-    }
-    if (rank < 0 || roles[rank].signs || !m.mayManageRole(signer!.id, roleId)) return null;
-    final next = {for (final r in held) r.id};
-    if (action == RoleAction.remove) {
-      if (!next.remove(roleId)) return null;
-    } else {
-      if (!myPerms(c).containsAll(roles[rank].perms)) return null;
-      if (action == RoleAction.add && next.contains(roleId)) return null;
-      if (action == RoleAction.promote && rank >= top) return null;
-      if (action == RoleAction.demote && (rank <= top || held.skip(1).any((r) => roles.indexWhere((x) => x.id == r.id) < rank))) {
-        return null;
-      }
-      if (action != RoleAction.add && held.isNotEmpty) next.remove(held.first.id);
-      next.add(roleId);
-    }
-    return [
-      for (final r in roles)
-        if (next.contains(r.id)) r.id,
-    ];
-  }
+  /// The steps that can be made for some of [members], by what each does and with which role, and for whom.
+  Map<(RoleAction, String), Set<String>> roleSteps(Circle c, Iterable<String> members) => {
+    for (final s in core.circleSteps(record: c.manifest.said, me: signer?.id ?? '', ids: [for (final id in members) if (canQuickEdit(c, id)) id])) (s.step, s.role): {...s.ids},
+  };
 
-  Future<bool> changeMemberRoles(Circle c, Set<String> members, RoleAction action, String roleId) {
-    if (!currentAccess(c) || members.isEmpty) return Future.value(false);
-    final assignments = {...c.manifest.roleAssignments};
-    for (final member in members) {
-      final after = roleResult(c, member, action, roleId);
-      if (after == null) return Future.value(false);
-      assignments[member] = after;
-    }
-    return _publish(c, (m) => m.next(extra: m.withRoles(assignments: assignments)));
-  }
+  Future<bool> changeMemberRoles(Circle c, Set<String> members, RoleAction action, String role) async =>
+      currentAccess(c) &&
+      members.isNotEmpty &&
+      members.every((id) => canQuickEdit(c, id)) &&
+      await _change((it, work) => it.circleStepRole(work: work, seed: c.seed, ids: [...members], step: action, role: role));
 
   /// The chat composer requires Write for attachments and assistant mentions.
   /// A files space has a separate list that can accept uploads without chat.
   bool requiresPost(CircleSpace space, CirclePerm n) =>
       n == CirclePerm.claude || n == CirclePerm.codex || n == CirclePerm.delegate || (n == CirclePerm.files && space.kind == SpaceKind.text);
 
-  bool canChangeNode(Circle c, String member, String seed, CirclePerm perm, {required bool give}) {
-    final space = c.space(seed);
-    if (space == null || space.isBlend || perm.signs || !CirclePerm.inSpace(space.kind).contains(perm) || !canQuickEdit(c, member)) {
-      return false;
-    }
-    final m = c.manifest;
-    if (m.directAccess(member, space).contains(perm)) return !give;
-    if (!give || !m.permsIn(signer!.id, seed).contains(perm) || m.permsIn(member, seed).contains(perm)) return false;
-    if (perm == CirclePerm.voice && space.adminsOnly) return false;
-    if (perm == CirclePerm.write && readOnlyOf(space)) return false;
-    if (requiresPost(space, perm) && (readOnlyOf(space) || !m.permsIn(member, seed).contains(CirclePerm.write))) return false;
-    return true;
-  }
+  /// What [member] can be allowed by name in each space, and what can be taken back.
+  Map<String, ({Set<CirclePerm> give, Set<CirclePerm> take})> spaceSteps(Circle c, String member) => !canQuickEdit(c, member)
+      ? const {}
+      : {
+          for (final (i, s) in core.circleGives(record: c.manifest.said, me: signer?.id ?? '', id: member).indexed)
+            c.spaces[i].seed: (give: CirclePerm.ofBits(s.give), take: CirclePerm.ofBits(s.take)),
+        };
 
-  Future<bool> changeNode(Circle c, String member, String seed, CirclePerm perm, {required bool give}) {
-    if (!currentAccess(c) || !canChangeNode(c, member, seed, perm, give: give)) return Future.value(false);
-    return _publish(c, (m) => m.next(extra: m.withDirectAccess(member, c.space(seed)!, perm, give)));
-  }
+  Future<bool> changeNode(Circle c, String member, String space, CirclePerm perm, {required bool give}) async =>
+      currentAccess(c) &&
+      canQuickEdit(c, member) &&
+      await _change((it, work) => it.circleDirect(work: work, seed: c.seed, id: member, space: space, right: core.CircleRight.values[perm.index], on: give));
+
+  /// [c]'s record as it would be after such a change.
+  CircleManifest? afterStep(Circle c, Iterable<String> members, RoleAction action, String role) =>
+      _after(core.circleAfterStep(record: c.manifest.said, me: signer?.id ?? '', ids: [...members], step: action, role: role));
+  CircleManifest? afterNode(Circle c, String member, String space, CirclePerm perm, {required bool give}) =>
+      _after(core.circleAfterDirect(record: c.manifest.said, me: signer?.id ?? '', id: member, space: space, right: core.CircleRight.values[perm.index], on: give));
+
+  CircleManifest? _after(core.CircleRecord? next) => next == null ? null : CircleManifest.read(next.said, me: signer?.id ?? '');
 }

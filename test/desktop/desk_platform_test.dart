@@ -59,7 +59,6 @@ void main() {
       // Nothing to wait for, and nothing thrown.
       await MacPlatform.setBadge(3);
       await MacPlatform.noticeClear('k');
-      await MacPlatform.emoji();
       await MacPlatform.voiceCancel();
       await MacPlatform.keyDelete('account');
     });

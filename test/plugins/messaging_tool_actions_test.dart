@@ -31,6 +31,7 @@ import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:ghost_messaging/voice/watch_together.dart';
 
+import '../support/circle_records.dart';
 import 'pack_plugin_test.dart' show Recorder;
 import 'translate_test.dart' show FakeHost;
 import '../voice/spotify_music_test.dart' show Device;
@@ -423,7 +424,7 @@ void main() {
         spaces: [CircleSpace(seed: room.seed, name: 'Films', kind: SpaceKind.files)],
       ),
     );
-    Circles.instance.join(circle);
+    await Circles.instance.join(circle);
     expect(filesSpaceOf(room.seed)?.name, 'Films');
     session.start(file, room);
     await settle(t);

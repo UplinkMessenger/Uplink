@@ -544,7 +544,7 @@ void main() {
       await bridge.settle();
     });
     await open(t, jump: true);
-    expect(find.text('This saved source is unavailable.'), findsOneWidget);
+    expect(find.text('This saved message is unavailable.'), findsOneWidget);
     expect(find.byType(InboxThreadScreen), findsNothing);
     expect(find.text('Meet here'), findsOneWidget);
     expect(requests('send'), isEmpty);

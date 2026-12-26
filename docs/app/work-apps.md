@@ -8,7 +8,7 @@ bots post in Slack. **Settings › Work apps** has the look, the accounts and tw
 
 | Look | How it is drawn |
 |---|---|
-| Ledger (the default) | Each thing is a line; a press opens it where it stands. Two or more posts from bots with nothing between them are one list, with **Needs someone** to see only what nobody has taken |
+| Ledger (the default) | Each thing is a line; a press opens it where it stands. Two or more posts from bots with nothing between them are one list |
 | Working card | Each thing is a card with everything in view |
 
 Right-click a line or a card (hold it on a phone) to change to the other look from the chat.

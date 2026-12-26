@@ -196,9 +196,11 @@ String machineLog(List<Verdict> all, {required int ms, bool browser = false}) {
 
 // --- the relays ------------------------------------------------------------------------------------------------------
 
-/// Uplink's relays, code to city, west to east, read from lib/net/official_relays.dart (which needs Flutter, so can't
-/// be imported here). The first is uplink-main.
-Map<String, String> relaysIn(String dart) => {for (final m in RegExp(r"OfficialRelay\('([a-z]+)', '([^']+)'").allMatches(dart)) m[1]!: m[2]!};
+/// The core's list of Uplink's relays.
+const relayList = 'native/core/src/relays/choice.rs';
+
+/// Uplink's relays, code to city, west to east, read from [relayList] (which can't be imported here). The first is uplink-main.
+Map<String, String> relaysIn(String rust) => {for (final m in RegExp(r'\bat\("([a-z]+)", "([^"]+)"').allMatches(rust)) m[1]!: m[2]!};
 
 /// Where each relay answers: uplink-main at the name itself, the others by their code.
 String hostOf(String code, Map<String, String> relays) => code == relays.keys.first ? 'deepspaceshipping.co' : '$code.deepspaceshipping.co';
@@ -617,8 +619,8 @@ Future<void> main(List<String> argv) async {
     exit(64);
   }
   final folder = Directory(own[1])..createSync(recursive: true);
-  final relays = relaysIn(File('$root/lib/net/official_relays.dart').readAsStringSync());
-  if (relays.length < 2) throw StateError('no relays read from lib/net/official_relays.dart');
+  final relays = relaysIn(File('$root/$relayList').readAsStringSync());
+  if (relays.length < 2) throw StateError('no relays read from $relayList');
   // The relays the suite walks, where only some were asked for; uplink-main is in every test's way.
   final only = (Platform.environment['UPLINK_LIVE_RELAYS'] ?? '').split(',').map((s) => s.trim()).where((s) => s.isNotEmpty).toSet();
   if (only.difference(relays.keys.toSet()).isNotEmpty) throw ArgumentError('Unknown relay: ${only.difference(relays.keys.toSet())}');

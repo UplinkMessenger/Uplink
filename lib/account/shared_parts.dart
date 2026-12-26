@@ -32,7 +32,7 @@ import '../tldr/tldr_layout.dart';
 import '../topics/chat_map_data.dart';
 import '../topics/followed_topics.dart';
 import '../ui/calls/hangout_screen.dart' show ChatFace;
-import '../ui/shell/rail_sync.dart';
+import '../ui/shell/rail_order.dart';
 import '../ui/tldr/tldr_dashboard.dart' show tldrChoice;
 import '../voice/channels.dart';
 import '../voice/voice.dart';
@@ -43,7 +43,7 @@ import 'shared_choices.dart';
 
 /// How the app is arranged and set, for [SharedChoices.startApp].
 List<SharedPart> sharedParts(AppState app) => [
-  RailPart(() => RailSync.instance),
+  RailPart(RailOrder.of(app)),
   SpaceGroupsPart(SpaceGroups.instance),
   AudiencePart(app),
   const VouchesPart(),
@@ -389,18 +389,18 @@ class VouchesPart extends SharedPart {
   @override
   String get id => 'vouches';
   @override
-  bool get ready => Buddies.instance.vouches.loaded;
+  bool get ready => Buddies.instance.vouchesHidden != null;
   @override
   bool get removes => false;
   @override
   Iterable<String> get covers => const [_line];
 
   @override
-  Map<String, Object?> read() => {_line: !Buddies.instance.vouches.hidden};
+  Map<String, Object?> read() => {_line: !(Buddies.instance.vouchesHidden ?? false)};
 
   @override
   void apply(Map<String, Object?> lines) {
-    if (lines[_line] case final bool shown when shown == Buddies.instance.vouches.hidden) unawaited(Buddies.instance.hideVouches(!shown));
+    if (lines[_line] case final bool shown when shown == Buddies.instance.vouchesHidden) unawaited(Buddies.instance.hideVouches(!shown));
   }
 
   @override
@@ -439,21 +439,21 @@ class ChatMarksPart extends SharedStanding {
 
   @override
   Map<String, Object?> read() => {
-    for (final e in _chats()!.marks.said.entries) e.key: {'at': e.value.abs(), 'on': e.value > 0},
+    for (final e in _chats()!.marks.entries) e.key: {'at': e.value.abs(), 'on': e.value > 0},
   };
 
   @override
-  void apply(Map<String, Object?> lines) => _chats()!.takeMarks({
+  void apply(Map<String, Object?> lines) => unawaited(_chats()!.takeMarks({
     for (final e in lines.entries)
       if (e.value case {'at': final int at, 'on': final bool on} when at > 0) e.key: on ? at : -at,
-  });
+  }));
 }
 
 /// Who and what the person is with: a record of their own, as they take the most room.
 List<SharedPart> sharedPeople() => [FriendsPart(Buddies.instance, taken: (n) => n > 0 ? Friends.instance.catchUpAgain() : null), CirclesPart(Circles.instance), SpacesPart(Voice.instance)];
 
 /// Friends, those blocked, and those taken off the list. The account's kept copy has friends too, with their names and
-/// pictures (Buddies.takeFromAccount); that one is sealed only where the password was typed, half an hour later at the
+/// pictures (Buddies.join); that one is sealed only where the password was typed, half an hour later at the
 /// soonest, and nothing is ever taken out of it. This is what a removal and a block go by. Of a friend it says their id,
 /// key and username, and where they live if it is on another relay; the rest they tell a device themselves.
 class FriendsPart extends SharedStanding {
@@ -500,7 +500,7 @@ class FriendsPart extends SharedStanding {
       }
       held.add(Buddy(username: u, id: e.key, key: k, state: v['s'] == 'blocked' ? 'blocked' : 'yes', at: said.at, home: v['h'] is Map ? (v['h'] as Map).cast<String, Object?>() : null));
     }
-    unawaited(_book.takeStandings(taken: gone, held: held).then((n) => taken?.call(n)));
+    unawaited(_book.join(jsonEncode([for (final b in held) b.toJson()]), gone: gone).then((n) => taken?.call(n)));
   }
 }
 
@@ -516,13 +516,13 @@ class CirclesPart extends SharedStanding {
 
   @override
   Map<String, Object?> read() => {
-    for (final e in _circles.standings.said.entries) e.key: {'gone': e.value},
-    for (final c in _circles.all) c.seed: {'at': _circles.joinedAt(c.seed), 'l': '${c.seed}.${base64Url.encode(utf8.encode(c.name)).replaceAll('=', '')}${c.owner.isEmpty ? '' : '.${c.owner}'}', if (c.mine) 'mine': 1},
+    for (final e in _circles.left.entries) e.key: {'gone': e.value},
+    for (final c in _circles.all) c.seed: {'at': _circles.joinedAt(c.seed), 'l': c.line.link.split('#c.').last, if (c.mine) 'mine': 1},
   };
 
   @override
   void apply(Map<String, Object?> lines) {
-    final left = <String, int>{}, held = <({Circle circle, int at})>[];
+    final left = <String, int>{}, held = <CircleStands>[];
     for (final e in lines.entries) {
       final said = SharedStanding.standing(e.value);
       if (said == null) continue;
@@ -530,8 +530,8 @@ class CirclesPart extends SharedStanding {
         left[e.key] = said.at;
         continue;
       }
-      final v = e.value as Map, c = Circle.fromLink('c.${v['l']}');
-      if (c != null && c.seed == e.key) held.add((circle: v['mine'] == 1 ? c.copyWith(mine: true) : c, at: said.at));
+      final v = e.value as Map;
+      if ('${v['l']}'.split('.').first == e.key) held.add((link: 'c.${v['l']}', mine: v['mine'] == 1, at: said.at));
     }
     _circles.takeStandings(left: left, held: held);
   }
@@ -571,33 +571,42 @@ class SpacesPart extends SharedStanding {
   }
 }
 
-/// The rail's order and folders. They also go straight from device to device (lib/ui/shell/rail_sync.dart), which a
+/// The rail's order and folders. They also go straight from device to device (native/core/src/rail.rs), which a
 /// page in a browser has too; here is what a device finds that was away, or signed in after. One line, the whole order
 /// with when the person last changed it, by which the newer is told.
 class RailPart extends SharedPart {
   const RailPart(this._rail);
-  final RailSync? Function() _rail;
+  final RailOrder _rail;
 
   @override
   String get id => 'rail';
   @override
-  bool get ready => _rail() != null;
+  bool get ready => _rail.said != null;
   @override
   bool get removes => false;
 
   @override
   Map<String, Object?> read() {
-    final said = _rail()!.said;
-    return {if (said['order'] != '[]') 'order': said};
+    final (:at, :order) = _rail.said!;
+    return {if (order != '[]') 'order': {'at': at, 'order': order}};
   }
 
   @override
   void apply(Map<String, Object?> lines) {
-    if (lines['order'] case final Map said) _rail()!.heard({'at': said['at'], 'order': said['order']});
+    if (_said(lines['order']) case final said?) _rail.heard(said);
   }
 
   @override
-  int? newer(String name, Object? a, Object? b) => RailSync.newer(a, b);
+  int? newer(String name, Object? a, Object? b) => switch ((_said(a), _said(b))) {
+    (final a?, final b?) => RailOrder.newer(a, b),
+    // One that can't be read gives way.
+    (final a, final b) => (a == null ? 0 : 1) - (b == null ? 0 : 1),
+  };
+
+  static ({int at, String order})? _said(Object? line) => switch (line) {
+    {'at': final int at, 'order': final String order} => (at: at, order: order),
+    _ => null,
+  };
 }
 
 /// The groups of spaces: a line for each group's name, one for each space in one, and one for the groups' order. Which

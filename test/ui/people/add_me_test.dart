@@ -10,13 +10,13 @@ import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:uplink_crypto/packet.dart' show Envelope;
-import 'package:ghost_messaging/net/relay_choice.dart' show relayHostForLinks;
 import 'package:ghost_messaging/ui/people/add_me.dart';
 import 'package:ghost_messaging/ui/common/common.dart' show GhostPage;
 import 'package:ghost_messaging/ui/people/profile.dart';
 
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/ui/shell/shell.dart' show AppShell;
+import 'package:uplink_core/uplink_core.dart';
 
 import '../../support/list_harness.dart';
 import '../../support/space_call_harness.dart';
@@ -92,7 +92,6 @@ void main() {
     final link = addMeLink('maya', id: maya.id);
     // All 32 hex digits (the review, S3): eight were 32 bits, which a relay could search out a key to match.
     expect(link, 'https://uplinkmessenger.com/add/maya#${maya.id}');
-    expect(keyDigits, 32);
     expect([addLinkUsername(link), addLinkKey(link)], ['maya', maya.id]);
     expect(addLinkKey('ghostmsg://add/maya#${maya.id.toUpperCase()}'), maya.id, reason: 'the page passes it on as it is');
     // A link from before, with eight, is still taken as it says.
@@ -113,7 +112,6 @@ void main() {
     // A link from before, with no key: as ever.
     port.names['sam'] = mallory;
     expect((await b.add('sam')).id, mallory.id);
-    expect(Buddies.keyMatches((id: maya.id, key: base64Encode(mallory.public)), maya.id.substring(0, 8)), isFalse, reason: 'a name that is not its key\'s');
     b.dispose();
   });
 
@@ -184,12 +182,12 @@ void main() {
     expect(addLinkRelay('https://uplinkmessenger.com/add/maya#$id@localhost'), isNull);
     expect(addLinkRelay('https://uplinkmessenger.com/add/maya#$id@relay.example.com/../x'), isNull);
     // The relay in use, as a link names it.
-    expect(relayHostForLinks('wss://satellite.im/hub'), isNull);
-    expect(relayHostForLinks('wss://relay.example.com/hub'), 'relay.example.com');
-    expect(relayHostForLinks('wss://Relay.Example.com:8443/hub'), 'relay.example.com:8443');
-    expect(relayHostForLinks('wss://relay.example.com:443/hub'), 'relay.example.com');
-    expect(relayHostForLinks('ws://192.168.1.20:7787/hub'), isNull, reason: 'nobody elsewhere could dial it');
-    expect(relayHostForLinks('ghost-relay://${'c' * 32}?n=${'d' * 64}'), isNull);
+    expect(relayForLinks('wss://satellite.im/hub'), isNull);
+    expect(relayForLinks('wss://relay.example.com/hub'), 'relay.example.com');
+    expect(relayForLinks('wss://Relay.Example.com:8443/hub'), 'relay.example.com:8443');
+    expect(relayForLinks('wss://relay.example.com:443/hub'), 'relay.example.com');
+    expect(relayForLinks('ws://192.168.1.20:7787/hub'), isNull, reason: 'nobody elsewhere could dial it');
+    expect(relayForLinks('ghost-relay://${'c' * 32}?n=${'d' * 64}'), isNull);
   });
 
   test('where a link\'s person is asked for: here where they are on this app\'s relay, of their own relay where they are on another, and of Uplink\'s after this one where the link names none', () {

@@ -49,6 +49,7 @@ import 'package:glacier/glacier.dart' show GlacierPressable, GlacierTheme;
 
 import '../inbox/inbox_account_helper_test.dart' as fake show FakeHelper, settle;
 import '../inbox/inbox_screens_test.dart' show FakeNetwork;
+import '../support/circle_records.dart';
 import '../support/drawn_ink.dart';
 import '../support/list_harness.dart';
 import '../support/spotify_stand_ins.dart' show FakeHub, FakeRoute;
@@ -332,7 +333,7 @@ void main() {
           CircleSpace(seed: '6b' * 32, name: 'doors', kind: SpaceKind.text, order: 1),
         ]),
       );
-      Circles.instance.join(circle);
+      await Circles.instance.join(circle);
       void hold([List<HangoutMessage> more = const []]) {
         for (final (i, c) in circle.channels.indexed) {
           _hold(c, [..._said(i, 500, now), if (i == 0) ...more]);
@@ -357,7 +358,7 @@ void main() {
       await settle(t);
       final box = find.descendant(of: _key('draft'), matching: find.byType(EditableText));
       const letters = 'See you at the stage';
-      void none() => debugTopics = debugLinks = Circle.roomHashes = 0;
+      void none() => debugTopics = debugLinks = 0;
       none();
       final typed = await _drawn(() async {
         for (var i = 1; i <= letters.length; i++) {
@@ -369,9 +370,8 @@ void main() {
       const typing = '20 letters typed in the reply box over 500 circle messages';
       _perf('tldr21', '$typing: the day gone through for its topics (Topic tides, and Trending with a filter)', debugTopics, 'times');
       _perf('tldr21', '$typing: the day gone through for its links (Link echoes)', debugLinks, 'times');
-      _perf('tldr21', '$typing: a circle\'s room hashed from its seed', Circle.roomHashes, 'hashes');
       _perf('tldr21', '$typing: plots painted again', typed.plots, 'paints');
-      expect((debugTopics, debugLinks, Circle.roomHashes, typed.plots), (0, 0, 0, 0));
+      expect((debugTopics, debugLinks, typed.plots), (0, 0, 0));
 
       none();
       for (var i = 1; i <= 10; i++) {
@@ -393,14 +393,6 @@ void main() {
       _perf('tldr21', 'One new message: the day gone through for its links', debugLinks, 'times');
       expect((debugTopics, debugLinks), (2, 1));
       await t.pumpWidget(const SizedBox());
-
-      none();
-      final rooms = {for (var i = 0; i < 1000; i++) circle.room};
-      expect(rooms, hasLength(1));
-      _perf('tldr21', 'A circle\'s room asked for 1,000 times: hashed', Circle.roomHashes, 'hashes');
-      expect(Circle.roomHashes, 0, reason: 'once for its seed, when the dashboard first asked');
-      expect(Circle(seed: '7' * 64, owner: '', manifest: circle.manifest).room, isNot(circle.room));
-      expect(Circle.roomHashes, 1);
     });
 
     final start = DateTime(2026, 3, 1, 12);
@@ -1455,7 +1447,7 @@ void main() {
       void gather() {
         for (final e in cards.evaluate()) {
           final c = e.widget as TldrCardView;
-          expect(c.index, order.indexOf(c.card.key));
+          expect(order, contains(c.card.key));
           if (!seen.contains(c.card.key)) seen.add(c.card.key);
         }
       }

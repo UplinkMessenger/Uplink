@@ -4,7 +4,7 @@ import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app/command_search.dart';
-import 'package:ghost_messaging/compute/palette.dart';
+import 'package:ghost_messaging/app/finding.dart';
 
 void main() {
   const a = FilterValue(Facet.from, 'a', 'Maya Chen');
@@ -28,7 +28,7 @@ void main() {
   test('bounded ranking agrees with a full sort on 10,000 candidates', () {
     final random = Random(7);
     final items = List.generate(10000, (_) => random.nextInt(1300));
-    final best = selectRows(items, MatchMode.ranked, '', (i) => MatchFields('', date: i), limit: 60);
+    final best = select(items, Matching.ranked, '', (i) => foundBy('', at: i), limit: 60);
     items.sort((a, b) => b.compareTo(a));
     expect(best.total, items.length);
     expect(best.items, items.take(60));

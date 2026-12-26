@@ -18,6 +18,7 @@ import 'package:ghost_messaging/ui/shell/nav_style.dart';
 import 'package:ghost_messaging/ui/shell/shell.dart';
 import 'package:ghost_messaging/voice/voice.dart' show SpaceKind;
 
+import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 import '../../support/profile_art.dart';
 
@@ -62,7 +63,7 @@ void main() {
     await tester.runAsync(() => Me.instance.start(store, ValueNotifier(0), () => null));
     addTearDown(() => tester.runAsync(() => Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null)));
     for (var i = 0; i < circles; i++) {
-      Circles.instance.join(_circle(i));
+      await Circles.instance.join(_circle(i));
     }
     state.set(NavStyle.pref, NavStyle.rail.name);
     state.setTheme(dark ? 'dark' : 'light');

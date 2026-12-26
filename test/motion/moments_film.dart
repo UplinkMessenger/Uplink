@@ -22,6 +22,7 @@ import 'package:uplink_voice/rtc.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
 import '../studio/fixtures.dart';
+import '../support/circle_records.dart';
 import '../support/spotify_stand_ins.dart' as spotify;
 import 'film.dart';
 

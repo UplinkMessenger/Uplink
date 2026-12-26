@@ -3,6 +3,7 @@
 // (tool/ci/optional_tests.dart).
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/gestures.dart';
@@ -43,6 +44,24 @@ class _Downloads extends Fake with ChangeNotifier implements FilesStore {
 
   @override
   String? cachedSeen(SpaceFile f) => cached(f);
+}
+
+/// A store whose files are always still coming down, as far as [transfer] has got.
+class _Coming extends Fake with ChangeNotifier implements FilesStore {
+  _Coming(this.transfer);
+  final Transfer transfer;
+
+  @override
+  bool get browser => false;
+
+  @override
+  String? cached(SpaceFile f) => null;
+
+  @override
+  Transfer? downloading(SpaceFile f) => transfer;
+
+  @override
+  Future<String> fetch(VoiceChannel c, SpaceFile f) => Completer<String>().future;
 }
 
 class _LostCache extends ChangeNotifier implements FilesStore {
@@ -201,8 +220,29 @@ void main() {
     }
     await pumpScreen(t, sheet, FilePreviewScreen(channel: team, file: f, store: store, chat: true), state);
     await pumpUntil(t, find.byType(FileFace));
-    expect(find.textContaining('broken.png'), findsAtLeastNWidgets(2));
+    expect(find.textContaining('broken.png'), findsOneWidget, reason: 'its name is the page\'s title, said once');
     expect(t.takeException(), isNull);
+  });
+
+  testWidgets('a picture on its way shows its small copy where it will stand, with the bar over its foot', (t) async {
+    final f = file(83, 'lake.png');
+    final small = SpaceFile(id: f.id, name: f.name, size: f.size, mime: f.mime, sha: '', key: f.key, prefix: f.prefix, by: f.by, byName: f.byName, at: f.at, thumb: base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='));
+    final downloads = _Coming(Transfer.shown(space: team, name: f.name, size: 100, done: 40, up: false));
+    addTearDown(downloads.dispose);
+    await pumpScreen(t, await loadSheet(t), FilePreviewScreen(channel: team, file: small, store: downloads, chat: true), state);
+    final page = find.byKey(const ValueKey('picture-coming'));
+    expect(page, findsOneWidget);
+    expect(find.byType(FileFace), findsNothing);
+    final picture = t.getRect(find.descendant(of: page, matching: find.byType(FileTilePicture)));
+    expect(picture, t.getRect(page));
+    final bar = find.descendant(of: page, matching: find.byType(GlacierProgressBar));
+    expect(t.widget<GlacierProgressBar>(bar).value, 40);
+    expect(t.getRect(bar).bottom, inInclusiveRange(picture.bottom - 40, picture.bottom));
+    // Any other file, or a picture with no small copy, has its mark in the middle.
+    await pumpScreen(t, await loadSheet(t), FilePreviewScreen(key: const ValueKey('plain'), channel: team, file: f, store: downloads, chat: true), state);
+    expect(page, findsNothing);
+    expect(find.byType(FileFace), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
   });
 
   testWidgets('an evicted text cache gives a readable error and recovers on store replacement', (t) async {

@@ -2,12 +2,12 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:ghost_relay/market_team_protocol.dart';
 
 import '../me/name_chain.dart';
 import '../net/hub_carrier.dart' show NetSigner;
 import '../plugins/pack/review.dart';
 import '../wallet/wallet.dart';
-import 'team_protocol.dart';
 
 /// The same direct RPC path as on-chain usernames. Only the contract address
 /// leaves the device. No wallet address or membership result is persisted.

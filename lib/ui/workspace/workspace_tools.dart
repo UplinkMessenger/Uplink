@@ -26,7 +26,7 @@ String _result(WorkspaceResult r) => switch (r) {
   WorkspaceResult.denied => 'Access changed. Choose the destination again.'.t,
   WorkspaceResult.stale => 'The original message is unavailable.'.t,
   WorkspaceResult.unavailable => 'Check the connection or channel delay and try again.'.t,
-  WorkspaceResult.full => 'Remove a saved source first. You can keep up to 50.'.t,
+  WorkspaceResult.full => 'Remove a saved message first. You can keep up to 50.'.t,
   WorkspaceResult.cancelled => 'The composer changed. Your draft is untouched.'.t,
 };
 
@@ -59,13 +59,13 @@ List<Choice> sourceChoices(BuildContext context, InboxNetwork n, String chat, In
           push<void>(context, (_) => SpacesPage(plugin: p, authorized: allowed, pending: pending));
         }),
     if (previous == null)
-      Choice('Save source on this device', Lucide.bookmark, () => save(false))
+      Choice('Save message', Lucide.bookmark, () => save(false))
     else
-      Choice('Remove saved source', Lucide.trash2, () => vault.remove(previous)),
+      Choice('Remove from saved', Lucide.trash2, () => vault.remove(previous)),
     if (previous?.watching == true)
-      Choice('Stop following changes', Lucide.bell, () => save(false))
+      Choice('Stop following', Lucide.bell, () => save(false))
     else if (ref.check(n, WorkspaceEffect.follow) == WorkspaceResult.completed)
-      Choice('Follow changes on this device', Lucide.bell, () => save(true)),
+      Choice('Follow replies and edits', Lucide.bell, () => save(true)),
   ];
 }
 
@@ -91,7 +91,7 @@ class SavedSources extends StatelessWidget {
       final t = context.tokens;
       final entries = network.sources.forOwner(network.id, team.me, team.id);
       return GhostPage(
-        title: 'Saved sources'.t,
+        title: 'Saved messages'.t,
         subtitle: team.name,
         body: ListView(
           padding: EdgeInsets.all(t.space(4)),
@@ -100,7 +100,7 @@ class SavedSources extends StatelessWidget {
               'Private to this device. References expire after 90 days. Changes reflect messages received while connected.'.t,
               style: pageText(t, 14, color: t.color('app-ink-2')),
             ),
-            if (entries.isEmpty) const Tr('No saved sources'),
+            if (entries.isEmpty) const Tr('No saved messages'),
             for (final entry in entries)
               Padding(
                 padding: EdgeInsets.symmetric(vertical: t.space(2)),

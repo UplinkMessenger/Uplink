@@ -68,4 +68,29 @@ void main() {
     expect(jsonDecode(file.readAsStringSync()), {'a': 1});
     expect(w.waiting, isFalse);
   });
+
+  test('what is written is what jsonEncode gives, measured as String.length counts, and one that fails leaves the last', () {
+    final file = File('${dir.path}/deep/messages.json');
+    final data = {
+      'messages': {
+        'chat': [
+          {'text': 'a' * 65505 + '👋' * 18000, 'ts': 1760000000000, 'mine': false},
+          {
+            'text': '\ufeffhi\n\t"\u0000\ud800\u2028',
+            'media': [null, 1.25, -9],
+          },
+        ],
+      },
+    };
+    final text = jsonEncode(data);
+    expect(KeptWriter.putWhole(file.path, data), text.length);
+    expect(file.readAsStringSync(), text);
+    expect(readKept(file), data);
+    final bad = ['💨' * 20000, double.nan];
+    expect(() => KeptWriter.putWhole(file.path, bad), throwsA(isA<JsonUnsupportedObjectError>()));
+    expect(file.readAsStringSync(), text);
+    expect(file.parent.listSync().map((entry) => entry.path), [file.path]);
+    expect(KeptWriter.putWhole(file.path, {}), 2);
+    expect(readKept(file), isEmpty);
+  });
 }

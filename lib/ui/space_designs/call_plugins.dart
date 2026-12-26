@@ -22,20 +22,17 @@ import '../../voice/voice.dart';
 import '../../voice/watch_together.dart';
 import '../common/common.dart';
 
-/// One thing a plugin offers in a call's menu, as the call's page draws it.
+/// One thing the call itself or a plugin offers in a call's menu, as the call's page draws it.
 @immutable
 class SpaceExtra {
-  const SpaceExtra({required this.label, required this.icon, required this.run, this.danger = false, this.builtIn = false, this.hint});
+  const SpaceExtra({required this.label, required this.icon, required this.run, this.danger = false, this.hint});
   final String label;
 
-  /// The line under it in the call's menu, where it is not the screen's or a plugin's.
+  /// The line under it in the call's menu, where its name doesn't say it all.
   final String? hint;
   final LucideIcon icon;
   final void Function(BuildContext context) run;
   final bool danger;
-
-  /// The app's own (Share screen), not a plugin's: where plugins' rows are marked, it is not.
-  final bool builtIn;
 }
 
 /// What the plugins have for the call [Voice] is in and for a space's header, asked of the registry afresh each time.

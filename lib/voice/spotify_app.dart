@@ -57,7 +57,6 @@ abstract class SpotifyApp {
   Future<void> play(String id);
   Future<void> pause();
   Future<void> resume();
-  Future<void> seek(Duration to);
 
   /// Told when Spotify is closed, or crashes.
   void Function()? onQuit;
@@ -159,8 +158,6 @@ class MacSpotify implements SpotifyApp, MusicSource {
   Future<void> pause() => SpotifyChannel.ask<void>('pause');
   @override
   Future<void> resume() => SpotifyChannel.ask<void>('resume');
-  @override
-  Future<void> seek(Duration to) => SpotifyChannel.ask<void>('seek', {'ms': to.inMilliseconds});
 
   @override
   Future<void> begin() async {
@@ -272,8 +269,6 @@ class WindowsSpotify implements SpotifyApp {
   Future<void> pause() => SpotifyChannel.ask<void>('pause');
   @override
   Future<void> resume() => SpotifyChannel.ask<void>('resume');
-  @override
-  Future<void> seek(Duration to) => SpotifyChannel.ask<void>('seek', {'ms': to.inMilliseconds});
 }
 
 /// The PC's sound, sent on connections of flutter_webrtc's own: the native half makes one track of what Spotify plays

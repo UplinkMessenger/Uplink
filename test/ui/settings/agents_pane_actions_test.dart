@@ -15,7 +15,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/kit/settings_kit.dart' show PaneSection, SettingRow;
 import 'package:uplink_crypto/crypto.dart';
-import 'package:uplink_crypto/forward_secrecy.dart' show MemoryFsStore;
+import 'package:uplink_crypto/stores.dart' show MemoryFsStore;
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/ui/settings/agents_pane.dart';
 import 'package:ghost_messaging/ui/settings/api_pane.dart';
@@ -280,7 +280,7 @@ void main() {
         Circle(
           seed: i.toRadixString(16).padLeft(64, '0'),
           owner: owner,
-          manifest: CircleManifest.placeholder(owner: owner, name: 'Workshop $i'),
+          manifest: CircleManifest(owner: owner, name: 'Workshop $i'),
         ),
     ];
     await pumpScreen(tester, await loadSheet(tester), NewAgentScreen(app: app), app, size: const Size(420, 310));

@@ -32,7 +32,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
   /// everything; that one's [_PaletteIndex.generation] as it was begun; and whether there has been more news since.
   _PaletteIndex? _next;
   _MessageSession? _session;
-  bool _windowed = false, _workerFailed = false, _retainSession = false;
+  bool _windowed = false, _retainSession = false;
 
   /// The rows on the screen are not the answer to what is typed: a worker has that still to give, so none of them can be
   /// opened. Rows that are the answer stay ones to open while they are ranked again for news.
@@ -40,7 +40,6 @@ class _CommandPreviewState extends State<_CommandPreview> {
 
   /// Enter was pressed for what is typed before its answer came. It opens the answer's first row.
   bool _submitted = false;
-  int _requestId = 0;
   int _nextAt = 0;
   bool _again = false;
 
@@ -80,7 +79,6 @@ class _CommandPreviewState extends State<_CommandPreview> {
   Future<VoiceChannel?>? _drive;
   (_PaletteIndex, int)? _driveFor;
   String? _problem;
-  bool _unavailable = false;
   _Hit? get _selected => _cursor < 0 ? null : _hits[_cursor];
 
   /// The row that was chosen and is not among those found while its place is still being read.
@@ -101,7 +99,6 @@ class _CommandPreviewState extends State<_CommandPreview> {
     return _kind == _Kind.people ? text.replaceFirst(RegExp(r'^@\s*'), '') : text;
   }
 
-  String get _kindLabel => _scope?.results != null && _kind == _Kind.people ? 'Members'.t : _kind.label.t;
   _Kind? get _prefix => _panel != null || _scope?.results != null
       ? null
       : switch (_text.text.trimLeft().characters.firstOrNull) {
@@ -166,7 +163,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
     // A source change invalidates a pending reply immediately, before the
     // 300 ms rebuild timer fires. One that has come is on the screen, and
     // stays there to be opened until the news has been read.
-    if (_session != null && _session!.reply == null) _retireSession();
+    if (_session != null && _session!.found == null) _retireSession();
     if (_reload?.isActive ?? false) return;
     _reload = Timer(const Duration(milliseconds: 300), () {
       if (!mounted || _scope?.results != null) return;
@@ -348,16 +345,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
     // intended for the old view must not open a row from the new one.
     if (!keep) _submitted = false;
     _retainSession = false;
-    List<_Hit>? results;
-    _unavailable = false;
-    try {
-      results = _results(keep: keep);
-    } on SearchUnavailable {
-      _unavailable = true;
-      _index.total = 0;
-      _retainSession = false;
-      results = const [];
-    }
+    final results = _results(keep: keep);
     if (!_retainSession) _retireSession();
     if (results == null) {
       if (!keep) _ranking = true;
@@ -372,7 +360,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
       return;
     }
     _ranking = false;
-    _windowed = _kind == _Kind.messages && _session?.reply != null && results.length > 16;
+    _windowed = _kind == _Kind.messages && _session?.found != null && results.length > 16;
     _reads = _index.asked || results.any((h) => h.content);
     _place(results, was, wanted, keep: keep, preserve: preserve);
     final token = (_index, _index.generation);
@@ -682,7 +670,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
                             children: [
                               _input(t, narrow),
                               if (filters && !_choosing) _filters(t),
-                              if (quickBar && (_advanced || _choosing)) _quickBar(t, narrow),
+                              if (quickBar && (_advanced && !_home || _choosing)) _quickBar(t, narrow),
                               const _Rule(),
                               Expanded(
                                 child: IgnorePointer(
@@ -955,7 +943,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
               const SizedBox(height: 12),
               _line(
                 t,
-                _unavailable ? 'That did not work. Try again.'.t : _problem ??
+                _problem ??
                     (_choosing
                         ? 'No matching options'.t
                         : _advanced && !_index.deep && _scope == null
@@ -981,22 +969,15 @@ class _CommandPreviewState extends State<_CommandPreview> {
     if (_windowed) return _messageList(t, today);
     return SingleChildScrollView(
       controller: _scroll,
-      padding: const EdgeInsets.fromLTRB(9, 1, 9, 10),
+      padding: EdgeInsets.fromLTRB(9, _home ? 1 : 9, 9, 10),
       child: TravelScope(ms: Pace.small, child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (final (i, hit) in _hits.indexed) ...[
-            if (!_choosing && (i == 0 || (_home && i == _index.recent.length)))
+            if (_home && (i == 0 || i == _index.recent.length))
               Padding(
                 padding: const EdgeInsetsDirectional.fromSTEB(12, 14, 8, 5),
-                child: _line(
-                  t,
-                  (_home
-                          ? (i < _index.recent.length ? 'Recent'.t : 'Quick actions'.t)
-                          : (_kind == _Kind.all ? 'Top matches'.t : _kindLabel))
-                      .toUpperCase(),
-                  11,
-                ),
+                child: _line(t, (i < _index.recent.length ? 'Recent'.t : 'Quick actions'.t).toUpperCase(), 11),
               ),
             // The cursor moving draws two rows again, the one it leaves and the one it comes to. All else a row draws
             // comes with [_hits], a new list at every change of what is typed, chosen or searched, but for the day its
@@ -1053,7 +1034,9 @@ class _CommandPreviewState extends State<_CommandPreview> {
   Widget _result(Tokens t, int i, _Hit hit) {
     final selected = i == _cursor;
     final cmd = hit.row.command;
-    final end = cmd.shortcut ?? (hit.kind == _Kind.messages && hit.date != null ? listWhen(hit.date!) : hit.label);
+    // Its kind only where the list holds more than one, and once.
+    final end = cmd.shortcut ?? (hit.kind == _Kind.messages && hit.date != null ? listWhen(hit.date!) : _kind == _Kind.all ? hit.label : '');
+    final detail = hit.detail == end ? '' : hit.detail;
     final label = hit.kind == _Kind.messages ? CommandPaletteState.around(hit.title, _query) : hit.title;
     final start = _query.isEmpty ? -1 : label.toLowerCase().indexOf(_query.toLowerCase());
     final stop = start + _query.length;
@@ -1066,7 +1049,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
         },
         child: GlacierPressable(
           key: ValueKey('command-hit-${hit.id}'),
-          semanticLabel: [label, hit.detail, end].where((part) => part.isNotEmpty).join(', '),
+          semanticLabel: [label, detail, end].where((part) => part.isNotEmpty).join(', '),
           selected: selected,
           onPressed: hit.enabled ? () => _run(hit) : null,
           builder: (context, state) => GlacierFocusRing(
@@ -1106,7 +1089,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
                             overflow: TextOverflow.ellipsis,
                             style: _style(t, 14, bold: true),
                           ),
-                          if (hit.detail.isNotEmpty) _line(t, hit.detail),
+                          if (detail.isNotEmpty) _line(t, detail),
                         ],
                       ),
                     ),
@@ -1252,22 +1235,6 @@ class _CommandPreviewState extends State<_CommandPreview> {
         child: Row(
           children: [
             if (width >= 400) ...[_kbd(t, '↑'), const SizedBox(width: 4), _kbd(t, '↓'), const SizedBox(width: 7), _line(t, 'Navigate'.t)],
-            if (width >= 770 && _scope == null && !_choosing)
-              for (final (mark, kind) in const [('@', _Kind.people), ('#', _Kind.spaces), ('>', _Kind.actions)])
-                Padding(
-                  padding: const EdgeInsetsDirectional.only(start: 8),
-                  child: _press(
-                    kind.label.t,
-                    () => _filterBy(kind),
-                    Padding(
-                      padding: const EdgeInsets.all(5),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [_kbd(t, mark), const SizedBox(width: 6), _line(t, kind.label.t)],
-                      ),
-                    ),
-                  ),
-                ),
             if (_advanced && !_choosing && _scope == null && width >= 300)
               Expanded(
                 child: Align(alignment: AlignmentDirectional.centerStart, child: _coverage(t)),

@@ -10,6 +10,7 @@ import 'package:ghost_messaging/desktop/links.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/voice/voice.dart';
+import '../support/circle_records.dart';
 
 /// Joins told of in circles, and a circle's link
 /// carried through getting the app and setting it up ("have it prompt them to download the app if it's not downloaded
@@ -74,20 +75,21 @@ void main() {
   group('joins told of', () {
     test('one who comes in after this device is told of once; this device\'s own, and the owner\'s, are not', () async {
       final c = await _circle();
-      final circles = Circles.forTest(app: AppState())..join(c);
+      final circles = Circles.forTest(app: AppState());
+      await circles.join(c);
       final told = <CircleJoin>[];
       final sub = circles.joined.listen(told.add);
       final later = DateTime.now().millisecondsSinceEpoch + 1000;
 
-      circles.heardJoined(c, 'maya', 'Maya Chen', later);
-      circles.heardJoined(c, 'maya', 'Maya Chen', later + 5);
+      await circles.heardJoined(c, 'maya', 'Maya Chen', later);
+      await circles.heardJoined(c, 'maya', 'Maya Chen', later + 5);
       await _settle();
       expect(told.map((j) => j.line), ['Maya Chen joined Night Owls'], reason: 'said again (another of her devices, or the hub handing it over again), not told of again');
       expect(circles.seenIn(c)['maya'], 'Maya Chen', reason: 'her name is the members list\'s too');
-      expect(circles.joinsIn(c).keys, ['maya']);
+      expect([for (final n in circles.systemNotesIn(c)) n.id], ['maya']);
 
-      circles.heardJoined(c, c.manifest.ownerId, 'Owner', later);
-      circles.heardJoined(c, 'sam', '', later);
+      await circles.heardJoined(c, c.manifest.ownerId, 'Owner', later);
+      await circles.heardJoined(c, 'sam', '', later);
       await _settle();
       expect(told.map((j) => j.line), ['Maya Chen joined Night Owls', 'Someone new joined Night Owls']);
       await sub.cancel();
@@ -95,12 +97,13 @@ void main() {
 
     test('joins from before this device came in, or long ago, are taken in quietly', () async {
       final c = await _circle();
-      final circles = Circles.forTest(app: AppState())..join(c);
+      final circles = Circles.forTest(app: AppState());
+      await circles.join(c);
       final told = <CircleJoin>[];
       final sub = circles.joined.listen(told.add);
       final now = DateTime.now().millisecondsSinceEpoch;
-      circles.heardJoined(c, 'early', 'Early Bird', now - 60000);
-      await _settle();
+      await circles.heardJoined(c, 'early', 'Early Bird', now - 60000);
+      await circles.writeLate();
       expect(told, isEmpty);
       expect(circles.seenIn(c)['early'], 'Early Bird', reason: 'still one of its members');
       await sub.cancel();
@@ -114,8 +117,8 @@ void main() {
       final first = Circles.forTest(app: app);
       final told = <CircleJoin>[];
       final sub = first.joined.listen(told.add);
-      first.heardJoined(c, 'old', 'Old Friend', DateTime.now().millisecondsSinceEpoch - 5000);
-      first.heardJoined(c, 'new', 'New Friend', DateTime.now().millisecondsSinceEpoch + 1000);
+      await first.heardJoined(c, 'old', 'Old Friend', DateTime.now().millisecondsSinceEpoch - 5000);
+      await first.heardJoined(c, 'new', 'New Friend', DateTime.now().millisecondsSinceEpoch + 1000);
       await _settle();
       expect(told.map((j) => j.name), ['New Friend']);
       await sub.cancel();
@@ -123,7 +126,7 @@ void main() {
       final again = Circles.forTest(app: app);
       final told2 = <CircleJoin>[];
       final sub2 = again.joined.listen(told2.add);
-      again.heardJoined(c, 'new', 'New Friend', DateTime.now().millisecondsSinceEpoch + 1000);
+      await again.heardJoined(c, 'new', 'New Friend', DateTime.now().millisecondsSinceEpoch + 1000);
       await _settle();
       expect(told2, isEmpty, reason: 'kept as told of');
       await sub2.cancel();
@@ -132,18 +135,21 @@ void main() {
     test('through the room: one who joins says so, and those in it are told', () async {
       final c = await _circle();
       final hub = _Hub();
-      final here = Circles.forTest(app: AppState(), route: _Route(hub, 'aaaa'))..join(c);
+      Circles device(NetKeys who) => Circles.forTest(app: AppState(), signer: KeysSigner(who), route: _Route(hub, who.id));
+      final maya = NetKeys.generate(), here = device(NetKeys.generate());
+      await here.join(c);
       await _settle();
       final told = <CircleJoin>[];
       final sub = here.joined.listen(told.add);
       await Future<void>.delayed(const Duration(milliseconds: 5));
-      final newcomer = Circles.forTest(app: AppState(), route: _Route(hub, 'bbbb'))..join(c);
+      final newcomer = device(maya);
+      await newcomer.join(c);
       await _settle();
-      expect(told.map((j) => j.id), ['bbbb']);
+      expect(told.map((j) => j.id), [maya.id]);
       expect(told.single.circle.seed, c.seed);
       // Opened again later (the next launch, the hub handing it over again): not said twice.
       await sub.cancel();
-      expect(newcomer.joinsIn(c), isEmpty, reason: 'its own join is not one it is told of');
+      expect(newcomer.systemNotesIn(c), isEmpty, reason: 'its own join is not one it is told of');
     });
   });
 

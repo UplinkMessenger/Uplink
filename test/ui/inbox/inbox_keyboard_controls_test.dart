@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
+import 'package:ghost_messaging/ui/chat/skeleton.dart' show SkeletonChat;
 import 'package:ghost_messaging/ui/common/common.dart';
 import 'package:ghost_messaging/ui/inbox/inbox_signin_helper.dart';
 import 'package:ghost_messaging/ui/inbox/inbox_thread.dart';
@@ -72,6 +73,14 @@ class _Slack extends AccountHelper {
 
   @override
   Future<void> readThread(String chat, String root, String upto) async {}
+}
+
+/// The message is said to have two replies, and none is held yet.
+class _Unread extends _Slack {
+  @override
+  List<InboxMessage> messagesOf(String chatId) => [
+    InboxMessage(id: 'origin', text: 'Updated plans', date: _Slack.time, mine: false, senderId: 'a', sender: 'Alex', replyCount: 2),
+  ];
 }
 
 void main() {
@@ -153,9 +162,9 @@ void main() {
     expect(network.submitted, [('sample', '1234')]);
     await close(t);
   });
-  Future<_Slack> thread(WidgetTester t) async {
+  Future<_Slack> thread(WidgetTester t, {_Slack? on, Finder? waiting}) async {
     ListPhone([]).install();
-    final network = _Slack();
+    final network = on ?? _Slack();
     Inbox.instance = Inbox.of([network]);
     addTearDown(() {
       Inbox.instance = null;
@@ -164,13 +173,19 @@ void main() {
     final page = InboxThreadScreen(network: network, chatId: 'office', root: network.root, chat: 'Office');
     expect(page.usagePage, 'conversation/slack/thread');
     await pumpScreen(t, await loadSheet(t), page, AppState(), size: const Size(730, 970));
-    expect(find.text('Loading replies…'), findsOneWidget);
     expect(network.requests, [('office', 'origin')]);
+    expect(find.byType(SkeletonChat), waiting == null ? findsNothing : findsOneWidget);
+    if (waiting != null) expect(waiting, findsOneWidget);
     network.started.complete('');
     await settle(t);
-    expect(find.text('Loading replies…'), findsNothing);
+    expect(find.byType(SkeletonChat), findsNothing);
     return network;
   }
+
+  testWidgets('Replies said to be there and not held yet are stood in for until they come', (t) async {
+    await thread(t, on: _Unread(), waiting: find.bySemanticsLabel('Loading replies…'));
+    await close(t);
+  });
 
   testWidgets('A thread groups replies within five minutes and retains the original edited message', (t) async {
     await thread(t);

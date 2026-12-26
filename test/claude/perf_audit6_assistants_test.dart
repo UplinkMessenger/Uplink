@@ -19,7 +19,6 @@ import 'package:ghost_messaging/friends/buddies.dart' show Buddies, BuddiesPort;
 import 'package:ghost_messaging/me/me.dart' show Me;
 import 'package:uplink_routes/carrier.dart';
 import 'package:uplink_crypto/crypto.dart';
-import 'package:uplink_crypto/forward_secrecy.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/hub_link.dart';
 import 'package:ghost_messaging/net/net.dart';
@@ -31,7 +30,7 @@ import 'package:ghost_messaging/voice/voice.dart' show VoiceChannel;
 import 'package:ghost_relay/federation.dart';
 import 'package:ghost_relay/hub.dart';
 
-import '../support/relay_app.dart' show DeviceLink;
+import '../support/relay_app.dart' show DeviceLink, saysNothing;
 
 /// The sixth performance audit, batch "assistants" (lib/claude, lib/voice/remote_call.dart): what a task's line of what
 /// it is doing now, and a call's word that it is still on, leave at the relay and cost the account's other devices; and
@@ -56,9 +55,12 @@ Future<void> _until(bool Function() ok, String what) async {
 /// A connection as the relay holds it, telling [heard] of each packet the app says on it: its kind (Hub.toPeer, to a
 /// person or the account's own name; Hub.toRoom, to whoever is in a room now) and its length.
 class _Tapped implements HubSocket {
-  _Tapped(this._ws, this.heard);
+  _Tapped(this._ws, this.heard, this.handed);
   final WebSocket _ws;
   final void Function(int kind, int length) heard;
+
+  /// Told of each packet the relay hands to the app.
+  final void Function() handed;
 
   @override
   Stream<Object?> get incoming => _ws.map((said) {
@@ -70,7 +72,11 @@ class _Tapped implements HubSocket {
   bool _closing = false;
 
   @override
-  void add(Object data) => _ws.add(data);
+  void add(Object data) {
+    if (data is List<int>) handed();
+    _ws.add(data);
+  }
+
   @override
   bool get isOpen => !_closing && _ws.readyState == WebSocket.open;
   @override
@@ -90,17 +96,22 @@ class _Relay {
   /// Each connection's packets, in the order the connections were made: how many of each kind, and their bytes.
   final said = <({Map<int, int> packets, Map<int, int> bytes})>[];
 
+  /// How many packets the relay handed to each.
+  final handed = <int>[];
+
   static Future<_Relay> open() async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final url = 'ws://127.0.0.1:${server.port}/hub';
     final r = _Relay._(server, Hub(federation: Federation(config: FedConfig(mode: FedMode.open, publicHub: url))), url);
     server.listen((request) async {
       final one = (packets: <int, int>{}, bytes: <int, int>{});
+      final number = r.said.length;
       r.said.add(one);
+      r.handed.add(0);
       r.hub.attach(_Tapped(await WebSocketTransformer.upgrade(request), (kind, length) {
         one.packets[kind] = (one.packets[kind] ?? 0) + 1;
         one.bytes[kind] = (one.bytes[kind] ?? 0) + length;
-      }));
+      }, () => r.handed[number]++));
     });
     return r;
   }
@@ -119,6 +130,8 @@ class _Book implements PeerBook {
   final Peer me;
   @override
   Peer? byId(String id) => id == me.id ? me : null;
+  @override
+  Iterable<Peer> get people => [me];
 }
 
 class _NoFriends extends Fake implements BuddiesPort {}
@@ -381,9 +394,6 @@ ClaudeAgent _agent(ClaudeApiSend send, {Future<void> Function()? during}) => Cla
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  // Sealing and opening inline, for speed (test/friends/forward_secrecy_test.dart holds it to the other isolate).
-  ForwardSecrecy.offThread = false;
-
   // The app's own routes (lib/net/net.dart) against a relay on this machine, as test/net/own_room_test.dart holds them: only
   // the phone is stood in for (its key, its signing, its secret store).
   group('assistants1: lines meant for the devices that are there', () {
@@ -455,16 +465,12 @@ void main() {
     /// The account's other device, on [r] and in the account's own room.
     Future<_Phone> phoneOn(_Relay r) async {
       final hub = HubCarrier(url: r.url, signer: KeysSigner(keys), retry: const Duration(milliseconds: 50), dial: (u) async => DeviceLink(await dialHub(u), 'phone'));
-      final board = Switchboard(me: keys.id, peers: _Book(Peer(id: keys.id, key: mine)), carriers: [hub]);
-      final own = OwnRoom(hub: hub, key: mine, device: 'phone', handled: () => board.handled);
-      board
-        ..add(own.kept)
-        ..add(own.live);
-      own.start();
+      final board = Switchboard(me: keys.id, peers: _Book(Peer(id: keys.id, key: mine)), carriers: [hub], core: hub.core);
+      final own = OwnRoom(hub: hub, key: mine, device: 'phone', pace: saysNothing);
       final got = <Received>[];
       board.received.listen(got.add);
       stops.add(() async {
-        await own.dispose();
+        own.dispose();
         await hub.stop();
         await board.dispose();
       });
@@ -525,14 +531,13 @@ void main() {
     test('with another device there, on the relay and in the room: how many copies of each it is handed', () async {
       late final _Phone phone;
       final (:relay, :dm, :task, here: _, :call) = await atWork(first: (r) async => phone = await phoneOn(r));
-      final (:board, :hub, :own, :got) = phone;
+      final (:board, hub: _, own: _, :got) = phone;
       int lines() => got.where((x) => x.envelope.kind == 'claude-dm-live').length;
       int beats() => got.where((x) => x.envelope.kind == 'voice' && x.envelope.body['t'] == 'rcs').length;
       await _until(() => beats() == 1 && got.any((x) => x.envelope.kind == 'claude-dm'), 'the phone never heard the call\'s first word');
       await gone(relay, live: 1);
       await _until(() => got.any((x) => x.envelope.kind == 'mark' && x.envelope.body['n'] == marks), 'the mark never came');
-      var copies = 0;
-      final subs = [hub.arrived.listen((_) => copies++), own.live.arrived.listen((_) => copies++)];
+      final had = relay.handed[1];
       final answered = relay.packets(1, Hub.toRoom) + relay.packets(1, Hub.toPeer);
       final room = relay.packets(0, Hub.toRoom);
       sixty(dm, task, call);
@@ -541,6 +546,7 @@ void main() {
       // Each is passed on once, however many copies of it come, in the order they were said, as the newest wins.
       expect(got.lastWhere((x) => x.envelope.kind == 'claude-dm-live').envelope.body['s'], containsPair('d', 'Running step 49'));
       // The phone's own answers are back at the relay once its own mark is.
+      final copies = relay.handed[1] - had;
       await board.send(Peer(id: keys.id, key: mine), Envelope(kind: 'mark', body: const {'n': 'phone'}, ack: false), only: const {'hub'});
       final said = relay.packets(1, Hub.toRoom) + relay.packets(1, Hub.toPeer) - answered - 1;
       perf('assistants1', 'copies another open device is handed, and opens, of 50 "doing" lines and 10 call beats', copies - 1, 'packets');
@@ -548,9 +554,6 @@ void main() {
       // Before: two copies of each, sealed apart, and an answer to every one of them.
       expect(copies - 1, 60);
       expect(said, 0);
-      for (final s in subs) {
-        await s.cancel();
-      }
     });
 
     test('a device that comes back, and asks, is told how the task and the call stand, though none of it was kept', () async {
@@ -654,7 +657,7 @@ void main() {
       final (:relay, :dm, :task, here: _, :call) = await atWork();
       await gone(relay, live: 1);
       final held = relay.hub.heldFor(keys.id);
-      await Net.instance.own!.dispose();
+      Net.instance.own!.dispose();
       sixty(dm, task, call);
       await _until(() => relay.hub.heldFor(keys.id) >= held + 60, 'the relay was handed ${relay.hub.heldFor(keys.id) - held} of the 60');
       await gone(relay, live: 0);

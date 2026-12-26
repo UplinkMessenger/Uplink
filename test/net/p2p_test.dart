@@ -5,7 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:uplink_routes/carrier.dart';
 import 'package:uplink_crypto/crypto.dart';
-import 'package:uplink_crypto/forward_secrecy.dart';
+import 'package:uplink_crypto/stores.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/p2p/card.dart';
 import 'package:ghost_messaging/net/p2p/node.dart';
@@ -18,6 +19,7 @@ import 'package:ghost_relay/hub.dart';
 import '../support/direct_world.dart';
 import '../support/fake_p2p.dart';
 import '../support/hub_pair.dart';
+import '../support/packets.dart';
 
 /// The direct route (lib/net/p2p; docs/network/open-network.md, section 2): installs wired as the app wires them (support/
 /// direct_world.dart), over a real hub in memory and a stand-in for the direct network's core, on a clock the tests
@@ -91,6 +93,8 @@ class _Book implements PeerBook {
   final Map<String, Peer> by;
   @override
   Peer? byId(String id) => by[id];
+  @override
+  Iterable<Peer> get people => by.values;
 }
 
 void main() {
@@ -1463,7 +1467,7 @@ void main() {
       expect([desk.p2p.ownDevices, desk.p2p.friendsDevices], [1, 0]);
       expect(desk.p2p.carrier.reaches(desk.mine), isTrue);
       await w.relayGone();
-      // As Friends sends a copy of a conversation to the account's other devices (lib/friends/friends.dart, copyKind).
+      // As Friends sends a copy of a conversation to the account's other devices (Own.copy; native/core/src/friends/copies.rs).
       final copy = Envelope(kind: 'mine', body: {'a': '@sam', 't': 'see you at 7', 'i': 'abcd', 'at': 1, 'o': true});
       final d = await desk.board.send(desk.mine, copy, only: const {'hub', 'p2p'});
       expect([d.via, d.acked], ['p2p', true]);
@@ -1483,23 +1487,16 @@ void main() {
     // by the route it came by alone; with no sibling linked that failed unsaid, and it was already marked passed on, so
     // the relay's own copy was never passed on either, and the sibling never got it from this device.
     test('a packet for another device of this account that came straight is passed on by the relay first, and marked passed on only once a route took it', () async {
-      ForwardSecrecy.offThread = false;
       final me = NetKeys.generate(), sam = NetKeys.generate();
       final pair = NetCrypto.netKey(NetCrypto.conversationKey(me, sam.public)!);
       final book = _Book({me.id: Peer(id: me.id, key: NetCrypto.randomBytes(32)), sam.id: Peer(id: sam.id, key: pair)});
-      final fs = ForwardSecrecy(device: NetCrypto.hex(NetCrypto.randomBytes(16)), secrets: MemoryFsStore(), plain: MemoryFsStore());
-      await fs.load();
       final hub = PlainCarrier('hub', traits: const CarrierTraits(maxPacket: 60 * 1024)), direct = _DeadLinks();
-      final board = Switchboard(me: me.id, peers: book, carriers: [hub, direct], fs: fs);
+      final board = Switchboard(me: me.id, peers: book, carriers: [hub, direct], secrets: MemoryFsStore());
       addTearDown(board.dispose);
+      await board.unlock();
       await board.start();
       await pumpEventQueue();
-      Uint8List forSibling(String words) => Packet.wrap(
-            from: sam.id,
-            sealed: true,
-            fs: true,
-            payload: ForwardSecrecy.seal(from: sam.id, to: me.id, pairKey: pair, clear: Envelope(kind: 'text', body: {'t': words}).encode(), targets: [FsBundle(device: NetCrypto.hex(NetCrypto.randomBytes(16)), prekey: 'aabbccdd', key: NetKeys.generate().public, made: DateTime.now().millisecondsSinceEpoch)]),
-          );
+      Uint8List forSibling(String words) => secretPacket(from: sam.id, to: me.id, key: pair, clear: Envelope(kind: 'text', body: {'t': words}).encode(), readers: [someDevice()]);
       bool passed(Uint8List p) => Packet.parse(p)?.passed ?? false;
       // It comes straight (the relay only kept its own copy): passed on by the relay, which keeps it for the sibling.
       final first = forSibling('for the sibling');
@@ -1521,7 +1518,9 @@ void main() {
       hub.take(second, from: sam.id);
       await pumpEventQueue();
       expect(hub.carried.where(passed).length, 2);
-      expect(fs.wasPassed(NetCrypto.hex(NetCrypto.sha256(Packet.parse(second)!.payload).sublist(0, 8))), isTrue);
+      direct.take(second, from: sam.id);
+      await pumpEventQueue();
+      expect([hub.carried.where(passed).length, direct.asked.where(passed).length], [2, 1], reason: 'and once is enough');
       await board.stop();
     });
 
@@ -1535,20 +1534,18 @@ void main() {
       final got = <Received>[];
       board.received.listen(got.add);
       Uint8List text(String t) => Packet.wrap(from: sam.id, sealed: true, payload: NetCrypto.seal(pair, Envelope(kind: 'text', body: {'t': t}, ack: false).encode()));
-      // Opening takes a while (a forward-secret packet is opened on an isolate of its own): what comes meanwhile waits.
-      final held = Completer<void>();
-      board.holdArrivals(held.future);
+      // Opening takes a while, on a thread of its own: what comes meanwhile waits.
+      core.debugCoreInline = false;
+      addTearDown(() => core.debugCoreInline = true);
       for (var i = 0; i < 300; i++) {
         direct.take(text('straight $i'), from: sam.id);
-        await pumpEventQueue(times: 2);
       }
       hub.take(text('by the relay'), from: sam.id);
+      await pumpEventQueue(times: 2);
+      await board.core.running.settled;
       await pumpEventQueue();
-      expect(board.droppedArrivals, 300 - Switchboard.mostQueued);
-      held.complete();
-      await pumpEventQueue(times: 400);
-      expect(got.where((r) => r.via == 'p2p'), hasLength(Switchboard.mostQueued));
-      expect(got.last.envelope.body['t'], 'by the relay', reason: 'opened after no more than the ones let wait');
+      expect(got.where((r) => r.via == 'p2p'), hasLength(Switchboard.mostWaiting));
+      expect(got.where((r) => r.via == 'hub').single.envelope.body['t'], 'by the relay');
       await board.stop();
     });
   });

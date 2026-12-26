@@ -2,11 +2,11 @@
 /// docs/payments/paid-circles.md; the contract is UplinkMessenger/contracts src/CirclePass.sol.
 ///
 /// **Who may read is who is handed the circle's key.** A circle's words are sealed under its newest key
-/// (lib/circles/circle_keys.dart), and the one gate on who is handed it, when it is made and when a device asks, is
-/// Circles.mayHaveKey. In a paid circle that gate also asks [PaidAccess]: the owner, an admin, someone the owner let in
+/// (lib/circles/circle_keys.dart), and the core alone says who is handed it, when it is made and when a device asks. In a
+/// paid circle it also goes by what [PaidAccess] reads: the owner, an admin, someone the owner let in
 /// free ([CircleManifest.comped]), or someone whose time bought on the chain hasn't run out. Making a circle paid gives
 /// it a new key; once a day its owner's or an admin's device gives it another where someone's time ran out under the
-/// newest (Circles.lookRenewKeys). Someone whose time ran out keeps what they read before, as anyone put out does.
+/// newest. Someone whose time ran out keeps what they read before, as anyone put out does.
 ///
 /// **Posts that cost** carry a receipt ([SpendReceipt]): the poster's wallet signing "with this post I have spent
 /// `total` here, all told". Every reader checks it against the poster's balance on the chain, and a post without a good one is not shown.
@@ -60,10 +60,6 @@ class CirclePay {
   bool get forever => periodDays == 0;
   bool get billsPosts => postPrice > BigInt.zero;
 
-  /// Whether these terms are on the chain and CirclePass this build pays through: terms naming any other contract are
-  /// never paid or believed (review M-3).
-  bool get here => OwnChain.circlePass != null && chain == OwnChain.chain.id && contract.toLowerCase() == OwnChain.circlePass!.toLowerCase();
-
   Uint8List get tagBytes => NetCrypto.unhex(tag.substring(2));
 
   /// A fresh tag.
@@ -74,23 +70,12 @@ class CirclePay {
   /// What the owner signs.
   List<int> get signedText => utf8.encode('Uplink circle pay ${jsonEncode(_terms())}');
 
-  /// Whether [sig] is the identity signature of the owner whose public key is [ownerKey] (hex).
-  bool signedBy(String ownerKey) {
-    final g = sig;
-    if (g == null || ownerKey.isEmpty) return false;
-    try {
-      return NetCrypto.verifyOnce(NetCrypto.unhex(ownerKey), signedText, NetCrypto.unhex(g));
-    } catch (_) {
-      return false;
-    }
-  }
-
   CirclePay signedWith(String g) => CirclePay(owner: owner, tag: tag, chain: chain, contract: contract, price: price, periodDays: periodDays, postPrice: postPrice, sig: g);
 
   Map<String, Object> toJson() => {..._terms(), 'g': ?sig};
 
   /// From a manifest's `pay`; null where it isn't terms at all. Whether they are the owner's, and on a contract this
-  /// build knows, is asked apart ([signedBy], [here]).
+  /// build knows, a manifest itself says ([CircleManifest.payBroken]).
   static CirclePay? fromJson(Object? j) {
     if (j is! Map) return null;
     final o = j['o'], t = j['t'], c = j['c'], a = j['a'], d = j['d'], g = j['g'];

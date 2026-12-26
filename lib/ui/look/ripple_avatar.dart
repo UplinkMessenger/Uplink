@@ -112,8 +112,10 @@ class _FaceRing extends CustomPainter {
   bool shouldRepaint(_FaceRing old) => old.strength != strength || old.ink != ink || old.rule != rule || old.ringed != ringed || old.face != face;
 }
 
-/// [TalkingLine] over a square or squircle face, painted by how strong the rings round it are and not built from it:
-/// there while they talk, and while quiet too where it is [ringed].
+/// The green line round a square or squircle face ([corner], as lib/ui/dialup/parts.dart's voiceCorner gives it), painted
+/// by how strong the rings round it are and not built from it: there while they talk, and while quiet too where it is
+/// [ringed]. On a square it is over the face's edge; round a squircle, which is in a resource pack's textured frame, it
+/// is just outside it, so the frame is still seen, and takes no room there.
 class _FaceLine extends CustomPainter {
   _FaceLine({required this.strength, required this.ink, required this.ringed, required this.corner}) : super(repaint: strength);
   final ValueListenable<double> strength;
@@ -133,32 +135,6 @@ class _FaceLine extends CustomPainter {
 
   @override
   bool shouldRepaint(_FaceLine old) => old.strength != strength || old.ink != ink || old.ringed != ringed || old.corner != corner;
-}
-
-/// The green line round a square or squircle face ([corner], as lib/ui/dialup/parts.dart's voiceCorner gives it) that
-/// is talking or in a call. On a square it is over the face's edge; round a squircle, which is in a resource pack's
-/// textured frame, it is just outside it, so the frame is still seen, and takes no room there.
-class TalkingLine extends StatelessWidget {
-  const TalkingLine({super.key, required this.corner, required this.color, required this.width, required this.child});
-  final double corner;
-  final Color color;
-  final double width;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final out = corner > 0 ? width : 0.0;
-    return Stack(clipBehavior: Clip.none, children: [
-      child,
-      Positioned(
-        left: -out,
-        top: -out,
-        right: -out,
-        bottom: -out,
-        child: IgnorePointer(child: DecoratedBox(decoration: BoxDecoration(borderRadius: BorderRadius.circular(corner > 0 ? corner + out : 0), border: Border.all(color: color, width: width)))),
-      ),
-    ]);
-  }
 }
 
 /// Wobbly rings going out from [child] while someone talks, whatever its shape: a face's circle (no [corner]), or a tile

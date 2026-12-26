@@ -98,7 +98,6 @@ class ClaudeBrowser implements ClaudeBrowsing {
     'left_click_drag', 'left_mouse_down', 'left_mouse_up', 'mouse_move', 'scroll', 'scroll_to', 'type', 'key', 'hold_key',
     'wait', 'read_page', 'find', 'get_page_text', 'form_input', 'new_tab', 'list_tabs', 'switch_tab', 'close_tab',
   };
-  static const tabMembers = {'new_tab', 'list_tabs', 'switch_tab', 'close_tab'};
 
   /// A Chrome, Chromium, Edge or Brave on this computer: CHROME_PATH where it is set, else the usual places; null where
   /// there is none.

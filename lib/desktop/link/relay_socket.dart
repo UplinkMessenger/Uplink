@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:meta/meta.dart' show visibleForTesting;
 
+import '../../net/socket_within.dart';
 import 'session.dart';
 
 /// The Mac's connection to the relay for one channel (services/relay/README.md says what is said to it). It is dialed out,
@@ -48,18 +49,15 @@ class RelaySocket {
   bool _forgetting = false;
   bool _forgetSent = false;
 
-  /// Why the relay would not have this connection, when it said.
-  String? refused;
-
   /// Dials the relay and names the token. Never throws: a relay that is not there leaves this [closed].
   Future<void> connect({Duration timeout = const Duration(seconds: 8)}) async {
     if (closed || _connecting || _ws != null) return;
     _connecting = true;
     try {
       final connector = dial ?? (u) => WebSocket.connect(u, compression: CompressionOptions.compressionOff);
-      final ws = await _dialWithTimeout(connector(url), timeout);
+      final ws = await socketWithin(connector(url), timeout, givenUp: _done.future, late: 'RelaySocket dial timed out');
       if (ws == null || closed) {
-        if (ws != null) _closeWs(ws);
+        if (ws != null) closeSocket(ws);
         return;
       }
       _ws = ws;
@@ -69,46 +67,11 @@ class RelaySocket {
     } catch (_) {
       final ws = _ws;
       _ws = null;
-      if (ws != null) _closeWs(ws);
+      if (ws != null) closeSocket(ws);
       _ended();
     } finally {
       _connecting = false;
     }
-  }
-
-  /// Waits up to [timeout] for [connecting] while this socket stays open; if [timeout] elapses or [close] runs first,
-  /// any late-completing WebSocket is closed and any late error is swallowed.
-  Future<WebSocket?> _dialWithTimeout(Future<WebSocket> connecting, Duration timeout) async {
-    final done = Completer<WebSocket?>();
-    final timer = Timer(timeout, () {
-      if (!done.isCompleted) done.completeError(TimeoutException('RelaySocket dial timed out', timeout));
-    });
-    unawaited(_done.future.then((_) {
-      if (!done.isCompleted) done.complete(null);
-    }));
-    unawaited(connecting.then<void>(
-      (ws) {
-        if (!done.isCompleted && !closed) {
-          done.complete(ws);
-        } else {
-          _closeWs(ws);
-        }
-      },
-      onError: (Object e, StackTrace st) {
-        if (!done.isCompleted) done.completeError(e, st);
-      },
-    ));
-    try {
-      return await done.future;
-    } finally {
-      timer.cancel();
-    }
-  }
-
-  static void _closeWs(WebSocket ws) {
-    try {
-      unawaited(ws.close().catchError((Object _) {}));
-    } catch (_) {}
   }
 
   /// Bytes are a frame from the phone, for the session. Words are the relay's own: its answer to the token, the
@@ -132,8 +95,6 @@ class RelaySocket {
     if (said['ok'] == true) {
       joined = true;
       peer = said['peer'] == true;
-    } else if (said['ok'] == false) {
-      refused = '${said['err']}';
     } else if (said.containsKey('peer')) {
       peer = said['peer'] == true;
       // The phone left: the session that rode on this is over. Its next one starts when the phone is back.
@@ -173,15 +134,8 @@ class RelaySocket {
   }
 
   /// Tells the relay to forget the channel: the pairing was removed. If the join is still in flight, the delete is
-  /// sent as soon as the connection opens, right behind the auth hello.
-  void forget() {
-    if (closed) return;
-    _forgetting = true;
-    _sendForget();
-  }
-
-  /// Tells the relay to forget the channel—waiting for an in-flight join if needed—and closes this socket once the
-  /// relay drops it (4410) or [timeout] elapses.
+  /// sent as soon as the connection opens, right behind the auth hello. This socket closes once the relay drops it
+  /// (4410) or [timeout] elapses.
   Future<void> forgetAndClose({Duration timeout = const Duration(seconds: 2)}) async {
     if (closed) return;
     _forgetting = true;

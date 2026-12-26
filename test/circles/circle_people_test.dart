@@ -11,6 +11,7 @@ import 'package:ghost_messaging/ui/circles/new_circle.dart';
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
+import '../support/circle_records.dart';
 
 /// A circle's members: whoever added a file is one, and everyone once seen stays one after they have gone.
 void main() {
@@ -43,9 +44,9 @@ void main() {
       Voice.instance.clearHangouts();
       await circles.clear();
     });
-    final lounge = CircleSpace(seed: 'b' * 64, name: 'Lounge', kind: SpaceKind.text).withBlendHost(BlendHost.fresh());
+    final lounge = CircleSpace(seed: 'b' * 64, name: 'Lounge', kind: SpaceKind.text).withBlendHost(newBlend());
     final blended = Circle(seed: 'a' * 64, owner: '', manifest: CircleManifest(owner: '', version: 1, name: 'Night Owls', spaces: [lounge]));
-    circles.join(blended);
+    await circles.join(blended);
     final ch = blended.channels.single;
     expect(ch.blend, isTrue);
     const rockets = BlendTag(id: '0123456789ab', name: 'Rockets', hue: 'coral');
@@ -64,6 +65,8 @@ void main() {
     circles.noteSeen(blended, {'ben1': 'Ben'});
     final ended = Circle(seed: blended.seed, owner: '', manifest: CircleManifest(owner: '', version: 1, name: 'Night Owls', spaces: [lounge.withBlendHost(null)]));
     expect(ended.channels.single.blend, isFalse);
+    circlePeople(ended);
+    await circles.settled;
     final names = circlePeople(ended).map((p) => p.name);
     expect(names, contains('Ava'));
     expect(names, isNot(contains('Ben')), reason: 'the blend ended: no longer listed');

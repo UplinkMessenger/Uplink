@@ -11,6 +11,7 @@ import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/plugins/notion.dart';
 import 'package:ghost_messaging/ui/inbox/notion_settings.dart';
 
+import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 
 void main() {
@@ -35,7 +36,7 @@ void main() {
       mine: true,
     );
     circles.signerOverride = KeysSigner(owner);
-    circles.join(circle);
+    await circles.join(circle);
     calls = 0;
     NotionCircle.send = (_, _, _, _) async {
       calls++;

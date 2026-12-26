@@ -23,9 +23,8 @@ build() {
 }
 # The player needs no WebRTC, and renders into memory.
 cp "$here/tool/spotify/sink.swift" "$out/check/main.swift"
-swiftc -swift-version 5 -O -target arm64-apple-macos12.0 "$here/macos/Runner/MusicSink.swift" "$out/check/main.swift" -o "$out/sink-check"
+swiftc -swift-version 5 -O -target arm64-apple-macos12.0 "$here/apple/MusicSink.swift" "$out/check/main.swift" -o "$out/sink-check"
 echo "--- the player (must pass)"; "$out/sink-check"
-cmp "$here/macos/Runner/MusicSink.swift" "$here/ios/Runner/MusicSink.swift"
 if [ "$1" = sink ]; then exit 0; fi
 if [ "$1" = lossless ]; then
   build lossless lossless-check

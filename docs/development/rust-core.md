@@ -1,0 +1,70 @@
+# One Rust core under every screen
+
+What Uplink knows and does is moving out of Dart into one Rust library, so that Flutter only draws and animates. This page says where that library is and how far the move has come. [The plan](rust-core-plan.md) says where it is going and in what order, and [the audit](../reports/rust-core-audit/README.md) what was found in the code before it began.
+
+## Why
+
+- **Speed.** Work that holds up the screen, or keeps a computer's processor busy, leaves Dart.
+- **More than one face.** A command line, a native Mac app or a widget could sit on the same core, because nothing in the core knows Flutter is there.
+- **Less code.** Today the same thing is often written two to four times: in Dart, in Rust, in Kotlin or Swift, and again for the browser. Each move ends with the old copies deleted.
+
+## Where it is
+
+The core is [a repository of its own](https://github.com/UplinkMessenger/core), pinned here at `native/core` as [the other parts](repos.md#parts-pinned-from-their-own-repositories) are. It holds the crate, the Dart package that asks it and the worker a browser runs it in. Its README says how it works and how to add to it. In the app it is one library, `uplink_core`, which Flutter builds whenever it builds the app or runs a test. There is no second implementation in Dart to fall back on.
+
+| Here | What it does |
+| --- | --- |
+| [app_core.dart](../../lib/app_core.dart) | Opens the core that runs, keeps what it says with the app's choices, and sends what it asks to be sent |
+| [Core.kt](../../android/app/src/main/kotlin/com/infamousvague/ghostmessaging/Core.kt) | Asks the core from Kotlin, for what Android does with no Flutter running |
+| [tool/perf/core_bench.dart](../../tool/perf/core_bench.dart) | Times every kind of call as the app makes it, over made-up data the size of a busy account's |
+
+After a change to it run `make core`. Building for another processor or system needs its target once, from `native/core`: `rustup target add aarch64-linux-android`, for example. The build says which one is missing. For a browser, `node native/core/web/build.mjs web` puts it beside the page. [build-web.mjs](../../tool/build/build-web.mjs) does that by itself.
+
+Uplink Admin has to do [three things](https://github.com/UplinkMessenger/core#in-a-browser) as soon as it takes this package.
+
+## Where things stood
+
+Counted on main at `b8ed1e536` (0.16.6), before any of this.
+
+| | |
+| --- | ---: |
+| Dart in `lib/` | 1,038 files, 379,406 lines |
+| Of it, outside `lib/ui/` | 637 files, 204,168 lines |
+| Of that, files that import no widgets and could run without a screen | 538 files, 163,255 lines |
+| Files that can all reach one another through imports | 670 files, 294,395 lines |
+| Global objects reached as `X.instance` | 124, used 4,668 times |
+
+Rust was already in the app, as separate pieces that shared nothing:
+
+| Crate | What it did | How Dart called it | Now |
+| --- | --- | --- | --- |
+| `native/uplink_compute` | Search, history pages, pictures, file sealing, recordings | 26 `@Native` functions with hand-packed buffers, each beside a second implementation in Dart | In the core |
+| `native/uplink-update` | Which parts of an update are already here | `DynamicLibrary.open`, and JNI on Android, beside a Dart and a Kotlin implementation | In the core |
+| `native/p2p` | Direct links, Tor, the VPN, post-quantum keys | `DynamicLibrary.open` and a C header | As it was |
+| `native/voicefx/deepfilter` | Noise removal | Through C, linked into `voicefx` | As it was |
+
+A fifth, `uplink-core`, is in the [SDK's repository](https://github.com/UplinkMessenger/sdk). It speaks the relay's protocol for spaces and is what the SDK's other languages are held to. The app does not use it: it has its own Dart for the same packets.
+
+## How far this is
+
+| Step | State |
+| --- | --- |
+| Read every part of the app and list what should move, with what it costs today | Done: [the audit](../reports/rust-core-audit/README.md) |
+| Time the heaviest paths in Dart and in Rust | Done on a Mac. A middling Android phone, an iPhone and Chrome are still to do |
+| Design the core, have the design attacked, and mend it | Done: [the plan](rust-core-plan.md) |
+| One library with one door, in place of two libraries with a Dart copy each | Done |
+| Keys and seals | Done |
+| Delete what the audit found that nobody uses | Done where nothing of the app's hangs on it. Each chapter of the audit lists what is left |
+| What a text from a stranger is: sign-in codes, kinds, spam, scams, and which texts Android makes no notification for | Done: the first of the rules |
+| A repository of the core's own | Done |
+| A core that keeps running, remembers and speaks first | Done, with the order of the rail and its sync as the first to live in it |
+| The database, with friends' messages as the first to live in it | Done |
+| The rules of the network, spaces and circles | Done, with what moderates a space by itself. Each was held to recordings of what the Dart answered |
+| The app switched to them: people, that is friends by username, their requests, blocks, vouches, introductions, new devices and the watch on usernames | Done. `Buddies` only shows what the core says |
+| The same for how friends' messages travel: sending again, receipts, read marks, the account's own devices catching up, and groups | Done. `Friends` and `Groups` only show what the core says |
+| The same for circles, that is what a circle is, who is in it and may do what, its room, its keys, its relays and its invite words | Done. `Circles` only shows what the core says |
+| The same for the network: links to relays, which way a packet goes, where an account lives, its own room, who goes on under new keys, and which relay is used | Done. The Dart keeps the sockets, the direct connections and the signing |
+| The same for a space's room | Being done, in a copy of its own |
+| The parts reaching each other inside the core, without a word through Dart | Begun: who goes on under new keys, and where accounts live |
+| The account with the record its devices share, money, the app's lock, the vault and agents | Being done, each in a copy of its own |
+| The rules of what comes after them: files, calls, the record an account's devices share, other apps' chats and signing in to them, the list of chats, one open chat, search, the app's lock, the vault, agents, money, summaries and topics, the assistant, plugin packs, the account itself, and the programs that speak to Signal, WhatsApp, Matrix and Telegram | Done, each held to recordings of the Dart. The app doesn't ask for them yet |

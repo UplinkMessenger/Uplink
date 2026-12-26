@@ -273,7 +273,7 @@ class _VpnWalletState extends State<_VpnWallet> {
           ? null
           : Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
               if (problem != null) Text(problem, key: const ValueKey('vpn-wallet-problem'), style: TextStyle(color: t.danger)),
-              if (test) Text('Test funds only, for now: Uplink\'s wallet is on Monad\'s testnet, where MON and Stardust are test coins worth nothing. Signing a connection spends nothing, and no real money is used.'.t, key: const ValueKey('vpn-testnet')),
+              if (test) Text('Test funds only, for now: Uplink\'s wallet is on Monad\'s testnet, where MON and Stardust are test coins worth nothing.'.t, key: const ValueKey('vpn-testnet')),
             ]),
       children: [
         SettingRow(
@@ -283,7 +283,7 @@ class _VpnWalletState extends State<_VpnWallet> {
           // The built-in wallet signs by itself, with no prompt: turning the VPN on is the asking, and
           // these words say so.
           hint: Text(own
-              ? '{wallet} signs by itself the first time you turn the VPN on. Nothing is spent.'.tf({'wallet': '${'Your Uplink wallet'.t}${address == null ? '' : ' (${shortAddress(address)})'}'})
+              ? '{wallet} signs by itself the first time you turn the VPN on.'.tf({'wallet': '${'Your Uplink wallet'.t}${address == null ? '' : ' (${shortAddress(address)})'}'})
               : s == null
                   ? 'Connect a wallet to sign for the VPN once.'.t
                   : again

@@ -18,7 +18,7 @@ import '../../kit/picture_decode.dart' show fileBytes, pictureBytes;
 import '../../me/me.dart' show Me;
 import '../../platform_info.dart';
 import '../../sms.dart';
-import '../../standalone/chats.dart' show UsernameChats;
+import '../../standalone/friend_directory.dart';
 import '../motion/motion.dart';
 import '../calls/watched.dart' show Watched;
 
@@ -206,8 +206,8 @@ class LitByPerson extends StatelessWidget {
     if (who == null) return Watched(listenable: Me.instance, of: () => [Me.instance.pictureSharp], builder: (context) => LitBy(picture: Me.instance.pictureSharp, builder: builder));
     final photo = who.photo;
     if (photo == null || photo.startsWith('https://')) return LitBy(picture: null, builder: builder);
-    if (photo.startsWith(UsernameChats.photoPrefix)) {
-      final id = photo.substring(UsernameChats.photoPrefix.length);
+    if (photo.startsWith(FriendDirectory.photoPrefix)) {
+      final id = photo.substring(FriendDirectory.photoPrefix.length);
       return Watched(listenable: Buddies.instance, of: () => [Buddies.instance.byId(id)?.picture], builder: (context) => LitBy(picture: Buddies.instance.byId(id)?.picture, builder: builder));
     }
     if (photo.startsWith('/') || (PlatformInfo.isWindows && File(photo).isAbsolute)) return LitBy(picture: photo, file: true, builder: builder);

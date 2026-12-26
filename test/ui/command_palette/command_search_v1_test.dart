@@ -1,5 +1,5 @@
-// The Dart side of a contract with the Rust search: both must give the answers in
-// native/uplink_compute/fixtures/search_v1.json, which native/uplink_compute/tests/search_v1.rs reads too.
+// Messages found on the screen as native/core/vectors/search_v1.json says, which native/core/tests/search_v1.rs holds
+// the core to as well.
 import 'dart:convert';
 import 'dart:io';
 
@@ -11,7 +11,7 @@ import 'package:ghost_messaging/ui/command_palette/command_palette.dart';
 import '../../support/search_pilot.dart';
 
 void main() {
-  final data = jsonDecode(File('native/uplink_compute/fixtures/search_v1.json').readAsStringSync()) as Map;
+  final data = jsonDecode(File('native/core/vectors/search_v1.json').readAsStringSync()) as Map;
   test('v1 limits and malformed UTF-16 round trips', () {
     expect(data['version'], 1);
     expect(data['limit'], CommandPalette.peopleMost);

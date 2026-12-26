@@ -24,7 +24,9 @@ import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart' show SpaceKind, VoiceRoute;
+import 'package:uplink_core/uplink_core.dart' as core;
 
+import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 
 /// The rail in the person's own order, with folders.
@@ -45,7 +47,7 @@ Circle _circle(String n, String name, String hue) => Circle(
 );
 
 final _owls = _circle('1', 'Night Owls', 'indigo');
-final _alpha = _circle('2', 'Alpha Testers', 'teal');
+final _alpha = _circle('2', 'Alpha Testers', 'mint');
 final _book = _circle('3', 'Book Club', 'coral');
 
 String _k(Circle c) => RailOrder.circleKey(c.seed);
@@ -92,9 +94,12 @@ void main() {
     Voice.instance.clearRead();
   });
 
+  List<RailFolder> folders() => core.railFolders(state.choice('rail_order', ''));
+  RailFolder folder() => folders().single;
+
   Future<void> frame(WidgetTester tester, {String platform = 'desktop', bool dark = false, TextDirection? direction}) async {
     for (final c in [_owls, _alpha, _book]) {
-      Circles.instance.join(c);
+      await Circles.instance.join(c);
     }
     state.set(NavStyle.pref, NavStyle.rail.name);
     state.setTheme(dark ? 'dark' : 'light');
@@ -119,73 +124,18 @@ void main() {
   Offset top(WidgetTester tester, Finder f) => tester.getRect(f).topCenter + Offset(0, tester.getSize(f).height * 0.1);
   Offset bottom(WidgetTester tester, Finder f) => tester.getRect(f).topCenter + Offset(0, tester.getSize(f).height * 0.9);
 
-  group('the order itself', () {
-    test('a move is kept with the choices, and new things go at the end', () {
-      final order = RailOrder(state);
-      final present = [_k(_owls), _k(_alpha), _k(_book)];
-      expect([for (final s in order.arrange(present)) (s as RailItemSlot).key], present, reason: 'as they come, at first');
-      order.place(present, _k(_book), before: _k(_owls));
-      final again = RailOrder(state);
-      expect([for (final s in again.arrange(present)) (s as RailItemSlot).key], [_k(_book), _k(_owls), _k(_alpha)], reason: 'read back from the choices');
-      expect(
-        [
-          for (final s in again.arrange([...present, 'w:slack:T1'])) (s as RailItemSlot).key,
-        ].last,
-        'w:slack:T1',
-        reason: 'a new one at the end',
-      );
-    });
-
-    test('dropping one onto another makes a folder; taking one out of a folder of two dissolves it', () {
-      final order = RailOrder(state);
-      final present = [_k(_owls), _k(_alpha), _k(_book)];
-      final id = order.combine(present, _k(_book), _k(_owls))!;
-      final slots = order.arrange(present);
-      expect(slots.first, isA<RailFolderSlot>());
-      expect((slots.first as RailFolderSlot).items, [_k(_owls), _k(_book)]);
-      expect((slots[1] as RailItemSlot).key, _k(_alpha));
-      order.takeOut(present, _k(_owls));
-      expect(order.folder(id), isNull, reason: 'one left is no folder');
-      expect([for (final s in order.arrange(present)) (s as RailItemSlot).key], [_k(_book), _k(_owls), _k(_alpha)]);
-    });
-
-    test('a drop whose target disappeared preserves the source folder', () {
-      final order = RailOrder(state);
-      final present = [_k(_owls), _k(_book), _k(_alpha)];
-      final id = order.combine(present, _k(_book), _k(_owls))!;
-      final before = order.shared;
-      expect(order.combine(present, _k(_owls), 'w:slack:missing'), isNull);
-      expect(order.shared, before);
-      expect(order.folder(id)!.items, [_k(_owls), _k(_book)]);
-    });
-
-    test('combining onto a folder member inserts after that member and reuses the folder', () {
-      state.keep(RailOrder.pref, '{broken');
-      final order = RailOrder(state);
-      expect(order.debugEntries, isEmpty);
-      final present = [_k(_owls), _k(_book), _k(_alpha)];
-      final id = order.combine(present, _k(_book), _k(_owls))!;
-      expect(order.combine(present, _k(_alpha), _k(_owls)), id);
-      expect(order.debugEntries, hasLength(1));
-      expect(order.folder(id)!.items, [_k(_owls), _k(_alpha), _k(_book)]);
-    });
-
-    test('a keyboard move crosses a signed-out workspace without dropping it from the saved order', () {
-      final order = RailOrder(state);
-      final all = [_k(_owls), 'w:slack:T1', _k(_book)];
-      order.place(all, _k(_book));
-      order.move([_k(_owls), _k(_book)], _k(_book), -1);
-      expect(RailOrder(state).debugEntries, [_k(_book), _k(_owls), 'w:slack:T1']);
-    });
-
-    test('something not on the rail now keeps its place; a folder with one of its things here is drawn as that one', () {
-      final order = RailOrder(state);
-      final all = [_k(_owls), 'w:slack:T1', _k(_alpha)];
-      order.combine(all, 'w:slack:T1', _k(_owls));
-      final now = [_k(_owls), _k(_alpha)];
-      expect([for (final s in order.arrange(now)) (s as RailItemSlot).key], now, reason: 'Slack signed out for the moment');
-      expect(order.arrange(all).first, isA<RailFolderSlot>(), reason: 'and back again in its folder');
-    });
+  test('the order is kept with the choices and read back from them; one that cannot be read is none', () async {
+    state.keep('rail_order', '{broken');
+    final present = [_k(_owls), _k(_alpha), _k(_book)];
+    final order = RailOrder.of(state);
+    expect([for (final s in order.arrange(present)) s.items.single], present, reason: 'as they come, at first');
+    await pumpEventQueue();
+    var told = 0;
+    order.addListener(() => told++);
+    await order.change.railPlace(present: present, id: _k(_book), before: _k(_owls));
+    expect(told, 1);
+    final again = AppState()..keep('rail_order', state.choice('rail_order', ''));
+    expect([for (final s in RailOrder.of(again).arrange([...present, 'w:slack:T1'])) s.items.single], [_k(_book), _k(_owls), _k(_alpha), 'w:slack:T1']);
   });
 
   testWidgets('a circle taken with the mouse and dropped above another stays there, kept with the choices', (tester) async {
@@ -194,7 +144,7 @@ void main() {
     // A click is still a click: no drag for a press that doesn't move.
     await drag(tester, tester.getCenter(_entry(_book)), top(tester, _entry(_owls)));
     expect(_drawn(tester), ['Book Club', 'Night Owls', 'Alpha Testers']);
-    expect(state.choice(RailOrder.pref, ''), contains(_book.seed));
+    expect(state.choice('rail_order', ''), contains(_book.seed));
     // And below another.
     await drag(tester, tester.getCenter(_entry(_book)), bottom(tester, _entry(_alpha)));
     expect(_drawn(tester), ['Night Owls', 'Alpha Testers', 'Book Club']);
@@ -215,9 +165,8 @@ void main() {
   testWidgets('dropped onto another, a folder of the two; opened, its things under it; one taken out, the folder is gone', (tester) async {
     await frame(tester);
     await drag(tester, tester.getCenter(_entry(_book)), tester.getCenter(_entry(_owls)));
-    final order = RailOrder.of(state);
-    final f = order.folders.single;
-    expect(f.items, [_k(_owls), _k(_book)]);
+    final f = folder();
+    expect(folder().items, [_k(_owls), _k(_book)]);
     expect(_key('rail-folder-${f.id}'), findsOneWidget);
     expect(_key('rail-folder-mini-${f.id}-0'), findsOneWidget);
     expect(_key('rail-folder-mini-${f.id}-1'), findsOneWidget);
@@ -225,19 +174,19 @@ void main() {
 
     await tester.tap(_key('rail-folder-${f.id}'));
     await settle(tester);
-    expect(f.open, isTrue);
+    expect(folder().open, isTrue);
     expect(_key('rail-folder-column-${f.id}'), findsOneWidget);
     expect(_drawn(tester), ['Night Owls', 'Book Club', 'Alpha Testers']);
 
     // A third dropped in, onto the folder's head.
     await drag(tester, tester.getCenter(_entry(_alpha)), bottom(tester, _key('rail-entry-${f.id}')));
-    expect(f.items, [_k(_alpha), _k(_owls), _k(_book)], reason: 'just under the open head: first in it');
+    expect(folder().items, [_k(_alpha), _k(_owls), _k(_book)], reason: 'just under the open head: first in it');
 
     // Out again, one at a time, onto the plus at the end.
     await drag(tester, tester.getCenter(_entry(_alpha)), tester.getCenter(_key('rail-new')));
-    expect(f.items, [_k(_owls), _k(_book)]);
+    expect(folder().items, [_k(_owls), _k(_book)]);
     await drag(tester, tester.getCenter(_entry(_owls)), tester.getCenter(_key('rail-new')));
-    expect(order.folders, isEmpty, reason: 'one left: no folder');
+    expect(folders(), isEmpty, reason: 'one left: no folder');
     expect(_key('rail-folder-${f.id}'), findsNothing);
     expect(_drawn(tester), ['Book Club', 'Alpha Testers', 'Night Owls']);
     expect(tester.takeException(), isNull);
@@ -248,11 +197,11 @@ void main() {
     _unread(_book, 3);
     await frame(tester);
     final order = RailOrder.of(state);
-    order.combine([_k(_owls), _k(_alpha), _k(_book)], _k(_book), _k(_owls));
+    await order.change.railCombine(present: [_k(_owls), _k(_alpha), _k(_book)], key: _k(_book), onto: _k(_owls));
     await settle(tester);
-    final f = order.folders.single;
+    final f = folder();
     expect(find.descendant(of: _key('rail-folder-count-${f.id}'), matching: find.text('5')), findsOneWidget);
-    order.toggle(f.id);
+    order.change.railToggle(f.id);
     await settle(tester);
     expect(_key('rail-folder-count-${f.id}'), findsNothing, reason: 'open, each wears its own');
     expect(_key('rail-unread-${_owls.seed}'), findsOneWidget);
@@ -261,9 +210,9 @@ void main() {
   testWidgets('a folder\'s menu renames it and gives it a colour; removed, its things stay', (tester) async {
     await frame(tester);
     final order = RailOrder.of(state);
-    order.combine([_k(_owls), _k(_alpha), _k(_book)], _k(_alpha), _k(_owls));
+    await order.change.railCombine(present: [_k(_owls), _k(_alpha), _k(_book)], key: _k(_alpha), onto: _k(_owls));
     await settle(tester);
-    final f = order.folders.single;
+    final f = folder();
     final mouse = await tester.startGesture(tester.getCenter(_key('rail-folder-${f.id}')), kind: PointerDeviceKind.mouse, buttons: kSecondaryButton);
     await mouse.up();
     await settle(tester);
@@ -272,7 +221,7 @@ void main() {
     await settle(tester);
     await tester.tap(_key('circle-hue-coral'));
     await settle(tester);
-    expect(f.hue, 'coral');
+    expect(folder().hue, 'coral');
     final rename = await tester.startGesture(tester.getCenter(_key('rail-folder-${f.id}')), kind: PointerDeviceKind.mouse, buttons: kSecondaryButton);
     await rename.up();
     await settle(tester);
@@ -281,9 +230,9 @@ void main() {
     await tester.enterText(find.byType(EditableText).last, ' Work ');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await settle(tester);
-    expect(f.name, 'Work');
-    expect(RailOrder(state).folders.single.name, 'Work', reason: 'kept');
-    order.dissolve(f.id);
+    expect(folder().name, 'Work');
+    expect(folder().name, 'Work', reason: 'kept');
+    order.change.railDissolve(f.id);
     await settle(tester);
     expect(_drawn(tester), ['Night Owls', 'Alpha Testers', 'Book Club']);
   });
@@ -306,10 +255,10 @@ void main() {
     expect(find.text('New folder'), findsNWidgets(2), reason: 'with either of the others');
     await tester.tap(find.text('Book Club').last);
     await settle(tester);
-    final f = order.folders.single;
-    expect(f.items, [_k(_book), _k(_owls)]);
+    final f = folder();
+    expect(folder().items, [_k(_book), _k(_owls)]);
     // The third into the folder there is now, by its name.
-    order.rename(f.id, 'Evenings');
+    order.change.railRename(f.id, 'Evenings');
     await settle(tester);
     await rightClick(tester, _entry(_alpha));
     await tester.tap(find.text('Move to folder'));
@@ -317,14 +266,14 @@ void main() {
     expect(find.text('New folder'), findsNothing, reason: 'nothing else is left loose');
     await tester.tap(find.text('Evenings'));
     await settle(tester);
-    expect(f.items, [_k(_book), _k(_owls), _k(_alpha)]);
-    order.toggle(f.id);
+    expect(folder().items, [_k(_book), _k(_owls), _k(_alpha)]);
+    order.change.railToggle(f.id);
     await settle(tester);
     await rightClick(tester, _entry(_owls));
     expect(find.text('Move to folder'), findsNothing, reason: 'everything is in this one');
     await tester.tap(find.text('Move out of folder'));
     await settle(tester);
-    expect(f.items, [_k(_book), _k(_alpha)]);
+    expect(folder().items, [_k(_book), _k(_alpha)]);
     expect(_drawn(tester), ['Book Club', 'Alpha Testers', 'Night Owls']);
     expect(tester.takeException(), isNull);
   });
@@ -367,25 +316,25 @@ void main() {
     );
     final s = RailOrder.workspaceKey(slack.key), d = RailOrder.workspaceKey(discord.key);
     await drag(tester, tester.getCenter(_key('rail-entry-$d')), tester.getCenter(_key('rail-entry-$s')));
-    final f = order.folders.single;
-    expect(f.items, [s, d]);
+    final f = folder();
+    expect(folder().items, [s, d]);
     // Closed, it wears the mentions of the two, over what is only unread.
     expect(find.descendant(of: _key('rail-folder-count-${f.id}'), matching: find.text('1')), findsOneWidget);
-    order.toggle(f.id);
+    order.change.railToggle(f.id);
     await settle(tester);
     await rightClick(tester, _key('rail-entry-$d'));
     await tester.tap(find.text('Move to folder'));
     await settle(tester);
     await tester.tap(find.text('Night Owls'));
     await settle(tester);
-    expect(order.folders.single.items, [_k(_owls), d], reason: 'a folder of the server and the circle; the first, of one, is none');
+    expect(folder().items, [_k(_owls), d], reason: 'a folder of the server and the circle; the first, of one, is none');
     expect(tester.takeException(), isNull);
   });
 
   testWidgets('the edges of a closed folder place a circle beside it, the middle moves it inside', (tester) async {
     await frame(tester);
     final order = RailOrder.of(state);
-    final id = order.combine([_k(_owls), _k(_book), _k(_alpha)], _k(_book), _k(_owls))!;
+    final id = (await order.change.railCombine(present: [_k(_owls), _k(_book), _k(_alpha)], key: _k(_book), onto: _k(_owls)))!;
     final head = _key('rail-entry-$id');
     await settle(tester);
     await drag(tester, tester.getCenter(_entry(_alpha)), top(tester, head));
@@ -440,8 +389,8 @@ void main() {
     final semantics = tester.ensureSemantics();
 
     final order = RailOrder.of(state);
-    final id = order.combine([_k(_owls), _k(_book), _k(_alpha)], _k(_book), _k(_owls))!;
-    order.rename(id, 'Friends');
+    final id = (await order.change.railCombine(present: [_k(_owls), _k(_book), _k(_alpha)], key: _k(_book), onto: _k(_owls)))!;
+    order.change.railRename(id, 'Friends');
     _unread(_owls, 2);
     await accessibleRail(tester, bevel: true);
     expect(find.descendant(of: _key('rail-folder-count-$id'), matching: find.text('2')), findsOneWidget);
@@ -458,7 +407,7 @@ void main() {
     await tester.tap(folder);
     await settle(tester);
     await action('Night Owls', 'Move out of folder');
-    expect(order.folders, isEmpty);
+    expect(folders(), isEmpty);
     expect(_entry(_owls), findsOneWidget);
     expect(_entry(_book), findsOneWidget);
     semantics.dispose();
@@ -558,7 +507,7 @@ void main() {
               child: NavRail(
                 circles: [_owls, _alpha],
                 openCircle: _alpha.seed,
-                order: bevel ? RailOrder.of(state) : null,
+                order: RailOrder.of(state),
                 home: const NavItem(id: 'messages', icon: Lucide.plus, label: 'Home', count: 4),
                 items: const [
                   NavItem(id: 'contacts', icon: Lucide.plus, label: 'Contacts', count: 7),
@@ -645,7 +594,7 @@ void main() {
     await drag(tester, tester.getCenter(_entry(_book)), top(tester, _entry(_owls)));
     expect(_drawn(tester), ['Book Club', 'Night Owls', 'Alpha Testers']);
     await drag(tester, tester.getCenter(_entry(_alpha)), tester.getCenter(_entry(_owls)));
-    final f = RailOrder.of(state).folders.single;
+    final f = folder();
     expect(tester.getCenter(_key('rail-folder-mini-${f.id}-0')).dx, greaterThan(tester.getCenter(_key('rail-folder-mini-${f.id}-1')).dx));
     expect(tester.takeException(), isNull);
   });
@@ -658,9 +607,9 @@ void main() {
         await frame(tester, dark: dark);
         final order = RailOrder.of(state);
         final present = [_k(_owls), _k(_alpha), _k(_book)];
-        final id = order.combine(present, _k(_book), _k(_owls))!;
-        order.recolor(id, 'indigo');
-        if (open) order.toggle(id);
+        final id = (await order.change.railCombine(present: present, key: _k(_book), onto: _k(_owls)))!;
+        order.change.railRecolor(id, 'indigo');
+        if (open) order.change.railToggle(id);
         await settle(tester);
         expect(tester.element(find.byType(NavRail)).tokens.isDark, dark);
         await expectLater(find.byType(NavRail), matchesGoldenFile('expected/rail-folder-${open ? 'open' : 'closed'}-${dark ? 'dark' : 'light'}.png'));

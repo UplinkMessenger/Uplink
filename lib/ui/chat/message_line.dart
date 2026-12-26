@@ -4,7 +4,6 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import '../../app_state.dart';
 import '../../art/pixel_emoji.dart';
 import '../../chat/mentions.dart';
 import '../../kit/semantic_colors.dart';
@@ -21,12 +20,9 @@ import 'thread.dart' show LinkedText;
 /// what they said, wrapping back to the left edge under the name, all inside one white well sunk into the window.
 ///
 /// The three conversations that draw bubbles (texts and Uplink in lib/ui/chat/thread.dart, Telegram and Signal in
-/// lib/ui/inbox/inbox_ui.dart, a space's chat in lib/ui/calls/hangout_screen.dart) draw these instead while [drawsLines], so the
-/// look is the same in all three; every other look keeps its bubbles exactly as they were.
-
-/// Whether the conversation is drawn as transcript lines: asked of the tokens (`--app-chrome-style: bevel`), not of the
-/// look's name, as the rest of Dial-Up's layout is (lib/ui/dialup/bevel.dart).
-bool drawsLines(BuildContext context) => isDialup(context);
+/// lib/ui/inbox/inbox_ui.dart, a space's chat in lib/ui/calls/hangout_screen.dart) draw these instead while isDialup
+/// (lib/ui/dialup/bevel.dart), so the look is the same in all three; every other look keeps its bubbles exactly as they
+/// were.
 
 /// A screen name as a transcript shows it: past 16 letters it is cut with an ellipsis, so a long one never takes
 /// half of a phone's line (the design's critique, 2026-11-16).
@@ -35,9 +31,9 @@ String lineName(String name) {
   return n.length > 16 ? '${n.take(15)}…' : n.toString();
 }
 
-/// A transcript's words in logical pixels: 16, by Settings › Appearance › Text size, and a size smaller on a computer
-/// as a bubble's are (lib/ui/chat/thread.dart).
-double lineSize(BuildContext context, [double px = 16]) => px * (AppState.maybeOf(context)?.textScale ?? 1) * (Sms.computer ? 0.88 : 1);
+/// A transcript's words in logical pixels: 16, and a size smaller on a computer as a bubble's are
+/// (lib/ui/chat/thread.dart).
+double lineSize([double px = 16]) => px * (Sms.computer ? 0.88 : 1);
 
 /// The white well a conversation's lines are written in, sunk into the window's silver. Over a chat background the
 /// background shows round the well and never behind the words (the design: "they show behind the transcript well,
@@ -74,12 +70,12 @@ class HostLine extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final c = DialupColors.of(t);
-    final style = pageText(t, lineSize(context, 15), color: c.inkSoft, height: 1.35).copyWith(fontStyle: FontStyle.italic);
+    final style = pageText(t, lineSize(15), color: c.inkSoft, height: 1.35).copyWith(fontStyle: FontStyle.italic);
     final line = Padding(
       padding: EdgeInsetsDirectional.fromSTEB(8, centred ? 6 : 2, 8, centred ? 4 : 2),
       child: Text.rich(
         TextSpan(children: [
-          if (!centred) TextSpan(text: 'Host: ', style: pageText(t, lineSize(context, 15), weight: 'bold', color: c.inkSoft, height: 1.35).copyWith(fontStyle: FontStyle.italic)),
+          if (!centred) TextSpan(text: 'Host: ', style: pageText(t, lineSize(15), weight: 'bold', color: c.inkSoft, height: 1.35).copyWith(fontStyle: FontStyle.italic)),
           TextSpan(text: text),
         ]),
         style: style,
@@ -202,12 +198,12 @@ class _MessageLineState extends State<MessageLine> {
     final t = context.tokens;
     final c = DialupColors.of(t);
     final w = widget;
-    final px = lineSize(context);
+    final px = lineSize();
     // The words in the page's ink, or in your colour or theirs where the look has one each (DialupColors.wordsMine).
     final ink = w.mine ? c.wordsMine : c.wordsTheirs;
     final text = pageText(t, px, color: ink, height: 1.35);
     final nameStyle = pageText(t, px, weight: 'bold', color: w.nameColor, height: 1.35);
-    final small = pageText(t, lineSize(context, 12), color: c.inkSoft, height: 1.35);
+    final small = pageText(t, lineSize(12), color: c.inkSoft, height: 1.35);
     _editedTap.onTap = w.onEditedTap;
     _nameTap.onTap = w.onNameTap;
     _nameTap.onSecondaryTap = w.onNameTap;
@@ -262,7 +258,7 @@ class _MessageLineState extends State<MessageLine> {
                 child: _words(
                   t,
                   '${kinds.take(4).join(' ')}${w.reactions.length > kinds.length ? ' ${w.reactions.length}' : ''}',
-                  pageText(t, lineSize(context, 14), color: c.onChrome, height: 1.25),
+                  pageText(t, lineSize(14), color: c.onChrome, height: 1.25),
                 ),
               ),
             ),
@@ -276,7 +272,7 @@ class _MessageLineState extends State<MessageLine> {
       if (w.failed && w.status != null)
         Padding(
           padding: const EdgeInsets.only(top: 2),
-          child: Text('*** ${w.status} ***', style: small.copyWith(color: t.danger, fontSize: lineSize(context, 13))),
+          child: Text('*** ${w.status} ***', style: small.copyWith(color: t.danger, fontSize: lineSize(13))),
         ),
     ]);
     line = Container(

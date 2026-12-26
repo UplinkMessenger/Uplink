@@ -57,26 +57,23 @@ class StandInFetch {
     if (body != null) req.add(body);
     final res = await req.close();
     final wait = drip;
-    return (status: res.statusCode, body: wait == null ? res as Stream<List<int>> : res.asyncMap((p) => Future<List<int>>.delayed(wait, () => p)));
+    return (status: res.statusCode, body: wait == null ? res : _dripping(res, wait));
+  }
+
+  /// [body] in parts of 64 KB at most: a relay on this computer hands over megabytes at once.
+  static Stream<List<int>> _dripping(Stream<List<int>> body, Duration wait) async* {
+    await for (final part in body) {
+      for (var at = 0; at < part.length; at += 64 << 10) {
+        await Future<void>.delayed(wait);
+        yield part.sublist(at, min(at + (64 << 10), part.length));
+      }
+    }
   }
 
   void close() => _client.close(force: true);
 }
 
 void main() {
-  test('FileSeal.runChunks walks a run as sealRun and openRun always did: every chunk, the last marked, short refused', () {
-    const size = 2500, chunk = 1000;
-    final plain = [for (final c in FileSeal.runChunks(size: size, first: 0, length: size, chunkSize: chunk, sealed: false)) (c.index, c.last, c.start, c.end)];
-    expect(plain, [(0, false, 0, 1000), (1, false, 1000, 2000), (2, true, 2000, 2500)]);
-    final sealed = [for (final c in FileSeal.runChunks(size: size, first: 1, length: FileSeal.sealedSize(size, chunkSize: chunk) - 1016, chunkSize: chunk, sealed: true)) (c.index, c.last, c.start, c.end)];
-    expect(sealed, [(1, false, 0, 1016), (2, true, 1016, 1532)]);
-    // Sealed bytes that stop inside a chunk: that chunk has no end, and opening says no.
-    expect(FileSeal.runChunks(size: size, first: 0, length: 1500, chunkSize: chunk, sealed: true).last.end, -1);
-    expect(() => FileSeal.runChunks(size: size, first: 0, length: 1500, chunkSize: chunk, sealed: false).toList(), throwsArgumentError);
-    // An empty file is one empty chunk, its last.
-    expect([for (final c in FileSeal.runChunks(size: 0, first: 0, length: 0, chunkSize: chunk, sealed: false)) (c.index, c.last)], [(0, true)]);
-  });
-
   test('a fetch that throws is the relay out of reach (status 0), its words kept short; the length is never set by the page', () async {
     final sent = <Map<String, String>>[];
     final http = FetchFilesHttp((m, u, h, b) async {
@@ -251,7 +248,7 @@ void main() {
       final f = b.of(space).files.values.single;
       final held = HeldFiles.count;
       // A connection slow enough that the file is still coming once the first lot has been opened.
-      bFetch.drip = const Duration(milliseconds: 5);
+      bFetch.drip = const Duration(milliseconds: 10);
       final going = expectLater(b.fetch(space, f), throwsA(isA<FilesError>()));
       await until(() => b.downloading(f)?.done != null && b.downloading(f)!.done > 0);
       await b.cancel(b.downloading(f)!);

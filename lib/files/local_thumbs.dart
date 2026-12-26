@@ -10,7 +10,6 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
-import '../compute/thumbnails_types.dart' show thumbnailSourceLimit;
 import 'files_store.dart';
 
 /// A file's list row and grid tile share one job. Only those views are
@@ -18,6 +17,9 @@ import 'files_store.dart';
 class LocalThumbs {
   LocalThumbs._();
   static final instance = LocalThumbs._();
+
+  /// The largest picture a small one is made of here.
+  static const largest = 40 << 20;
 
   final Map<String, Uint8List?> _made = {};
   final _waiting = Queue<({SpaceFile file, File kept, String? source})>();
@@ -34,7 +36,7 @@ class LocalThumbs {
     if (f.thumb != null) return f.thumb;
     if (_made.containsKey(f.id)) return _made[f.id];
     if (f.kind != FileKind.image && f.kind != FileKind.video) return null;
-    if (f.kind == FileKind.image && f.size > thumbnailSourceLimit) return null;
+    if (f.kind == FileKind.image && f.size > largest) return null;
     final pending = _pending[f.id];
     if (pending != null) return pending.future;
     if (FilesStore.instance.browser) return null;

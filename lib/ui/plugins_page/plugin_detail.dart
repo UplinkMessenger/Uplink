@@ -128,7 +128,7 @@ String stuckWords(String? problem, {String? why, required String here}) => switc
 
 /// The page for [plugin]; [pluginDetailOf] (plugins_page.dart) makes it with the app's own answers.
 class PluginDetail extends StatelessWidget {
-  const PluginDetail({super.key, required this.plugin, required this.added, required this.onSwitch, required this.here, this.summary, this.settings = const [], this.hasSettings = false, this.onClose, this.finder, this.seek, this.pack});
+  const PluginDetail({super.key, required this.plugin, required this.added, required this.onSwitch, required this.here, this.summary, this.settings = const [], this.onClose, this.finder, this.seek, this.pack});
 
   final GhostPlugin plugin;
   final bool added;
@@ -144,9 +144,6 @@ class PluginDetail extends StatelessWidget {
 
   /// Its own settings' cards, drawn once it is added.
   final List<Widget> settings;
-
-  /// It has settings of its own, to say so while it is not added.
-  final bool hasSettings;
 
   /// Shuts the page, where it stands beside the shelves; null where the page's bar does.
   final VoidCallback? onClose;
@@ -229,7 +226,8 @@ class PluginDetail extends StatelessWidget {
 
     final stuck = p?.kind == PackKind.stuck;
     final network = plugin.home == FeatureHome.connections;
-    final status = !plugin.availableHere ? 'Unavailable' : plugin.circleOnly ? 'Circle admin' : network ? (added ? 'Manage' : 'Connect') : stuck ? ((p!.stuck?.startsWith('Withdrawn') ?? false) ? 'Withdrawn' : 'Not working') : (added ? 'Added' : 'Not added');
+    // What is wrong with it, where anything is.
+    final status = !plugin.availableHere ? 'Unavailable' : stuck ? ((p!.stuck?.startsWith('Withdrawn') ?? false) ? 'Withdrawn' : 'Not working') : null;
     final listing = p?.kind == PackKind.listing;
     final builtInSwitch = compact && p == null && added && !network;
     final buttons = <Widget>[
@@ -277,8 +275,8 @@ class PluginDetail extends StatelessWidget {
       if (p != null && (p.problems > 0 || p.warnings > 0)) MarketButton(key: ValueKey('plugins-problems-${plugin.id}'), label: [if (p.problems > 0) '${p.problems} ${p.problems == 1 ? 'problem' : 'problems'}', if (p.warnings > 0) '${p.warnings} ${p.warnings == 1 ? 'warning' : 'warnings'}'].join(', '), icon: p.problems > 0 ? Lucide.triangleAlert : Lucide.info, look: MarketButtonLook.ring, large: true, onPress: p.onProblems),
     ];
     final hint = switch (p?.kind) {
-      null => plugin.scopeHint ?? (added ? 'Added. Removing it keeps your choices.' : 'Built in. Adding it turns it on.'),
-      PackKind.listing => 'From the Marketplace: reviewed before it was listed. Adding it asks first, and it works on this $here alone.',
+      null => plugin.scopeHint ?? (added ? 'Removing it keeps your choices.'.t : null),
+      PackKind.listing => 'Adding it asks first, and it works on this $here alone.',
       PackKind.store || PackKind.stuck => 'From the Marketplace. Removing it deletes it from this $here; your choices for it are kept.',
       PackKind.dev => 'Loaded in Developer mode: not reviewed. It runs only while Developer mode is on.',
     };
@@ -301,8 +299,7 @@ class PluginDetail extends StatelessWidget {
           Wrap(spacing: t.space(2), runSpacing: t.space(2), crossAxisAlignment: WrapCrossAlignment.center, children: buttons),
         ],
         if (p?.whyNot != null) Padding(padding: EdgeInsets.only(top: t.space(2)), child: Text(p!.whyNot!, key: const ValueKey('plugins-detail-whynot'), style: quiet)),
-        SizedBox(height: t.space(2)),
-        Text(hint, key: const ValueKey('plugins-detail-hint'), style: quiet),
+        if (hint != null) Padding(padding: EdgeInsets.only(top: t.space(2)), child: Text(hint, key: const ValueKey('plugins-detail-hint'), style: quiet)),
         if (added && settings.isNotEmpty && !stuck)
           Padding(
             key: const ValueKey('plugins-detail-settings'),
@@ -329,9 +326,7 @@ class PluginDetail extends StatelessWidget {
           )
         else if (listing && pk != null && pk.settings.any((s) => s.type != 'heading'))
           // Not on this device yet: what it will let you set, by name.
-          section('Its settings', [for (final s in pk.settings) if (s.type != 'heading') point(Lucide.slidersHorizontal, s.label)], key: const ValueKey('plugins-detail-settings-names'))
-        else if (!added && hasSettings && !stuck)
-          section('Its settings', [Tr('Once it is added, its settings are here.', style: quiet)]),
+          section('Its settings', [for (final s in pk.settings) if (s.type != 'heading') point(Lucide.slidersHorizontal, s.label)], key: const ValueKey('plugins-detail-settings-names')),
         if (!added || settings.isEmpty) section('What it does', [Text(plugin.description, style: body)]),
         if (preview != null)
           section('How it looks', [
@@ -363,15 +358,14 @@ class PluginDetail extends StatelessWidget {
             padding: EdgeInsets.only(top: gap * 1.5),
             child: Align(alignment: AlignmentDirectional.centerStart, child: MarketButton(key: ValueKey('plugins-report-${plugin.id}'), label: 'Report this plugin', icon: Lucide.flag, look: MarketButtonLook.ring, onPress: p!.onReport)),
           ),
-        Padding(
-          padding: EdgeInsets.only(top: gap * 1.5),
-          child: Text(
-            p == null
-                ? '${plugin.shelf.label} · built in · on this $here alone'
-                : [plugin.shelf.label, if (plugin.version != null) 'version ${plugin.version}', if (plugin.developer != null) 'by @${plugin.developer}', 'on this $here alone'].join(' · '),
-            style: quiet,
+        if (p != null)
+          Padding(
+            padding: EdgeInsets.only(top: gap * 1.5),
+            child: Text(
+              [plugin.shelf.label, if (plugin.version != null) 'version ${plugin.version}', if (plugin.developer != null) 'by @${plugin.developer}', 'on this $here alone'].join(' · '),
+              style: quiet,
+            ),
           ),
-        ),
       ],
     );
   }
@@ -402,9 +396,14 @@ class PluginDetail extends StatelessWidget {
           ),
       ];
 
-  /// Keep the mark, status, provenance and controls visible above settings.
-  Widget _compactHeader(Tokens t, String status, bool builtInSwitch) {
+  /// Keep the mark, provenance, controls and what is wrong visible above settings.
+  Widget _compactHeader(Tokens t, String? status, bool builtInSwitch) {
     final p = pack;
+    final tags = [
+      if (p != null && status != null) MarketTag(key: const ValueKey('plugins-detail-status'), label: status),
+      if (p?.kind == PackKind.dev) const MarketTag(key: ValueKey('plugins-detail-dev'), label: 'In development · not reviewed'),
+      if (p != null) ..._labels(t),
+    ];
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
         PluginTile(plugin: plugin, size: 42),
@@ -424,20 +423,15 @@ class PluginDetail extends StatelessWidget {
           IconTap(key: const ValueKey('plugins-detail-close'), icon: Lucide.x, size: 16,
               label: 'Close ${plugin.name}', onPressed: onClose),
       ]),
-      if (p != null) ...[
+      if (tags.isNotEmpty) ...[
         const SizedBox(height: 10),
-        Wrap(spacing: 6, runSpacing: 6, children: [
-          if (p.kind != PackKind.listing) MarketTag(key: const ValueKey('plugins-detail-status'), label: status),
-          if (p.reviewed) _ReviewedTag(key: const ValueKey('plugins-detail-reviewed'), ink: t.color('app-ink-2')),
-          if (p.kind == PackKind.dev) const MarketTag(key: ValueKey('plugins-detail-dev'), label: 'In development · not reviewed'),
-          ..._labels(t),
-        ]),
+        Wrap(spacing: 6, runSpacing: 6, children: tags),
       ],
     ]);
   }
 
   /// Alternate presets retain their original coloured header.
-  Widget _hero(Tokens t, PluginHues c, String status) {
+  Widget _hero(Tokens t, PluginHues c, String? status) {
     final radius = pluginCorner(t, t.radius('lg') * 1.5);
     final p = pack;
     return ClipRRect(
@@ -491,8 +485,7 @@ class PluginDetail extends StatelessWidget {
                     spacing: t.space(2),
                     runSpacing: t.space(2),
                     children: [
-                      if (p?.kind != PackKind.listing) MarketTag(key: const ValueKey('plugins-detail-status'), label: status, ground: c.tag, ink: c.on, ring: c.tagRing),
-                      if (p != null && p.reviewed) _ReviewedTag(key: const ValueKey('plugins-detail-reviewed'), ground: c.tag, ink: c.on, ring: c.tagRing),
+                      if (status != null) MarketTag(key: const ValueKey('plugins-detail-status'), label: status, ground: c.tag, ink: c.on, ring: c.tagRing),
                       if (p?.kind == PackKind.dev) MarketTag(key: const ValueKey('plugins-detail-dev'), label: 'In development · not reviewed', ground: c.tag, ink: c.on, ring: c.tagRing),
                       MarketTag(label: plugin.shelf.label, ground: c.tag, ink: c.on, ring: c.tagRing),
                       // A pack's tags, which search for it; a built-in's are only for search.
@@ -511,9 +504,8 @@ class PluginDetail extends StatelessWidget {
   /// Dial-Up's head: a window titled for the plugin's shelf (its X where the page stands beside the shelves), and on
   /// the silver its tile, its name and its line. The page's own bar names the plugin on a phone, so the window's title
   /// bar saying it again read as the title twice. Its head has no tags, so a plugin from another developer says where
-  /// it comes from in lines: its source and tags under the line, the Reviewed mark by the name, and a bevelled label
-  /// for one in development.
-  Widget _window(Tokens t, String status) {
+  /// it comes from in lines: its source and tags under the line, and a bevelled label for one in development.
+  Widget _window(Tokens t, String? status) {
     final c = DialupColors.of(t);
     final p = pack;
     return Bevel(
@@ -531,10 +523,7 @@ class PluginDetail extends StatelessWidget {
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Row(children: [
-                      Flexible(child: Semantics(header: true, child: Text(plugin.name, style: pageText(t, 17, weight: 'bold', color: c.onChrome)))),
-                      if (p != null && p.reviewed) ...[const SizedBox(width: 6), _ReviewedTag(key: const ValueKey('plugins-detail-reviewed'), ink: c.onChrome)],
-                    ]),
+                    Semantics(header: true, child: Text(plugin.name, style: pageText(t, 17, weight: 'bold', color: c.onChrome))),
                     const SizedBox(height: 2),
                     Text(plugin.tagline, style: pageText(t, 15, height: 1.35, color: c.onChrome)),
                     const SizedBox(height: 4),
@@ -545,7 +534,7 @@ class PluginDetail extends StatelessWidget {
                         const SizedBox(height: 6),
                         Bevel(key: const ValueKey('plugins-detail-dev'), style: BevelStyle.sunken, padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2), child: Tr('In development · not reviewed', style: pageText(t, 13, weight: 'bold', color: c.onChrome))),
                       ],
-                      if (p.kind == PackKind.stuck) ...[const SizedBox(height: 4), Text(status, key: const ValueKey('plugins-detail-status'), style: pageText(t, 13, weight: 'bold', color: c.onChrome))],
+                      if (status != null) ...[const SizedBox(height: 4), Text(status, key: const ValueKey('plugins-detail-status'), style: pageText(t, 13, weight: 'bold', color: c.onChrome))],
                     ],
                   ]),
                 ),
@@ -554,32 +543,6 @@ class PluginDetail extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-/// "Reviewed", with its mark: a store pack's and a listing's, never "Verified", which would read as checking who the
-/// developer is (SPEC 0.4).
-class _ReviewedTag extends StatelessWidget {
-  const _ReviewedTag({super.key, this.ground, this.ink, this.ring});
-  final Color? ground, ink, ring;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    final colour = ink ?? t.color('app-ink-2');
-    return Container(
-      padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.lenOf('0.12rem')),
-      decoration: BoxDecoration(
-        color: ground ?? (isBevelChrome(t) ? null : t.color('app-paper-3')),
-        borderRadius: BorderRadius.circular(t.radius('full')),
-        border: ring == null ? null : Border.all(color: ring!, width: t.len('glacier-hairline')),
-      ),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        AppIcon(LucideMore.badgeCheck, size: 13, strokeWidth: 2.2, color: colour, wash: false),
-        SizedBox(width: t.lenOf('0.2rem')),
-        Text('Reviewed', maxLines: 1, style: pageText(t, t.fontSize('xs'), weight: 'medium', color: colour)),
-      ]),
     );
   }
 }

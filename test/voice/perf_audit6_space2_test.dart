@@ -7,7 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/automod/automod.dart' show AutomodRules;
+import 'package:ghost_relay/automod/automod.dart' show AutomodRules;
 import 'package:ghost_messaging/chat/mentions.dart' show Mention;
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/files/files_http.dart';
@@ -36,6 +36,7 @@ import 'package:ghost_messaging/voice/space_history.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart' show GlacierProgressBar, TokenSheet;
 
+import '../support/circle_records.dart';
 import '../support/list_harness.dart';
 
 /// What an open space draws again, and who else hears of it, for one's own message, a reaction, someone coming or
@@ -254,9 +255,9 @@ Future<_Window> _window(WidgetTester tester) async {
   final hub = _Hub();
   final busy = _circle('7', 'Night Owls', ['General', 'Lounge', 'Games', 'Music', 'Pets']);
   final reads = _circle('8', 'Book Club', ['General', 'Reads']);
-  Circles.instance.join(busy);
-  Circles.instance.join(reads);
-  Circles.instance.join(_circle('9', 'Runners', ['General']));
+  await Circles.instance.join(busy);
+  await Circles.instance.join(reads);
+  await Circles.instance.join(_circle('9', 'Runners', ['General']));
   final me = NetKeys.generate();
   Voice.instance.testRoute = _Route(hub, me.id);
   final general = busy.channels.first;
@@ -500,7 +501,7 @@ void main() {
       final me = NetKeys.generate(), owner = NetKeys.generate();
       Circles.instance.signerOverride = KeysSigner(me);
       final space = CircleSpace(seed: '7b' * 32, name: 'General', kind: SpaceKind.text, extra: const {'slow': 30});
-      Circles.instance.join(Circle(seed: '7' * 64, owner: NetCrypto.hex(owner.public), manifest: CircleManifest(owner: NetCrypto.hex(owner.public), version: 1, name: 'Book club', spaces: [space])));
+      await Circles.instance.join(Circle(seed: '7' * 64, owner: NetCrypto.hex(owner.public), manifest: CircleManifest(owner: NetCrypto.hex(owner.public), version: 1, name: 'Book club', spaces: [space])));
       final channel = Circles.instance.bySeed('7' * 64)!.channelOf(space);
       final room = HangoutRoom(channel: channel, route: _Route(_Hub(), me.id), name: 'Me', signer: KeysSigner(me), store: MemoryHangoutStore()..keepRoster(channel.chatRoom, Roster.first(channel.owner)));
       addTearDown(() async {
@@ -787,7 +788,7 @@ void main() {
           built = await _drawn(() async {
             for (var i = 1; i <= n; i++) {
               await _does(tester, () => steps.to(i / 10));
-              expect(_inChat('Sending · ${i * 10}%'), findsOneWidget);
+              expect(tester.widget<GlacierProgressBar>(find.byType(GlacierProgressBar)).value, i * 10);
             }
           });
         });
@@ -833,12 +834,11 @@ void main() {
         await _one(tester, () => c.room.sendFiles([(path: picked.path, owned: false)], steps, text: 'The plan', thread: root?.id));
         expect(said('Sending…'), findsOneWidget);
         await _one(tester, () => steps.to(.2));
-        expect(said('Sending · 20%'), findsOneWidget);
         expect(bar(), 20);
         await _one(tester, () => steps.to(.2, waiting: 'the relay is away'));
         expect(said('Waiting: the relay is away'), findsOneWidget);
         await _one(tester, () => steps.to(.7));
-        expect(said('Sending · 70%'), findsOneWidget);
+        expect(said('Sending…'), findsOneWidget);
         expect(bar(), 70);
         await _one(tester, () => steps.done!.completeError(FilesError(-1, 'No room there.')));
         expect(said('No room there.'), findsOneWidget);
@@ -850,7 +850,8 @@ void main() {
         await tester.pump(const Duration(milliseconds: 400));
         expect(said('No room there.'), findsNothing);
         await _one(tester, () => steps.to(.9));
-        expect(said('Sending · 90%'), findsOneWidget);
+        expect(said('Sending…'), findsOneWidget);
+        expect(bar(), 90);
         await _one(tester, () => steps.done!.complete(SpaceFile(id: 'ab' * 16, name: 'plan.pdf', size: 4000, mime: 'application/pdf', sha: '', key: NetCrypto.randomBytes(32), prefix: NetCrypto.randomBytes(8), by: c.room.me, byName: 'Me', at: 0)));
         expect(c.room.outgoing, isEmpty);
         expect(find.descendant(of: where, matching: find.byType(GlacierProgressBar)), findsNothing);

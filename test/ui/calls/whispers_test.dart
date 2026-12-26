@@ -11,6 +11,7 @@ import 'package:flutter/semantics.dart' show CustomSemanticsAction, SemanticsAct
 import 'package:flutter/services.dart' show MethodChannel, MethodCall, StandardMethodCodec;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/ui/calls/call_layouts.dart';
@@ -18,7 +19,7 @@ import 'package:ghost_messaging/ui/space_designs/space_design.dart';
 import 'package:ghost_messaging/ui/calls/whispers.dart';
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:ghost_messaging/voice/captions.dart';
-import 'package:ghost_messaging/voice/recorder.dart' show CallRecorder, mixPcm;
+import 'package:ghost_messaging/voice/recorder.dart' show CallRecorder;
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:ghost_messaging/voice/whisper_audio.dart';
 import 'package:ghost_messaging/voice/whisper_packets.dart';
@@ -336,7 +337,7 @@ void main() {
       files.add(f.path);
     }
     final mix = File('${_temp.path}/mix.pcm');
-    mixPcm(files, mix.path);
+    await tester.runAsync(() => core.mixVoices(voices: [for (final path in files) (path: path, gains: const [], alone: null)], header: 0, out: mix.path));
     expect(Int16List.sublistView(mix.readAsBytesSync()).toSet(), {100, 0, 200});
     await tester.runAsync(() => _end(a, b, c));
   });

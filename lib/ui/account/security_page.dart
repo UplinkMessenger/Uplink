@@ -12,7 +12,6 @@ import 'package:glacier/glacier.dart';
 
 import '../../app_lock/app_lock.dart';
 import '../../art/app_icon.dart';
-import '../../kit/semantic_colors.dart';
 import '../../kit/settings_kit.dart';
 import '../../l10n/words.dart';
 import '../../net/net.dart' show Net;
@@ -27,40 +26,26 @@ import '../motion/motion.dart';
 import 'post_quantum.dart';
 import 'start_over_screens.dart' show startOverSection;
 
-/// The protections the page has switches for, as they stand on this device: each on, off, or on its way (Tor finding
-/// its way in).
-enum ProtectionState { on, off, coming }
-
-/// One protection as the shield draws it.
-class Protection {
-  const Protection(this.icon, this.state, {required this.label});
-  final LucideIcon icon;
-
-  /// As written; drawn in the language drawn.
-  final String label;
-  final ProtectionState state;
-}
-
-/// Each protection offered on this device, as it stands: post-quantum, the address masked from friends, hidden from
-/// the relay too (not in a browser), and the app's lock (not in a browser).
-List<Protection> protections({Net? net, Tunnel? tunnel, AppLock? lock}) {
+/// Whether each protection offered on this device is on: post-quantum, the address masked from friends, hidden from the
+/// relay too (not in a browser), and the app's lock (not in a browser).
+List<bool> protections({Net? net}) {
   final n = net ?? Net.instance;
-  final tu = tunnel ?? Tunnel.instance;
+  final tu = Tunnel.instance;
   final through = tu.on && tu.ready && tu.trouble == null && tu.torState != TorState.failed;
   return [
-    Protection(Lucide.atom, postQuantumInUse(n) ? ProtectionState.on : ProtectionState.off, label: 'Post-quantum'),
+    postQuantumInUse(n),
     // Through Tor or another relay, nothing goes to a friend's device straight either (Direct is off), as the Mac's
     // bubble says too (IpMaskChip).
-    Protection(Lucide.eyeOff, n.masked || through ? ProtectionState.on : ProtectionState.off, label: 'IP masked'),
-    if (hideFromRelayOffered()) Protection(Lucide.hatGlasses, through ? ProtectionState.on : tu.on ? ProtectionState.coming : ProtectionState.off, label: 'Hidden from relay'),
-    if (!Sms.browser) Protection(Lucide.lockKeyhole, (lock ?? AppLock.instance).isSet ? ProtectionState.on : ProtectionState.off, label: 'App lock'),
+    n.masked || through,
+    if (hideFromRelayOffered()) through,
+    if (!Sms.browser) AppLock.instance.isSet,
   ];
 }
 
 /// The Security row's line in Settings' list: how many are on.
 String securitySummary() {
   final all = protections();
-  return '{n} of {total} on'.tf({'n': all.where((p) => p.state == ProtectionState.on).length, 'total': all.length});
+  return '{n} of {total} on'.tf({'n': all.where((p) => p).length, 'total': all.length});
 }
 
 /// What everything on the page listens to.
@@ -113,10 +98,10 @@ PaneSection securitySwitches(BuildContext context, {void Function(String id, {St
         icon: _icon(Lucide.atom),
         label: 'Post-quantum encryption',
         hint: Text(net.postQuantum
-            ? 'ML-KEM-768 beside P-256 for every message'.t
+            ? 'Protects messages recorded today from future quantum computers'.t
             : net.postQuantumElsewhere
                 ? 'On, from another of your devices'.t
-                : 'Off: P-256 alone, the smallest messages'.t),
+                : 'Off. Messages are smaller, but a future quantum computer could open them'.t),
         control: GlacierSwitch(checked: net.postQuantum, onCheckedChange: (v) => chooseEncryptionMethod(context, v, net: net), ariaLabel: 'Post-quantum encryption'),
         onPress: open == null ? null : () => open('encryption-method'),
       ),
@@ -171,7 +156,7 @@ PaneSection securitySwitches(BuildContext context, {void Function(String id, {St
   );
 }
 
-/// The shield over the switches: how many protections are on, and a mark for each, lit while it is on.
+/// The shield over the switches: how many protections are on.
 class SecurityShield extends StatelessWidget {
   const SecurityShield({super.key, this.net});
   final Net? net;
@@ -183,7 +168,7 @@ class SecurityShield extends StatelessWidget {
       listenable: _everything(net),
       builder: (context, _) {
         final all = protections(net: net);
-        final on = all.where((p) => p.state == ProtectionState.on).length;
+        final on = all.where((p) => p).length;
         final whole = on == all.length;
         final hue = settingsHue(t);
         if (settingsDesktop(t)) {
@@ -226,48 +211,12 @@ class SecurityShield extends StatelessWidget {
                     align: TextAlign.center,
                     style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2')),
                   ),
-                  SizedBox(height: t.space(4)),
-                  Wrap(
-                    alignment: WrapAlignment.center,
-                    spacing: t.space(2),
-                    runSpacing: t.space(2),
-                    children: [for (final p in all) _Mark(p)],
-                  ),
                 ]),
               ),
             ),
           ),
         );
       },
-    );
-  }
-}
-
-/// One protection's mark under the shield: its icon and name, in the section's hue while on, faint while off.
-class _Mark extends StatelessWidget {
-  const _Mark(this.p);
-  final Protection p;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    final lit = p.state == ProtectionState.on;
-    final ink = switch (p.state) {
-      ProtectionState.on => settingsHue(t),
-      ProtectionState.coming => t.warn,
-      ProtectionState.off => t.color('app-ink-3'),
-    };
-    return Toned(
-      lit ? settingsHueWash(t) : t.color('app-paper-3'),
-      builder: (context, ground) => Container(
-        padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1)),
-        decoration: BoxDecoration(color: ground, borderRadius: BorderRadius.circular(t.radius('full'))),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          p.state == ProtectionState.coming ? const GhostSpinner(size: 14) : Toned(ink, builder: (_, ink) => AppIcon(p.icon, size: 14, color: ink)),
-          SizedBox(width: t.space(1)),
-          Toned(lit ? t.color('app-ink') : t.color('app-ink-3'), builder: (_, ink) => Text(p.label.t, style: pageText(t, t.fontSize('sm'), weight: 'medium', color: ink))),
-        ]),
-      ),
     );
   }
 }

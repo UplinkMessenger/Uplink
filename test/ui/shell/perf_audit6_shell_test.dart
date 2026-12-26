@@ -6,21 +6,20 @@ import 'package:flutter/foundation.dart' show FlutterMemoryAllocations, ObjectCr
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:uplink_core/uplink_core.dart' show NewDevices;
 import 'package:uplink_crypto/account_crypto.dart' show AccountCrypto;
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
-import 'package:ghost_messaging/friends/friend_devices.dart';
 import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/workspaces.dart' show workspaceChatsCounted;
 import 'package:ghost_messaging/me/me.dart' show AppMeStore, Me;
-import 'package:ghost_messaging/net/added_relays.dart';
+import 'package:uplink_core/uplink_core.dart' show RelayAt;
 import 'package:uplink_routes/carrier.dart' show CarrierState;
 import 'package:ghost_messaging/net/circle_relay_places.dart';
 import 'package:uplink_crypto/crypto.dart' show NetCrypto, NetKeys;
 import 'package:ghost_messaging/net/hub_carrier.dart' show HubCarrier, KeysSigner, RoomEvent;
-import 'package:ghost_messaging/net/official_relays.dart';
-import 'package:ghost_messaging/net/relay_choice.dart' show RelayCheck, RelayPlace;
+import 'package:ghost_messaging/net/relay_choice.dart' show RelayCheck;
 import 'package:ghost_messaging/ui/shell/nav_bar.dart' show NavPill;
 import 'package:ghost_messaging/ui/shell/nav_rail.dart' show NavRail;
 import 'package:ghost_messaging/ui/shell/nav_style.dart';
@@ -34,8 +33,12 @@ import 'package:glacier/glacier.dart' show GlacierPressable;
 
 import '../../inbox/inbox_account_helper_test.dart' show FakeHelper;
 import '../../inbox/inbox_account_helper_test.dart' as helper show settle;
+import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 import '../../support/relay_net.dart';
+import '../../support/relay_words.dart';
+import '../../support/relays.dart';
+import '../../support/vouch_world.dart';
 
 /// What the app's frame costs (the sixth performance audit, batch "shell"): the rail and the pill at every word from a
 /// linked network, the choices a store keeps for itself, the frame's merged listenables, a page's slide, and a circle's
@@ -189,6 +192,16 @@ Future<Map<String, int>> _built(WidgetTester tester, Future<void> Function() dur
   return out;
 }
 
+/// One whose friends are kept with the app's choices.
+class _KeepsInApp extends VouchPort {
+  _KeepsInApp(super.world, super.name, this.app);
+  final AppState app;
+  @override
+  String recall(String key) => app.choice(key, '');
+  @override
+  void remember(String key, String value) => app.keep(key, value);
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() async {
@@ -250,7 +263,7 @@ void main() {
       await helper.settle();
     });
     for (final (digit, name) in const [('7', 'Night Owls'), ('8', 'Book Circle'), ('9', 'Runners')]) {
-      Circles.instance.join(_circle(digit, name, 3));
+      await Circles.instance.join(_circle(digit, name, 3));
     }
     if (style != null) state.set(NavStyle.pref, style.name);
     final sheet = await loadSheet(tester);
@@ -563,7 +576,7 @@ void main() {
     testWidgets('builds none of the frame for it', (tester) async {
       Inbox.instance = Inbox.of(const []);
       for (final (digit, name) in const [('7', 'Night Owls'), ('8', 'Book Circle'), ('9', 'Runners')]) {
-        Circles.instance.join(_circle(digit, name, 3));
+        await Circles.instance.join(_circle(digit, name, 3));
       }
       final sheet = await loadSheet(tester);
       await pumpScreen(tester, sheet, const AppShell(), state, size: const Size(1400, 900), platform: 'desktop');
@@ -623,7 +636,7 @@ void main() {
     testWidgets('builds the frame and its rail again', (tester) async {
       Inbox.instance = Inbox.of(const []);
       for (final (digit, name) in const [('7', 'Night Owls'), ('8', 'Book Circle'), ('9', 'Runners')]) {
-        Circles.instance.join(_circle(digit, name, 3));
+        await Circles.instance.join(_circle(digit, name, 3));
       }
       final sheet = await loadSheet(tester);
       await pumpScreen(tester, sheet, const AppShell(), state, size: const Size(1400, 900), platform: 'desktop');
@@ -767,7 +780,7 @@ void main() {
       Inbox.instance = Inbox.of(const []);
       final all = [for (var d = 0; d < circles; d++) _circle('$d', 'Circle $d', spaces)];
       for (final c in all) {
-        Circles.instance.join(c);
+        await Circles.instance.join(c);
       }
       final hub = _Hub();
       final me = NetKeys.generate(), other = NetKeys.generate();
@@ -794,7 +807,7 @@ void main() {
       expect(room.receivingHistory, isFalse);
       await settle(tester);
       await settle(tester);
-      final before = Circle.channelsMade;
+      final before = Circles.instance.bySeed(all.first.seed)!.channels;
       for (var i = 0; i < said; i++) {
         await tester.runAsync(() async {
           person.send('Word $i');
@@ -807,13 +820,11 @@ void main() {
         await tester.pump(const Duration(milliseconds: 50));
       }
       expect(room.messages, hasLength(said));
-      final made = Circle.channelsMade - before;
-      _perf('lens-state6', 'times a circle\'s spaces were made into channels for $said messages in one space ($circles circles of $spaces spaces on the rail)', made, 'lists of $spaces channels');
+      expect(Circles.instance.bySeed(all.first.seed)!.channels, same(before));
       // The ring counts them all the same.
       expect(Circles.instance.unread(all.first), said);
       await settle(tester);
       expect(find.descendant(of: find.byType(NavRail), matching: find.text('$said')), findsOneWidget);
-      expect(made, lessThanOrEqualTo(circles));
       await tester.pumpWidget(const SizedBox());
     });
 
@@ -880,11 +891,11 @@ void main() {
         state,
       );
       final circles = Circles.forTest(signer: KeysSigner(me), app: state);
-      final c = circles.join(_circle('7', 'Night Owls', 3));
+      final c = await circles.join(_circle('7', 'Night Owls', 3));
       String relay(int i) => i.toRadixString(16).padLeft(32, 'a');
       final said = (await tester.runAsync(() async => [
             for (var i = 0; i < offers; i++)
-              await RelayCanon.sign({
+              await signedWord({
                 't': 'relay-offer', 'v': 1, 'relay': relay(i), 'addr': 'ghost-relay://${relay(i)}?via=wss%3A%2F%2Fbox.test%2Fhub', //
                 'room': roomHashOf(c), 'disk': 1000 * (i + 1), 'up': 0, 'down': 0, 'at': 1766000000000 + i,
               }, KeysSigner(host)),
@@ -896,7 +907,7 @@ void main() {
       circles.relays.addListener(() => relaysTold++);
       final before = builds;
       for (final m in said) {
-        expect(circles.relays.hear(c, m), isTrue);
+        await circles.heard(c, host.id, m);
         await tester.pump();
       }
       _perf('lens-state4', 'times the whole app was told as $offers relay offers were heard in a circle', app, 'AppState notifications');
@@ -911,6 +922,7 @@ void main() {
       expect(phone.prefs['circle_relays'], kept);
       app = 0;
       final again = Circles.forTest(signer: KeysSigner(me), app: state);
+      await again.settled;
       _perf('lens-state4', 'times the whole app was told as the next start read those $offers back', app, 'AppState notifications');
       expect([for (final o in again.relays.waiting(c)) o.relay], [for (var i = 0; i < offers; i++) relay(i)]);
       expect(state.choice('circle_relays', ''), kept);
@@ -922,35 +934,36 @@ void main() {
 
     /// A circle of this account's, and one relay's words in it, signed as they are said: an offer or a withdraw by its
     /// host, a grant by the circle's owner, so many seconds ago.
-    (Circle, Future<Map<String, Object?>> Function(String what, int ago)) withRelay(String relay) {
+    Future<(Circle, Future<Map<String, Object?>> Function(String what, int ago))> withRelay(String relay) async {
       final owner = KeysSigner(NetKeys.generate()), host = KeysSigner(NetKeys.generate());
       final key = NetCrypto.hex(owner.publicKey);
-      final c = Circles.instance.join(Circle(seed: 'e' * 64, owner: key, manifest: CircleManifest(owner: key, version: 1, name: 'Book Club')));
+      final c = await Circles.instance.join(Circle(seed: 'e' * 64, owner: key, manifest: CircleManifest(owner: key, version: 1, name: 'Book Club')));
       return (
         c,
         (what, ago) {
           final at = DateTime.now().millisecondsSinceEpoch - ago * 1000;
-          return RelayCanon.sign({
+          return signedWord({
             't': 'relay-$what', 'v': 1, 'relay': relay, 'room': roomHashOf(c), //
             if (what != 'withdraw') ...{'addr': 'ghost-relay://$relay?via=wss%3A%2F%2Fbox.test%2Fhub', 'disk': 1000, 'up': 0, 'down': 0},
-            if (what == 'grant') ...{'owner': c.manifest.ownerId, 'roster': '', 'until': at + const Duration(days: CircleRelays.grantDays).inMilliseconds} else 'at': at,
+            if (what == 'grant') ...{'owner': c.manifest.ownerId, 'roster': '', 'until': at + const Duration(days: 90).inMilliseconds} else 'at': at,
           }, what == 'grant' ? owner : host);
         },
       );
     }
 
-    const charlotte = RelayPlace(city: 'Charlotte', lat: 35.2271, lon: -80.8431);
+    const RelayAt charlotte = (city: 'Charlotte', lat: 35.2271, lon: -80.8431);
 
     testWidgets('a circle\'s relay taken back leaves the open map under the title strip\'s shield at once', (tester) async {
       // The strip is drawn from the app's choices, so it was the whole app being told that took it off the map.
-      final relay = 'c' * 32, relays = Circles.instance.relays;
-      final (c, say) = withRelay(relay);
+      final relay = 'c' * 32;
+      final (c, say) = await withRelay(relay);
       final said = (await tester.runAsync(() async => [await say('offer', 3), await say('grant', 2), await say('withdraw', 0)]))!;
-      expect([relays.hear(c, said[0]), relays.hear(c, said[1])], [true, true]);
-      CircleRelayPlaces.instance.debugSay(CircleRelayPlace(name: relay, circle: c.name, place: charlotte, up: true, ms: 80, at: DateTime.now()));
-      final official = OfficialRelays(ask: (r) async => (ms: 30, mesh: null));
-      final added = AddedRelays(read: () => '', write: (_) {}, check: (_) async => const RelayCheck.failed(''));
-      await tester.runAsync(official.refresh);
+      for (final word in said.take(2)) {
+        await Circles.instance.heard(c, word['by']! as String, word);
+      }
+      CircleRelayPlaces.instance.debugSay(CircleRelayPlace(name: relay, circle: c.name, place: charlotte, up: true, ms: 80));
+      final official = StandingRelays();
+      final added = StandingAdded(const {});
       final strip = Align(
         alignment: AlignmentDirectional.topEnd,
         child: Padding(padding: const EdgeInsets.all(12), child: RelayPill(under: () => null, relays: official, added: added, app: state)),
@@ -961,7 +974,7 @@ void main() {
       await settle(tester);
       final mark = find.byKey(ValueKey('relay-web-added-circle-$relay'));
       expect(mark, findsOneWidget);
-      expect(relays.hear(c, said[2]), isTrue);
+      await Circles.instance.heard(c, said[2]['by']! as String, said[2]);
       // The map says it once the word has gone round, and is drawn again in the frame that asks for: with nothing else
       // about to be drawn, the first pump only lets the word through.
       await tester.pump();
@@ -974,8 +987,13 @@ void main() {
     });
 
     test('a circle\'s relay is asked where it is as soon as it is taken in, while a map of them is shown', () async {
-      final relay = 'd' * 32, relays = Circles.instance.relays;
-      final (c, say) = withRelay(relay);
+      final relay = 'd' * 32;
+      final (c, say) = await withRelay(relay);
+      Future<void> hear(String what, int ago) async {
+        final word = await say(what, ago);
+        await Circles.instance.heard(c, word['by']! as String, word);
+      }
+
       final asked = <String>[];
       final places = CircleRelayPlaces(check: (addr) async {
         asked.add(addr);
@@ -984,52 +1002,62 @@ void main() {
       var drawn = 0;
       void map() => drawn++;
       places.addListener(map);
-      expect(relays.hear(c, await say('offer', 3)), isTrue);
+      await hear('offer', 3);
       await Future<void>.delayed(Duration.zero);
       expect(asked, isEmpty, reason: 'only offered');
-      expect(relays.hear(c, await say('grant', 2)), isTrue);
+      await hear('grant', 2);
       await Future<void>.delayed(Duration.zero);
       expect(asked, ['ghost-relay://$relay?via=wss%3A%2F%2Fbox.test%2Fhub']);
       expect([for (final p in places.placed) (p.name, p.circle, p.place.city)], [(relay, 'Book Club', 'Charlotte')]);
       expect(drawn, greaterThan(0));
       // The map put away: the grant renewed asks nothing.
       places.removeListener(map);
-      expect(relays.hear(c, await say('grant', 1)), isTrue);
+      await hear('grant', 1);
       await Future<void>.delayed(Duration.zero);
       expect(asked, hasLength(1));
-      expect(relays.hear(c, await say('withdraw', 0)), isTrue);
+      await hear('withdraw', 0);
       expect(places.placed, isEmpty);
       places.dispose();
     });
 
     test('friends\' devices first heard tell nobody, and a new one still says its line', () async {
       const friends = 20;
-      var now = DateTime(2026, 12, 21, 9);
-      final devices = FriendDevices(AppMeStore(state), now: () => now);
-      var app = 0, lines = 0;
+      final world = VouchWorld(), me = _KeepsInApp(world, 'sam', state);
+      var app = 0, told = 0;
       state.addListener(() => app++);
-      devices.addListener(() => lines++);
+      final people = me.open()..addListener(() => told++);
+      await people.start();
+      await pumpEventQueue();
+      final before = (app: app, told: told);
       String peer(int i) => i.toRadixString(16).padLeft(32, 'a');
       String device(int i) => i.toRadixString(16).padLeft(32, 'd');
       for (var i = 0; i < friends; i++) {
-        expect(devices.heard(peer(i), device(i)), isNull);
+        await people.heardDevice(peer(i), device(i));
       }
-      await Future<void>.delayed(Duration.zero);
-      _perf('lens-state4', 'times the whole app was told as $friends friends\' devices were first heard', app, 'AppState notifications');
-      expect(lines, 0);
+      await pumpEventQueue();
+      _perf('lens-state4', 'times the whole app was told as $friends friends\' devices were first heard', app - before.app, 'AppState notifications');
+      final lines = <List<NewDevices>>[];
+      final watch = people.newDevicesOf(peer(3)).listen(lines.add);
+      addTearDown(watch.cancel);
+      await pumpEventQueue();
+      expect(lines, [isEmpty]);
       // Kept as before, here and on the phone, and read back by the next start.
-      final kept = state.choice(FriendDevices.keptName, '');
+      final kept = state.choice('friend_devices', '');
       expect(jsonDecode(kept) as Map, hasLength(friends));
-      expect(phone.prefs[FriendDevices.keptName], kept);
-      expect(FriendDevices(AppMeStore(state), now: () => now).devicesOf(peer(3)), {device(3)});
+      expect(phone.prefs['friend_devices'], kept);
       // Another of their devices days later: its line is said, to whoever shows the conversation.
-      now = now.add(const Duration(days: 2));
-      expect(devices.heard(peer(3), device(90)), isNotNull);
-      expect(lines, 1);
-      expect(FriendDevices(AppMeStore(state), now: () => now).notesFor(peer(3)), hasLength(1));
-      devices.clear();
-      expect(state.choice(FriendDevices.keptName, 'none'), '');
-      expect(app, 0);
+      await world.clock.jump(const Duration(days: 2));
+      final due = (app: app, told: told);
+      await people.heardDevice(peer(3), device(90));
+      await pumpEventQueue();
+      expect(lines.last.single.count, 1);
+      expect((app: app, told: told), due);
+      final said = lines.last;
+      people.dispose();
+      final again = me.open();
+      addTearDown(again.dispose);
+      expect(await again.newDevicesOf(peer(3)).first, said);
+      expect((app - before.app, told - before.told), (0, 0));
     });
 
     test('the account\'s own record written, its counter kept, tells nobody', () async {

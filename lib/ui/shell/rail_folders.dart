@@ -412,15 +412,13 @@ class _FolderRing extends StatelessWidget {
 List<Choice> _folderChoices(BuildContext context, RailOrder order, List<String> present, String key, Map<String, _Thing> things) {
   final folders = <(RailFolder, String)>[], loose = <String>[];
   var inside = false;
-  for (final slot in order.arrange(present)) {
-    switch (slot) {
-      case RailFolderSlot(:final items) when items.contains(key):
-        inside = true;
-      case RailFolderSlot(:final folder, :final items):
-        folders.add((folder, folder.name.isNotEmpty ? folder.name : items.map((k) => things[k]!.name).join(', ')));
-      case RailItemSlot(key: final other) when other != key:
-        loose.add(other);
-      case RailItemSlot():
+  for (final (:folder, :items) in order.arrange(present)) {
+    if (items.contains(key)) {
+      inside = folder != null;
+    } else if (folder != null) {
+      folders.add((folder, folder.name.isNotEmpty ? folder.name : items.map((k) => things[k]!.name).join(', ')));
+    } else {
+      loose.add(items.single);
     }
   }
   return [
@@ -432,13 +430,13 @@ List<Choice> _folderChoices(BuildContext context, RailOrder order, List<String> 
           context,
           title: 'Move to folder',
           choices: [
-            for (final (f, name) in folders) Choice(name, Lucide.folder, () => order.place(present, key, folder: f.id)),
+            for (final (f, name) in folders) Choice(name, Lucide.folder, () => order.change.railPlace(present: present, id: key, folder: f.id)),
             for (final other in loose)
-              Choice(things[other]!.name, Lucide.folder, () => order.combine(present, key, other), mark: _ThingFace(thing: things[other]!, size: 20), hint: 'New folder'),
+              Choice(things[other]!.name, Lucide.folder, () => order.change.railCombine(present: present, key: key, onto: other), mark: _ThingFace(thing: things[other]!, size: 20), hint: 'New folder'),
           ],
         ),
       ),
-    if (inside) Choice('Move out of folder', Lucide.folderOpen, () => order.takeOut(present, key)),
+    if (inside) Choice('Move out of folder', Lucide.folderOpen, () => order.change.railTakeOut(present, key)),
   ];
 }
 
@@ -454,10 +452,10 @@ void _showRailFolderMenu(BuildContext context, RailOrder order, RailFolder folde
       Choice(
         'Rename folder',
         Lucide.pencil,
-        () => askCircleWords(context, title: 'Rename folder', initial: folder.name, then: (name) => order.rename(folder.id, name)),
+        () => askCircleWords(context, title: 'Rename folder', initial: folder.name, then: (name) => order.change.railRename(folder.id, name)),
       ),
       Choice('Colour', Lucide.palette, () => _askFolderColour(context, order, folder)),
-      Choice('Remove folder', Lucide.folderOpen, () => order.dissolve(folder.id)),
+      Choice('Remove folder', Lucide.folderOpen, () => order.change.railDissolve(folder.id)),
     ],
   );
 }
@@ -474,12 +472,12 @@ void _askFolderColour(BuildContext context, RailOrder order, RailFolder folder) 
         builder: (sheet) => CircleHuePicker(
           value: folder.hue,
           onChanged: (hue) {
-            order.recolor(folder.id, hue);
+            order.change.railRecolor(folder.id, hue);
             Navigator.of(sheet).maybePop();
           },
         ),
       ),
     ),
-    choices: [Choice('No colour', Lucide.x, () => order.recolor(folder.id, ''))],
+    choices: [Choice('No colour', Lucide.x, () => order.change.railRecolor(folder.id, ''))],
   );
 }

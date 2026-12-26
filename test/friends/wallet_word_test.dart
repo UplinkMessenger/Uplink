@@ -1,13 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
-import 'package:ghost_messaging/friends/wallet_word.dart';
-import 'package:uplink_crypto/crypto.dart';
 import 'package:uplink_crypto/packet.dart';
 
 import '../support/vouch_world.dart';
 
-/// A friend's signed word for which wallet is theirs (lib/friends/wallet_word.dart; the contracts' audit of 2026-12-11,
-/// L7): told sealed, held to the key held for them, the newest standing.
+/// A friend's signed word for which wallet is theirs, from one install to the next: told sealed, held to the key held for
+/// them, the newest standing. What else is no word of theirs is tested with the rules (native/core/src/signed/tests.rs).
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const chain = 10143;
@@ -27,10 +25,10 @@ void main() {
     expect(maya.sent.where((s) => !s.sealed && s.envelope.body.containsKey('sw')), isEmpty);
     // It is kept with them, and read back.
     final back = Buddy.fromJson(all[matt]!.byId(maya.keys.id)!.toJson())!;
-    expect(back.wallet!.address, first);
+    expect(back.wallet!['a'], first);
   });
 
-  test('a newer wallet takes its place; an older one sent again, or one another key signed, changes nothing', () async {
+  test('a newer wallet takes its place; an older one sent again, or one whose address was changed on the way, changes nothing', () async {
     final w = VouchWorld(), maya = VouchPort(w, 'maya'), matt = VouchPort(w, 'matt');
     final all = await makeFriends([(maya, matt)]);
     await all[maya]!.sayWallet(chain, first);
@@ -39,22 +37,9 @@ void main() {
     await all[maya]!.sayWallet(chain, second);
     await turn();
     expect(all[matt]!.walletOf(maya.keys.id, chain: chain), second);
-    maya.deliver(matt, Envelope(kind: 'buddy', body: {'s': 'sw', 'sw': old.toJson()}));
-    final thief = NetKeys.generate();
-    final later = DateTime.now().millisecondsSinceEpoch + 5000;
-    final forged = await WalletWord.make(by: maya.keys.id, chain: chain, address: first, t: later, sign: (m) async => NetCrypto.sign(thief, m));
-    maya.deliver(matt, Envelope(kind: 'buddy', body: {'s': 'sw', 'sw': forged.toJson()}));
-    maya.deliver(matt, Envelope(kind: 'buddy', body: {'s': 'me', 'n': 'Maya', 'sw': forged.toJson()}));
+    maya.deliver(matt, Envelope(kind: 'buddy', body: {'s': 'sw', 'sw': old}));
+    maya.deliver(matt, Envelope(kind: 'buddy', body: {'s': 'me', 'n': 'Maya', 'sw': {...all[matt]!.byId(maya.keys.id)!.wallet!, 'a': first}}));
     await turn();
     expect(all[matt]!.walletOf(maya.keys.id, chain: chain), second);
-  });
-
-  test('a word with its address changed, or held to another key, isn\'t theirs', () async {
-    final keys = NetKeys.generate(), w = VouchWorld(), maya = VouchPort(w, 'maya', keys: keys);
-    final word = await WalletWord.make(by: keys.id, chain: chain, address: first, t: 5, sign: (m) async => NetCrypto.sign(keys, m));
-    expect(word.checks(by: keys.id, byKey: maya.key), isTrue);
-    expect(WalletWord.fromJson({...word.toJson(), 'a': second})!.checks(by: keys.id, byKey: maya.key), isFalse);
-    expect(word.checks(by: keys.id, byKey: VouchPort(w, 'x').key), isFalse);
-    expect(WalletWord.fromJson({...word.toJson(), 'a': 'nowhere'}), isNull);
   });
 }

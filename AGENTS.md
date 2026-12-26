@@ -15,12 +15,13 @@ From the repository root, run `make check AREA=<area>` for the relevant tests. R
 | chat | chat/, ui/chat/thread.dart |
 | settings | ui/settings/settings_model.dart, ui/settings/settings.dart and the feature panes |
 | inbox | inbox/inbox_network.dart for adapters, inbox/inbox.dart for registration |
-| files | files/ and the native library in native/uplink-update at the repository root |
+| files | files/ |
+| the Rust core | native/core at the repository root, from [a repository of its own](https://github.com/UplinkMessenger/core) ([how far it is](docs/development/rust-core.md)). Run `make core` after changing it, commit there, then move the pin here |
 | plugins | plugins/ and the pinned SDK examples under docs/plugins/ |
 | desktop | desktop/profile.dart, desktop/store.dart, desktop/remote.dart |
 | memory | standalone/, pictures_away.dart, sms.dart |
 
-Screens are in lib/ui, in a folder for each part of the app ([guide](lib/ui/README.md)). A test goes in the folder of `test/` that matches the file it tests.
+Screens are in lib/ui, in a folder for each part of the app ([guide](lib/ui/README.md)). Every screen you write or touch follows [ten rules](docs/development/interface.md). A test goes in the folder of `test/` that matches the file it tests.
 
 Use `make dev` on Linux with test accounts. It starts a separate profile and local relay for each launch. Stop only processes started by your run. Run `node --test tool/dev/desktop.test.mjs` after changing the launcher. Relay code lives in services/relay. The website and its docs are the repository UplinkMessenger/website.
 

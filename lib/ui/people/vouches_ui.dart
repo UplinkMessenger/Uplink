@@ -10,7 +10,7 @@ import '../common/common.dart';
 import '../shell/nav_bar.dart' show HoverTip;
 import '../../l10n/words.dart';
 
-// Vouches on screen (GMFB-33; lib/friends/vouches.dart): how many of the viewer's own friends vouch for someone, with
+// Vouches on screen (native/core/src/signed/vouches.rs): how many of the viewer's own friends vouch for someone, with
 // their names on a tap; vouching for a friend and taking it back; and hiding the vouches one holds.
 
 Widget _icon(LucideIcon icon) => AppIcon(icon, size: 18);
@@ -164,7 +164,7 @@ class VouchesSection extends StatelessWidget {
               hint: const Tr('Off, your friends see no vouches on your profile.'),
               control: GlacierSwitch(
                 key: const ValueKey('vouches-show'),
-                checked: !b.vouches.hidden,
+                checked: !(b.vouchesHidden ?? false),
                 onCheckedChange: (on) => unawaited(b.hideVouches(!on)),
                 ariaLabel: 'Show friends who vouches for me',
               ),

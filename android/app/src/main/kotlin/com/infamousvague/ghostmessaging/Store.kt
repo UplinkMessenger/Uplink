@@ -109,8 +109,6 @@ class Store(private val context: Context) {
         return out
     }
 
-    fun clearContactCache() { known = null; nameCache.clear() }
-
     private fun hasContacts() = context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) == android.content.pm.PackageManager.PERMISSION_GRANTED
 
     /** Contacts with a phone number matching [query] (name or digits), for a new message's To. */
@@ -793,15 +791,6 @@ class Store(private val context: Context) {
         resolver.openInputStream(Uri.parse("content://mms/part/$partId"))?.use { it.readBytes() }
     } catch (_: Exception) { null }
 
-    /** Profiling counters for MMS sender lookups (cold vs warm cache, batch vs per-message fallback). */
-    data class MmsSenderStats(
-        val cacheHits: Int = 0,
-        val batchQueries: Int = 0,
-        val singleQueries: Int = 0,
-        val batchFallbacks: Int = 0,
-        val elapsedNanos: Long = 0L,
-    )
-
     /**
      * Resolves and caches incoming MMS senders (`type = 137`, the PDU's From) for the final page of messages.
      *
@@ -813,41 +802,17 @@ class Store(private val context: Context) {
     internal class MmsSenderLookup(
         private val queryBatch: (List<Long>) -> Map<Long, String>?,
         private val querySingle: (Long) -> String,
-        private val nowNanos: () -> Long = System::nanoTime,
     ) {
         private val cache = java.util.concurrent.ConcurrentHashMap<Long, String>()
         @Volatile private var batchSupported: Boolean = true
-        private val _cacheHits = java.util.concurrent.atomic.AtomicInteger()
-        private val _batchQueries = java.util.concurrent.atomic.AtomicInteger()
-        private val _singleQueries = java.util.concurrent.atomic.AtomicInteger()
-        private val _batchFallbacks = java.util.concurrent.atomic.AtomicInteger()
-        private val _elapsedNanos = java.util.concurrent.atomic.AtomicLong()
-
-        fun stats(): MmsSenderStats = MmsSenderStats(
-            cacheHits = _cacheHits.get(),
-            batchQueries = _batchQueries.get(),
-            singleQueries = _singleQueries.get(),
-            batchFallbacks = _batchFallbacks.get(),
-            elapsedNanos = _elapsedNanos.get(),
-        )
-
-        fun resetStats() {
-            _cacheHits.set(0)
-            _batchQueries.set(0)
-            _singleQueries.set(0)
-            _batchFallbacks.set(0)
-            _elapsedNanos.set(0L)
-        }
 
         fun resolve(ids: Collection<Long>): Map<Long, String> {
             if (ids.isEmpty()) return emptyMap()
-            val start = nowNanos()
             val out = HashMap<Long, String>(ids.size)
             val missing = LinkedHashSet<Long>()
             for (id in ids) {
                 val hit = cache[id]
                 if (hit != null) {
-                    _cacheHits.incrementAndGet()
                     out[id] = hit
                 } else {
                     missing += id
@@ -863,7 +828,6 @@ class Store(private val context: Context) {
                             stillMissing += chunk
                             continue
                         }
-                        _batchQueries.incrementAndGet()
                         val batch = try {
                             queryBatch(chunk)
                         } catch (_: Exception) {
@@ -871,7 +835,6 @@ class Store(private val context: Context) {
                         }
                         if (batch == null) {
                             batchSupported = false
-                            _batchFallbacks.incrementAndGet()
                             failed = true
                             stillMissing += chunk
                         } else {
@@ -886,32 +849,23 @@ class Store(private val context: Context) {
                             }
                         }
                     }
-                    var contradicted = false
                     for (id in stillMissing) {
-                        _singleQueries.incrementAndGet()
                         val from = querySingle(id)
                         if (from.isNotEmpty()) {
                             cache[id] = from
-                            out[id] = from
-                            if (!failed && !contradicted) {
-                                batchSupported = false
-                                _batchFallbacks.incrementAndGet()
-                                contradicted = true
-                            }
-                        } else {
-                            out[id] = ""
+                            // A sender the batch left out: this provider's batches are not to be trusted.
+                            batchSupported = false
                         }
+                        out[id] = from
                     }
                 } else {
                     for (id in missingList) {
-                        _singleQueries.incrementAndGet()
                         val from = querySingle(id)
                         if (from.isNotEmpty()) cache[id] = from
                         out[id] = from
                     }
                 }
             }
-            _elapsedNanos.addAndGet(nowNanos() - start)
             return out
         }
 
@@ -940,12 +894,6 @@ class Store(private val context: Context) {
         queryBatch = ::queryMmsSendersBatch,
         querySingle = ::queryMmsSenderSingle,
     )
-
-    /** Counters for incoming MMS sender lookups performed by this [Store]. */
-    fun mmsSenderStats(): MmsSenderStats = mmsSenders.stats()
-
-    /** Resets [mmsSenderStats] counters (does not clear the resolved-sender cache). */
-    fun resetMmsSenderStats() = mmsSenders.resetStats()
 
     /**
      * Compatible batched sender read for a chunk of MMS IDs (`type = 137`, the PDU's From).
@@ -1401,20 +1349,6 @@ class Store(private val context: Context) {
         }
     }
 
-    /** How many messages are unread, texts and picture messages together. */
-    fun unreadCount(): Int {
-        var n = 0
-        val read = readThreads()
-        // A text read here counts as read (withReadHere). MMS dates are in seconds.
-        resolver.query(Telephony.Sms.Inbox.CONTENT_URI, arrayOf("thread_id", "date"), "read = 0", null, null)?.use { c ->
-            while (c.moveToNext()) if (c.getLong(1) > (read[c.getLong(0)] ?: -1L)) n++
-        }
-        resolver.query(Telephony.Mms.Inbox.CONTENT_URI, arrayOf("thread_id", "date"), "read = 0", null, null)?.use { c ->
-            while (c.moveToNext()) if (c.getLong(1) * 1000 > (read[c.getLong(0)] ?: -1L)) n++
-        }
-        return n
-    }
-
     // --- receipts: what came back about an MMS of ours, by the name the MMSC gave it --------------------------------
 
     private val receiptPrefs get() = context.getSharedPreferences("receipts", Context.MODE_PRIVATE)
@@ -1718,8 +1652,5 @@ class Store(private val context: Context) {
             @Suppress("DEPRECATION")
             return PhoneNumberUtils.compare(a, b) || da.takeLast(10) == db.takeLast(10)
         }
-
-        @Suppress("unused")
-        private fun Cursor.str(name: String): String? = getColumnIndex(name).let { if (it < 0) null else getString(it) }
     }
 }

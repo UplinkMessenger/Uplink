@@ -94,7 +94,6 @@ void main() {
       store: settings,
       platform: FakeDevice(can: true, gives: true),
       timers: false,
-      hasher: PinHash.here,
       memoryKiB: 16,
       passes: 1,
     );

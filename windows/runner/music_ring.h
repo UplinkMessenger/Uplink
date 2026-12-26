@@ -1,5 +1,5 @@
 // What waits to be played of a circle's music without loss, on Windows (music_sink.cpp; the Mac's is MusicRing in
-// macos/Runner/MusicSink.swift): written by the app, read on the sound thread. Nothing of Windows in it, so
+// apple/MusicSink.swift): written by the app, read on the sound thread. Nothing of Windows in it, so
 // tool/spotify/feed_check.cpp tries it anywhere.
 #ifndef RUNNER_MUSIC_RING_H_
 #define RUNNER_MUSIC_RING_H_

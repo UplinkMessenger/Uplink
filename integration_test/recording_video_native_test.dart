@@ -7,12 +7,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:ghost_messaging/platform_info.dart';
 import 'package:ghost_messaging/voice/recorder.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_voice/recording_video.dart';
 import 'package:integration_test/integration_test.dart';
 
 /// A recording with video made by the app itself, on a Mac or on Windows, from a real connection (GMFB-42: "Stays In progress until a Mac
 /// has recorded a real call"): a browser sends this app a voice, a camera and a second picture standing in for a
-/// shared screen over WebRTC, and the recorder's native half (macos/Runner/CallRecorder.swift and CallVideo.swift, or
+/// shared screen over WebRTC, and the recorder's native half (apple/CallRecorder.swift and macos/Runner/CallVideo.swift, or
 /// windows/runner/call_recorder.cpp and call_video.cpp) is
 /// told what lib/voice/recorder.dart tells it in a call: the voice tapped, the picture begun, laid out three ways
 /// (a grid, a screen large, a grid of three), ended and put into the MP4 after the voices.
@@ -186,7 +187,7 @@ void main() {
     expect((counts?['maya'] as num?)?.toInt() ?? 0, greaterThan(48000 * 10));
 
     final mix = '${dir.path}/mix.pcm';
-    mixPcm([mine, hers], mix);
+    await core.mixVoices(voices: [for (final path in [mine, hers]) (path: path, gains: const [], alone: null)], header: 0, out: mix);
     final out = '${dir.path}/recording.mp4';
     final pictured = await CallRecorder.makeMp4([mix, mine, hers], out, ['Everyone', 'Matt', 'Maya'], work: dir.path, video: picture);
     expect(pictured, isTrue, reason: 'the picture went into the MP4');

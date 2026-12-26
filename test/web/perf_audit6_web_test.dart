@@ -14,10 +14,11 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/chat/effects.dart';
-import 'package:ghost_messaging/standalone/chats.dart' show UsernameChats;
 import 'package:ghost_messaging/standalone/standalone.dart';
 import 'package:ghost_messaging/web/browser.dart';
 import 'package:ghost_messaging/web/store.dart';
+
+import '../support/version_before.dart';
 
 void perf(String finding, String what, num number, String unit) {
   // ignore: avoid_print
@@ -30,16 +31,16 @@ void main() {
   group('web8: the page reads what it keeps', () {
     const state = WebStandaloneStore.stateName;
 
-    /// What a page keeps after a while: choices, and conversations of [messages] messages in all.
+    /// What a page of the version before keeps after a while: choices, and conversations of [messages] messages in all.
     String kept({int messages = 4000}) {
-      final chats = UsernameChats(save: () {}, buddies: () => const []);
+      final before = VersionBefore(prefs: {'theme': 'dark'});
       for (var i = 0; i < messages; i++) {
-        chats.textOut('@friend${i % 40}', 'Message $i, about as long as a message is: see you at the station at seven?', state: 'sent');
+        before.say('@friend${i % 40}', 'Message $i, about as long as a message is: see you at the station at seven?', 1000 + i, out: true);
       }
-      return jsonEncode({'prefs': {'theme': 'dark'}, 'buddies': '[]', ...chats.toJson()});
+      return before.record;
     }
 
-    /// A page starting on [store]: how often it read the record of its choices and conversations.
+    /// A page starting on [store]: how often it read the record of its choices.
     Future<(StandaloneCalls, int)> start(MemoryBrowserStore store) async {
       store.reads.clear();
       final calls = StandaloneCalls.on(WebStandaloneStore(store));
@@ -52,24 +53,29 @@ void main() {
       final store = MemoryBrowserStore();
       // The first visit: nothing kept yet, and the page's own key made.
       final (_, none) = await start(store);
-      perf('web8', 'times a first visit reads the record of choices and conversations', none, 'reads');
+      perf('web8', 'times a first visit reads the record of choices', none, 'reads');
       expect(none, 1);
 
-      // A build from before every record was sealed kept it plain: sealed in the same place, at once.
+      // A build from before every record was sealed kept it plain, with the conversations in it: sealed in the same place,
+      // and they in their own.
       store.plain[state] = text;
       final (fromPlain, plain) = await start(store);
       perf('web8', 'times a start reads the record an old build kept plain', plain, 'reads');
       expect(plain, 1);
       expect(store.plain, isEmpty);
-      expect(await store.readSealed(state), text);
+      await fromPlain.flushed();
+      expect(jsonDecode((await store.readSealed(state))!), {'prefs': {'theme': 'dark'}, 'buddies': '[]', 'history': 1, 'core': 1});
       expect((await fromPlain.invokeMethod<Map>('prefs'))!['theme'], 'dark');
 
       final (again, sealed) = await start(store);
-      perf('web8', 'times a start reads the record of choices and conversations', sealed, 'reads');
-      perf('web8', 'characters of it handed over by the browser for one start', sealed * text.length, 'characters');
+      final handed = [for (final block in (await store.readAll('chats:')).values) block.length];
+      perf('web8', 'times a start reads the record of choices', sealed, 'reads');
+      perf('web8', 'blocks of conversations handed over by the browser for one start', handed.length, 'blocks');
+      perf('web8', 'bytes of them', handed.fold(0, (a, b) => a + b), 'bytes');
       expect(sealed, 1);
-      expect(jsonEncode(again.chats.toJson()), jsonEncode(fromPlain.chats.toJson()));
-      expect(again.chats.threads, hasLength(40));
+      expect(store.reads, isNot(contains(WebStandaloneStore.historyName)), reason: 'only an older version reads them there');
+      expect(await again.chats.oldForm(), await fromPlain.chats.oldForm());
+      expect(again.chats.all, hasLength(40));
       expect((await again.invokeMethod<Map>('prefs'))!['theme'], 'dark');
     });
 

@@ -55,16 +55,6 @@ enum Look {
   /// told to the keyboard while your bubbles are the look's ('theme'): the keyboard knows only those ids.
   final String keyboard;
 
-  /// `data-rounding` (ink.css: square, soft, rounder), where the look stamps one.
-  String? get rounding => null;
-
-  /// `data-font`, where the look draws in a face of its own: one bundled in pubspec, hung with the emoji set in
-  /// ghostTypography's fallbacks, and loaded by every test that draws a screen.
-  String? get font => null;
-
-  /// Offered in Settings › Appearance: every look is now; a look still being built can say false here.
-  bool get ready => true;
-
   /// The look this is chosen under: itself, unless it is one of another's packs (Mist and Lamplight are Uplink's).
   Look get family => switch (this) { mist || lamplight => ghost, _ => this };
 
@@ -136,8 +126,6 @@ enum Look {
       'theme': ?shown,
       if (this != ghost) 'theme-preset': name,
       if (this != ghost && themes.contains(this)) 'desktop-layout': 'graphite',
-      'rounding': ?rounding,
-      'font': ?font,
     };
   }
 }

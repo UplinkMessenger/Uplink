@@ -702,6 +702,13 @@ Widget settingsRowSurface(BuildContext context, PressState state, Widget child, 
   ]);
 }
 
+/// What a press anywhere on a row does where the row has none of its own: what the switch or the ring at its end does.
+VoidCallback? _controlPress(Widget? control) => switch (control) {
+      GlacierSwitch(disabled: false, :final checked?, :final onCheckedChange?) => () => onCheckedChange(!checked),
+      Pick(disabled: false, :final onPress) => onPress,
+      _ => null,
+    };
+
 /// Port of `SettingRow` (settingsKit.tsx; `.setk-row` and its parts): a label over its caption, with a control or a
 /// value at its end, or the whole row a button with a chevron.
 ///
@@ -750,7 +757,7 @@ class SettingRow extends StatelessWidget implements PaneRow, UsageLabeled {
   /// The caption, bound under the label.
   final Widget? hint;
 
-  /// Trailing control: Switch, SegmentedControl, Button.
+  /// Trailing control: Switch, SegmentedControl, Button. A switch or a [Pick] is pressed anywhere on the row.
   final Widget? control;
 
   /// Trailing muted text for display rows.
@@ -896,7 +903,17 @@ class SettingRow extends StatelessWidget implements PaneRow, UsageLabeled {
       );
       row = Opacity(opacity: _off ? 0.5 : 1, child: copies ? CopyAnswer(builder: (_, said, say) => pressable(said, say)) : pressable());
     } else {
-      final plain = content();
+      // The switch or the ring keeps the keyboard's focus and its own name for a screen reader. Disabled, it stays in
+      // the same place in the tree, so that a switch that waits for an answer still slides.
+      final plain = field is GlacierSwitch || field is Pick
+          ? GlacierPressable(
+              onPressed: _off ? null : _controlPress(field),
+              haptic: HapticKind.selection,
+              canRequestFocus: false,
+              excludeSemantics: true,
+              builder: (context, state) => settingsRowSurface(context, state, content()),
+            )
+          : content();
       final held = onMenu == null ? plain : GestureDetector(behavior: HitTestBehavior.translucent, onLongPress: onMenu, onSecondaryTap: onMenu, child: plain);
       row = Opacity(
         opacity: _off ? 0.5 : 1,

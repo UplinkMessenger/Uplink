@@ -26,6 +26,7 @@ import 'package:ghost_messaging/voice/voice.dart' show SpaceKind, VoiceChannel;
 import 'package:glacier/glacier.dart' show TokenSheet;
 import 'package:image/image.dart' as img;
 
+import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 
 // Keep a shared view of the picked bytes, so the image cache and the
@@ -366,7 +367,7 @@ void main() {
       expect(SpaceFile.fromJson(now().pictureFile, by: '')!.id, file.id);
       expect(SpaceFile.fromJson(now().manifest.bannerFile, by: '')!.id, banner.id);
       // Read again from what goes round: the same.
-      final again = CircleManifest.fromJson(now().manifest.toJson())!;
+      final again = recordOf(now().manifest.toJson())!;
       expect(SpaceFile.fromJson(again.pictureFile, by: '')!.size, 310000);
       // Another picture with no file of its own (its upload failed): the old picture's file does not stand in for it.
       expect(await circles.edit(now(), picture: 'bmV3'), isTrue);
@@ -380,7 +381,7 @@ void main() {
 
     test('a build from before this changes the picture and passes the old file on: it is not drawn for the new one', () {
       final m = CircleManifest(owner: '02${'ab' * 32}', name: 'Book Club', version: 2, picture: 'c21hbGw=');
-      final set = m.next(extra: {...m.extra, 'pf': {...file.withoutThumb().toJson(), 'of': CircleManifest.pictureMark('c21hbGw=')}});
+      final set = m.next(extra: {...m.extra, 'pf': {...file.withoutThumb().toJson(), 'of': markOf('c21hbGw=')}});
       expect(set.pictureFile, isNotNull);
       // The older build: a new picture, and every field it doesn't know kept as it was.
       final older = set.next(picture: 'b3RoZXI=');
@@ -415,7 +416,7 @@ void main() {
       }
     });
 
-    final circle = Circle(seed: '7' * 64, owner: '', manifest: CircleManifest.placeholder(owner: '', name: 'Book Club'));
+    final circle = Circle(seed: '7' * 64, owner: '', manifest: CircleManifest(owner: '', name: 'Book Club'));
 
     /// Real time and frames by turns, until [done]: a picture is read and squeezed off the page's own clock.
     Future<void> until(WidgetTester tester, bool Function() done, String what) async {
@@ -489,7 +490,7 @@ void main() {
                 'p': base64Encode(Uint8List(8)),
                 'u': 'Someone',
                 'at': 1,
-                'of': CircleManifest.pictureMark(picture),
+                'of': markOf(picture),
               },
             },
           ),
@@ -966,7 +967,7 @@ void main() {
           },
           change: (c, {picture, pictureFile, banner, bannerFile}) async {
             saved = c.copyWith(manifest: c.manifest.next(picture: picture, extra: {
-              'pf': {...pictureFile!, 'of': CircleManifest.pictureMark(picture!)},
+              'pf': {...pictureFile!, 'of': markOf(picture!)},
             }));
             return true;
           },

@@ -6,13 +6,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/ui/circles/members_drawer.dart';
 import 'package:ghost_messaging/ui/common/common.dart' show IconTap;
-import 'package:ghost_messaging/ui/shell/rail_order.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 
 import '../studio/fixtures.dart';
+import '../support/circle_records.dart';
 import 'film.dart';
 import 'more_film.dart' show Stage;
 
@@ -58,7 +59,7 @@ void main() {
     // Only a circle its owner has signed can be arranged.
     final me = KeysSigner(data.keys);
     final signed = await f.tester.runAsync(() => data.circle.manifest.next().signedBy(me.id, me.publicKey, me.sign));
-    Circles.instance.join(data.circle.copyWith(manifest: signed));
+    await Circles.instance.join(data.circle.copyWith(manifest: signed));
     await f.open();
     await f.tester.tap(key('rail-circle-${data.circle.seed}'));
     await f.rest();
@@ -77,7 +78,7 @@ void main() {
 
   film('rail-drop', 'Settle: the rail makes room', (f) async {
     await f.open();
-    final order = RailOrder.of(data.state), folder = order.folders.first;
+    final folder = core.railFolders(data.state.choice('rail_order', '')).first;
     f.place(const Offset(150, 420));
     await f.shoot('rail-drop', const Rect.fromLTWH(0, 60, 200, 340), () async {
       await f.roll(200);

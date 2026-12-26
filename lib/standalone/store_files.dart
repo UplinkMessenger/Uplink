@@ -12,15 +12,17 @@ import 'store.dart';
 
 /// [StandaloneStore] on a computer and an iPhone: a folder of this app's, and the Keychain where the build has it.
 ///
-/// - `standalone.json` holds settings, friends and conversations, replaced atomically.
-/// - `secret-record_marks.key` and `secret-record_activity.key` hold what of the app's own bookkeeping has changed
-///   since that was written ([FolderStore]).
+/// - `standalone.json` holds settings and friends, replaced atomically.
+/// - `secret-record_marks.key` and `secret-record_activity.key` hold what of the app's own bookkeeping has changed since
+///   that was written ([FolderStore]).
+/// - `secret-chats.key` is the core's database, with the conversations. `standalone.json.history` has them as an older
+///   version keeps them, from now and then ([UsernameChats.keepOldForm]).
 /// - The identity's key is in the Keychain ([keychain]: a build for a device), or in `identity.key` (a test, a build
 ///   signed to run on one Mac alone).
 /// - A secret is in the Keychain as `standalone-secret-<name>`, or in `secret-<name>.key`. The names of the secrets
 ///   kept (never their values) are listed in `secret-names.json`, so that [wipe] can find every one in the Keychain,
 ///   which can't be asked what it holds.
-class StandaloneFiles implements FolderStore, SplitHistory {
+class StandaloneFiles implements FolderStore {
   StandaloneFiles(this.dir, {this.keychain = true});
 
   final Directory dir;
@@ -33,11 +35,9 @@ class StandaloneFiles implements FolderStore, SplitHistory {
 
   // The files in [dir]. A secret's file is named by its name's small letters, digits and underscores only.
   File get _file => File('${dir.path}/standalone.json');
-  // Named as a secret's file is: the marks name spaces by their seeds, and a version from before these files, put back
-  // and signed out of with everything deleted, takes them with the rest.
+  // Named as a secret's file is, as [chatsFile] is too: a version from before these files, put back and signed out of
+  // with everything deleted, takes them with the rest.
   File _besideFile(String name) => _secretFile('record_$name');
-  // Only read when the state contains the split-format marker.
-  File get _history => File('${_file.path}.history');
   File get _keyFile => File('${dir.path}/identity.key');
   File get _namesFile => File('${dir.path}/secret-names.json');
   File _secretFile(String name) => File('${dir.path}/secret-${name.replaceAll(RegExp(r'[^a-z0-9_]'), '')}.key');
@@ -84,39 +84,24 @@ class StandaloneFiles implements FolderStore, SplitHistory {
   @override
   Future<String?> readState() async => _file.existsSync() ? _file.readAsString() : null;
 
-  /// Path to `standalone.json` when it exists and is at least [minBytes] long, so large records can be streamed and
-  /// decoded in a worker isolate without allocating the full file text on the main isolate.
-  String? largeStatePath(int minBytes) {
-    if (!_file.existsSync()) return null;
-    return _file.lengthSync() >= minBytes ? _file.path : null;
-  }
-
-  /// Streams a replacement `standalone.json` through [write] (which atomically writes `<path>.new` and renames it),
-  /// recording the write in [written] under debug assertions.
-  Future<int> writeStateStreaming(Future<int> Function(String path) write) async {
-    final bytes = await write(_file.path);
-    assert(() {
-      final name = _file.uri.pathSegments.last, had = written[name];
-      written[name] = (times: (had?.times ?? 0) + 1, bytes: (had?.bytes ?? 0) + bytes);
-      return true;
-    }());
-    return bytes;
-  }
-
   /// Kept aside as `standalone.json.unreadable-<ms>`, never written over or deleted by the app but by [wipe], which
   /// deletes everything of the person's.
   @override
   Future<void> unreadableState() async {
-    if (_file.existsSync()) _file.renameSync('${_file.path}.unreadable-${DateTime.now().millisecondsSinceEpoch}');
+    if (_file.existsSync()) await _file.rename('${_file.path}.unreadable-${DateTime.now().millisecondsSinceEpoch}');
   }
 
   @override
-  Future<String?> readHistory() async => _history.existsSync() ? _history.readAsString() : null;
+  String get chatsFile => _secretFile('chats').path;
 
   @override
-  Future<void> removeHistory() async {
-    if (await _history.exists()) await _history.delete();
-  }
+  String get oldChatsFile => '${_file.path}.history';
+
+  @override
+  Future<Map<String, Uint8List>> readBlocks({required bool old}) async => const {};
+
+  @override
+  Future<void> writeBlock(String name, Uint8List? bytes) async {}
 
   /// For a test: the files put in place since this was last cleared, by name, how many times and with how many bytes.
   @visibleForTesting
@@ -220,7 +205,7 @@ class StandaloneFiles implements FolderStore, SplitHistory {
     // than this. A copy kept aside because it couldn't be read ([unreadableState]) is the person's too.
     // A secret's `.new`, or the writer's `.<pid>.<count>.<random>.tmp` (PrivateFileWriter), is one whose write was cut
     // short, the secret in it as it is.
-    final ours = RegExp(r'^(standalone\.json(\.history(\.new)?|\.new|\.unreadable-[0-9]+)?|identity\.key(\.new)?|secret-names\.json|secret-[a-z0-9_]+\.key(\.new)?)(\.[0-9]+\.[0-9]+\.[0-9a-f]{16}\.tmp)?$');
+    final ours = RegExp(r'^(standalone\.json(\.history)?(\.new|\.unreadable-[0-9]+)?|secret-chats\.key(\.unreadable-[0-9]+)?(-wal|-shm)?|identity\.key(\.new)?|secret-names\.json|secret-[a-z0-9_]+\.key(\.new)?)(\.[0-9]+\.[0-9]+\.[0-9a-f]{16}\.tmp)?$');
     if (dir.existsSync()) {
       for (final f in dir.listSync().whereType<File>()) {
         if (ours.hasMatch(f.uri.pathSegments.last)) f.deleteSync();

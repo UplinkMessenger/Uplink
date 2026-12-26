@@ -27,6 +27,7 @@ import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart' show SpaceKind;
 
 import '../../inbox/inbox_account_helper_test.dart' as fake show FakeHelper, msg, settle;
+import '../../support/circle_records.dart';
 import '../../support/drawn_ink.dart';
 import '../../support/list_harness.dart';
 import '../../support/open_space_fakes.dart' show FakeHub, FakeRoute;
@@ -39,14 +40,14 @@ Future<void> _press(WidgetTester tester, Finder target) async {
   await settle(tester);
 }
 
-Circle _circle(String digit) {
+Future<Circle> _circle(String digit) async {
   final circle = Circle(seed: digit * 64, owner: '', manifest: CircleManifest(
     owner: '', version: 1, name: 'Library $digit', spaces: [
       CircleSpace(seed: '${digit}a' * 32, name: 'fiction', kind: SpaceKind.text),
       CircleSpace(seed: '${digit}b' * 32, name: 'poetry', kind: SpaceKind.text, order: 1),
     ],
   ));
-  Circles.instance.join(circle);
+  await Circles.instance.join(circle);
   final keys = NetKeys.generate();
   for (final space in circle.channels) {
     final store = MemoryHangoutStore()
@@ -191,7 +192,7 @@ void main() {
   });
 
   test('one card and read action per space, without touching another circle', () async {
-    final a = _circle('1'), b = _circle('2');
+    final a = await _circle('1'), b = await _circle('2');
     final scope = TldrScope.circle(a);
     final day = TldrDay(app: app, scope: scope)..start();
     addTearDown(day.dispose);
@@ -212,9 +213,9 @@ void main() {
     final (discord, _) = await connected(discordService);
     final a = TldrScope.workspace(slack, slack.workspaces.first);
     final b = TldrScope.workspace(discord, discord.workspaces.first);
-    final circle = _circle('4');
+    final circle = await _circle('4');
     final c = TldrScope.circle(circle);
-    final d = TldrScope.circle(_circle('5'));
+    final d = TldrScope.circle(await _circle('5'));
     for (final scope in [a, c]) {
       scope.setEnabled(app, true);
       final day = TldrDay(app: app, scope: scope)..start();
@@ -296,7 +297,7 @@ void main() {
     Inbox.instance = Inbox.of([n]);
     final a = TldrScope.workspace(n, n.workspaces.first);
     final b = TldrScope.workspace(n, n.workspaces.last);
-    final home = TldrLayout.daily.remove(TldrWidget.mentions).encode();
+    final home = TldrLayout.daily.removeSlot(TldrWidget.mentions.name).encode();
     app.set(TldrLayout.preference, home);
     await pumpScreen(tester, await loadSheet(tester), const AppShell(), app, size: const Size(1440, 920), platform: 'desktop');
     final shell = AppShellState.live!;
@@ -405,7 +406,7 @@ void main() {
   });
 
   testWidgets("a circle's dashboard is removed from its row, with Home's TL;DR on", (tester) async {
-    final circle = _circle('8');
+    final circle = await _circle('8');
     app.setFlag(tldrChoice, true);
     final scope = TldrScope.circle(circle)..setEnabled(app, true);
     await pumpScreen(tester, await loadSheet(tester), const AppShell(), app, size: const Size(1440, 920), platform: 'desktop');
@@ -425,7 +426,7 @@ void main() {
   });
 
   testWidgets("on a phone a dashboard is removed by holding its row, or from its page", (tester) async {
-    final circle = _circle('9');
+    final circle = await _circle('9');
     final scope = TldrScope.circle(circle)..setEnabled(app, true);
     await pumpScreen(tester, await loadSheet(tester), const AppShell(), app, size: const Size(375, 820));
     AppShellState.live!.openCircle(circle);
@@ -481,7 +482,7 @@ void main() {
   });
 
   testWidgets('desktop circles open on their own recap, preserve unread spaces and return to Home', (tester) async {
-    final first = _circle('6'), second = _circle('7');
+    final first = await _circle('6'), second = await _circle('7');
     final a = TldrScope.circle(first)..setEnabled(app, true);
     final b = TldrScope.circle(second)..setEnabled(app, true);
     app.setFlag(tldrChoice, true);
@@ -514,7 +515,7 @@ void main() {
   });
 
   testWidgets('circle dashboard on a phone opens over the list, saves and returns to the list', (tester) async {
-    final circle = _circle('3');
+    final circle = await _circle('3');
     final scope = TldrScope.circle(circle);
     await pumpScreen(tester, await loadSheet(tester), const AppShell(), app, size: const Size(375, 820));
     AppShellState.live!.openCircle(circle);
@@ -545,7 +546,7 @@ void main() {
   });
 
   testWidgets('a standalone circle shortcut opens only its dashboard and leaves unread channels intact', (tester) async {
-    final current = _circle('6'), other = _circle('7');
+    final current = await _circle('6'), other = await _circle('7');
     final scope = TldrScope.circle(current)..setEnabled(app, true);
     await pumpScreen(tester, await loadSheet(tester), Center(child: CommunityDashboardRow(scope: scope)), app, size: const Size(1024, 760));
     expect(AppShellState.live, isNull);

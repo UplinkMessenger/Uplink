@@ -37,8 +37,9 @@ void main() {
   });
 
   tearDown(() async {
-    for (final g in phone.values) {
-      await g.shutdown();
+    for (final n in port.keys) {
+      await phone[n]!.shutdown();
+      await port[n]!.close();
     }
   });
 
@@ -87,7 +88,7 @@ void main() {
     expect(port[cat]!.lines[id]!.last, '* $ann named the group "Weekend crew"');
     expect(() => phone[ben]!.rename(id, 'Mine now'), throwsStateError);
     // Ben's phone says it anyway, as if it were an admin: nobody takes it.
-    final forged = phone[ben]!.of(id)!.state(name: 'Mine now', v: 99, admins: [port[ben]!.me])..remove('id');
+    final forged = told(phone[ben]!.of(id)!, name: 'Mine now', v: 99, admins: [port[ben]!.me]);
     await port[ben]!.send(port[ben]!.peer(port[cat]!.me)!, Envelope(kind: 'group', body: {'g': id, 'do': 'state', 's': forged}));
     await settle();
     expect(phone[cat]!.of(id)!.name, 'Weekend crew');
@@ -154,13 +155,14 @@ void main() {
 
   test('a group is joined only at a friend\'s asking, and an older state is not taken', () async {
     // Eve, nobody's friend, makes a group with Ben in it by hand and tells him: his phone does not take it.
-    port[eve]!.friends.add(ben);
+    port[eve]!.befriend(ben);
+    await settle();
     final hers = await phone[eve]!.create('Free prizes', [ben]);
     await settle();
     expect(phone[ben]!.of(hers.id), isNull);
     // An admin's older word does not undo a newer one.
     final id = await crew();
-    final old = phone[ann]!.of(id)!.state()..remove('id');
+    final old = told(phone[ann]!.of(id)!);
     await phone[ann]!.rename(id, 'Newer');
     await settle();
     await port[ann]!.send(port[ann]!.peer(port[ben]!.me)!, Envelope(kind: 'group', body: {'g': id, 'do': 'state', 's': old}));
@@ -178,11 +180,14 @@ void main() {
     port[cat]!.here = false;
     expect(await phone[ben]!.sendText(id, 'Cat is away'), isTrue);
     await settle();
-    expect(port[ben]!.woken, [port[cat]!.me]);
+    expect(port[ben]!.woken, isEmpty, reason: 'Ben has no number of hers: she is no friend of his');
+    expect(await phone[ann]!.sendText(id, 'Is she?'), isTrue);
+    await settle();
+    expect(port[ann]!.woken, [port[cat]!.me]);
     expect(port[cat]!.lines[id]!.where((l) => l.contains('Cat is away')), isEmpty);
     port[cat]!.back();
     await settle();
-    expect(port[cat]!.lines[id]!.last, '$ben: Cat is away');
+    expect(port[cat]!.lines[id]!.skip(1), ['$ben: Cat is away', '$ann: Is she?']);
   });
 
   // The review's follow-up (2026-11-23): in the group's own conversation a stranger listed under Mom's number was shown as
@@ -210,14 +215,14 @@ void main() {
       await settle();
       expect([said(ben, id, ann), said(cat, id, ann)], [['one', 'two'], isEmpty]);
       expect(port[ann]!.rows.values.map((r) => r.state), ['sent', 'sent'], reason: 'handed to someone');
-      expect(phone[ann]!.owedCount, 2, reason: 'it said sent, and Cat never had it');
+      expect(port[ann]!.owedCount, 2, reason: 'it said sent, and Cat never had it');
       // The routes change, and she still can't be reached: it waits.
       await changed(ann);
-      expect([said(cat, id, ann), phone[ann]!.owedCount], [isEmpty, 2]);
+      expect([said(cat, id, ann), port[ann]!.owedCount], [isEmpty, 2]);
       // Her phone comes onto the network.
       port[ann]!.unreached.clear();
       await changed(ann);
-      expect([said(cat, id, ann), said(ben, id, ann), phone[ann]!.owedCount], [['one', 'two'], ['one', 'two'], 0]);
+      expect([said(cat, id, ann), said(ben, id, ann), port[ann]!.owedCount], [['one', 'two'], ['one', 'two'], 0]);
       // Each went again as the very thing it was: the same name and the same time, so a phone that had it after all
       // keeps it once.
       final toCat = [for (final x in port[ann]!.sent) if (x.to == port[cat]!.me && x.envelope.body['do'] == 'text') x.envelope];
@@ -240,7 +245,7 @@ void main() {
       phone[ann] = Groups(port[ann]!);
       await phone[ann]!.start();
       await settle();
-      expect([said(cat, id, ann), phone[ann]!.owedCount], [['kept'], 0], reason: 'tried as the app starts');
+      expect([said(cat, id, ann), port[ann]!.owedCount], [['kept'], 0], reason: 'tried as the app starts');
       expect(port[ann]!.keptOwed, '[]');
     });
 
@@ -249,7 +254,7 @@ void main() {
       port[ann]!.unreached.addAll([port[ben]!.me, port[cat]!.me]);
       expect(await phone[ann]!.sendText(id, 'anyone?'), isTrue);
       await settle();
-      expect([port[ann]!.rows.values.single.state, phone[ann]!.owedCount], ['failed', 0]);
+      expect([port[ann]!.rows.values.single.state, port[ann]!.owedCount], ['failed', 0]);
       port[ann]!.unreached.clear();
       await changed(ann);
       expect([said(ben, id, ann), said(cat, id, ann)], [isEmpty, isEmpty]);
@@ -260,23 +265,23 @@ void main() {
       port[ann]!.unreached.add(port[cat]!.me);
       await phone[ann]!.sendText(id, 'stale');
       await settle();
-      expect(phone[ann]!.owedCount, 1);
-      phone[ann]!.clock = () => DateTime.now().add(Groups.owedFor + const Duration(hours: 1));
+      expect(port[ann]!.owedCount, 1);
+      port[ann]!.ahead = const Duration(days: 7, hours: 1);
       port[ann]!.unreached.clear();
       await changed(ann);
-      expect([said(cat, id, ann), phone[ann]!.owedCount], [isEmpty, 0]);
+      expect([said(cat, id, ann), port[ann]!.owedCount], [isEmpty, 0]);
 
       // Words for Cat, who is then taken out of the group before a route reaches her: she is told she is out (that is
       // owed too), and never has the words.
-      phone[ann]!.clock = DateTime.now;
+      port[ann]!.ahead = Duration.zero;
       port[ann]!.unreached.add(port[cat]!.me);
       await phone[ann]!.sendText(id, 'not for her');
       await phone[ann]!.remove(id, port[cat]!.me);
       await settle();
-      expect(phone[ann]!.owedCount, 2);
+      expect(port[ann]!.owedCount, 2);
       port[ann]!.unreached.clear();
       await changed(ann);
-      expect([said(cat, id, ann), phone[ann]!.owedCount, said(ben, id, ann)], [isEmpty, 0, ['stale', 'not for her']]);
+      expect([said(cat, id, ann), port[ann]!.owedCount, said(ben, id, ann)], [isEmpty, 0, ['stale', 'not for her']]);
       expect(phone[cat]!.of(id)!.gone, isTrue, reason: 'her phone learned she was taken out, late');
     });
 
@@ -286,11 +291,11 @@ void main() {
       await phone[ann]!.rename(id, 'Crew 2');
       await phone[ann]!.rename(id, 'Crew 3');
       await settle();
-      expect([phone[ben]!.of(id)!.name, phone[cat]!.of(id)!.name, phone[ann]!.owedCount], ['Crew 3', 'Crew', 1], reason: 'one change owed, not two');
+      expect([phone[ben]!.of(id)!.name, phone[cat]!.of(id)!.name, port[ann]!.owedCount], ['Crew 3', 'Crew', 1], reason: 'one change owed, not two');
       final before = port[ann]!.sent.length;
       port[ann]!.unreached.clear();
       await changed(ann);
-      expect([phone[cat]!.of(id)!.name, phone[ann]!.owedCount, port[ann]!.sent.length - before], ['Crew 3', 0, 1]);
+      expect([phone[cat]!.of(id)!.name, port[ann]!.owedCount, port[ann]!.sent.length - before], ['Crew 3', 0, 1]);
     });
   });
 
@@ -312,7 +317,7 @@ void main() {
     expect([eve.label, eve.standIn, eve.person.address], ['Someone · eeee', true, '${'e' * 32}@member.ghost-sms.com']);
     expect([benM.label, benM.standIn, benM.person.address], ['Ben', false, '+15550001111']);
     expect(g.title, 'Someone, Ben', reason: 'first names, as a group\'s title has them');
-    expect([for (final m in (g.state()['members'] as List).cast<Map>()) m['a']], ['', '+15550002222', '+15550009999']);
+    expect([for (final m in g.members) m.address], ['', '+15550002222', '+15550009999']);
     // A view that says nothing of it (the screens' pictures): as listed.
     expect(GroupMember.from({'id': 'x', 'address': '+15550003333'}).shown, '+15550003333');
   });
@@ -335,6 +340,14 @@ void main() {
     expect(peerLabel(const Peer(id: 'c0c0c0c0c0c0c0c0', address: '', name: ''), groups: [crew]), 'c0c0c0c0');
   });
 }
+
+/// A group as one phone tells another how it is, or how it would have it be.
+Map<String, Object?> told(Group g, {String? name, int? v, List<String>? admins}) => {
+      'name': name ?? g.name,
+      'v': v ?? g.v,
+      'members': [for (final m in g.members) {'i': m.id, 'k': m.key, 'a': m.address}],
+      'admins': admins ?? [for (final m in g.members) if (m.admin) m.id],
+    };
 
 /// A phone as the routes name it, for sending to one by hand in a test.
 Peer peerOf(FakeGroupsPort p) => Peer(id: p.me, address: p.number);

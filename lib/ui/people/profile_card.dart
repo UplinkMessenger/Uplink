@@ -25,11 +25,10 @@ import '../../me/me.dart';
 import '../../me/own_links.dart';
 import '../../chat/mentions.dart';
 import '../../me/pictures.dart';
-import '../../net/name_watch.dart';
 import '../../net/net.dart';
 import '../../friends/presence.dart';
 import '../../sms.dart';
-import '../../standalone/chats.dart' show UsernameChats;
+import '../../standalone/friend_directory.dart';
 import '../../voice/hangout.dart';
 import '../chat/activity_card.dart';
 import '../common/boned.dart';
@@ -55,7 +54,6 @@ import 'verified_badge.dart';
 import 'name_watch_words.dart';
 import '../shell/nav_bar.dart' show HoverTip;
 import '../plugins_page/plugin_art.dart' show PluginHues;
-import '../../me/verified_numbers.dart';
 import '../../kit/picture_decode.dart';
 import 'blocking.dart' show askBlockGhost;
 import '../../circles/circle.dart' show Circle, CircleRole;
@@ -267,7 +265,7 @@ Choice? _primaryAction(BuildContext context, ProfileSubject who, _Ghost? g) {
   if (network != null) return Choice('Message on ${network.name}', Lucide.messageSquare, () => unawaited(_openNetworkChat(context, who)), mark: inboxMark(network, size: 20));
   final ghost = g!;
   if (ghost.me) return Choice('Edit your profile', Lucide.pencil, () => unawaited(openProfileEditor(context)));
-  if (ghost.friend) return Choice('Open chat', Lucide.messageSquare, () => unawaited(_openConversation(context, UsernameChats.addressOf(ghost.username), ghost.name)));
+  if (ghost.friend) return Choice('Open chat', Lucide.messageSquare, () => unawaited(_openConversation(context, FriendDirectory.addressOf(ghost.username), ghost.name)));
   if (ghost.buddy?.state == 'invited') return Choice('Accept friend request', Lucide.userCheck, () => unawaited(acceptRequest(context, ghost.buddy!)));
   if (ghost.buddy == null && ghost.username.isNotEmpty && Me.instance.username != null) {
     return Choice('Add @${ghost.username} as a friend', Lucide.userPlus, () => unawaited(_addFriend(context, ghost.username)), hint: 'You can write to them once they say yes');
@@ -452,7 +450,7 @@ class _ProfileCardState extends State<_ProfileCard> {
     if (words.isEmpty || _sending) return;
     setState(() => _sending = true);
     try {
-      await Sms.instance.send([UsernameChats.addressOf(g.username)], words);
+      await Sms.instance.send([FriendDirectory.addressOf(g.username)], words);
       if (!mounted) return;
       if (_dm.text == draft) _dm.clear();
       toast(context, 'Sent to ${g.name.isNotEmpty ? g.name : '@${g.username}'}');
@@ -555,8 +553,9 @@ class _ProfileCardState extends State<_ProfileCard> {
     final username = n?.username.isNotEmpty == true ? n!.username : (g?.username ?? who.username);
     final status = (n?.status.isNotEmpty == true ? n!.status : (g?.status ?? '')).trim();
     final bio = n?.bio.isNotEmpty == true ? n!.bio : (g?.me == true ? Me.instance.bio : (g?.buddy?.bio ?? ''));
-    final where = who.network?.name ?? 'Uplink';
-    final sub = [if (username.isNotEmpty) '@$username', where, if (n != null && n.seen.isNotEmpty) n.seen, if (n != null && n.bot) 'bot'].join(' · ');
+    // Another network is named; on Uplink nothing is, as most people here are.
+    final where = who.network?.name;
+    final sub = [if (username.isNotEmpty) '@$username', ?where, if (n != null && n.seen.isNotEmpty) n.seen, if (n != null && n.bot) 'bot'].join(' · ');
     // What they shared beyond Uplink: their number and the accounts they linked (Me.shareLinks), or a network's number.
     final links = <(String, String)>[
       for (final e in (g?.buddy?.links ?? const <String, String>{}).entries) (e.key == 'phone' ? 'Phone' : (Inbox.instance.named(e.key)?.name ?? _titled(e.key)), e.value),
@@ -569,8 +568,8 @@ class _ProfileCardState extends State<_ProfileCard> {
     // are asked of the relay either way (lib/me/verified_numbers.dart), so a mention by name shows them too.
     final known = g != null && (g.id.isNotEmpty || g.username.isNotEmpty);
     // Shaped as Discord's profile: a banner in their colour, the face over its lower edge in a ring of the
-    // card's own colour, their badges' marks in a small tray to its right, the name large, then a panel of what is
-    // known of them, About me, Badges by name, Where (this circle) and their links, and the field to write to them.
+    // card's own colour, the name large, then a panel of what is known of them, About me, Badges by name, Where (this
+    // circle) and their links, and the field to write to them.
     // What their profile wears (GMFB-34): only someone on Uplink has any.
     final dress = g?.cosmetics ?? Cosmetics.none;
     final face = graphite ? ProfilePanorama.faceSize : t.lenOf('5rem');
@@ -590,9 +589,8 @@ class _ProfileCardState extends State<_ProfileCard> {
         );
     // The relay a friend is on, where it isn't this app's (docs/network/open-network.md, section 4).
     final theirRelay = g?.buddy == null ? '' : Buddies.instance.relayOf(g!.buddy!);
-    // The name watch (lib/net/name_watch.dart): the relay now gives this friend's username to another key. They are
-    // still the key that was added; this only says so.
-    final renamed = g == null || g.me || g.id.isEmpty ? null : NameWatch.instance?.changeFor(g.id);
+    // The relay now gives this friend's username to another key. They are still the key that was added; this only says so.
+    final renamed = g == null || g.me || g.id.isEmpty ? null : Buddies.instance.nameChangeOf(g.id);
     // Their account key as a did:key (GMFB-33; lib/me/identity.dart), with Copy and Share: a friend's from the key held
     // for them, this account's own as the routes know it.
     final did = g == null ? null : (g.me ? _myDid : _didOf(g.buddy));
@@ -606,7 +604,7 @@ class _ProfileCardState extends State<_ProfileCard> {
       // In the card's own ink: the usual reason is an ordinary one (they changed or gave up the name, and someone took it).
       if (renamed != null)
         section('Their username', Text(friendNameChangedWords(renamed.username, name.isEmpty ? '@${renamed.username}' : name), key: const ValueKey('profile-name-watch'), style: pageText(t, t.fontSize('sm'), color: t.color('app-ink'), height: 1.4))),
-      if (_looking && who.network != null && bio.isEmpty)
+      if (!graphite && _looking && who.network != null && bio.isEmpty)
         Boned(label: 'Loading…', child: section('About me', Text(boneWords(52), style: pageText(t, t.fontSize('sm'), height: 1.4)))),
       if (!graphite && bio.isNotEmpty) section('About me', Text(bio, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink'), height: 1.4))),
       if (theirRelay.isNotEmpty) section('Relay', Text(friendRelayWords(theirRelay, talks: Buddies.instance.relayTalks), style: pageText(t, t.fontSize('sm'), color: t.color('app-ink'), height: 1.4)), key: const ValueKey('profile-relay')),
@@ -705,11 +703,10 @@ class _ProfileCardState extends State<_ProfileCard> {
               face: KeyedSubtree(key: const ValueKey('profile-face'), child: portrait),
               dot: mode == null ? null : ModeMark(mode: mode, size: 17),
               name: PanoramaName(name.isEmpty ? 'Someone'.t : name, dress: dress, marks: marks),
-              subtitle: [if (username.isNotEmpty) handle, where, if (presence.isNotEmpty) presence, if (n?.bot == true) 'bot'].join(' · '),
+              subtitle: [if (username.isNotEmpty) handle, ?where, if (presence.isNotEmpty) presence, if (n?.bot == true) 'bot'].join(' · '),
               leading: widget.more!.isEmpty ? null : Builder(builder: (trigger) => PanoramaButton(
                 key: const ValueKey('profile-more'), icon: Lucide.ellipsis, label: 'More profile actions', onPressed: () => _more(trigger),
               )),
-              center: known ? FittedBox(fit: BoxFit.scaleDown, child: _BadgeTray(id: g.id, username: g.username, me: g.me)) : null,
               onClose: () => Navigator.of(context).pop(),
               copy: username.isEmpty ? null : PanoramaButton(
                 key: const ValueKey('profile-copy'), icon: Lucide.copy, label: 'Copy $handle', square: true, onPressed: () => _copy(context, handle),
@@ -746,12 +743,6 @@ class _ProfileCardState extends State<_ProfileCard> {
               child: portrait,
             ),
           ),
-          if (known)
-            PositionedDirectional(
-              end: t.space(4),
-              top: bannerH + t.space(2),
-              child: _BadgeTray(id: g.id, username: g.username, me: g.me),
-            ),
         ]),
       ),
       Padding(
@@ -771,16 +762,11 @@ class _ProfileCardState extends State<_ProfileCard> {
             ),
             ...marks,
           ]),
-          if (!graphite) Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
+          if (!graphite && sub.isNotEmpty) Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
           if (graphite && bio.isNotEmpty)
-            Text(bio, style: pageText(t, 13.5, color: const Color(0xFFD1D1D6), height: 1.52)),
-          // Their username backed on Monad, held by this very account there (name_on_monad.dart): a
-          // pill that opens the transaction on the explorer. On Uplink only; nothing where it isn't there.
-          if (who.network == null && g != null && g.username.isNotEmpty)
-            Padding(
-              padding: EdgeInsets.only(top: graphite ? 0 : t.space(2)),
-              child: Align(alignment: AlignmentDirectional.centerStart, child: NameOnMonadPill(username: g.username, id: g.me ? (Net.instance.id ?? '') : g.id)),
-            ),
+            Text(bio, style: pageText(t, 13.5, color: const Color(0xFFD1D1D6), height: 1.52))
+          else if (graphite && _looking && who.network != null)
+            Boned(label: 'Loading…', child: Text(boneWords(52), style: pageText(t, 13.5, height: 1.52))),
           if (status.isNotEmpty) ...[
             SizedBox(height: t.space(2)),
             // Their status as Discord's custom status: a bubble under the name.
@@ -836,6 +822,11 @@ class _ProfileCardState extends State<_ProfileCard> {
             ),
           ],
           if (graphite) details,
+          // Their username backed on Monad, held by this very account there (name_on_monad.dart): a
+          // pill that opens the transaction on the explorer. On Uplink only; nothing where it isn't there. Last, as the
+          // answer comes late and would push down whatever stood under it.
+          if (who.network == null && g != null && g.username.isNotEmpty)
+            Align(alignment: AlignmentDirectional.centerStart, child: NameOnMonadPill(username: g.username, id: g.me ? (Net.instance.id ?? '') : g.id)),
         ]),
       ),
     ]);
@@ -844,40 +835,7 @@ class _ProfileCardState extends State<_ProfileCard> {
   }
 }
 
-/// The badges' marks in a small rounded tray beside the face, each named in a tip, as Discord's profile has them.
-class _BadgeTray extends StatelessWidget {
-  const _BadgeTray({required this.id, required this.username, required this.me});
-  final String id;
-  final String username;
-  final bool me;
-
-  @override
-  Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: Listenable.merge([SpecialBadges.instance, VerifiedNumbers.instance, Me.instance]),
-      builder: (context, _) {
-        final t = context.tokens;
-        final badges = SpecialBadges.instance.of(id, username: username, me: me);
-        if (badges.isEmpty) return const SizedBox.shrink();
-        return Container(
-          key: const ValueKey('profile-badge-tray'),
-          padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.space(1) + 2),
-          decoration: BoxDecoration(color: t.color('app-paper'), borderRadius: BorderRadius.circular(t.radius('md'))),
-          child: Row(mainAxisSize: MainAxisSize.min, spacing: t.space(2), children: [
-            for (final b in badges)
-              HoverTip(
-                key: ValueKey('profile-badge-${b.id}'),
-                message: b.about.isEmpty ? b.name : '${b.name}\n${b.about}',
-                child: Semantics(label: b.name, child: AppIcon(b.icon, size: 18, color: PluginHues.of(t, b.hue).accent)),
-              ),
-          ]),
-        );
-      },
-    );
-  }
-}
-
-/// The panel's Badges: each by name, with what it is for, where the tray has only their marks.
+/// The panel's Badges: each by name, with what it is for in a tip on a computer.
 class _BadgeSection extends StatelessWidget {
   const _BadgeSection({required this.badges, required this.section});
   final List<SpecialBadge> badges;
@@ -890,7 +848,9 @@ class _BadgeSection extends StatelessWidget {
     return section(
       badges.length == 1 ? 'Badge' : 'Badges',
       key: const ValueKey('profile-special'),
-      Wrap(spacing: t.space(2), runSpacing: t.space(2), children: [for (final b in badges) SpecialBadgeChip(badge: b)]),
+      Wrap(spacing: t.space(2), runSpacing: t.space(2), children: [
+        for (final b in badges) HoverTip(key: ValueKey('profile-badge-${b.id}'), message: b.about, child: SpecialBadgeChip(badge: b)),
+      ]),
     );
   }
 }

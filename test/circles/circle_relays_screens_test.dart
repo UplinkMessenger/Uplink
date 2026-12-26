@@ -14,6 +14,8 @@ import 'package:ghost_messaging/ui/circles/circle_relays_ui.dart';
 import 'package:ghost_messaging/ui/circles/local_relay_switch.dart';
 import 'package:ghost_messaging/ui/circles/members_drawer.dart';
 
+import '../support/circle_records.dart';
+import '../support/relay_words.dart';
 import '../support/list_harness.dart';
 
 /// Circle relays in the circle's members list (lib/ui/circles/circle_relays_ui.dart): the owner sees an offer waiting
@@ -90,20 +92,17 @@ void main() {
   /// Book club, owned by Ana, as [me] sees it: Hal's relay serving it, and Maya's offered and waiting.
   Future<Circle> bookClub(WidgetTester tester, NetKeys me) async {
     final made = (await tester.runAsync(() => Circles.forTest(signer: KeysSigner(ana)).make(name: 'Book club', hue: 'green')))!;
-    final circles = Circles.instance
-      ..signerOverride = KeysSigner(me)
-      ..join(made);
-    final c = circles.bySeed(made.seed)!;
+    final circles = Circles.instance..signerOverride = KeysSigner(me);
+    final c = await circles.join(made);
     circles.noteSeen(c, {ana.id: 'Ana Ruiz', hal.id: 'Hal Moreno', maya.id: 'Maya Chen', sam.id: 'Sam Rivera'});
-    final relays = circles.relays;
     final hosted = _relayName(1), offered = _relayName(2);
     final now = DateTime.now().millisecondsSinceEpoch;
     await tester.runAsync(() async {
       Map<String, Object?> offer(String relay, int disk, int up, int at) => {'t': 'relay-offer', 'v': 1, 'relay': relay, 'addr': 'ghost-relay://$relay?via=wss%3A%2F%2Fbox.test%2Fhub', 'room': roomHashOf(c), 'disk': disk, 'up': up, 'down': 0, 'at': at};
-      expect(relays.hear(c, await RelayCanon.sign(offer(hosted, 40 * _gb, 10 * _mb, now - 5000), KeysSigner(hal))), isTrue);
+      await circles.heard(c, hal.id, await signedWord(offer(hosted, 40 * _gb, 10 * _mb, now - 5000), KeysSigner(hal)));
       final grant = {'t': 'relay-grant', 'v': 1, 'relay': hosted, 'addr': 'ghost-relay://$hosted?via=wss%3A%2F%2Fbox.test%2Fhub', 'room': roomHashOf(c), 'owner': ana.id, 'disk': 40 * _gb, 'up': 10 * _mb, 'down': 0, 'until': now + const Duration(days: 90).inMilliseconds, 'roster': ''};
-      expect(relays.hear(c, await RelayCanon.sign(grant, KeysSigner(ana))), isTrue);
-      expect(relays.hear(c, await RelayCanon.sign(offer(offered, 20 * _gb, 5 * _mb, now), KeysSigner(maya))), isTrue);
+      await circles.heard(c, ana.id, await signedWord(grant, KeysSigner(ana)));
+      await circles.heard(c, maya.id, await signedWord(offer(offered, 20 * _gb, 5 * _mb, now), KeysSigner(maya)));
     });
     return c;
   }

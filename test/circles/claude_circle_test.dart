@@ -14,10 +14,11 @@ import 'package:ghost_messaging/platform_info.dart';
 import 'package:ghost_messaging/notion/notion.dart';
 import 'package:ghost_messaging/chat/mentions.dart';
 import 'package:uplink_crypto/crypto.dart';
-import 'package:uplink_crypto/forward_secrecy.dart' show MemoryFsStore;
+import 'package:uplink_crypto/stores.dart' show MemoryFsStore;
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
+import '../support/circle_records.dart';
 
 /// Claude in a circle (lib/circles/claude.dart).
 
@@ -87,7 +88,7 @@ void main() {
     m = await _sign(m, owner);
     Circles.instance.signerOverride = KeysSigner(as ?? owner);
     final c = Circle(seed: 'c7' * 32, owner: m.owner, manifest: m);
-    Circles.instance.join(c);
+    await Circles.instance.join(c);
     return Circles.instance.bySeed(c.seed)!;
   }
 
@@ -208,7 +209,7 @@ void main() {
   test('a question to @Claude goes from the answering device to Anthropic with the chat before it, and the answer comes back as Claude\'s reply', () async {
     final c = await circle(host: owner.id);
     final before = said('anyone know what 2+2 is?', name: 'Jo', at: now() - 1000);
-    final q = said('@Claude what is 2+2?', mentions: const [Mention(0, 7, claudeMentionId)]);
+    final q = said('@Claude what is 2+2?', mentions: const [Mention(0, 7, ClaudeCircle.pluginId)]);
     final room = roomOf(c, owner, [before, q]);
     final h = hostWith(answer: '2 + 2 is **4**.');
     h.host.heard(room, [q]);
@@ -344,13 +345,12 @@ void main() {
   });
 
   test('Ask Claude is everyone\'s by default, a role\'s to give, and a space\'s to take away', () async {
-    expect(CirclePerm.everyoneDefault, contains(CirclePerm.claude));
-    expect(CirclePerm.of('a'), CirclePerm.claude);
+    expect(CircleManifest(owner: '', name: 'Book club').everyone, contains(CirclePerm.claude));
     expect(CirclePerm.inSpace(SpaceKind.text), contains(CirclePerm.claude));
   });
   test('Claude answers in a thread: one started on a question asked in the chat, the thread a question was asked in', () async {
     final c = await circle(host: owner.id);
-    final q = said('@Claude tell me a long story', mentions: const [Mention(0, 7, claudeMentionId)]);
+    final q = said('@Claude tell me a long story', mentions: const [Mention(0, 7, ClaudeCircle.pluginId)]);
     final room = roomOf(c, owner, [q]);
     final h = hostWith(answer: '${'word ' * 1200}\n\n${'more ' * 1200}');
     h.host.heard(room, [q]);
@@ -359,7 +359,7 @@ void main() {
     expect(parts.length, greaterThan(1), reason: 'a long answer comes in pieces');
     expect(parts.map((m) => m.thread).toSet(), {q.id}, reason: 'every piece in the question\'s thread, none in the chat');
     // Asked in a thread, answered in that thread.
-    final threaded = HangoutMessage(id: 'tq', from: member.id, name: 'Maya', text: '@Claude and then?', at: now(), mentions: const [Mention(0, 7, claudeMentionId)], thread: 'root');
+    final threaded = HangoutMessage(id: 'tq', from: member.id, name: 'Maya', text: '@Claude and then?', at: now(), mentions: const [Mention(0, 7, ClaudeCircle.pluginId)], thread: 'root');
     final room2 = roomOf(c, owner, [threaded]);
     final h2 = hostWith(answer: 'The end.');
     h2.host.heard(room2, [threaded]);

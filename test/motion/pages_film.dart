@@ -21,7 +21,6 @@ import 'package:ghost_messaging/ui/network/vpn_pill.dart';
 import 'package:ghost_messaging/ui/wallet/wallet_home.dart';
 import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/voice/voice.dart';
-import 'package:ghost_messaging/net/official_relays.dart';
 import 'package:ghost_messaging/vpn/vpn.dart';
 import 'package:ghost_messaging/wallet/chains.dart';
 import 'package:ghost_messaging/wallet/eth_tx.dart';
@@ -31,6 +30,7 @@ import 'package:glacier/glacier.dart';
 
 import '../files/files_shots.dart' show png;
 import '../studio/fixtures.dart';
+import '../support/relays.dart';
 import '../support/wallet_harness.dart';
 import 'film.dart';
 
@@ -352,7 +352,7 @@ void main() {
   }, () => data);
 
   film('vpn', 'Trace: the VPN finds its way', (f) async {
-    final v = _Vpn(), relays = OfficialRelays(ask: (_) async => null);
+    final v = _Vpn(), relays = StandingRelays((_) => null);
     await f.open(
       size: const Size(560, 420),
       screen: _Standing(child: (_) => Padding(

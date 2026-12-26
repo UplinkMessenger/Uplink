@@ -21,6 +21,7 @@ import 'package:ghost_messaging/wallet/eth_tx.dart';
 import 'package:ghost_messaging/wallet/own_wallet.dart';
 import 'package:ghost_messaging/wallet/wallet.dart';
 
+import '../support/circle_records.dart';
 import '../support/list_harness.dart';
 
 // Capture the approval requests at the wallet boundary. Never broadcast.
@@ -190,6 +191,10 @@ void main() {
     OwnChain.circlePass = null;
     await show(tester, CirclePaidSection(circle: circle));
     expect(find.textContaining('Paid circles open once'), findsOneWidget);
+    final other = CirclePay(owner: terms.owner, tag: terms.tag, chain: terms.chain, contract: '0x${'9' * 40}', price: terms.price, periodDays: terms.periodDays, postPrice: terms.postPrice);
+    circle = circle.copyWith(
+      manifest: circle.manifest.next(extra: {'pay': other.signedWith(NetCrypto.hex(NetCrypto.sign(owner, other.signedText))).toJson()}),
+    );
     asMember();
     await show(tester, PaidCircleCard(circle: circle, reading: false));
     expect(key('paid-circle-card'), findsNothing);
@@ -212,7 +217,7 @@ void main() {
       manifest: circle.manifest.next(
         spaces: [
           CircleSpace.make('Main', kind: SpaceKind.text),
-          CircleSpace.make('Together', order: 1).withBlendHost(BlendHost.fresh()),
+          CircleSpace.make('Together', order: 1).withBlendHost(newBlend()),
         ],
       ),
     );
@@ -338,7 +343,7 @@ void main() {
   testWidgets('pending invites can be saved and dismissed from My access on a narrow phone', (tester) async {
     circles.signerOverride = KeysSigner(member);
     circles.all = [];
-    circles.invites = [CircleInvite(circle, 'Rae', DateTime.now())];
+    await circles.offer(circle, from: 'Rae');
     await pumpScreen(tester, await loadSheet(tester), const MyAccessPage(), AppState(), size: const Size(320, 640), direction: TextDirection.rtl);
     expect(find.text('Invites · 1'), findsOneWidget);
     await tap(tester, 'circle-invite-later-${circle.seed}');

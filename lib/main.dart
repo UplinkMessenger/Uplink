@@ -15,6 +15,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import 'account/account.dart' show Account, AppAccountProfiles;
 import 'circles/circles.dart';
@@ -294,12 +295,14 @@ Future<void> phoneMain({void Function(AppState)? startServices}) async {
     StardustV2.instance.onLinkedHere = (chain, address) => unawaited(Buddies.instance.sayWallet(chain, address));
     StardustV2.instance.watch();
     // Pay to DM me (GMFB-161): a paid request answered gives its Stardust back, or keeps it where it was blocked.
-    Buddies.onPaidAnswer = (b, keep) => unawaited(keep ? PayToDm.instance.kept(b) : PayToDm.instance.answered(b));
+    Buddies.onPaidAnswer = (id, pay, keep) => unawaited(keep ? PayToDm.instance.kept(id, pay) : PayToDm.instance.answered(id, pay));
   }
   // The app's lock (GMFB-46, lib/app_lock), read before the first page is drawn: with a PIN set the app opens locked.
   // An iPhone keeps the lock's record as a computer does (the Keychain, and a file that says it is set).
   // Asked for above, beside the language.
   await lock;
+  // Made ready beside the rest of the start, for the list's first texts.
+  unawaited(core.readyTextRules());
   Sms.instance.listen();
   _logErrors();
   unawaited(watchPhoneFrames());
@@ -619,6 +622,11 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
     });
   }
 
+  /// Conversations with friends that could not be opened are tried again, and said to be missing where they still can't.
+  Future<void> _openChats(OverlayCalls calls) async {
+    if (!await calls.load() && mounted) toast(context, 'Couldn\'t open your chats with friends. Free up some storage and open Uplink again.'.t, tone: GlacierToastTone.danger);
+  }
+
   /// Asks whether the app can run (the texting app, beside Google Messages, or texts passed by), as it opens and
   /// each time it comes back to the screen. As soon as the app can open, everything that runs behind the screens
   /// is started, once: sounds, keys, the app's network and friends, files, the inbox, alerts, a paired computer's
@@ -633,6 +641,7 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
     SmsFacts.heardStatus(s);
     // Texts may be passed by: the app opens without them, and asks Android for none (Sms.textsOff).
     final app = AppState.of(context);
+    if (Sms.calls case final OverlayCalls calls when !calls.chats.isOpen) unawaited(_openChats(calls));
     // The page that asked to be the phone's texting app is no longer shown as the app starts, and there is no
     // walkthrough since 2026-12-12: a phone that can't send texts has
     // passed them by, and goes on to its username (lib/app/first_start.dart).

@@ -8,6 +8,7 @@ import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:flutter/services.dart' show Brightness, SystemUiOverlayStyle, HardwareKeyboard, KeyDownEvent, KeyEvent, KeyRepeatEvent, KeyUpEvent, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' show NameChange;
 
 import '../motion/motion.dart';
 import '../../account/account.dart' show Account;
@@ -42,7 +43,6 @@ import '../../l10n/words.dart';
 import '../../market/market_state.dart';
 import '../../me/me.dart';
 import '../../net/circle_fallback.dart';
-import '../../net/name_watch.dart';
 import '../../platform_info.dart';
 import '../../plugins/catalog.dart';
 import '../../plugins/pack/pack.dart' show InstalledPlugins, PackNotice, registryIdOf;
@@ -925,9 +925,9 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     // What the packs and the Marketplace have to say as it happens: a pack withdrawn (with the way to its page), paused,
     // loaded from the API, and a developer's decisions.
     _notices = [InstalledPlugins.instance.notices.listen(_notice), MarketState.instance.notices.listen(_notice)];
-    // The name watch's word on this person's own username, the moment it comes (lib/net/name_watch.dart): the relay gave
-    // it to another key, by its own answer or as a friend's app saw.
-    _names = NameWatch.notices.listen(_nameNotice);
+    // This person's own username, the moment it is found that the relay gave it to another key, by its own answer or as a
+    // friend's app saw.
+    _names = Buddies.nameNotices.listen(_nameNotice);
     // The Mac's dock icon badge: kept up with the same things the navigation's counts listen to.
     if (PlatformInfo.isMacOS) {
       _badgeListenable = Listenable.merge([Voice.instance, Circles.instance, Buddies.instance, Inbox.instance.changes, messagesUnread, archivedUnread]);
@@ -1185,7 +1185,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     // On another relay than this app's: said, not joined (GMFB-25).
     final away = circleLinkElsewhere(link);
     if (away != null) return toast(context, away, tone: GlacierToastTone.danger);
-    final c = Circles.instance.joinLink(link);
+    final c = await Circles.instance.joinLink(link);
     if (c == null || !mounted) return;
     openCircle(c, land: true);
     toast(context, 'You joined ${c.name}');
@@ -1877,7 +1877,8 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
         // On another relay than this app's (the link says which, GMFB-25): said, in place of joining rooms nobody is in.
         final away = circleLinkElsewhere(link);
         if (away != null) return toast(context, away, tone: GlacierToastTone.danger);
-        final c = Circles.instance.joinLink(link);
+        final c = await Circles.instance.joinLink(link);
+        if (!mounted) return;
         if (c == null) {
           toast(context, 'That isn\'t a circle\'s invite link.', tone: GlacierToastTone.danger);
           return;
@@ -1976,7 +1977,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
                       ?files,
                       if (!StoreBuild.on) _railWallet,
                       if (!Sms.browser) NavItem(id: 'plugins', icon: pluginIcon, label: 'Plugins', count: MarketState.instance.updates.length),
-                      if (!StoreBuild.on) NavItem(id: 'shop', icon: Lucide.store, label: 'Shop', disabled: !AppState.of(context).flag('dev_mode', fallback: false)),
+                      if (!StoreBuild.on && AppState.of(context).flag('dev_mode', fallback: false)) const NavItem(id: 'shop', icon: Lucide.store, label: 'Shop'),
                     ],
                   ],
               ],
@@ -1999,9 +2000,6 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
               onWorkspaceMenu: (w, folders) => showWorkspaceMenu(context, w.network, w.workspace, folders: folders),
               // In the person's own order, in folders as they made them.
               order: RailOrder.of(AppState.of(context)),
-              // Share feedback above Settings: on a phone, where it was beside the search (lib/ui/chat/conversations.dart).
-              // Share feedback is a row under the search now (lib/ui/chat/conversations.dart, QuickRow).
-              onFeedback: null,
               // The whole profile, from the bubble's card: in a window of its own over the app (openProfileEditor).
               onProfile: Sms.followsPhone ? null : () => unawaited(openProfileEditor(context)),
               // Your face and Settings in the panel over the foot of the rail and the list.
@@ -2955,14 +2953,11 @@ class _Nothing extends StatelessWidget {
             // The Circles tab lists circles, not conversations: it says so.
             ValueListenableBuilder(
               valueListenable: ConversationsScreen.shownTab,
-              builder: (context, tab, _) {
-                final circles = tab == ConversationsScreen.circlesTab;
-                return Column(mainAxisSize: MainAxisSize.min, children: [
-                  Text(circles ? 'Choose a circle' : 'Choose a conversation', textAlign: TextAlign.center, style: pageText(t, t.fontSize('lg'), weight: dialup ? 'bold' : 'semibold', color: ink ?? t.color('app-ink-2'))),
-                  SizedBox(height: t.space(1)),
-                  Text(circles ? 'Or start one with + under the list.' : 'Or start a new chat from the bar under the list.', textAlign: TextAlign.center, style: pageText(t, t.fontSize('sm'), color: ink ?? t.color('app-ink-3'))),
-                ]);
-              },
+              builder: (context, tab, _) => Text(
+                tab == ConversationsScreen.circlesTab ? 'Choose a circle' : 'Choose a conversation',
+                textAlign: TextAlign.center,
+                style: pageText(t, t.fontSize('lg'), weight: dialup ? 'bold' : 'semibold', color: ink ?? t.color('app-ink-2')),
+              ),
             ),
             // The TL;DR dashboard's switch: turned on, the dashboard is the pane in place of all this.
             SizedBox(height: t.space(5)),

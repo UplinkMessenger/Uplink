@@ -114,7 +114,7 @@ void main() {
     await settle(t);
     await enable('connections');
     expect(sync.enabled(PortableTopic.connections), isTrue);
-    await choose('My connections (1)');
+    await choose('My connections');
     final id = sync.listings.single.id;
     await tap(key(id));
     await choose('Manage or sign out here');
@@ -143,7 +143,7 @@ void main() {
     await choose('Use original name');
     expect(sync.listings.single.label, isNot(contains('Weekend plans')));
     await tap(key(id));
-    await choose('Forget from my account');
+    expect(find.text('It leaves the list on all your devices. You stay signed in.'), findsOneWidget);
     await choose('Forget from my account');
     expect(sync.listings.single.forgotten, isTrue);
     await tap(key(id));

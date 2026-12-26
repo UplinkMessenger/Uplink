@@ -11,7 +11,7 @@ import 'package:ghost_messaging/appearance/looks.dart';
 import 'package:ghost_messaging/main.dart' show InkOverrides;
 import 'package:uplink_routes/carrier.dart';
 import 'package:uplink_crypto/crypto.dart';
-import 'package:uplink_crypto/forward_secrecy.dart' show MemoryFsStore;
+import 'package:uplink_crypto/stores.dart' show MemoryFsStore;
 import 'package:ghost_messaging/net/net.dart';
 import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/net/routes_kept.dart';
@@ -35,6 +35,8 @@ class _Book implements PeerBook {
   final Map<String, Peer> peers;
   @override
   Peer? byId(String id) => peers[id];
+  @override
+  Iterable<Peer> get people => peers.values;
 }
 
 void main() {
@@ -131,18 +133,18 @@ void main() {
     await board.send(Peer(id: sam.id, key: key), Envelope(kind: 'text', ack: false));
     var changes = 0;
     board.usedChanged.addListener(() => changes++);
-    board.seedUsed({
+    await board.seedUsed({
       nell.id: RouteUse(cameBy: 'sms', cameAt: ago(const Duration(hours: 3))),
       sam.id: RouteUse(sentBy: 'lan', sentAt: ago(const Duration(hours: 1)), cameBy: 'lan', cameAt: ago(const Duration(hours: 1))),
     });
     expect(changes, 1);
     expect(board.used.keys, [nell.id, sam.id], reason: 'the one from before is let go first');
     expect([board.used[sam.id]!.sentBy, board.used[sam.id]!.cameBy], ['hub', 'lan'], reason: 'what went this run by the relay; what last came is still what was kept');
-    expect(board.used[sam.id]!.cameAt, ago(const Duration(hours: 1)));
+    expect(board.used[sam.id]!.cameAt!.toUtc(), ago(const Duration(hours: 1)));
     expect(board.used[nell.id]!.cameBy, 'sms');
-    board.seedUsed(const {});
+    await board.seedUsed(const {});
     expect(changes, 1);
-    board.clearUsed();
+    await board.clearUsed();
     expect([board.used, changes], [isEmpty, 2]);
     await board.dispose();
   });

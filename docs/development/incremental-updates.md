@@ -59,9 +59,9 @@ wc -c "$new" update.xd update.bs
 
 ## Rust engine and performance
 
-[The update engine](../../native/uplink-update/src/lib.rs) generates the existing `UCMAP01` format. Node still handles release orchestration, signing and publication. Release machines need rustup and the [pinned toolchain](../../native/uplink-update/rust-toolchain.toml). The first map in a process runs a locked Cargo build. A build or generator error stops publication. The CLI streams the package once, calculates chunk boundaries and hashes, and sends the same data to a second thread for the full SHA-256 digest. The release script uses the length and digest from the map header.
+[The core](https://github.com/UplinkMessenger/core/blob/main/src/update/mod.rs) generates the `UCMAP01` format, by [a program of its own](https://github.com/UplinkMessenger/core/blob/main/src/bin/update_map.rs). Node still handles release orchestration, signing and publication. Release machines need rustup and the [pinned toolchain](https://github.com/UplinkMessenger/core/blob/main/rust-toolchain.toml). The first map in a process runs a locked Cargo build. A build or generator error stops publication. The CLI streams the package once, calculates chunk boundaries and hashes, and sends the same data to a second thread for the full SHA-256 digest. The release script uses the length and digest from the map header.
 
-Desktop loads the bundled library through Dart FFI on a worker isolate. Android calls it through JNI. Rust copies matching chunks into a fresh partial file and returns one flag per target chunk. Desktop also uses Rust for the final file digest. Android keeps its platform digest implementation. Both clients retain the portable implementations if the library is missing or fails. HTTP requests, range planning, final verification, installation checks and full-download fallback stay with the host.
+Desktop calls [the app's core](rust-core.md) from Dart, on one of the core's own threads. Android calls the same library from Kotlin ([Core.kt](../../android/app/src/main/kotlin/com/infamousvague/ghostmessaging/Core.kt)). Rust copies matching chunks into a fresh partial file and returns one flag per target chunk. Desktop also uses Rust for the final file digest. Android keeps its platform digest implementation. If the core can't, the whole package is downloaded. HTTP requests, range planning, final verification, installation checks and full-download fallback stay with the host.
 
 ### Map generation on a release machine
 
@@ -91,16 +91,13 @@ Wall time covers fetching the map, scanning, copying, fetching missing ranges an
 
 ## Verification and rollout
 
-Local checks passed 3 Rust tests, 24 Node tests, 66 Flutter tests with FFI enabled and 3 Kotlin/JUnit tests with JNI enabled. The client suites also ran without the native library, skipping the native-only assertions. They cover matching chunk boundaries across languages, reconstruction after shifted edits, signature checks, cache retention, missing or corrupt maps, invalid HTTP ranges and full-download fallback.
-
-Run from the repository root on Linux after resolving Flutter dependencies.
+The tests cover chunk boundaries, reconstruction after shifted edits, signature checks, cache retention, missing or corrupt maps, invalid HTTP ranges and full-download fallback.
 
 ```sh
-(cd native/uplink-update && cargo test --locked --all-features && cargo build --locked --release --lib)
+make core
 node --test tool/ci/update_chunks.test.mjs tool/ci/release_*.test.mjs tool/ci/workflow_inventory.test.mjs
-lib="$PWD/native/uplink-update/target/release/libuplink_update.so"
-flutter test --no-pub --dart-define="UPLINK_UPDATE_TEST_LIBRARY=$lib" test/desktop/desk_update*test.dart test/platform_info_test.dart test/aside_test.dart test/source_guards_test.dart
-flutter test --no-pub test/desktop/desk_update*test.dart test/platform_info_test.dart test/aside_test.dart test/source_guards_test.dart
+flutter test --no-pub test/desktop/desk_update*_test.dart
+(cd android && ./gradlew :app:testDebugUnitTest --tests '*UpdateChunksTest')
 ```
 
-Android verification compiled the updater and its tests against Android API 36 and ran `UpdateChunksTest` directly with JUnit 4.13.2 on the JVM. To require JNI in this test, build the host library with `--features android-jni`, set `java.library.path` to its release directory and pass `-Duplink.test.native=true`. The ARM64 build also passed the exported-symbol and 16 KiB load-segment alignment checks. The full Gradle test task and native Windows and macOS builds were not run for this change. Before rollout, verify installation on native devices and confirm the production host serves both the maps and byte ranges.
+Gradle builds the core for the computer's own Java before the Kotlin tests. Before rollout, verify installation on native devices and confirm the production host serves both the maps and byte ranges.

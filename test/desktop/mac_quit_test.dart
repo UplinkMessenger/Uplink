@@ -132,7 +132,7 @@ void main() {
       await before.load();
       await before.invokeMethod<void>('setPref', {'key': 'cold', 'value': 'q' * 300000});
       await before.flushed();
-      before.close();
+      await before.chats.close();
       await desktopMain(
         folder: dir.path,
         updates: false,

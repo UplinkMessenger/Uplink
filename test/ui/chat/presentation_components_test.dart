@@ -326,12 +326,7 @@ void main() {
         children: [
           TitleBar(title: 'Call', titleChild: const Text('Studio'), onClose: () => closes++),
           const DialupFace(size: 44, child: Text('M')),
-          const TalkingLine(
-            corner: 17,
-            width: 2,
-            color: ink,
-            child: VoiceFace(size: 44, child: Text('S')),
-          ),
+          const VoiceFace(size: 44, child: Text('S')),
         ],
       ),
       sprites: true,

@@ -13,6 +13,7 @@ import 'package:flutter/rendering.dart' show RenderProxyBox;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' show NewDevices;
 
 import '../../analytics/analytics.dart';
 import '../../app/app_seen.dart';
@@ -33,7 +34,6 @@ import '../../files/file_platform.dart';
 import '../../files/files_store.dart';
 import '../../friends/buddies.dart';
 import '../../friends/file_card.dart';
-import '../../friends/friend_devices.dart';
 import '../../friends/friend_files.dart';
 import '../../friends/friends.dart';
 import '../../friends/groups.dart';
@@ -63,7 +63,7 @@ import '../../sms.dart';
 import '../../chat/snooze.dart';
 import '../../souls/souls_send.dart' show SoulsCard;
 import '../../app/sounds.dart';
-import '../../standalone/chats.dart' show UsernameChats;
+import '../../standalone/friend_directory.dart';
 import '../../stardust/stardust_here.dart';
 import '../../stardust/stardust_v2.dart' show StardustV2;
 import '../../stardust/tips.dart';
@@ -158,7 +158,7 @@ class ThreadScreen extends StatefulWidget implements UsagePage {
 
   /// What usage events call this page (lib/analytics).
   @override
-  String get usagePage => people.length > 1 ? 'conversation/group' : (people.isNotEmpty && UsernameChats.isUsername(people.first.address) ? 'conversation/friend' : 'conversation/text');
+  String get usagePage => people.length > 1 ? 'conversation/group' : (people.isNotEmpty && FriendDirectory.isUsername(people.first.address) ? 'conversation/friend' : 'conversation/text');
 
   /// How many of the chat map's marks ([ChatRail.marks]) have been made (a test counts them).
   @visibleForTesting
@@ -454,7 +454,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     }
     if (!_isGhost) {
       final to = _people.map((p) => p.address).toList();
-      if (to.any(UsernameChats.isUsername)) {
+      if (to.any(FriendDirectory.isUsername)) {
         if (to.length != 1 || !Sms.ownNetwork) {
           throw _NotSent('a friend by username is written to from the phone itself, or from a computer with an account of its own');
         }
@@ -509,7 +509,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     // Friends (lib/friends/friends.dart): a request that came or was answered, or a relay server found to answer.
     Friends.instance.addListener(_friendsChanged);
     Groups.instance.addListener(_groupsChanged);
-    FriendDevices.instance?.addListener(_devicesChanged);
+    _followDevices();
     Moves.instance.addListener(_devicesChanged);
     _shortcodes = EmojiShortcodeSuggester(_text, app: () => mounted ? AppState.maybeOf(context) : null);
     _text.addListener(() {
@@ -549,7 +549,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     TipBook.instance.removeListener(_tipsChanged);
     Friends.instance.removeListener(_friendsChanged);
     Groups.instance.removeListener(_groupsChanged);
-    FriendDevices.instance?.removeListener(_devicesChanged);
+    _newDevicesHeard?.cancel();
     Moves.instance.removeListener(_devicesChanged);
     _changes?.cancel();
     _voiceStopped?.cancel();
@@ -798,9 +798,28 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     });
   }
 
-  /// A friend's account using a device not seen before (lib/friends/friend_devices.dart; A2): the friend's id, where
-  /// this is a conversation with one friend.
+  /// The friend's id, where this is a conversation with one friend.
   String? get _friendId => !_group && _people.length == 1 && Friends.instance.isFriend(_people.first.address) ? Friends.instance.idOf(_people.first.address) : null;
+
+  /// When new devices of that friend's account were heard from.
+  List<NewDevices> _newDevices = const [];
+  StreamSubscription<Object?>? _newDevicesHeard;
+  String? _newDevicesOf;
+
+  void _followDevices() {
+    final id = _friendId;
+    if (id == _newDevicesOf) return;
+    _newDevicesOf = id;
+    _newDevicesHeard?.cancel();
+    _newDevices = const [];
+    _newDevicesHeard = id == null
+        ? null
+        : Buddies.instance.newDevicesOf(id).listen((them) {
+            if (them.isEmpty && _newDevices.isEmpty) return;
+            _newDevices = them;
+            _devicesChanged();
+          });
+  }
 
   void _devicesChanged() {
     if (mounted) _load();
@@ -837,8 +856,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   /// [messages] (newest first) with a line for each time the friend's account was seen using a new device, where it
   /// falls among them: among those read, or before them all where [whole] says nothing older is left to read.
   List<Message> _withDeviceLines(List<Message> messages, {required bool whole}) {
-    final id = _friendId;
-    final notes = id == null ? const <NewDeviceNote>[] : FriendDevices.instance?.notesFor(id) ?? const <NewDeviceNote>[];
+    final notes = _newDevices;
     if (notes.isEmpty) return messages;
     final oldest = messages.isEmpty ? null : messages.last.date.millisecondsSinceEpoch;
     final lines = [
@@ -865,6 +883,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   /// change to it. [markRead] also marks what came as read, once where the unread began has been noted.
   Future<void> _loadOnce({required bool markRead}) async {
     _loadE2e(always: false);
+    _followDevices();
     final asked = _limit;
     final list = await Sms.instance.messages(widget.thread, limit: asked);
     if (!mounted) return;
@@ -1038,7 +1057,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         if (_isGhost) {
           await _sendWords(value);
         } else {
-          if (addresses.any(UsernameChats.isUsername)) throw StateError('Chat changed');
+          if (addresses.any(FriendDirectory.isUsername)) throw StateError('Chat changed');
           sent = await Sms.instance.send(addresses, value, thread: thread);
         }
       },
@@ -1056,7 +1075,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     if (to.isEmpty) return;
     final files = List<String>.of(_attachments);
     final thread = widget.thread;
-    final friend = to.length == 1 && UsernameChats.isUsername(to.first) ? to.first : null;
+    final friend = to.length == 1 && FriendDirectory.isUsername(to.first) ? to.first : null;
     final destination = friend == null ? null : friendDestination(friend);
     bool sameFriend() => friend == null || friendDestination(friend) == destination;
     final googleGroup = _gmGroup;
@@ -1114,7 +1133,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
           await _sendWords(body);
         } else {
           // A computer with friends of its own (lib/desktop/own_calls.dart) writes to a friend by username itself.
-          final own = !Sms.paired || (Sms.ownNetwork && to.length == 1 && UsernameChats.isUsername(to.first));
+          final own = !Sms.paired || (Sms.ownNetwork && to.length == 1 && FriendDirectory.isUsername(to.first));
           final byRoute = files.isEmpty && to.length == 1 && body.isNotEmpty && own && await Friends.instance.sendText(to.first, body);
           // A friend by username has no number: what the routes didn't take is never handed to texting (here, or on the
           // phone a computer is paired with), which would write the words, unsealed, into the phone's own store of texts
@@ -1122,7 +1141,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
           // fails here with the reason, and what was written is put back.
           // Pictures and files to a friend by username: put up sealed, and a card sent that says where they are
           // (lib/friends/file_card.dart). Then the words, as a message of their own.
-          final asCard = files.isNotEmpty && to.length == 1 && own && UsernameChats.isUsername(to.first);
+          final asCard = files.isNotEmpty && to.length == 1 && own && FriendDirectory.isUsername(to.first);
           if (asCard) {
             await _sendFilesToFriend(to.first, files);
             // The caption goes separately. If it fails, retry only the words.
@@ -1130,7 +1149,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
             if (body.isNotEmpty && !sameFriend()) throw _NotSent('Files sent. The account or friend changed before the caption could be sent.');
             if (body.isNotEmpty && !await Friends.instance.sendText(to.first, body)) throw _NotSent('the files went, the words did not: ${Friends.instance.lastRefusal ?? 'no connection'}');
             if (pending != null && mounted) _dropPending(pending);
-          } else if (!byRoute && to.any(UsernameChats.isUsername)) {
+          } else if (!byRoute && to.any(FriendDirectory.isUsername)) {
             throw _NotSent(files.isNotEmpty
                 ? 'pictures and files go to a friend by username from the phone itself, or from a computer with an account of its own'
                 : own
@@ -1326,7 +1345,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   Future<void> _attach() async {
     final thread = widget.thread;
     final addresses = [for (final p in _people) p.address];
-    final friend = addresses.length == 1 && UsernameChats.isUsername(addresses.single) ? addresses.single : null;
+    final friend = addresses.length == 1 && FriendDirectory.isUsername(addresses.single) ? addresses.single : null;
     final destination = friend == null ? null : friendDestination(friend);
     try {
       final uris = await Sms.instance.pickImages();
@@ -1786,7 +1805,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   /// (a computer that shows its phone's conversations leaves it to the phone). Where they are here under two ids, the
   /// newest, which is the one the relay knows their username by.
   Buddy? get _soulsFriend {
-    if (_group || _people.length != 1 || !UsernameChats.isUsername(_people.first.address) || !Sms.ownNetwork) return null;
+    if (_group || _people.length != 1 || !FriendDirectory.isUsername(_people.first.address) || !Sms.ownNetwork) return null;
     final name = _people.first.address.substring(1).toLowerCase();
     return Buddies.instance.shownFriends.where((b) => b.state == 'yes' && b.username.toLowerCase() == name).firstOrNull;
   }
@@ -1800,10 +1819,10 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       // An iPhone or iPad of its own picks from Photos itself (StandaloneCalls `pickImages`); they go as files do.
       if (room && (Sms.can('sendPictures') || (Sms.standalone && PlatformInfo.isIOS))) Choice('Photos', Lucide.image, _attach),
       if (room && mcpImagesEnabled(context)) createImageChoice(context, () => _createImage(McpImageKind.image)),
-      if (room && FilePlatform.canPick) Choice('Files', Lucide.file, _attachFiles, hint: 'Sealed, as your messages are'),
+      if (room && FilePlatform.canPick) Choice('Files', Lucide.file, _attachFiles),
       // No Stardust in the App Store build (lib/store_build.dart), and none sent from an iPhone
       // (lib/stardust/stardust_here.dart). Not to yourself, in Notes to self.
-      if (!StoreBuild.on && StardustHere.spends && !_notes) Choice('Send stardust', Lucide.sparkles, _sendSouls, mark: const StardustIcon(), hint: 'A little stardust to say thanks'),
+      if (!StoreBuild.on && StardustHere.spends && !_notes) Choice('Send stardust', Lucide.sparkles, _sendSouls, mark: const StardustIcon()),
       // With the Wallet plugin added: coins from the person's own wallet, and their address for a friend to send to.
       if (_walletFriendOf(friend) case final wallet? when !_notes) ...walletChoices(context, wallet),
       if (friend case final buddy? when !_notes && transferPlugin(AppState.of(context)) != null)
@@ -2612,7 +2631,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     if (p == null) return null;
     final photo = p.photo ?? '', who = subjectOfAddress(p.address), here = Presence.of(p.address);
     return (
-      photo.startsWith(UsernameChats.photoPrefix) ? Buddies.instance.byId(photo.substring(UsernameChats.photoPrefix.length))?.picture : null,
+      photo.startsWith(FriendDirectory.photoPrefix) ? Buddies.instance.byId(photo.substring(FriendDirectory.photoPrefix.length))?.picture : null,
       who?.network, who?.id, who?.username, who?.name, here?.network, here?.online, here?.busy, here?.away,
     );
   }
@@ -2813,13 +2832,10 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       if (m.state == 'waiting') return 'Waiting for your phone';
       if (m.state == 'failed') return _notSent(m);
       if (m.key == lastOutgoingKey) {
-        if (m.state == 'sending') return messageWhen(m.date);
-        final label = switch (m.state) {
-          'read' => 'Read',
-          'delivered' => 'Delivered',
-          _ => 'Sent',
-        };
-        return '$label · ${messageWhen(m.date)}';
+        // The ticks beside the time say sent and delivered. Read is told from delivered by their colour alone, so it is
+        // in words too, and Dial-Up draws no ticks.
+        if (m.state == 'sending' || (m.state != 'read' && !isDialup(context))) return messageWhen(m.date);
+        return '${_ticksWord(m.state)} · ${messageWhen(m.date)}';
       }
     }
     return showTime ? messageWhen(m.date) : null;
@@ -2862,7 +2878,6 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
               text: '${_people.first.label} wants to add you as a friend. Friends chat over the internet, encrypted, not by text.',
               action: 'Accept',
               onAction: () => _answerFriend(true),
-              onPress: () {},
               onDismiss: () => _answerFriend(false),
             ),
           // Both have Uplink and nothing has been said about being friends: offered where a relay server
@@ -2874,14 +2889,12 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
               text: '${_people.first.label} has Uplink too. Friends chat over the internet, encrypted, not by text.',
               action: 'Add friend',
               onAction: _addFriend,
-              onPress: () {},
               onDismiss: () => AppState.of(context).setFlag('friend_banner_${widget.thread}', false),
             ),
           if (_e2e.friend == 'want' || _e2e.friend == 'asked')
             _E2eBar(
               icon: Lucide.userCheck,
               text: 'Friend request sent. Waiting for ${_people.isEmpty ? 'them' : _people.first.label} to accept.',
-              onPress: () {},
             ),
           if (!_offersFriend(context) && Sms.can('e2eOffer') && !_group && _people.isNotEmpty && _e2e.offerable && AppState.of(context).flag('e2e_banner_${widget.thread}'))
             _E2eBar(
@@ -2902,7 +2915,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
                   'They may have turned it off or changed phones, and then can\'t read what you send.${Sms.can('e2eOff') ? '' : ' Turn it off from the phone.'}',
               action: Sms.can('e2eOff') ? 'Turn off' : null,
               onAction: _e2eStop,
-              onPress: Sms.can('e2eOff') ? () => showEncryptionChoices(context, _people.first, _e2e, _e2eChanged) : () {},
+              onPress: Sms.can('e2eOff') ? () => showEncryptionChoices(context, _people.first, _e2e, _e2eChanged) : null,
               onDismiss: Sms.can('e2ePlainSeen') ? () => Sms.instance.e2ePlainSeen(_people.first.address).then((_) => _e2eChanged()).catchError((_) {}) : null,
             ),
           if (Sms.can('e2eOffer') && !_group && _people.isNotEmpty && (_e2e.state == 'pending' || (_e2e.state == 'offered' && _e2e.friend.isEmpty)))
@@ -3135,9 +3148,9 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
 }
 
 /// Over the composer while encryption waits on someone: their key is here and wants a yes, or yours went and theirs
-/// has not come. A press anywhere opens what can be done about it.
+/// has not come. A press anywhere opens what can be done about it, where there is anything.
 class _E2eBar extends StatelessWidget {
-  const _E2eBar({required this.text, required this.onPress, this.action, this.onAction, this.onDismiss, this.warning = false, this.icon});
+  const _E2eBar({required this.text, this.onPress, this.action, this.onAction, this.onDismiss, this.warning = false, this.icon});
   final String text;
 
   /// The mark at its start, where it is not the lock: a friend's.
@@ -3145,7 +3158,9 @@ class _E2eBar extends StatelessWidget {
 
   /// Something is wrong, not waiting: a warning's mark in place of the lock.
   final bool warning;
-  final VoidCallback onPress;
+
+  /// Null where there is nothing to open: the strip does not light up.
+  final VoidCallback? onPress;
   final String? action;
   final VoidCallback? onAction;
 
@@ -3155,33 +3170,31 @@ class _E2eBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    Widget strip({bool pressed = false}) => Container(
+      padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2), t.space(2), t.space(2)),
+      decoration: BoxDecoration(color: t.color(pressed ? 'app-paper-3' : 'app-paper-2'), borderRadius: BorderRadius.circular(t.radius('lg'))),
+      child: Row(children: [
+        if (warning) AppIcon(Lucide.triangleAlert, size: 16, color: t.warn, wash: false) else AppIcon(icon ?? Lucide.lock, size: 16, color: t.color('app-ink-2')),
+        SizedBox(width: t.space(2)),
+        Expanded(child: Text(text, style: pageText(t, t.fontSize('sm'), weight: 'medium', color: t.color('app-ink'), height: 1.3))),
+        if (action != null) ...[
+          SizedBox(width: t.space(2)),
+          GlacierPressable(
+            onPressed: onAction,
+            semanticLabel: action,
+            builder: (context, s) => Container(
+              padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
+              decoration: BoxDecoration(color: t.color(s.pressed ? 'app-ink-2' : 'app-ink'), borderRadius: BorderRadius.circular(lookCorner(t, '1rem', most: 1))),
+              child: Text(action!, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-paper'))),
+            ),
+          ),
+        ],
+        if (onDismiss != null) IconTap(icon: Lucide.x, label: 'Not now', size: 16, box: t.lenOf('2.25rem'), onPressed: onDismiss),
+      ]),
+    );
     return Padding(
       padding: EdgeInsetsDirectional.only(start: t.space(1), end: t.space(1), bottom: t.space(2)),
-      child: GlacierPressable(
-        onPressed: onPress,
-        builder: (context, state) => Container(
-          padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2), t.space(2), t.space(2)),
-          decoration: BoxDecoration(color: t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'), borderRadius: BorderRadius.circular(t.radius('lg'))),
-          child: Row(children: [
-            if (warning) AppIcon(Lucide.triangleAlert, size: 16, color: t.warn, wash: false) else AppIcon(icon ?? Lucide.lock, size: 16, color: t.color('app-ink-2')),
-            SizedBox(width: t.space(2)),
-            Expanded(child: Text(text, style: pageText(t, t.fontSize('sm'), weight: 'medium', color: t.color('app-ink'), height: 1.3))),
-            if (action != null) ...[
-              SizedBox(width: t.space(2)),
-              GlacierPressable(
-                onPressed: onAction,
-                semanticLabel: action,
-                builder: (context, s) => Container(
-                  padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
-                  decoration: BoxDecoration(color: t.color(s.pressed ? 'app-ink-2' : 'app-ink'), borderRadius: BorderRadius.circular(lookCorner(t, '1rem', most: 1))),
-                  child: Text(action!, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-paper'))),
-                ),
-              ),
-            ],
-            if (onDismiss != null) IconTap(icon: Lucide.x, label: 'Not now', size: 16, box: t.lenOf('2.25rem'), onPressed: onDismiss),
-          ]),
-        ),
-      ),
+      child: onPress == null ? strip() : GlacierPressable(onPressed: onPress, builder: (context, state) => strip(pressed: state.pressed)),
     );
   }
 }
@@ -3237,6 +3250,14 @@ class _Notice extends StatelessWidget {
     );
   }
 }
+
+/// What the ticks of a message of yours say, in words.
+String _ticksWord(String state) => switch (state) {
+      'read' => 'Read'.t,
+      'delivered' => 'Delivered'.t,
+      'sending' || 'waiting' => 'Sending'.t,
+      _ => 'Sent'.t,
+    };
 
 /// One message drawn: its words and attachments in a bubble, the sender's name and face where the list asks for
 /// them, its reactions, and the status line where one is given.
@@ -3438,15 +3459,14 @@ class _Bubble extends StatelessWidget {
               ? Row(mainAxisSize: MainAxisSize.min, children: [
                   AppIcon(Lucide.lock, size: 14, strokeWidth: 2.2, wash: false, color: ink),
                   SizedBox(width: t.space(2)),
-                  Flexible(child: Text(body, style: pageText(t, t.fontSize('sm') * app.textScale * size, color: ink, height: 1.35).copyWith(fontStyle: FontStyle.italic))),
+                  Flexible(child: Text(body, style: pageText(t, t.fontSize('sm') * size, color: ink, height: 1.35).copyWith(fontStyle: FontStyle.italic))),
                 ])
               : wordsLanding(shown, ink: ink, child: LinkedText(
                   body,
                   ink: ink,
-                  // Settings › Appearance › Text size.
                   style: loud == 0
-                      ? pageText(t, t.chatTextSize * app.textScale * (t.graphite ? 1.0 : size), color: ink, height: 1.35)
-                      : loudStyle(t, body, loud, t.chatTextSize * app.textScale * (t.graphite ? 1.0 : size), ink),
+                      ? pageText(t, t.chatTextSize * (t.graphite ? 1.0 : size), color: ink, height: 1.35)
+                      : loudStyle(t, body, loud, t.chatTextSize * (t.graphite ? 1.0 : size), ink),
                   // An "@username" pressed opens who it is on Uplink.
                   mentions: handleMentions(body),
                   after: [if (shown != null) translationMark(shown!, ink)],
@@ -3556,17 +3576,16 @@ class _Bubble extends StatelessWidget {
               padding: EdgeInsetsDirectional.only(top: 3, start: faceGap + t.space(2), end: t.space(2), bottom: failed ? 6 : 0),
               child: HoverTarget(enabled: failed && onTapFailed != null, child: OnBackground(busy: busy, child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: failed ? CrossAxisAlignment.start : CrossAxisAlignment.center, children: [
                 if (failed) ...[Padding(padding: const EdgeInsets.only(top: 2), child: AppIcon(Lucide.circleAlert, size: 12, color: t.danger)), const SizedBox(width: 4)],
-                // It travelled sealed, and was opened here.
-                if (m.encrypted) ...[Semantics(label: 'Encrypted', child: AppIcon(Lucide.lock, size: 11, strokeWidth: 2.4, wash: false, color: t.color('app-ink-3'))), const SizedBox(width: 4)],
-                // It came or went by the internet, between friends, not as a text.
-                if (m.via == 'net') ...[Semantics(label: 'Sent over the internet', child: AppIcon(Lucide.globe, size: 11, strokeWidth: 2.4, wash: false, color: t.color('app-ink-3'))), const SizedBox(width: 4)],
+                // A text that travelled sealed, where others go plain. A friend's messages all do, as the chat's head says.
+                if (m.encrypted && !flat) ...[Semantics(label: 'Encrypted', child: AppIcon(Lucide.lock, size: 11, strokeWidth: 2.4, wash: false, color: t.color('app-ink-3'))), const SizedBox(width: 4)],
                 // Why a message did not go can run to two lines: it wraps under the bubble, where a time never needs to.
-                Flexible(child: Text(status!, textAlign: out && !flat ? TextAlign.end : TextAlign.start, style: pageText(t, t.fontSize('xs'), color: failed ? t.danger : t.color('app-ink-3')))),
+                // What went between friends by the internet is a line, not a bubble: a screen reader is told so.
+                Flexible(child: Text(status!, semanticsLabel: m.via == 'net' ? '${'Sent over the internet'.t}, $status' : null, textAlign: out && !flat ? TextAlign.end : TextAlign.start, style: pageText(t, t.fontSize('xs'), color: failed ? t.danger : t.color('app-ink-3')))),
                 // Your messages' ticks: a clock while it goes, one for sent, two for delivered, two in colour for read.
                 if (out && !failed) ...[
                   const SizedBox(width: 4),
                   Semantics(
-                    label: m.state,
+                    label: _ticksWord(m.state),
                     child: MessageTicks(state: m.state, size: 14, stroke: 2.4, ink: t.color('app-ink-3'), read: t.color('app-accent')),
                   ),
                 ],

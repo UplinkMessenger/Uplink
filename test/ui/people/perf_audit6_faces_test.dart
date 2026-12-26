@@ -73,6 +73,7 @@ import 'package:ghost_messaging/wallet/wallet.dart';
 import 'package:ghost_messaging/web/app.dart' show WebApp;
 import 'package:glacier/glacier.dart';
 
+import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 import '../../support/open_space_fakes.dart';
 import '../../support/space_call_harness.dart';
@@ -273,7 +274,7 @@ Future<({AppState app, HangoutRoom room, _Net net})> _window(WidgetTester tester
   final net = _Net(chats: [InboxChat(network: 'telegram', id: '42', title: 'Jo Park', date: DateTime.now(), snippet: 'See you there')]);
   Inbox.instance = Inbox.of([net]);
   final circle = _circle('7', 'Night Owls', [('General', SpaceKind.text), ('Lounge', SpaceKind.text)]);
-  Circles.instance.join(circle);
+  await Circles.instance.join(circle);
   Circles.instance.noteSeen(circle, {for (var i = 0; i < 12; i++) 'person-$i': 'Person $i'});
   Voice.instance.testRoute = FakeRoute(FakeHub(), NetKeys.generate().id);
   addTearDown(() async {
@@ -1547,12 +1548,15 @@ void main() {
       expect(ring(tester, '$prefix-me'), 0);
       final speaking = mark('p3', 'Speaking');
       expect(speaking, findsOneWidget);
-      expect(mark('p4', 'Microphone'), findsOneWidget);
+      final name = tester.getSize(find.text('Person 4'));
+      expect(mark('p4', 'Speaking'), findsNothing);
       // Down to just under what counts as talking, and just over it.
       await hears(const {'p3': .039, 'p4': .041});
       expect(ink(tester, 'Person 3'), quiet);
       expect(speaking, findsNothing);
       expect(ink(tester, 'Person 4'), isNot(quiet));
+      expect(mark('p4', 'Speaking'), findsOneWidget);
+      expect(tester.getSize(find.text('Person 4')), name, reason: 'its room was kept');
       expect(ring(tester, '$prefix-music'), 0);
       await hears(const {'p3': .041, 'p4': .039});
       expect(ink(tester, 'Person 3'), isNot(quiet));
@@ -1666,8 +1670,8 @@ void main() {
       addTearDown(tester.view.reset);
       final dir = Directory.systemTemp.createTempSync('uplink-faces');
       final sheet = await loadSheet(tester);
-      final own = StandaloneCalls(Directory('${dir.path}/standalone'), keychain: false);
-      await tester.runAsync(own.load);
+      late final StandaloneCalls own;
+      await tester.runAsync(() => (own = StandaloneCalls(Directory('${dir.path}/standalone'), keychain: false)).load());
       final calls = Sms.calls;
       Sms.calls = own;
       Sms.standalone = true;

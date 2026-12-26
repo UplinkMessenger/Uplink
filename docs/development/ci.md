@@ -69,7 +69,7 @@ PR and release workflows use the same pinned toolchains so PR checks match relea
 | Stack | Pinned version | Used for |
 | --- | --- | --- |
 | Flutter (`stable`, includes Dart `3.13.5`) | `3.47.6` | The app and Flutter packages (`glacier`, `uplink_icons`, `uplink_routes`, `uplink_voice`, `uplink_notes`) |
-| Dart | `3.11.6` | `relay` server and compatible pure-Dart packages (`uplink_crypto`, `uplink_plugin_kit`) |
+| Dart | `3.11.6` | `relay` server and the pure-Dart `uplink_plugin_kit` |
 | Rust (`native/p2p`) | `1.94.1` (`native/p2p/rust-toolchain.toml`) | `native/p2p` (`rustup toolchain install --no-self-update`) |
 
 ## Uplink CI and repository badges
@@ -115,10 +115,10 @@ against the published data. Include `website/public/tests/` in site deployments 
 | Target | Runner / SDK | Triggered by | Checks run |
 | --- | --- | --- | --- |
 | **Flutter client** (`app-analyze`, `app-test`) | `ubuntu-24.04`, Flutter `3.47.6` | The app's folders (`lib/`, `test/`, `assets/`, each platform's), `tool/`, `services/relay/`, `packages/`, `native/` and docs | `flutter pub get --enforce-lockfile`, `flutter analyze --no-pub --no-fatal-infos lib test`, and 4 parallel shards running every non-live `test/**/*_test.dart` (`TZ=UTC`; root `test/flutter_test_config.dart` enables `OffTheMac` on Linux). |
-| **Native compute** (`windows-compute`, `mac-native`) | `windows-latest`, `macos-26`, Flutter `3.47.6` and Rust `1.94.1` | Compute library, Flutter hook, history, files, topics, native tests, package manifest or PR workflow | Load the actual Flutter native asset and test each operation. Linux runs all Rust unit tests through `app-analyze` and exercises the Dart paths in the Flutter shards. See [device checks](native-compute.md). |
+| **Rust core** (`core`, `mac-native`) | `ubuntu-24.04`, `macos-26` and Rust `1.94.1` | `native/core/`, package manifest or PR workflow | The release's chunk maps, and on a Mac `test/core` through the library Flutter builds. The browser job opens the core in Chrome. Its own tests run in [its repository](https://github.com/UplinkMessenger/core/actions), on Linux, Windows and a Mac. |
 | **Relay server** (`relay`) | `ubuntu-24.04`, Dart `3.11.6` | `services/relay/`, `.github/workflows/relay.yml` | `dart pub get --enforce-lockfile`, `dart analyze lib bin test`, full `TZ=UTC dart test -j 2 --timeout 4x`, `TZ=Europe/Rome dart test test/stardust_locks_test.dart services/relay/test/handles_utc_date_test.dart`, and `dart compile exe bin/relay.dart` + `timeout 10 ... --help` smoke check in a temp dir. |
-| **Packages** (local packages and pinned Notes) | `ubuntu-24.04` or `macos-26` for `uplink_notes` and `uplink_voice` | Own folder or local upstream package, plus the app manifest and lockfile for Notes | Analyze all packages. Check out the locked Notes revision with the app’s Glacier and Icons overrides. Run `dart test` on Dart 3.11.6 for `uplink_crypto` and `uplink_plugin_kit`. Run `flutter test` for `glacier`, `uplink_icons`, `uplink_routes`, `uplink_notes`, and `uplink_voice`. Voice also requires Homebrew `ffmpeg` and `ffprobe` for its MP4 tests. |
-| **Native P2P** (`p2p`) | `ubuntu-24.04`, Rust `1.94.1` | `native/p2p/`, `packages/uplink_crypto/test/vectors/`, `test/vectors/`, `.github/workflows/p2p-core.yml` | `cargo test --release --locked` and `cargo build --release --locked`. |
+| **Packages** (local packages and pinned Notes) | `ubuntu-24.04` or `macos-26` for `uplink_notes` and `uplink_voice` | Own folder or local upstream package, plus the app manifest and lockfile for Notes | Analyze all packages. Check out the locked Notes revision with the app’s Glacier and Icons overrides. Run `dart test` on Dart 3.11.6 for `uplink_plugin_kit`. Run `flutter test` for `glacier`, `uplink_icons`, `uplink_routes`, `uplink_notes`, and `uplink_voice`. Voice also requires Homebrew `ffmpeg` and `ffprobe` for its MP4 tests. |
+| **Native P2P** (`p2p`) | `ubuntu-24.04`, Rust `1.94.1` | `native/p2p/`, `test/vectors/`, `.github/workflows/p2p-core.yml` | `cargo test --release --locked` and `cargo build --release --locked`. |
 | **Summary gate** (`PR CI Gate`) | `ubuntu-24.04` | Always (`if: always()`) | Fails if `changes` failed or any executed job ended in `failure` or `cancelled`. Use `PR CI Gate` as the single required branch-protection check. |
 
 Uplink Admin and Uplink Relay have [their own repositories](repos.md#repositories-of-their-own) and checks.

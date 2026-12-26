@@ -1,9 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart';
 
 import 'package:uplink_crypto/file_seal.dart';
-import '../net/home_record.dart' show canonicalHub;
 import '../relay_host/address.dart';
 import '../relay_host/hosting.dart';
 import '../relay_host/limits.dart' as limits;
@@ -15,11 +15,8 @@ import 'circles.dart';
 /// choice was kept on this device and nothing was ever posted). For a relay hosted here and one on another device
 /// alike:
 ///
-/// - a circle turned on gets an offer ([CircleRelays.offerRelay]) with its share of the disk and the host's speeds,
-///   offered again where the share or the address changed while it waits, never after a circle declined;
-/// - where the host may grant relays in that circle (its owner or an admin), the offer is accepted at once: nobody
-///   else need say yes to their own relay;
-/// - a circle turned off has the relay withdrawn ([CircleRelays.withdraw]);
+/// - a circle turned on is offered it ([CircleRelays.host]) with its share of the disk and the host's speeds, and one
+///   turned off has it withdrawn;
 /// - [stateOf] is how each circle stands, for the dashboard's pills.
 ///
 /// [watch] runs independently of either screen. A switch also calls [sync] immediately.
@@ -29,9 +26,6 @@ class RelayOffers {
   static final RelayOffers instance = RelayOffers(Circles.instance);
 
   final Circles circles;
-
-  /// The time, for a keeper card's `at`.
-  DateTime Function() clock = DateTime.now;
 
   /// Settings and the members drawer control the same local process. Serialize
   /// changes so simultaneous first offers cannot both initialize or restart it.
@@ -113,8 +107,8 @@ class RelayOffers {
     } else {
       return null;
     }
-    if (name == null || !RelayCanon.isName(name)) return null;
-    final v = canonicalHub(via);
+    if (name == null) return null;
+    final v = relayCanonical(via);
     if (v == null || !v.endsWith('/hub')) return null;
     return GhostRelayAddress(relay: name, via: v);
   }
@@ -257,33 +251,12 @@ class RelayOffers {
     final me = circles.signer?.id;
     if (a == null || host.limits == null || me == null) return 0;
     final relays = circles.relays;
-    final addr = '$a';
     final direct = host is RelayHosting ? GhostRelayAddress.parse(host.directUrl ?? '')?.node : null;
     var done = 0;
     for (final c in [...circles.all]) {
       if (!relays.canPost(c)) continue;
       final room = roomHashOf(c);
-      final status = relays.statusIn(c, a.relay);
-      final offer = relays.offerOf(c, a.relay);
-      if (status != null && offer?.by != me) continue;
-      if (chosen.contains(room)) {
-        if (status == CircleRelayStatus.declined || relays.endedByModerator(c, a.relay)) continue;
-        final want = limitsFor(host, room);
-        final same = offer != null && offer.addr == addr && offer.disk == want.disk && offer.up == want.up && offer.down == want.down && offer.direct == (want.directWhenDown ? direct : null);
-        if (status == CircleRelayStatus.accepted && offer?.addr == addr) {
-          if (await relays.updateOwnGrant(c, a.relay, want, direct: direct)) done++;
-          continue;
-        }
-        final again = switch (status) {
-          null || CircleRelayStatus.withdrawn || CircleRelayStatus.accepted => true,
-          CircleRelayStatus.offered => !same,
-          CircleRelayStatus.declined => false,
-        };
-        if (again && await relays.offerRelay(c, want, relay: a.relay, addr: addr, direct: direct)) done++;
-        if (relays.statusIn(c, a.relay) == CircleRelayStatus.offered && relays.mayGrant(c) && await relays.accept(c, a.relay)) done++;
-      } else if (status == CircleRelayStatus.offered || status == CircleRelayStatus.accepted) {
-        if (await relays.withdraw(c, a.relay)) done++;
-      }
+      if (await relays.host(c, limitsFor(host, room), relay: a.relay, hub: a.via!, direct: direct, chosen: chosen.contains(room))) done++;
     }
     // The grants its circles signed for it, where the relay on this device reads them (stage 4): it shows them to the
     // official relay it stays linked to, which places those circles' Files chunks on it and counts its room in their
@@ -292,35 +265,19 @@ class RelayOffers {
       for (final c in circles.all)
         if (chosen.contains(roomHashOf(c)))
           for (final r in relays.liveOf(c))
-            if (r.relay == a.relay && r.addr == addr && (r.host.isEmpty || r.host == me)) r.grant,
+            if (r.relay == a.relay && r.addr == '$a' && (r.host.isEmpty || r.host == me)) r.grant,
     ];
     // With them, where the host chose to be paid for the storage (docs/payments/circle-storage-pay.md), their keeper card: the
     // official relay pays the Stardust it counts for this relay to whoever it names.
-    final keeper = host.limits!.storagePay && grants.isNotEmpty ? await keeperCard(a.relay) : null;
+    final keeper = host.limits!.storagePay && grants.isNotEmpty ? await circles.relays.keeperCard(a.relay, _cards[a.relay]) : null;
+    if (keeper != null) _cards[a.relay] = keeper;
     if (host is RelayHosting) await host.setGrants(grants, keeper: keeper);
     if (host is RemoteRelay) await host.setGrants(grants, keeper: keeper);
     return done;
   }
 
-  /// The keeper cards made, by relay: one is used again while under [keeperRenewDays] old, so the relay's file isn't
-  /// written again at every look.
+  /// The keeper cards signed last, by relay.
   final Map<String, Map<String, Object?>> _cards = {};
-
-  /// A card is made again when this old; the official relay takes one up to 90 days old.
-  static const keeperRenewDays = 30;
-
-  /// This device's word that [relay] is its keeper's, to be paid for the storage it gives (services/relay/lib/storage_pay.dart's
-  /// KeeperCard): `{"t":"relay-keeper","v":1,"relay":…,"at":…,"by","key","sig"}`, signed by the hub key as an offer is.
-  /// Null signed out.
-  Future<Map<String, Object?>?> keeperCard(String relay) async {
-    final s = circles.signer;
-    if (s == null) return null;
-    final now = clock().millisecondsSinceEpoch;
-    final had = _cards[relay];
-    final at = had?['at'];
-    if (had != null && had['by'] == s.id && at is int && now - at < const Duration(days: keeperRenewDays).inMilliseconds) return had;
-    return _cards[relay] = await RelayCanon.sign({'t': 'relay-keeper', 'v': 1, 'relay': relay, 'at': now}, s);
-  }
 
   /// How the circle [room] stands with [host]: not offered yet, waiting for its owner or an admin, accepted, or
   /// declined.

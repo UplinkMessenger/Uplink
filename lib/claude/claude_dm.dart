@@ -241,7 +241,6 @@ class ClaudeDm extends ChangeNotifier {
   final Map<String, int> _readyAt = {};
 
   /// This computer's name while it is ready for tasks (its runner says so); null while it isn't.
-  String? get readyHere => _readyHere;
   String? _readyHere;
   Timer? _readyTimer;
 

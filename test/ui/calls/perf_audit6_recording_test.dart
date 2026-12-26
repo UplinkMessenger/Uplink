@@ -16,6 +16,7 @@ import 'package:ghost_messaging/voice/recording_playback.dart';
 
 import '../../support/list_harness.dart';
 import '../../support/space_call_harness.dart';
+import '../../support/voice_files.dart';
 
 // The front-end performance audit of 2026-12-21, batch "recording": what a call's recording costs while it is made
 // and while a kept one plays, counted (widgets built, paintings, text painters, calls to the disk). Each measurement
@@ -192,21 +193,21 @@ class _File implements File {
   String get path => _file.path;
 
   @override
-  bool existsSync() {
+  Future<bool> exists() {
     _disk.asked++;
-    return _file.existsSync();
+    return _file.exists();
   }
 
   @override
-  int lengthSync() {
+  Future<int> length() {
     _disk.measured++;
-    return _file.lengthSync();
+    return _file.length();
   }
 
   @override
-  RandomAccessFile openSync({FileMode mode = FileMode.read}) {
+  Future<RandomAccessFile> open({FileMode mode = FileMode.read}) async {
     _disk.opened++;
-    return _Open(_file.openSync(mode: mode), _disk);
+    return _Open(await _file.open(mode: mode), _disk);
   }
 
   @override
@@ -222,27 +223,28 @@ class _Open implements RandomAccessFile {
   String get path => _file.path;
 
   @override
-  int lengthSync() {
+  Future<int> length() {
     _disk.measured++;
-    return _file.lengthSync();
+    return _file.length();
   }
 
   @override
-  void setPositionSync(int position) {
+  Future<RandomAccessFile> setPosition(int position) async {
     _disk.sought++;
-    _file.setPositionSync(position);
+    await _file.setPosition(position);
+    return this;
   }
 
   @override
-  Uint8List readSync(int count) {
+  Future<Uint8List> read(int count) {
     _disk.reads++;
-    return _file.readSync(count);
+    return _file.read(count);
   }
 
   @override
-  int readIntoSync(List<int> buffer, [int start = 0, int? end]) {
+  Future<int> readInto(List<int> buffer, [int start = 0, int? end]) {
     _disk.reads++;
-    return _file.readIntoSync(buffer, start, end);
+    return _file.readInto(buffer, start, end);
   }
 
   @override
@@ -253,57 +255,6 @@ class _Open implements RandomAccessFile {
 
   @override
   Object? noSuchMethod(Invocation i) => throw UnsupportedError('${i.memberName}');
-}
-
-/// A look at the voices' files as [RecordingMeter.read] was before it kept them open, to hold it to: every file looked
-/// for, opened and closed each time.
-class _Looks {
-  final levels = <String, List<double>>{};
-  final now = <String, ({double peak, double rms})>{};
-  final clipped = <String>{};
-  final _read = <String, int>{}, _length = <String, int>{};
-
-  /// Whether there was anything to tell.
-  bool read(Map<String, String> files) {
-    var any = false;
-    for (final e in files.entries) {
-      final f = File(e.value);
-      if (!f.existsSync()) continue;
-      final bytes = f.readAsBytesSync(), length = bytes.length, from = _read[e.key] ?? 0;
-      final grew = length != (_length[e.key] ?? -1);
-      _length[e.key] = length;
-      int at(int i) => ByteData.sublistView(bytes).getInt16(i, Endian.little);
-      final was = now[e.key];
-      if (grew && length >= 2) {
-        final take = math.min(length, RecordingMeter.window * 2) & ~1, start = (length - take) & ~1;
-        var peak = 0, sum = 0.0;
-        for (var i = start; i < start + take; i += 2) {
-          peak = math.max(peak, at(i).abs());
-          sum += at(i) * at(i);
-        }
-        final level = (peak: peak / 32768, rms: math.sqrt(sum / (take ~/ 2)) / 32768);
-        now[e.key] = level;
-        if (level.peak >= RecordingMeter.clipAt && clipped.add(e.key)) any = true;
-        if (was != level) any = true;
-      } else if (was != null && was != (peak: 0.0, rms: 0.0)) {
-        now[e.key] = (peak: 0, rms: 0);
-        any = true;
-      }
-      const step = RecordingMeter.step * 2;
-      final whole = ((length - from) ~/ step) * step;
-      if (whole <= 0) continue;
-      for (var s = from; s < from + whole; s += step) {
-        var peak = 0;
-        for (var i = s; i < s + step; i += 2) {
-          peak = math.max(peak, at(i).abs());
-        }
-        levels.putIfAbsent(e.key, () => []).add(peak / 32768);
-      }
-      _read[e.key] = from + whole;
-      any = true;
-    }
-    return any;
-  }
 }
 
 /// The files a call of [voices] writes, in a folder of the test's own.
@@ -644,15 +595,15 @@ void main() {
   });
 
   group('calls3: the meter\'s looks at the voices\' files', () {
-    test('a second of three voices being written', () {
+    test('a second of three voices being written', () async {
       final voices = _Voices(3);
       addTearDown(voices.close);
       final disk = _Disk();
       final meter = RecordingMeter();
-      IOOverrides.runWithIOOverrides(() {
+      await IOOverrides.runWithIOOverrides(() async {
         for (var i = 0; i < 20; i++) {
           voices.write();
-          meter.read(voices.files);
+          await meter.readAsync(voices.files);
         }
       }, disk);
       expect(meter.levels.values.map((l) => l.length), [10, 10, 10]);
@@ -664,22 +615,22 @@ void main() {
       expect((disk.asked, disk.opened, disk.closed), (3, 3, 0), reason: 'each file looked for and opened once, and kept');
       meter.clear();
       expect(disk.closed, 3, reason: 'let go of before they are mixed and deleted');
-      IOOverrides.runWithIOOverrides(() => meter.read(voices.files), disk);
+      await IOOverrides.runWithIOOverrides(() => meter.readAsync(voices.files), disk);
       expect(meter.levels.values.map((l) => l.length), [10, 10, 10], reason: 'read again from the start');
       meter.dispose();
       expect((disk.opened, disk.closed), (6, 6));
     });
 
-    test('files late, odd, silent, too loud, long, cut short and changed for another: as a look at each anew has them', () {
+    test('files late, odd, silent, too loud, long, cut short and changed for another: as a look at each anew has them', () async {
       final dir = Directory.systemTemp.createTempSync('uplink-perf-recording');
       addTearDown(() => dir.deleteSync(recursive: true));
       final files = {for (final k in ['a', 'b', 'c']) k: '${dir.path}/$k.pcm'};
-      final meter = RecordingMeter(), was = _Looks(), chance = math.Random(6);
+      final meter = RecordingMeter(), was = VoiceLooks(), chance = math.Random(6);
       var told = 0;
       meter.addListener(() => told++);
-      void look(String when) {
+      Future<void> look(String when) async {
         final before = told;
-        meter.read(files);
+        await meter.readAsync(files);
         expect(told - before, was.read(files) ? 1 : 0, reason: when);
         expect((meter.levels.toString(), meter.now.toString(), meter.clipped.toString()), (was.levels.toString(), was.now.toString(), was.clipped.toString()), reason: when);
       }
@@ -692,12 +643,12 @@ void main() {
         File(files[key]!).writeAsBytesSync(d, mode: FileMode.append);
       }
 
-      look('none there yet');
+      await look('none there yet');
       write('a', 0, 0);
-      look('one there and empty');
+      await look('one there and empty');
       for (final (bytes, loud) in [(1, 0.5), (4799, 0.5), (4801, 1.0), (0, 0.0), (48000, 0.3), (9600, 0.0), (3, 0.2)]) {
         write('a', bytes, loud);
-        look('$bytes bytes more');
+        await look('$bytes bytes more');
       }
       expect(meter.clipped, {'a'});
       meter.clearClip('a');
@@ -706,23 +657,23 @@ void main() {
         for (final k in ['a', if (i > 5) 'b', if (i > 20) 'c']) {
           write(k, chance.nextInt(12000), chance.nextInt(4) / 3);
         }
-        look('look $i');
+        await look('look $i');
       }
       (File(files['a']!).openSync(mode: FileMode.append)..truncateSync(10001)).closeSync();
-      look('cut short');
+      await look('cut short');
       for (var i = 0; i < 80; i++) {
         write('a', 9000, 0.4);
-        look('written on after it, $i');
+        await look('written on after it, $i');
       }
       files['b'] = '${dir.path}/other.pcm';
-      look('another file, not there yet');
+      await look('another file, not there yet');
       write('b', 700000, 0.6);
-      look('another file');
+      await look('another file');
       expect(meter.levels.values.every((l) => l.length > 20), isTrue);
       meter.dispose();
     });
 
-    test('how long a look at five voices takes (a noisy timing)', () {
+    test('how long a look at five voices takes (a noisy timing)', () async {
       final voices = _Voices(5);
       addTearDown(voices.close);
       final meter = RecordingMeter();
@@ -730,7 +681,7 @@ void main() {
       for (var i = 0; i < 1200; i++) {
         voices.write();
         final w = Stopwatch()..start();
-        meter.read(voices.files);
+        await meter.readAsync(voices.files);
         w.stop();
         if (i >= 200) took.add(w.elapsedMicroseconds);
       }

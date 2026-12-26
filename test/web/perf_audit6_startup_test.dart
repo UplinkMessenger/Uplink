@@ -41,6 +41,7 @@ import 'package:ghost_messaging/web/store.dart';
 import 'package:glacier/glacier.dart';
 
 import '../support/list_harness.dart';
+import '../support/unreadable_store.dart';
 
 void perf(String finding, String what, num number, String unit) {
   // ignore: avoid_print
@@ -414,7 +415,7 @@ void main() {
         await local.load();
         await local.invokeMethod('setPref', {'key': 'theme', 'value': 'light'});
         await local.flushed();
-        local.close();
+        await local.chats.close();
         final started = desktopMain(
           folder: dir.path,
           updates: false,
@@ -495,10 +496,7 @@ void main() {
       addTearDown(() => dir.deleteSync(recursive: true));
       keepProcess();
       CallRecorder.folderForTest = Directory('${dir.path}/recordings');
-      // A split store with no history beside it, as test/desktop/desktop_launch_test.dart has it.
-      File('${dir.path}/standalone/standalone.json')
-        ..createSync(recursive: true)
-        ..writeAsStringSync('{"history":1,"prefs":{"me_username":"local"}}');
+      UnreadableStore(Directory('${dir.path}/standalone'));
       final assets = Assets(missing: sheetAssets.contains)..install();
       await tester.pumpWidget(const SizedBox());
       await tester.runAsync(() async {

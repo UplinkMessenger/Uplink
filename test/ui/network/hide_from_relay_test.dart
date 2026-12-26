@@ -117,7 +117,7 @@ void main() {
     expect(account.postQuantum, isFalse);
     account.siblingDisconnected();
     await settle(t);
-    expect(find.textContaining('Off: P-256 alone'), findsOneWidget);
+    expect(find.textContaining('a future quantum computer could open them'), findsOneWidget);
     expect(enabled(), before - 1);
     await t.tap(toggle('pq'));
     await settle(t);
@@ -161,14 +161,14 @@ void main() {
       app,
       size: const Size(620, 1900),
     );
-    expect(find.textContaining('Off: P-256 alone'), findsOneWidget);
+    expect(find.textContaining('a future quantum computer could open them'), findsOneWidget);
     expect(find.textContaining("Friends see only the relay's address"), findsOneWidget);
     Finder control(String name) =>
         find.descendant(of: find.byKey(ValueKey('security-$name')), matching: find.byType(GlacierSwitch));
     await press(t, control('pq'));
     await settle(t);
     expect(net.postQuantum, isTrue);
-    expect(find.textContaining('ML-KEM-768 beside'), findsOneWidget);
+    expect(find.textContaining('recorded today from future quantum computers'), findsOneWidget);
     await press(t, control('hop'));
     await settle(t);
     expect(Tunnel.instance.way, TunnelWay.off);
