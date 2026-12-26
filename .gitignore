@@ -79,6 +79,6 @@ app.*.map.json
 # The web worker's build packages
 /tool/web/node_modules/
 
-# The core for a browser (tool/build/build-core-web.mjs)
+# The core for a browser (native/core/web/build.mjs)
 /web/uplink_core.*
 /test/browser/uplink_core.*

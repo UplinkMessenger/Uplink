@@ -59,6 +59,7 @@ These folders are submodules. Uplink builds with the commit it pins, and the cod
 
 | Folder | Repository | Contents |
 | --- | --- | --- |
+| native/core | [core](https://github.com/UplinkMessenger/core) | [The Rust core](rust-core.md): everything the app does that isn't drawing, on its way out of Dart |
 | native/bridges | [bridges](https://github.com/UplinkMessenger/bridges) | The network helpers |
 | native/p2p | [p2p](https://github.com/UplinkMessenger/p2p) | Direct connections, Tor and post-quantum keys |
 | native/voicefx | [voicefx](https://github.com/UplinkMessenger/voicefx) | Noise removal and voice effects for calls |

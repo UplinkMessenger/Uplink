@@ -25,7 +25,7 @@ import 'package:uplink_crypto/signer.dart';
 import 'chunk_seal.dart';
 
 /// Everything the app seals, signs or works a key out for, made once from the same keys ([recordForms]), and read back
-/// ([checkForms]). What one version of the app made another has to open, so test/vectors/seals_v1.json keeps what
+/// ([checkForms]). What one version of the app made another has to open, so native/core/vectors/seals_v1.json keeps what
 /// 0.16.6 made, when all of it was still worked out in Dart.
 ///
 /// Where the same thing is made each time ([_same]) the two have to be equal. Where chance is in it, it has to open.

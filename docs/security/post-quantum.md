@@ -9,7 +9,7 @@ Code: `native/core/src/crypto/kem.rs` (ML-KEM-768, FIPS 203: Cryspen's libcrux, 
 (the hybrid sealing), `packages/crypto/lib/forward_secrecy.dart` (the keys and the offers),
 `lib/net/switchboard.dart` (when a packet is sealed which way), `lib/net/net.dart` (the kept choice),
 `lib/ui/account/post_quantum.dart` (Settings › Security › Encryption method). Tests: `native/core/src/crypto/kem.rs` (against
-Go's crypto/mlkem, with vectors `tool/vectors/ml_kem_vectors.go` writes to `test/vectors/ml_kem_768.json`),
+Go's crypto/mlkem, with vectors `vectors/ml_kem_vectors.go` writes to `ml_kem_768.json`, both in the core's repository),
 `test/friends/forward_secrecy_test.dart` (its "post-quantum" group), `test/ui/account/post_quantum_test.dart` (the setting).
 
 ## Why

@@ -28,3 +28,6 @@
 [submodule "native/p2p"]
 	path = native/p2p
 	url = https://github.com/UplinkMessenger/p2p.git
+[submodule "native/core"]
+	path = native/core
+	url = https://github.com/UplinkMessenger/core.git

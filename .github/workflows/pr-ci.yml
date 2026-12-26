@@ -325,42 +325,22 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # The core's own tests are in its repository (UplinkMessenger/core), on Linux, Windows and a Mac.
   core:
-    name: Rust core (${{ matrix.os }})
+    name: Release chunk maps
     needs: changes
     if: needs.changes.outputs.core == 'true'
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, windows-latest]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      # The parts kept in repositories of their own, at the commits this one pins (docs/development/repos.md).
-      - run: git submodule update --init --depth 1 -- native packages services
+      - run: git submodule update --init --depth 1 -- native/core
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: native/core
-      # Its own tests, and that its Dart side is what it writes. The jni feature is Android's way in.
-      - run: cargo test --quiet --locked --all-features
-        working-directory: native/core
-      - name: Clippy, and the map of a release
-        if: runner.os == 'Linux'
-        run: |
-          rustup component add clippy rustfmt --toolchain "$(cd native/core && rustup show active-toolchain | cut -d' ' -f1)"
-          (cd native/core && cargo fmt --check && cargo clippy --quiet --locked --all-targets --all-features -- -D warnings)
-          node --test tool/ci/update_chunks.test.mjs
-      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
-        with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          channel: stable
-          cache: true
-      - run: flutter pub get --enforce-lockfile
-      - name: From Dart, by the library Flutter builds
-        run: flutter test --no-pub test/core test/desktop/desk_update_chunks_test.dart test/files/thumbnail_test.dart
+      - run: node --test tool/ci/update_chunks.test.mjs
 
   mac-native:
     name: Mac file channels, media, TDLib and CommonCrypto
@@ -381,7 +361,7 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get --enforce-lockfile
-      - name: Verify the core, by the library Flutter builds
+      - name: Verify what the core sealed before, by the library Flutter builds
         if: needs.changes.outputs.core == 'true'
         run: flutter test --no-pub test/core
       - name: Verify the published library against the app's pin

@@ -1,4 +1,0 @@
-# The Rust this crate is built and tested with on every machine. dart/hook/build.dart builds again when this changes.
-[toolchain]
-channel = "1.94.1"
-profile = "minimal"

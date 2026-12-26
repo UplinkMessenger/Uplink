@@ -26,7 +26,7 @@
  *   1. Holds the page in web/ to what it must say (`flutter test test/web/web_build_test.dart`: its policy, its files,
  *      app.satellite.im's headers). Not one of the release guards: a
  *      phone's or a computer's release doesn't wait on the web page (tool/lib/guards.mjs).
- *   2. Builds the core (native/core) as WebAssembly, into web/ (tool/build/build-core-web.mjs).
+ *   2. Builds the core (native/core) as WebAssembly, into web/ (native/core/web/build.mjs).
  *   3. `flutter build web -t lib/web/main.dart`, with:
  *        --no-web-resources-cdn   Flutter's engine (CanvasKit) from the build's own folder, not from www.gstatic.com
  *        --csp                    no code made from text at run time, so the page's own policy can forbid it
@@ -63,7 +63,7 @@ import { fileURLToPath } from 'node:url';
 import { earlyFiles, loaderAsking, pageAsking } from '../lib/web_early.mjs';
 import { packWeb } from '../lib/web_pack.mjs';
 import { APP_HUB, connectFor, goodHub, pageWithHub, policyOf } from '../lib/web_site.mjs';
-import { buildCoreForWeb } from './build-core-web.mjs';
+import { buildCore } from '../../native/core/web/build.mjs';
 import { posthogDefine } from './telegram-defines.mjs';
 import { engineFonts, fontsDir, present } from '../web/fallback-fonts.mjs';
 
@@ -98,7 +98,7 @@ if (forApp && args.includes('--skip-tests')) {
 }
 
 // 2. The core.
-buildCoreForWeb();
+buildCore([join(ROOT, 'web')]);
 
 // 3. The bootstrap in web/ opts out of service
 // worker registration. Leave the deprecated Flutter PWA flag unset.

@@ -178,7 +178,7 @@ Future<void> _start(Browser b, void Function(AppState, Browser) startServices) a
   try {
     await coreReady;
   } catch (error) {
-    debugPrint('Uplink\'s core did not open: $error (node tool/build/build-core-web.mjs builds it)');
+    debugPrint('Uplink\'s core did not open: $error (node native/core/web/build.mjs web builds it)');
     kept.close();
     return runApp(WebNotice(
       words: 'Part of Uplink didn\'t load.',

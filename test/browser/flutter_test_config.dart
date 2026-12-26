@@ -6,7 +6,7 @@ import 'package:ghost_messaging/net/net.dart' show Net;
 import 'package:ghost_messaging/wallet/chains.dart' show OwnChain;
 
 Future<void> testExecutable(FutureOr<void> Function() testMain) async {
-  // As the app does before its first screen (lib/web/app.dart). node tool/build/build-core-web.mjs --tests puts it here.
+  // As the app does before its first screen (lib/web/app.dart). node native/core/web/build.mjs test/browser puts it here.
   await core.open();
   Net.debugDirectByDefault = false;
   OwnChain.names = null;

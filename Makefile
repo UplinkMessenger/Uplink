@@ -29,10 +29,10 @@ test:
 web:
 	node tool/build/build-web.mjs $(ARGS)
 
-# The Rust core (native/core): its Dart side written again (dart/lib/src/core.g.dart), and its own tests.
+# The Rust core (native/core), after a change to it: its Dart side written again, and its own tests.
 .PHONY: core
 core:
-	cd native/core && cargo run --quiet --bin bindings && cargo test --quiet
+	$(MAKE) -C native/core
 
 .PHONY: doctor check dev run-low-memory
 export AREA
