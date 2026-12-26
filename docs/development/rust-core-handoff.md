@@ -74,7 +74,7 @@ As of 26 December 2026. They come in one at a time, in this order. Where one has
 | | Part | In the app | In the core | Who | After | State |
 | ---: | --- | --- | --- | --- | --- | --- |
 | 1 | Plugin packs and the marketplace | `lib/plugins/pack`, `lib/market` | `packs` | Codex | | Draft [2117](https://github.com/UplinkMessenger/Uplink/pull/2117), core [1](https://github.com/UplinkMessenger/core/pull/1) |
-| 2 | Files, folder sync and Drop | `lib/files`, `lib/drop` | `shared_files` | Codex | | Draft [2116](https://github.com/UplinkMessenger/Uplink/pull/2116), core [2](https://github.com/UplinkMessenger/core/pull/2) |
+| 2 | Files, folder sync and Drop | `lib/files`, `lib/drop` | `shared_files` | Codex | | App switched, under review in [2116](https://github.com/UplinkMessenger/Uplink/pull/2116), core [2](https://github.com/UplinkMessenger/core/pull/2) |
 | 3 | Calls | `lib/voice` | `talk` | Codex | | Draft [2118](https://github.com/UplinkMessenger/Uplink/pull/2118), core [3](https://github.com/UplinkMessenger/core/pull/3) |
 | 4 | The assistant | `lib/claude`, `lib/mcp_images` | `assistant` | Codex | | Draft [2119](https://github.com/UplinkMessenger/Uplink/pull/2119), core [4](https://github.com/UplinkMessenger/core/pull/4) |
 | 5 | Sending from friends to the network inside the core | `lib/friends`, `lib/net` | `friends`, `people`, `net` | Claude | | Under way |

@@ -30,6 +30,7 @@ import '../support/circle_records.dart';
 import '../support/list_harness.dart';
 import '../support/open_space_fakes.dart';
 import '../support/space_store.dart' show ChangedRoster;
+import 'file_turns.dart';
 
 /// What one new entry costs a Files space, and what reading a space's list costs a browser (the sixth performance
 /// audit, batch "files2"). Each number is printed as `PERF|<finding>|<what>|<number>|<unit>`.
@@ -464,6 +465,8 @@ void main() {
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 5));
+      await finishFileTurns(tester, store.clear());
+      stores.remove(store);
     });
   }
 

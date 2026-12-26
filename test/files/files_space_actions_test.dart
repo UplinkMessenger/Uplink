@@ -33,6 +33,7 @@ import 'package:glacier/glacier.dart' show GlacierProgressBar, TokenSheet;
 import '../support/list_harness.dart';
 import '../support/open_space_fakes.dart' show FakeHub, FakeRoute;
 import '../support/space_store.dart';
+import 'file_turns.dart';
 
 class _Downloads extends Fake with ChangeNotifier implements FilesStore {
   _Downloads(this.current);
@@ -111,7 +112,9 @@ void main() {
   final proposal = file(2, 'proposal.pdf', folder: 'Work');
   final agenda = file(3, 'agenda.txt');
 
+  var storeClosed = false;
   setUp(() {
+    storeClosed = false;
     root = Directory.systemTemp.createTempSync('files-pane-');
     store = FilesStore.forTest(base: null, signer: me, data: root);
     store.put(team, [notes, proposal], folders: {'Work', 'Empty'});
@@ -122,9 +125,16 @@ void main() {
   });
   tearDown(() async {
     current.dispose();
-    await store.clear();
+    if (!storeClosed) await store.clear();
     root.deleteSync(recursive: true);
   });
+
+  // Uploads wait for disk writes and then tell the core on the widget clock.
+  // End their store while that clock is still running.
+  Future<void> closeUploads(WidgetTester tester) async {
+    await finishFileTurns(tester, store.clear());
+    storeClosed = true;
+  }
 
   Future<void> show(WidgetTester t) async {
     await pumpScreen(
@@ -451,13 +461,14 @@ void main() {
           expect(transfer.space.seed, team.seed);
           expect(transfer.folder, 'Work');
           expect(transfer.name, 'selected.txt');
-          await t.runAsync(() => store.cancel(transfer));
+          await finishFileTurns(t, store.cancel(transfer));
           await t.pump(const Duration(seconds: 6));
         } else {
           expect(store.transfers, isEmpty);
         }
         expect(fixture.existsSync(), isTrue);
         await t.pumpWidget(const SizedBox());
+        if (target == 'same folder') await closeUploads(t);
       });
     }
   }
@@ -514,7 +525,7 @@ void main() {
           expect(transfer.folder, 'Work');
           expect(transfer.name, 'selected.txt');
           expect(transfer.space.seed, team.seed);
-          await t.runAsync(() => store.cancel(transfer));
+          await finishFileTurns(t, store.cancel(transfer));
         case 'lost permission':
           expect(find.textContaining('You can no longer add files'), findsOneWidget);
         case 'folder changed':
@@ -525,6 +536,7 @@ void main() {
       if (outcome != 'accepted') expect(store.transfers, isEmpty);
       await t.pumpWidget(const SizedBox());
       await t.pump(const Duration(seconds: 6));
+      if (outcome == 'accepted') await closeUploads(t);
     });
   }
 

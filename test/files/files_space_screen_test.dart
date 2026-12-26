@@ -34,6 +34,7 @@ import 'package:ghost_messaging/ui/calls/video_engine.dart';
 
 import '../support/fake_video.dart';
 import '../support/list_harness.dart';
+import 'file_turns.dart';
 
 /// Echo the store's own file operations after the single file seeded by put().
 /// This keeps the real list, permission checks and folder reconciliation in the widget tests.
@@ -125,18 +126,30 @@ void main() {
   testWidgets('relay replies finish on the widget clock, enforce the byte limit and cancel idle reads', (tester) async {
     Future<Uint8List> read(Stream<List<int>> body) => FilesApi.readBody((status: 200, body: body), 2);
     Uint8List? received;
-    final reading = read(Stream<List<int>>.value([1, 2])).then((bytes) => received = bytes);
+    unawaited(read(Stream<List<int>>.value([1, 2])).then<void>((bytes) => received = bytes));
     await tester.pump();
     expect(received, [1, 2]);
-    await reading;
-    await expectLater(read(Stream<List<int>>.fromIterable([[1], [2, 3]])), throwsA(isA<FilesError>()));
+    Object? overflow;
+    unawaited(read(Stream<List<int>>.fromIterable([[1], [2, 3]])).then<void>(
+      (_) => fail('An overlong response was accepted'),
+      onError: (Object error) => overflow = error,
+    ));
+    await tester.pump();
+    expect(overflow, isA<FilesError>());
 
     final silent = StreamController<List<int>>();
-    final timedOut = expectLater(read(silent.stream), throwsA(isA<TimeoutException>()));
+    Object? timeout;
+    unawaited(read(silent.stream).then<void>(
+      (_) => fail('An idle response was accepted'),
+      onError: (Object error) => timeout = error,
+    ));
+    await tester.pump();
+    expect(silent.hasListener, isTrue);
     await tester.pump(filesIdle);
-    await timedOut;
+    expect(timeout, isA<TimeoutException>());
     expect(silent.hasListener, isFalse);
-    await silent.close();
+    unawaited(silent.close());
+    await tester.pump();
   });
 
   group('the Files space screen', () {
@@ -172,7 +185,7 @@ void main() {
 
     Future<void> withFolders(WidgetTester tester, SpaceFile owned) async {
       final transport = _FolderTransport(me.id);
-      await tester.runAsync(store.clear);
+      await finishFileTurns(tester, store.clear());
       store = FilesStore.forTest(
         base: Uri.parse('https://files.test/files'),
         signer: me,
