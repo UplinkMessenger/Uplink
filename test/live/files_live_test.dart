@@ -192,11 +192,17 @@ void main() {
 
   // Keep rollout parity independent so a pending site deploy cannot suppress
   // the functional assertions for reading, revoking and deleting a share.
-  test('the public share viewer matches this checkout byte for byte', skip: withoutWebsite, () async {
+  // Any version, not only the newest: a change to the website is live only once the site is deployed.
+  test('the public share viewer matches a version in the website repository byte for byte', skip: withoutWebsite, () async {
     final js = await plain('GET', Uri.parse('$siteUrl/d/deal.js'));
     expect(js.status, HttpStatus.ok);
-    expect(crypto.sha256.convert(js.bytes), crypto.sha256.convert(await File('website/public/d/deal.js').readAsBytes()),
-        reason: 'the deployed viewer is not website/public/d/deal.js');
+    final live = crypto.sha256.convert(js.bytes);
+    final versions = await versionsOf('public/d/deal.js');
+    final at = versions.indexWhere((v) => crypto.sha256.convert(v.bytes) == live);
+    expect(at, isNot(-1),
+        reason: 'the deployed viewer ($live) is none of the ${versions.length} versions in the website\'s repository. '
+            'If website/ is old, git -C website pull. If it is a shallow clone, git -C website fetch --unshallow.');
+    print('the deployed viewer is ${versions[at].commit} of ${versions[at].date}${at == 0 ? ', the newest' : ': $at newer, not deployed'}');
   });
 
   // The app in a browser at satellite.im/app/ (lib/web/app.dart): its hub is the page's own address's (hubFor, no

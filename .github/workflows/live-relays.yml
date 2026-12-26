@@ -36,10 +36,9 @@ jobs:
         with:
           submodules: true
           persist-credentials: false
+      # With its history: the live site is one of its versions, not always the newest.
       - name: Clone the website, whose live pages two tests compare
         run: bash tool/dev/website.sh
-        env:
-          DEPTH: '1'
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           flutter-version: 3.47.6
