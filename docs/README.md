@@ -28,6 +28,7 @@ Features as people use them, and how each is built.
 | [Motion](app/motion.md) | How things move, and when they don't |
 | [Open space](app/open-space.md) | Rooms you walk around in a call |
 | [Other apps' DMs](app/other-apps-dms.md) | Telegram, Signal, WhatsApp and the other networks |
+| [Sign-ins on every device](app/sign-ins-on-every-device.md) | How a sign-in to another network reaches your phone |
 | [Vault](app/vault.md) | Uplink Vault and other built-in features |
 | [Whispers](app/whispers.md) | Speaking to one person in a group call |
 
