@@ -7,27 +7,20 @@ import 'dart:ui' as ui;
 
 import 'package:http/http.dart' as http;
 
+import '../app_core.dart';
 import 'provider.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
 
 enum McpImageKind {
-  reaction(
-    'Reaction',
-    'One expressive reaction icon, bold silhouette, readable at 48 pixels. Center on a transparent square, no lettering.',
-    192,
-  ),
-  image('Image', 'One finished standalone image, without a mockup or frame.', 2048),
-  sticker(
-    'Sticker',
-    'One centered die-cut sticker with a continuous white outline and generous margins on a square canvas. '
-        'Return a transparent PNG with real alpha outside the outline. Never draw a checkerboard, grid or shadow. '
-        'If alpha is unavailable, use a completely solid white background.',
-    512,
-  );
+  reaction('Reaction'),
+  image('Image'),
+  sticker('Sticker');
 
-  const McpImageKind(this.label, this.direction, this.side);
-  final String label, direction;
-  final int side;
+  const McpImageKind(this.label);
+  final String label;
+  core.PictureKind get kind => core.PictureKind.values.byName(name);
+  String get direction => core.pictureDirection(kind);
+  int get side => core.pictureSide(kind);
 }
 
 enum McpImageProblem implements Exception {
@@ -57,20 +50,16 @@ abstract interface class McpImageTools {
 /// A single MCP session. No chat or sender data enters the request.
 /// Never retry a generation automatically as it can spend credits.
 class McpImageClient {
-  McpImageClient(this.provider, this._token, {this.bridge, http.Client? client, this.pollInterval = const Duration(seconds: 3)})
-    : _http = client ?? http.Client();
+  McpImageClient(this.provider, this._token, {this.bridge, http.Client? client, this.pollInterval}) : _http = client ?? http.Client();
 
   final McpImageProvider provider;
   static const _limit = 16 << 20;
-  static const _protocols = {'2025-11-25', '2025-06-18', '2025-03-26'};
   final McpImageTools? bridge;
   final String _token;
   final http.Client _http;
-  final Duration pollInterval;
-  final _tools = <String, Map>{};
+  final Duration? pollInterval;
+  String? _tools;
   final _closed = Completer<void>();
-  int _next = 0;
-  String? _session, _protocol;
 
   void close() {
     if (_closed.isCompleted) return;
@@ -84,10 +73,7 @@ class McpImageClient {
   }
 
   static void _checkResponse(http.StreamedResponse r) {
-    if (r.statusCode == 401) throw McpImageProblem.auth;
-    if (r.statusCode == 403) throw McpImageProblem.access;
-    if (r.statusCode == 429 || r.statusCode == 402) throw McpImageProblem.limit;
-    if (r.statusCode < 200 || r.statusCode >= 300) throw McpImageProblem.network;
+    if (core.pictureRefusal(r.statusCode) case final problem?) throw McpImageProblem.values.byName(problem.name);
     if ((r.contentLength ?? 0) > _limit) throw McpImageProblem.invalid;
   }
 
@@ -103,230 +89,92 @@ class McpImageClient {
   static String? _header(http.StreamedResponse response, String name) =>
       response.headers[name] ?? response.headers.entries.where((e) => e.key.toLowerCase() == name).firstOrNull?.value;
 
-  // A stream can stay open after our response and include progress events.
-  Future<Map> _reply(http.StreamedResponse response, int id) async {
-    final source = _bounded(response).transform(utf8.decoder);
-    if (_header(response, 'content-type')?.toLowerCase().startsWith('text/event-stream') == true) {
-      final data = <String>[];
-      await for (final line in source.transform(const LineSplitter())) {
-        if (line.startsWith('data:')) data.add(line.substring(5).trimLeft());
-        if (line.isNotEmpty || data.isEmpty) continue;
-        final item = jsonDecode(data.join('\n'));
-        data.clear();
-        if (item is Map && item['id'] == id) return item;
-      }
-    } else {
-      final item = jsonDecode(await source.join());
-      if (item is Map && item['id'] == id) return item;
-    }
-    throw McpImageProblem.invalid;
-  }
-
-  Future<Map> _request(String method, Map params, {bool notify = false}) async {
-    _check();
-    final id = ++_next;
+  Future<core.PictureStep> _post(core.Core running, int id, core.PictureStep step) async {
+    final headers = step.headers;
     final req = http.Request('POST', provider.endpoint)
       ..followRedirects = false
-      ..headers.addAll({
-        'Authorization': 'Bearer $_token',
-        'Accept': 'application/json, text/event-stream',
-        'Content-Type': 'application/json',
-        'Mcp-Session-Id': ?_session,
-        'MCP-Protocol-Version': ?_protocol,
-      })
-      ..body = jsonEncode({'jsonrpc': '2.0', if (!notify) 'id': id, 'method': method, 'params': params});
+      ..headers.addAll({'Authorization': 'Bearer $_token', for (int i = 0; i < headers.length; i += 2) headers[i]: headers[i + 1]})
+      ..body = step.text;
     final response = await _http.send(req).timeout(const Duration(seconds: 90));
     _check();
     _checkResponse(response);
-    if (notify) {
+    if (step.action == core.PictureAction.notify) {
       await _bounded(response).drain<void>().timeout(const Duration(seconds: 10));
-      return const {};
+      return running.pictureNext(id, '{}');
     }
-    final data = await _reply(response, id).timeout(const Duration(seconds: 90));
-    _check();
-    if (data['error'] != null || data['result'] is! Map) throw McpImageProblem.invalid;
-    if (method == 'initialize') _session = _header(response, 'mcp-session-id');
-    final result = data['result'] as Map;
-    if (result['isError'] == true) throw McpImageProblem.refused;
-    return result;
+    // SSE may stay open after the answer.
+    Future<core.PictureStep> read() async {
+      Future<core.PictureStep?> part(Uint8List bytes, bool done) => running.pictureRead(
+        id: id,
+        contentType: _header(response, 'content-type') ?? '',
+        session: _header(response, 'mcp-session-id'),
+        bytes: bytes,
+        done: done,
+      );
+      await for (final chunk in _bounded(response)) {
+        _check();
+        if (await part(chunk is Uint8List ? chunk : Uint8List.fromList(chunk), false) case final next?) return next;
+      }
+      return (await part(Uint8List(0), true))!;
+    }
+
+    return read().timeout(const Duration(seconds: 90));
   }
 
   Future<void> connect() async {
+    await _run(null, '');
+  }
+
+  Future<Uint8List> generate(McpImageKind kind, String prompt) async => (await _run(kind, prompt))!;
+
+  Future<Uint8List?> _run(McpImageKind? kind, String prompt) => AppCore.use((app) async {
     _check();
-    if (_tools.containsKey(provider.profile.tool)) return;
     if (bridge case final backend?) {
-      _tools.addAll(await backend.discover());
+      _tools ??= jsonEncode(await backend.discover());
       _check();
-      if (!_tools.containsKey(provider.profile.tool)) throw McpImageProblem.missing;
-      return;
+    } else if (!core.pictureToken(_token)) {
+      throw McpImageProblem.auth;
     }
-    if (_token.trim().isEmpty || _token.contains(RegExp(r'\s'))) throw McpImageProblem.auth;
-    final init = await _request('initialize', {
-      'protocolVersion': _protocols.first,
-      'clientInfo': {'name': 'Uplink', 'version': '1.0.0'},
-      'capabilities': <String, Object>{},
-    });
-    if (!_protocols.contains(init['protocolVersion'])) throw McpImageProblem.invalid;
-    _protocol = init['protocolVersion'] as String;
-    await _request('notifications/initialized', const {}, notify: true);
-    String? cursor;
-    for (var page = 0; page < 8; page++) {
-      final list = await _request('tools/list', {'cursor': ?cursor});
-      if (list['tools'] case List tools) {
-        for (final tool in tools.whereType<Map>()) {
-          if (tool['name'] case final String name) _tools[name] = tool;
-        }
-      }
-      if (list['nextCursor'] is! String || list['nextCursor'] == '') break;
-      cursor = list['nextCursor'] as String;
-    }
-    if (!_tools.containsKey(provider.profile.tool)) throw McpImageProblem.missing;
-  }
-
-  bool _has(String name, String key) {
-    final schema = _tools[name]?['inputSchema'];
-    return schema is Map && schema['properties'] is Map && schema['properties'].containsKey(key);
-  }
-
-  // Only send options explicitly supported by this tool. Retrying a rejected
-  // generation with a different set of arguments could charge the user twice.
-  Map<String, Object> _stickerOptions(String name) {
-    final schema = _tools[name]?['inputSchema'];
-    if (schema is! Map || schema['properties'] is! Map) return const {};
-    final fields = schema['properties'] as Map;
-    bool offers(String field, String value) {
-      final spec = fields[field];
-      return spec is Map && spec['enum'] is List && (spec['enum'] as List).contains(value);
-    }
-
-    return {
-      if (offers('background', 'transparent'))
-        'background': 'transparent'
-      else if (fields['transparent_background'] case {'type': 'boolean'})
-        'transparent_background': true,
-      if (offers('output_format', 'png')) 'output_format': 'png',
-    };
-  }
-
-  Future<Map> _call(String tool, Map<String, Object> args) async {
-    _check();
-    final result = await (bridge?.call(tool, args) ?? _request('tools/call', {'name': tool, 'arguments': args}));
-    _check();
-    if (result['isError'] == true) throw McpImageProblem.refused;
-    return result;
-  }
-
-  Future<Uint8List> generate(McpImageKind kind, String prompt) async {
-    final text = prompt.trim();
-    if (text.isEmpty || text.length > 1500) throw McpImageProblem.invalid;
-    await connect();
-    final generate = provider.profile.tool;
-    var result = await _call(generate, {
-      'prompt': '${kind.direction}\n$text',
-      if (_has(generate, 'include_images')) 'include_images': true,
-      if (_has(generate, 'aspect_ratio') && kind != McpImageKind.image) 'aspect_ratio': '1:1',
-      if (kind == McpImageKind.sticker) ..._stickerOptions(generate),
-    });
-    final status = provider.profile.statusTools.where(_tools.containsKey).firstOrNull;
-    String? task, project;
-    for (var attempt = 0; attempt <= 60; attempt++) {
-      _check();
-      final parts = _parts(result).toList();
-      for (final part in parts) {
-        if (const {
-          'failed',
-          'error',
-          'rejected',
-          'cancelled',
-          'canceled',
-          'blocked',
-        }.contains(part['status']?.toString().toLowerCase())) {
-          throw McpImageProblem.refused;
-        }
-        if (part['project_id'] case String id) project ??= id;
-        if (part['task_id'] case String id) task ??= id;
-        if (part['task_ids'] case [String id, ...]) task ??= id;
-      }
-      for (final part in parts) {
-        if (part['type'] == 'image' && part['data'] is String) {
-          return _decode(part['data'], kind);
-        }
-        if (part['b64_json'] case String bytes) return _decode(bytes, kind);
-      }
-      for (final part in parts) {
-        final url = part['image_url'] ?? part['artifact_url'] ?? part['url'];
-        if (url is! String) continue;
-        final uri = Uri.tryParse(url);
-        if (uri == null ||
-            uri.scheme != 'https' ||
-            uri.userInfo.isNotEmpty ||
-            uri.port != 443 ||
-            !(uri.host == provider.mediaDomain || uri.host.endsWith('.${provider.mediaDomain}'))) {
-          continue;
-        }
-        // No bearer token or session headers go to the media host.
-        final download = await _http.send(http.Request('GET', uri)..followRedirects = false).timeout(const Duration(seconds: 30));
-        _checkResponse(download);
-        final bytes = BytesBuilder(copy: false);
-        await _bounded(download).forEach(bytes.add).timeout(const Duration(seconds: 40));
-        _check();
-        return normalizeImage(bytes.takeBytes(), kind);
-      }
-      if (task == null || task.isEmpty || status == null) throw McpImageProblem.invalid;
-      if (attempt == 60) throw McpImageProblem.timeout;
-      await Future.any([Future<void>.delayed(pollInterval), _closed.future]);
-      _check();
-      result = await _call(status, {
-        if (_has(status, 'task_id') && !_has(status, 'task_ids')) 'task_id': task else 'task_ids': [task],
-        if (_has(status, 'project_id')) 'project_id': ?project,
-        if (_has(status, 'include_images')) 'include_images': true,
-      });
-    }
-    throw McpImageProblem.timeout;
-  }
-
-  static Future<Uint8List> _decode(String encoded, McpImageKind kind) {
+    final running = app.running, id = provider.open();
     try {
-      if (encoded.length > _limit) throw McpImageProblem.invalid;
-      return normalizeImage(base64Decode(encoded), kind);
-    } on FormatException {
-      throw McpImageProblem.invalid;
-    }
-  }
-
-  static Iterable<Map> _parts(dynamic data, [int depth = 0]) sync* {
-    if (depth > 8) return;
-    if (data is List) {
-      for (final item in data) {
-        yield* _parts(item, depth + 1);
-      }
-    } else if (data is Map) {
-      if (data['type'] == 'text' && data['text'] is String) {
-        try {
-          yield* _parts(jsonDecode(data['text']), depth + 1);
-        } on FormatException {
-          // Never take task ids or links out of arbitrary prose.
+      var step = await running.pictureStart(id: id, service: provider.service(), kind: kind?.kind, prompt: prompt, tools: _tools);
+      while (true) {
+        _check();
+        switch (step.action) {
+          case core.PictureAction.post:
+          case core.PictureAction.notify:
+            step = await _post(running, id, step);
+          case core.PictureAction.tool:
+            final call = jsonDecode(step.text) as Map;
+            final result = await bridge!.call(call['name'], Map<String, Object>.from(call['arguments']));
+            _check();
+            step = await running.pictureNext(id, jsonEncode(result));
+          case core.PictureAction.wait:
+            await Future.any([Future<void>.delayed(pollInterval ?? Duration(milliseconds: step.delay)), _closed.future]);
+            _check();
+            step = await running.pictureNext(id, null);
+          case core.PictureAction.fetch:
+            // No bearer token or session headers go to the media host.
+            final download = await _http
+                .send(http.Request('GET', Uri.parse(step.text))..followRedirects = false)
+                .timeout(const Duration(seconds: 30));
+            _checkResponse(download);
+            final bytes = BytesBuilder(copy: false);
+            await _bounded(download).forEach(bytes.add).timeout(const Duration(seconds: 40));
+            _check();
+            return await normalizeImage(bytes.takeBytes(), kind!);
+          case core.PictureAction.show:
+            return await normalizeImage(step.bytes, kind!);
+          case core.PictureAction.ready:
+            return null;
+          case core.PictureAction.failed:
+            throw McpImageProblem.values.byName(step.problem!.name);
         }
       }
-      for (final key in const [
-        'structuredContent',
-        'content',
-        'tasks',
-        'task',
-        'artifacts',
-        'artifact',
-        'output',
-        'image',
-        'images',
-        'outputs',
-        'result',
-        'data',
-      ]) {
-        if (data[key] is List || data[key] is Map) yield* _parts(data[key], depth + 1);
-      }
-      yield data;
+    } finally {
+      await running.pictureClose(id);
     }
-  }
+  });
 }
 
 /// Decode once, bound the pixel count before allocating a frame, and strip
@@ -349,7 +197,11 @@ Future<Uint8List> normalizeImage(Uint8List bytes, McpImageKind kind) async {
           if (kind == McpImageKind.sticker) {
             final pixels = await frame.image.toByteData(format: ui.ImageByteFormat.rawRgba);
             if (pixels != null) {
-              final sticker = await core.stickerCutout(rgba: Uint8List.sublistView(pixels), width: frame.image.width, height: frame.image.height);
+              final sticker = await core.stickerCutout(
+                rgba: Uint8List.sublistView(pixels),
+                width: frame.image.width,
+                height: frame.image.height,
+              );
               if (sticker != null) return sticker;
             }
           }

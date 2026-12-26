@@ -180,7 +180,8 @@ void main() {
   });
 
   testWidgets('Clearing the chat asks before anything goes', (t) async {
-    final dm = ClaudeNetwork.instance.dm..write('Draft the release notes');
+    final dm = ClaudeNetwork.instance.dm;
+    await dm.write('Draft the release notes');
     await pumpScreen(t, await loadSheet(t), const SettingsSectionScreen('claude'), app, size: const Size(412, 1800));
     await tap(t, by('claude-clear'));
     expect(find.textContaining('Your other devices keep theirs'), findsOneWidget);

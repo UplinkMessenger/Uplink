@@ -1,21 +1,5 @@
-/// Claude working on a task, straight from the Anthropic API: the Messages API asked in a loop with two tools that run
-/// here, on the computer, in the folder of the person's code: Anthropic's bash tool (one shell, kept between commands,
-/// so a `cd` holds) and its text editor tool (view, create, str_replace, insert), confined to that folder.
-///
-/// **What it may do.** Whatever the shell can, less what Settings › Claude turns off: a command that pushes, opens or
-/// merges a pull request, or releases, is refused here when its switch is off ([ClaudeDeskSetup.refusal]), and Claude
-/// is told so.
-///
-/// **The conversation** (every turn as Anthropic sent it, thinking and compaction included, and every tool's answer)
-/// is the task's, kept by [ClaudeRunner] on this computer, so a reply in the task's thread carries on with all of it.
-/// Long ones are compacted by Anthropic (compact-2026-01-12); what is sent stays append-only, as its thinking needs.
-///
-/// **Pictures, a browser, files to the thread**. Pictures and PDFs the person sends with a message reach Claude as
-/// they are (images and documents in their
-/// turn, by ClaudeRunner); the editor's view shows Claude a picture or a PDF in the code's folder; Anthropic's browser
-/// use tool (browser_toolset_20260801) has its members run in a headless Chrome here (lib/claude/claude_browser.dart);
-/// and [sendFilesTool] puts files (a screenshot, a picture it made) in the task's thread. A task begun before these
-/// carries on with the tools it had ([legacyTools]), its conversation naming no others.
+/// A task's connection, shell, pictures and files on this computer.
+/// The assistant in the core decides its next step, for private tasks and for a circle's fixes.
 library;
 
 import 'dart:async';
@@ -28,9 +12,9 @@ import 'package:flutter/foundation.dart';
 import 'package:uplink_crypto/aside.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
 import '../platform_info.dart';
-import 'openai.dart';
+import '../app_core.dart';
 import 'claude_browser.dart' show ClaudeBrowsing;
-import 'claude_runner.dart' show ClaudeDeskSetup;
+import 'claude_runner.dart' show ClaudeDeskSetup, TaskDriver;
 
 /// Anthropic asked: the status and the body. The same shape as the circles' Claude ([ClaudeHost.send]).
 typedef ClaudeApiSend = Future<({int status, String body})> Function(String method, Uri url, Map<String, String> headers, String? body);
@@ -70,12 +54,7 @@ class ClaudeAgent {
     this.browser,
     this.share,
     this.maxRounds = 250,
-    this.reachTries = 8,
-    this.reachWait = reachWaitOf,
   });
-
-  static const api = 'https://api.anthropic.com';
-  static const version = '2026-10-21';
 
   final ClaudeApiSend send;
   final String key;
@@ -96,89 +75,24 @@ class ClaudeAgent {
   /// The most rounds of asking in one turn, whatever the budget.
   final int maxRounds;
 
-  /// How many times in a row Anthropic may not be reached (no network, a connection dropped or timed out, the
-  /// computer asleep) before the task gives up; and how long it waits before the [n]th next try. Asked again, a dropped
-  /// connection is made anew: two tasks had failed at once on one blip.
-  final int reachTries;
-  final Duration Function(int n) reachWait;
+  /// The model and charge reported for a reply.
+  static String modelOf(String word) => core.assistantModel(core.Assistant.claude, word);
+  static double costOf(String model, Object? usage) => core.assistantCost(who: core.Assistant.claude, model: model, usage: jsonEncode(usage));
 
-  /// 5, 10, 20 and 40 seconds, then a minute each time: about four minutes in all over [reachTries] of 8.
-  static Duration reachWaitOf(int n) => Duration(seconds: math.min(60, 5 << math.min(n, 4)));
-
-  /// The model's id, from Settings › Claude's word for it.
-  static String modelOf(String word) => switch (word) {
-        'fable' => 'claude-fable-5-2',
-        'sonnet' => 'claude-sonnet-5-5',
-        'haiku' => 'claude-haiku-5-5',
-        _ => 'claude-opus-5-5',
-      };
-
-  /// US dollars a million tokens: input, output, cache read, cache write (5 minutes).
-  static ({double input, double output, double read, double write}) priceOf(String model) => switch (model) {
-        'claude-fable-5-2' => (input: 8.0, output: 40.0, read: 0.20, write: 10.0),
-        'claude-sonnet-5-5' => (input: 2.0, output: 10.0, read: 0.10, write: 2.5),
-        'claude-haiku-5-5' => (input: 0.10, output: 0.50, read: 0.01, write: 0.125),
-        _ => (input: 4.0, output: 20.0, read: 0.20, write: 5.0),
-      };
-
-  /// What one answer's usage cost.
-  static double costOf(String model, Object? usage) {
-    if (usage is! Map) return 0;
-    double n(String k) => usage[k] is num ? (usage[k] as num).toDouble() : 0;
-    final p = priceOf(model);
-    return (n('input_tokens') * p.input + n('output_tokens') * p.output + n('cache_read_input_tokens') * p.read + n('cache_creation_input_tokens') * p.write) / 1e6;
-  }
-
-  static const bashTool = {'type': 'bash_20250124', 'name': 'bash'};
-  static const editorTool = {'type': 'text_editor_20250728', 'name': 'str_replace_based_edit_tool'};
-
-  /// Anthropic's browser use tool, all of whose members but the four optional ones are on; run here
-  /// (lib/claude/claude_browser.dart).
-  static const browserTool = {'type': 'browser_toolset_20260801'};
-
-  /// Files from this computer to the task's thread.
-  static const sendFilesTool = {
-    'name': 'send_files',
-    'description': 'Sends files from this computer to the person: they appear in this task\'s thread of the Claude chat, '
-        'on their phone and their other devices, as pictures where they are pictures. Use it for a screenshot (the browser '
-        'keeps each one it takes and says where), a picture or chart you made, a PDF, a log or any other file the person '
-        'should see or asked for. Up to 5 files at a time.',
-    'input_schema': {
-      'type': 'object',
-      'properties': {
-        'paths': {
-          'type': 'array',
-          'items': {'type': 'string'},
-          'minItems': 1,
-          'maxItems': 5,
-          'description': 'The files: absolute paths, or paths in the code\'s folder.',
-        },
-        'caption': {'type': 'string', 'description': 'Words to go with them in the thread; may be left out.'},
-      },
-      'required': ['paths'],
-    },
-  };
-
-  /// The tools of a task begun before the browser and send_files.
-  static const legacyTools = [bashTool, editorTool];
-
-  /// Every tool, the browser too.
-  static const tools = [bashTool, editorTool, browserTool, sendFilesTool];
-
-  /// The tools, less the browser: on a computer with no Chrome.
-  static const toolsWithoutBrowser = [bashTool, editorTool, sendFilesTool];
-
-  /// The exact words a browser call gets that was not run because one before it in the same turn failed.
+  static List<Map<String, Object?>> _tools(bool old, bool browser) =>
+      (jsonDecode(core.assistantTools(old, browser)) as List).cast<Map<String, Object?>>();
+  static final legacyTools = _tools(true, false);
+  static final tools = _tools(false, true);
+  static final toolsWithoutBrowser = _tools(false, false);
+  static final bashTool = legacyTools.first;
+  static final editorTool = legacyTools.last;
+  static final browserTool = tools.firstWhere((it) => it['type'] == 'browser_toolset_20260801');
+  static final sendFilesTool = tools.last;
   static const notExecuted = 'Not executed: an earlier action in this turn failed.';
+  static const carryOn = 'Carry on where you left off.';
+  static const pictureLeftOut = '(A picture shown here earlier was left out to keep the conversation small.)';
 
-  /// Works on [messages] (the task's conversation, its newest a message from the person) until Claude is done, the
-  /// budget is spent or [stopped] says so. [messages] grows as it goes: every answer and every tool's result, in order;
-  /// [saved] is told after each round, so the conversation is kept as it grows. [doing] hears what it is doing now.
-  ///
-  /// [said] hears what Claude says on the way, with its steps (its word on how it is going, for the thread); the
-  /// outcome is then only its last words, not said again. [heard] is asked after each step for what the person has
-  /// written since, which goes to Claude with the step's results. [tools] are the ones the task has ([tools] where
-  /// null).
+  /// A circle's fix runs by itself. It has its own folder, shell, instructions and tools.
   Future<ClaudeOutcome> work(
     List<Map<String, Object?>> messages, {
     required String system,
@@ -192,378 +106,146 @@ class ClaudeAgent {
     String model = '',
     String effort = '',
   }) async {
-    var using = tools ?? ClaudeAgent.tools;
-    final provider = setup.assistant;
-    final codex = provider.isCodex;
-    final company = provider.company;
-    if (key.startsWith('sk-') && codex == key.startsWith('sk-ant-')) {
-      return ClaudeOutcome(text: 'Check the ${provider.keyLabel} in Settings › ${provider.label}.', cost: 0, error: true);
+    final who = setup.assistant.who;
+    if (core.assistantWrongKey(who, key)) {
+      return ClaudeOutcome(text: 'Check the ${setup.assistant.keyLabel} in Settings › ${setup.assistant.label}.', cost: 0, error: true);
     }
-    final selected = provider.models.contains(model) ? model : setup.model;
-    model = codex ? (provider.models.contains(selected) ? selected : provider.defaultModel) : modelOf(selected);
-    final depth = provider.efforts.contains(effort) ? effort : setup.effort;
-    final fallback = model != 'claude-haiku-5-5';
-    final headers = codex ? OpenAI.headers(key) : {
-      'x-api-key': key,
-      'anthropic-version': version,
-      'content-type': 'application/json',
-      // Long conversations compacted by Anthropic; a refusal on the newest models answered by an older one.
-      'anthropic-beta': ['compact-2026-01-12', if (fallback) 'server-side-fallback-2026-07-01'].join(','),
-    };
-    var cost = 0.0;
-    // Its newest words not yet in the thread: kept for the end, where it ends without any.
-    var lastText = '';
-    // How many times in a row Anthropic could not be reached.
-    var unreached = 0;
-    for (var round = 0; round < maxRounds; round++) {
-      if (stopped()) return ClaudeOutcome(text: '', cost: cost);
-      if (cost >= setup.budget) {
-        return ClaudeOutcome(
-          text: '${lastText.isEmpty ? '' : '$lastText\n\n'}I stopped at the \$${setup.budget.toStringAsFixed(0)} limit for one reply (Settings › ${provider.label}). Carry on?',
-          cost: cost,
-          overBudget: true,
-        );
-      }
-      // A long task's pictures: the oldest left out, so what is sent stays small.
-      if (trimPictures(messages)) saved?.call();
-      // An empty text block, which Anthropic refuses every time after (a task taken up again with no new words).
-      if (dropEmptyText(messages)) saved?.call();
-      final body = codex ? OpenAI.request(model: model, effort: depth, system: system, messages: messages, tools: using) : <String, Object?>{
-        'model': model,
-        'max_tokens': 16000,
-        'system': [
-          {'type': 'text', 'text': system, 'cache_control': {'type': 'ephemeral'}},
-        ],
-        'tools': using,
-        'messages': messages,
-        'thinking': {'type': 'adaptive'},
-        'output_config': {'effort': depth},
-        'context_management': {
-          'edits': [
-            {'type': 'compact_20260112'},
-          ],
-        },
-        // The conversation so far cached as it grows: each round reads what the last one wrote.
-        'cache_control': {'type': 'ephemeral'},
-        if (fallback) 'fallbacks': 'default',
-      };
-      // Between its steps it thinks, Anthropic answering: said, so the line isn't left on a step that is over.
-      doing?.call('Thinking');
-      ({int status, String body}) r;
+    if (stopped()) return ClaudeOutcome(text: '', cost: 0);
+    final seat = AppCore(), done = Completer<ClaudeOutcome>();
+    final driver = TaskDriver(shell, browser, folder: root);
+    final engine = seat.running;
+
+    Future<void> ask(core.TaskJob job) async {
+      final args = job.args;
+      final headers = {args.first: args[1] + key, for (var i = 2; i < args.length; i += 2) args[i]: args[i + 1]};
+      final url = Uri.parse(job.words);
+      var letGo = false;
+      ({int status, String body})? response;
       try {
-        final url = Uri.parse(codex ? '${OpenAI.api}/responses' : '$api/v1/messages');
-        // A long conversation's JSON is made on another isolate, within the same wait: where the wait is cut short before
-        // it is made, nothing is asked.
-        var letGo = false;
-        final call = isLong(messages) ? _jsonAside(body).then((json) => letGo ? throw StateError('let go') : send('POST', url, headers, json)) : send('POST', url, headers, _json(body));
+        final call = job.body.length < longFrom
+            ? send('POST', url, headers, _body(job.body))
+            : _bodyAside(job.body).then((text) => letGo ? throw StateError('Cancelled') : send('POST', url, headers, text));
         final poke = poked?.call();
-        final got = poke == null
-            ? await call
-            // The person writing in the thread, or Stop, ends the wait: the answer, when it comes, is let go.
-            : await Future.any<({int status, String body})?>([call, poke.then((_) => null)]);
-        if (got == null) {
-          letGo = true;
-          unawaited(call.then((_) {}, onError: (_) {}));
-          if (stopped()) return ClaudeOutcome(text: '', cost: cost);
-          final more = await heard?.call();
-          if (more != null && (more.words.isNotEmpty || more.blocks.isNotEmpty)) {
-            _addToLast(messages, 'The person wrote in the thread, and your step was cut short so you read it now:\n\n${more.words.join('\n\n')}', more.blocks);
-            saved?.call();
-          }
-          continue;
-        }
-        r = got;
+        response = poke == null ? await call : await Future.any<({int status, String body})?>([call, poke.then((_) => null)]);
       } catch (_) {
-        // Not reached, or the connection dropped or timed out on the way: asked again on a new one after a while, the
-        // person writing or Stop cutting the wait short.
-        if (++unreached >= reachTries) {
-          return ClaudeOutcome(text: 'I couldn\'t reach $company from this computer, after trying for a few minutes. Reply to try again.', cost: cost, error: true);
-        }
-        doing?.call('Reconnecting to $company');
-        final wait = Future<void>.delayed(reachWait(unreached - 1));
-        final poke = poked?.call();
-        await (poke == null ? wait : Future.any<void>([wait, poke]));
-        if (stopped()) return ClaudeOutcome(text: '', cost: cost);
-        final more = await heard?.call();
-        if (more != null && (more.words.isNotEmpty || more.blocks.isNotEmpty)) {
-          _addToLast(messages, 'The person wrote in the thread:\n\n${more.words.join('\n\n')}', more.blocks);
-          saved?.call();
-        }
-        continue;
+        await engine.assistantAnswer(id: job.id, status: null, bytes: Uint8List(0), done: true, lost: true);
+        return;
       }
-      unreached = 0;
-      if (r.status == 401 || r.status == 403) {
-        return ClaudeOutcome(text: '${provider.company} refused the API key on this computer. Give it a new one in Settings › ${provider.label}, then reply here to try again.', cost: cost, error: true);
+      if (response == null || stopped()) {
+        letGo = true;
+        await engine.assistantPoke(job.id, stopped());
+        return;
       }
-      if (codex ? r.status == 429 && r.body.contains('insufficient_quota') : r.status == 400 && r.body.contains('credit')) {
-        return ClaudeOutcome(text: 'The $company account is out of credit. Top it up at ${provider.console}, then reply here to try again.', cost: cost, error: true);
-      }
-      // A model that doesn't take the browser: without it, where the conversation has no browser call yet.
-      if (!codex && r.status == 400 && r.body.contains('browser_toolset') && using.contains(browserTool) && !_usedBrowser(messages)) {
-        using = [for (final t in using) if (t != browserTool) t];
-        continue;
-      }
-      if (r.status == 429 || r.status == 529 || r.status >= 500) {
-        // Busy: wait and ask again, a few times.
-        await Future<void>.delayed(Duration(seconds: math.min(60, 5 * (round + 1))));
-        if (round < maxRounds - 1) continue;
-      }
-      if (r.status != 200) {
-        return ClaudeOutcome(text: codex ? 'OpenAI returned ${r.status}. Check the model and account, then reply to try again.' : 'Anthropic answered ${r.status}: ${_errorOf(r.body)}. Reply to try again.', cost: cost, error: true);
-      }
-      final Map<String, Object?> j;
+      await engine.assistantAnswer(id: job.id, status: response.status, bytes: utf8.encode(response.body), done: true, lost: false);
+    }
+
+    Future<void> step(core.TaskJob job) async {
+      if (done.isCompleted) return;
       try {
-        final decoded = (jsonDecode(r.body) as Map).cast<String, Object?>();
-        j = codex ? OpenAI.response(decoded) : decoded;
-      } catch (_) {
-        return ClaudeOutcome(text: 'I couldn\'t read $company\'s answer. Reply to try again.', cost: cost, error: true);
-      }
-      cost += codex ? OpenAI.cost(model, j['usage']) : costOf('${j['model'] ?? model}', j['usage']);
-      final content = j['content'] is List ? (j['content'] as List).whereType<Map>().map((b) => b.cast<String, Object?>()).toList() : <Map<String, Object?>>[];
-      // Its turn exactly as it came: thinking, compaction and fallback blocks are read again next time.
-      messages.add({'role': 'assistant', 'content': content});
-      saved?.call();
-      final text = [for (final b in content) if (b['type'] == 'text' && b['text'] is String) b['text'] as String].join('\n').trim();
-      if (text.isNotEmpty) lastText = text;
-      final stop = j['stop_reason'];
-      if (stop == 'refusal') {
-        return ClaudeOutcome(text: '$company declined to carry on with this task.', cost: cost, refused: true);
-      }
-      final uses = [for (final b in content) if (b['type'] == 'tool_use') b];
-      // Words with its steps: said in the thread now, as how it is going.
-      if (uses.isNotEmpty && text.isNotEmpty && said != null) {
-        said(text);
-        lastText = '';
-      }
-      if (uses.isEmpty) {
-        if (stop == 'max_tokens') {
-          messages.add({'role': 'user', 'content': 'Your last reply was cut off at the length limit. Carry on from where it stopped.'});
-          saved?.call();
-          continue;
+        switch (job.step) {
+          case core.TaskStep.interrupt:
+            await driver.interrupt();
+          case core.TaskStep.letGo:
+            driver.cancel();
+          case core.TaskStep.doing:
+            doing?.call(job.words);
+          case core.TaskStep.said:
+            said?.call(job.words);
+          case core.TaskStep.save:
+            driver.ready = driver.ready.then((_) async {
+              final next = job.body.length < longFrom ? _rows(job.body) : await _rowsAside(job.body);
+              messages
+                ..clear()
+                ..addAll(next);
+              saved?.call();
+            });
+            await driver.ready;
+          case core.TaskStep.over:
+            await driver.ready;
+            final end = job.end;
+            final budget = end == core.TaskEnd.atBudget || end == core.TaskEnd.atSteps;
+            final declined = end == core.TaskEnd.declined;
+            final text = switch (end) {
+              core.TaskEnd.stopped => '',
+              core.TaskEnd.said => job.words,
+              _ => TaskDriver.words(setup, job),
+            };
+            done.complete(
+              ClaudeOutcome(
+                text: text,
+                cost: job.cost,
+                overBudget: budget,
+                refused: declined,
+                error: !budget && !declined && end != core.TaskEnd.said && end != core.TaskEnd.stopped,
+              ),
+            );
+          case core.TaskStep.hear:
+            final more = await heard?.call();
+            await engine.assistantTold(id: job.id, words: more?.words ?? [], pictures: jsonEncode(more?.blocks ?? []));
+          default:
+            await driver.ready;
+            if (stopped()) {
+              await engine.assistantPoke(job.id, true);
+              if (job.step != core.TaskStep.ask) {
+                await engine.assistantUsed(id: job.id, content: jsonEncode('Stopped by the person.'), error: true);
+              }
+            } else if (job.step == core.TaskStep.ask) {
+              await ask(job);
+            } else {
+              var active = true;
+              if (job.step == core.TaskStep.command) {
+                unawaited(
+                  poked?.call().then((_) async {
+                    if (active && !done.isCompleted) await engine.assistantPoke(job.id, stopped());
+                  }),
+                );
+              }
+              await driver.use(engine, job, share);
+              active = false;
+            }
         }
-        return ClaudeOutcome(text: lastText, cost: cost);
+      } catch (error, trace) {
+        if (!done.isCompleted) done.completeError(error, trace);
       }
-      final results = <Map<String, Object?>>[];
-      var cut = false;
-      // The browser's calls of one turn are a batch: run in order, and none after one fails.
-      var browserFailed = false;
-      for (final u in uses) {
-        final input = u['input'] is Map ? (u['input'] as Map).cast<String, Object?>() : const <String, Object?>{};
-        final browsing = u['toolset_name'] == 'browser';
-        doing?.call(doingOf('${u['name']}', input, root, browsing));
-        ({Object out, bool error}) res;
-        if (stopped()) {
-          res = (out: 'Stopped by the person.', error: true);
-        } else if (codex && cost >= setup.budget) {
-          res = (out: 'Not run. This reply reached its spending limit.', error: true);
-        } else if (cut) {
-          res = (out: 'Not run: the person wrote in the thread first.', error: true);
-        } else if (browsing && browserFailed) {
-          res = (out: notExecuted, error: true);
-        } else if (browsing) {
-          res = await _browse('${u['name']}', input);
-          if (res.error) browserFailed = true;
-        } else {
-          // The person writing meanwhile stops the command (and what it started), so their words come to you now, not
-          // after a long build or test run.
-          var over = false, hit = false;
-          unawaited(poked?.call().then((_) {
-            if (over) return;
-            hit = true;
-            unawaited(shell.interrupt());
-          }));
-          res = await _use('${u['name']}', input);
-          over = true;
-          if (hit && !stopped()) {
-            cut = true;
-            const note = '(Interrupted: the person wrote in the thread.)';
-            final out = res.out;
-            res = (out: out is List ? [...out, {'type': 'text', 'text': note}] : '$out\n$note', error: true);
-          }
-        }
-        results.add({'type': 'tool_result', 'tool_use_id': u['id'], if (browsing) 'toolset_name': 'browser', 'content': res.out, if (res.error) 'is_error': true});
-      }
-      // What the person wrote meanwhile, with the results: Claude reads it before its next step.
-      final more = stopped() ? null : await heard?.call();
-      final words = more?.words ?? const <String>[];
-      messages.add({
-        'role': 'user',
-        'content': [
-          ...results,
-          if (words.isNotEmpty || (more?.blocks.isNotEmpty ?? false)) {'type': 'text', 'text': 'The person wrote in the thread while you worked:\n\n${words.join('\n\n')}'},
-          ...?more?.blocks,
-        ],
-      });
-      saved?.call();
     }
-    return ClaudeOutcome(text: '${lastText.isEmpty ? '' : '$lastText\n\n'}I stopped after $maxRounds steps. Carry on?', cost: cost, overBudget: true);
-  }
 
-  static String _errorOf(String body) {
+    seat.separateTask = step;
     try {
-      final j = jsonDecode(body);
-      if (j is Map && j['error'] is Map && (j['error'] as Map)['message'] is String) return (j['error'] as Map)['message'] as String;
-    } catch (_) {}
-    return body.length > 200 ? body.substring(0, 200) : body;
-  }
-
-  /// Its answer: words, or blocks (a picture or a PDF the editor showed, with words).
-  Future<({Object out, bool error})> _use(String name, Map<String, Object?> input) async {
-    try {
-      if (name == 'bash') return await _bash(input);
-      if (name == 'str_replace_based_edit_tool') return await _edit(input);
-      if (name == 'send_files') return await _sendFiles(input);
-      return (out: 'There is no tool called $name here.', error: true);
-    } catch (e) {
-      return (out: 'Error: $e', error: true);
+      final turns = isLong(messages) ? await _turnsAside(messages) : utf8.encode(jsonEncode(messages));
+      final began = await engine.assistantWork(who, (
+        settings: jsonEncode(setup.toJson()),
+        turns: turns,
+        model: model,
+        effort: effort,
+        system: system,
+        tools: jsonEncode(tools ?? ClaudeAgent.tools),
+        folder: root,
+        canSend: share != null,
+        rounds: maxRounds,
+        tries: 8,
+      ));
+      if (!began) throw StateError('Assistant unavailable');
+      return await done.future;
+    } finally {
+      seat.separateTask = null;
+      await seat.end();
     }
   }
 
-  /// A member of the browser toolset run: its blocks (text, image, browser_state), or an error's words.
-  Future<({Object out, bool error})> _browse(String name, Map<String, Object?> input) async {
-    final b = browser;
-    if (b == null) return (out: 'Error: There is no browser on this computer (Chrome, Chromium, Edge or Brave).', error: true);
-    try {
-      final r = await b.call(name, input);
-      if (r.error) {
-        final words = [for (final c in r.content) if (c['type'] == 'text') '${c['text']}'].join('\n');
-        return (out: words.isEmpty ? 'Error: $name failed.' : words, error: true);
-      }
-      return (out: r.content, error: false);
-    } catch (e) {
-      return (out: 'Error: $e', error: true);
-    }
-  }
+  static List<Map<String, Object?>> _rows(Uint8List bytes) => (jsonDecode(utf8.decode(bytes)) as List).cast<Map<String, Object?>>();
+  static Future<List<Map<String, Object?>>> _rowsAside(Uint8List bytes) => runAside(() => _rows(bytes));
+  static Future<Uint8List> _turnsAside(List<Map<String, Object?>> messages) => runAside(() => utf8.encode(jsonEncode(messages)));
 
-  static bool _usedBrowser(List<Map<String, Object?>> messages) => messages.any((m) {
-        final c = m['content'];
-        return c is List && c.any((b) => b is Map && b['toolset_name'] == 'browser');
-      });
-
-  Future<({Object out, bool error})> _sendFiles(Map<String, Object?> input) async {
-    final share = this.share;
-    if (share == null) return (out: 'Files can\'t be sent to the thread from here.', error: true);
-    final raw = input['paths'];
-    final given = raw is List ? [for (final p in raw) '$p'.trim()] : raw is String ? [raw.trim()] : const <String>[];
-    final paths = [for (final p in given) if (p.isNotEmpty) p.startsWith('/') || RegExp(r'^[A-Za-z]:[\\/]').hasMatch(p) ? p : '$root/$p'];
-    if (paths.isEmpty) return (out: 'paths is empty: give the files to send.', error: true);
-    if (paths.length > 5) return (out: 'Up to 5 files go at a time; you gave ${paths.length}.', error: true);
-    final missing = [for (final p in paths) if (!await File(p).exists()) p];
-    if (missing.isNotEmpty) return (out: 'There is no file at ${missing.join(', ')}.', error: true);
-    try {
-      return (out: await share(paths, '${input['caption'] ?? ''}'.trim()), error: false);
-    } catch (e) {
-      return (out: 'The files could not be sent: $e', error: true);
-    }
-  }
-
-  Future<({Object out, bool error})> _bash(Map<String, Object?> input) async {
-    if (input['restart'] == true) {
-      await shell.restart();
-      return (out: 'The shell was restarted.', error: false);
-    }
-    final command = '${input['command'] ?? ''}';
-    if (command.trim().isEmpty) return (out: 'No command was given.', error: true);
-    final no = setup.refusal(command);
-    if (no != null) return (out: no, error: true);
-    final r = await shell.run(command);
-    final out = cut(r.out.isEmpty ? '(no output)' : r.out);
-    return (out: r.code == 0 ? out : '$out\n(exit code ${r.code})', error: false);
-  }
-
-  /// [text] (and [blocks], pictures the person sent) added to the person's last message (tool results, or their
-  /// words), so turns still alternate.
-  static void _addToLast(List<Map<String, Object?>> messages, String text, [List<Map<String, Object?>> blocks = const []]) {
-    final added = [{'type': 'text', 'text': text}, ...blocks];
-    final last = messages.lastOrNull;
-    if (last == null || last['role'] != 'user') {
-      messages.add({'role': 'user', 'content': added});
-      return;
-    }
-    final c = last['content'];
-    last['content'] = [
-      if (c is String) {'type': 'text', 'text': c} else if (c is List) ...c,
-      ...added,
-    ];
-  }
-
-  /// What stands in a message of the person's that held only empty words.
-  static const carryOn = 'Carry on where you left off.';
-
-  /// Takes empty text blocks out of the person's messages (Anthropic answers 400, "text content blocks must be
-  /// non-empty", to every request after one is there), a message left with nothing given [carryOn]; whether it did.
-  static bool dropEmptyText(List<Map<String, Object?>> messages) {
-    var changed = false;
-    for (final m in messages) {
-      if (m['role'] != 'user') continue;
-      final c = m['content'];
-      if (c is String) {
-        if (c.trim().isEmpty) {
-          m['content'] = carryOn;
-          changed = true;
-        }
-        continue;
-      }
-      if (c is! List) continue;
-      final kept = [for (final b in c) if (!(b is Map && b['type'] == 'text' && '${b['text'] ?? ''}'.trim().isEmpty)) b];
-      if (kept.length == c.length) continue;
-      m['content'] = kept.isEmpty ? [{'type': 'text', 'text': carryOn}] : kept;
-      changed = true;
-    }
-    return changed;
-  }
-
-  /// The most pictures (and PDFs) a conversation sends, and their weight; past either, the oldest are left out until
-  /// it holds [keptPictures] and [keptPictureBytes] at most. Left out in batches, not one a round, so what Anthropic has
-  /// cached of the conversation stays so between them.
-  static const mostPictures = 24, mostPictureBytes = 16 << 20, keptPictures = 12, keptPictureBytes = 8 << 20;
-
-  /// What stands where a picture was left out.
-  static const pictureLeftOut = '(A picture shown here earlier was left out to keep the conversation small.)';
-
-  /// A tiny grey picture for a browser screenshot that was left out: the browser's screenshot results must still hold
-  /// one.
-  static const _blankPng = 'iVBORw0KGgoAAAANSUhEUgAAAAgAAAAFCAIAAAD38zoCAAAAD0lEQVR42mM4gQMw0EECAOUnXcHFfSMJAAAAAElFTkSuQmCC';
-
-  /// Leaves the oldest pictures out of [messages] where it holds too many ([mostPictures], [mostPictureBytes]); whether
-  /// it did.
-  static bool trimPictures(List<Map<String, Object?>> messages) {
-    final found = <({List<Object?> list, int i, int size, bool browser})>[];
-    void scan(List<Object?> list, bool browser) {
-      for (var i = 0; i < list.length; i++) {
-        final b = list[i];
-        if (b is! Map) continue;
-        final t = b['type'], src = b['source'];
-        if ((t == 'image' || t == 'document') && src is Map && src['type'] == 'base64' && src['data'] != _blankPng) {
-          found.add((list: list, i: i, size: '${src['data']}'.length, browser: browser));
-        } else if (t == 'tool_result' && b['content'] is List) {
-          scan(b['content'] as List<Object?>, b['toolset_name'] == 'browser');
-        }
-      }
-    }
-
-    for (final m in messages) {
-      final c = m['content'];
-      if (m['role'] == 'user' && c is List) scan(c, false);
-    }
-    var count = found.length, bytes = found.fold(0, (a, f) => a + f.size);
-    if (count <= mostPictures && bytes <= mostPictureBytes) return false;
-    final noted = <List<Object?>>{};
-    for (final f in found) {
-      if (count <= keptPictures && bytes <= keptPictureBytes) break;
-      try {
-        if (f.browser && (f.list[f.i] as Map)['type'] == 'image') {
-          f.list[f.i] = {'type': 'image', 'source': {'type': 'base64', 'media_type': 'image/png', 'data': _blankPng}};
-          if (noted.add(f.list)) f.list.add({'type': 'text', 'text': pictureLeftOut});
-        } else {
-          f.list[f.i] = {'type': 'text', 'text': pictureLeftOut};
-        }
-      } catch (_) {
-        continue;
-      }
-      count--;
-      bytes -= f.size;
-    }
+  @visibleForTesting
+  static bool dropEmptyText(List<Map<String, Object?>> messages) => _trim(messages, false);
+  @visibleForTesting
+  static bool trimPictures(List<Map<String, Object?>> messages) => _trim(messages, true);
+  static bool _trim(List<Map<String, Object?>> messages, bool pictures) {
+    final trimmed = core.assistantTrim(jsonEncode(messages), pictures);
+    if (trimmed == null) return false;
+    messages
+      ..clear()
+      ..addAll((jsonDecode(trimmed) as List).cast<Map<String, Object?>>());
     return true;
   }
 
@@ -586,7 +268,10 @@ class ClaudeAgent {
       }
       final ready = await core.assistantPicture(file);
       if (ready == null) return null;
-      return {'type': 'image', 'source': {'type': 'base64', 'media_type': ready.mime, 'data': base64Encode(ready.picture)}};
+      return {
+        'type': 'image',
+        'source': {'type': 'base64', 'media_type': ready.mime, 'data': base64Encode(ready.picture)},
+      };
     } catch (_) {
       return null;
     } finally {
@@ -598,198 +283,28 @@ class ClaudeAgent {
     }
   }
 
-  /// The most a PDF weighs that Claude is shown whole.
-  static const pdfBytes = 8 * 1024 * 1024;
-
-  /// The PDF at [path] as a document block; null where it is too heavy or isn't one.
   static Future<Map<String, Object?>?> pdfBlock(String path) async {
-    try {
-      final f = File(path);
-      if (await f.length() > pdfBytes) return null;
-      final bytes = await f.readAsBytes();
-      if (bytes.length < 5 || String.fromCharCodes(bytes.take(5)) != '%PDF-') return null;
-      return {'type': 'document', 'source': {'type': 'base64', 'media_type': 'application/pdf', 'data': base64Encode(bytes)}};
-    } catch (_) {
-      return null;
-    }
+    final block = await core.assistantPdf(path);
+    return block == null ? null : jsonDecode(block) as Map<String, Object?>;
   }
 
-  /// Output too long for the conversation: its start and its end, the middle said to be left out.
-  static String cut(String s, [int most = 30000]) {
-    if (s.length <= most) return s;
-    final half = most ~/ 2;
-    return '${s.substring(0, half)}\n\n… ${s.length - most} characters left out …\n\n${s.substring(s.length - half)}';
+  /// The core confines each edit to the code folder. The device prepares pictures for the model.
+  static Future<core.TaskEdit> edit(String root, String input) async {
+    final edit = await core.assistantEdit(root, input);
+    final path = edit.picture;
+    if (path == null) return edit;
+    final block = await pictureBlock(path);
+    final content = block == null
+        ? 'The picture at $path could not be read.'
+        : [
+            block,
+            {'type': 'text', 'text': 'The picture at $path.'},
+          ];
+    return (content: jsonEncode(content), picture: null, failed: block == null);
   }
 
-  /// [path] made whole and checked to be in [root], following links; null where it isn't.
-  String? inside(String path) {
-    if (path.isEmpty || path.contains('\u0000')) return null;
-    final whole = path.startsWith('/') ? path : '$root/$path';
-    final parts = <String>[];
-    for (final p in whole.split('/')) {
-      if (p.isEmpty || p == '.') continue;
-      if (p == '..') {
-        if (parts.isEmpty) return null;
-        parts.removeLast();
-      } else {
-        parts.add(p);
-      }
-    }
-    final clean = '/${parts.join('/')}';
-    // Where it really is, through links, as far as it exists.
-    var real = clean;
-    var probe = clean;
-    var rest = '';
-    while (probe.isNotEmpty && probe != '/') {
-      final type = FileSystemEntity.typeSync(probe, followLinks: false);
-      if (type != FileSystemEntityType.notFound) {
-        try {
-          real = '${File(probe).resolveSymbolicLinksSync()}$rest';
-        } catch (_) {
-          return null;
-        }
-        break;
-      }
-      final at = probe.lastIndexOf('/');
-      rest = '${probe.substring(at)}$rest';
-      probe = probe.substring(0, at);
-    }
-    String rootReal;
-    try {
-      rootReal = Directory(root).resolveSymbolicLinksSync();
-    } catch (_) {
-      rootReal = root;
-    }
-    return real == rootReal || real.startsWith('$rootReal/') ? clean : null;
-  }
-
-  Future<({Object out, bool error})> _edit(Map<String, Object?> input) async {
-    final command = '${input['command'] ?? ''}';
-    final path = inside('${input['path'] ?? ''}');
-    if (path == null) return (out: 'That path is outside $root, the folder of the code. Only files in it can be read or changed here.', error: true);
-    switch (command) {
-      case 'view':
-        if (await Directory(path).exists()) {
-          final names = <String>[];
-          await for (final e in Directory(path).list()) {
-            final n = e.path.substring(path.length + 1);
-            if (n.startsWith('.')) continue;
-            names.add(e is Directory ? '$n/' : n);
-            if (names.length >= 500) break;
-          }
-          names.sort();
-          return (out: names.isEmpty ? '(empty folder)' : names.join('\n'), error: false);
-        }
-        final f = File(path);
-        if (!await f.exists()) return (out: 'There is no file at $path.', error: true);
-        // A picture or a PDF: shown to Claude as it is.
-        final ending = path.contains('.') ? path.substring(path.lastIndexOf('.') + 1).toLowerCase() : '';
-        if (pictureEndings.contains(ending)) {
-          final block = await pictureBlock(path);
-          if (block == null) return (out: 'The picture at $path could not be read.', error: true);
-          return (out: [block, {'type': 'text', 'text': 'The picture at $path.'}], error: false);
-        }
-        if (ending == 'pdf') {
-          final block = await pdfBlock(path);
-          if (block == null) return (out: 'The PDF at $path is over ${pdfBytes >> 20} MB, or isn\'t one; read its text with bash (pdftotext) instead.', error: true);
-          return (out: [block, {'type': 'text', 'text': 'The PDF at $path.'}], error: false);
-        }
-        final bytes = await f.readAsBytes();
-        final String text;
-        try {
-          text = utf8.decode(bytes);
-        } on FormatException {
-          return (out: '$path is not text (${bytes.length} bytes); look into it with bash.', error: true);
-        }
-        final lines = const LineSplitter().convert(text);
-        var from = 1, to = lines.length;
-        final range = input['view_range'];
-        if (range is List && range.length == 2 && range[0] is int && range[1] is int) {
-          from = math.max(1, range[0] as int);
-          to = (range[1] as int) == -1 ? lines.length : math.min(lines.length, range[1] as int);
-        }
-        final shown = [for (var i = from; i <= to; i++) '$i\t${lines[i - 1]}'].join('\n');
-        return (out: cut(shown.isEmpty ? '(empty file)' : shown), error: false);
-      case 'create':
-        final text = '${input['file_text'] ?? ''}';
-        final f = File(path);
-        await f.parent.create(recursive: true);
-        await f.writeAsString(text);
-        return (out: 'Wrote $path.', error: false);
-      case 'str_replace':
-        final f = File(path);
-        if (!await f.exists()) return (out: 'There is no file at $path.', error: true);
-        final s = await f.readAsString();
-        final old = '${input['old_str'] ?? ''}';
-        if (old.isEmpty) return (out: 'old_str is empty.', error: true);
-        final first = s.indexOf(old);
-        if (first < 0) return (out: 'old_str was not found in $path.', error: true);
-        if (s.indexOf(old, first + 1) >= 0) return (out: 'old_str is in $path more than once; give more of the text around it.', error: true);
-        await f.writeAsString(s.replaceRange(first, first + old.length, '${input['new_str'] ?? ''}'));
-        return (out: 'Changed $path.', error: false);
-      case 'insert':
-        final f = File(path);
-        if (!await f.exists()) return (out: 'There is no file at $path.', error: true);
-        final lines = const LineSplitter().convert(await f.readAsString());
-        final at = input['insert_line'] is int ? input['insert_line'] as int : -1;
-        if (at < 0 || at > lines.length) return (out: 'insert_line must be from 0 to ${lines.length}.', error: true);
-        lines.insertAll(at, const LineSplitter().convert('${input['insert_text'] ?? ''}'));
-        await f.writeAsString('${lines.join('\n')}\n');
-        return (out: 'Inserted into $path.', error: false);
-    }
-    return (out: 'The editor has no command "$command".', error: true);
-  }
-
-  /// A tool's use in a few words: "Running flutter test", "Editing ui/tldr.dart", "Opening github.com"; [browser] for a
-  /// member of the browser toolset.
-  static String doingOf(String tool, Map<String, Object?> input, [String root = '', bool browser = false]) {
-    String short(Object? s, [int most = 60]) {
-      final t = '${s ?? ''}'.split('\n').first.trim();
-      return t.length > most ? '${t.substring(0, most - 1)}…' : t;
-    }
-
-    String file(Object? p) {
-      final parts = '${p ?? ''}'.split('/').where((x) => x.isNotEmpty).toList();
-      return parts.length <= 2 ? parts.join('/') : parts.sublist(parts.length - 2).join('/');
-    }
-
-    if (browser) {
-      String host() {
-        final raw = '${input['url'] ?? ''}'.trim();
-        final u = Uri.tryParse(raw.contains('://') ? raw : 'https://$raw');
-        return u != null && u.host.isNotEmpty ? u.host : short(raw, 40);
-      }
-
-      return switch (tool) {
-        'navigate' => switch ('${input['url'] ?? ''}'.trim().toLowerCase()) {
-          'back' => 'Going back a page',
-          'forward' => 'Going forward a page',
-          'reload' => 'Reloading the page',
-          _ => 'Opening ${host()}',
-        },
-        'screenshot' => 'Taking a screenshot',
-        'zoom' => 'Looking closer at the page',
-        'read_page' || 'get_page_text' => 'Reading the page',
-        'find' => 'Looking for ${short(input['query'], 40)}',
-        'type' || 'key' || 'hold_key' || 'form_input' => 'Typing in the browser',
-        'scroll' || 'scroll_to' => 'Scrolling the page',
-        'new_tab' || 'list_tabs' || 'switch_tab' || 'close_tab' => 'Switching tabs',
-        'wait' => 'Waiting for the page',
-        'left_click' || 'right_click' || 'middle_click' || 'double_click' || 'triple_click' => 'Clicking in the browser',
-        _ => 'Using the browser',
-      };
-    }
-    if (tool == 'send_files') return 'Sending files';
-    if (tool == 'bash') return input['restart'] == true ? 'Restarting the shell' : 'Running ${short(input['command'])}';
-    if (tool == 'str_replace_based_edit_tool') {
-      return switch (input['command']) {
-        'view' => 'Reading ${file(input['path'])}',
-        'create' => 'Writing ${file(input['path'])}',
-        _ => 'Editing ${file(input['path'])}',
-      };
-    }
-    return 'Using $tool';
-  }
+  static String doingOf(String tool, Map<String, Object?> input, [String root = '', bool browser = false]) =>
+      core.assistantDoing(tool: tool, input: jsonEncode(input), browser: browser);
 
   /// Anthropic asked over HTTP, waiting as long as a long answer takes. Where this computer slept meanwhile (a laptop's
   /// lid closed), the connection is let go of as it wakes, so the question is asked again ([work]) rather than waited on
@@ -828,12 +343,12 @@ class ClaudeAgent {
   @visibleForTesting
   static int debugWholeHere = 0;
 
-  static String _json(Map<String, Object?> body) {
+  static String _body(Uint8List body) {
     assert(() {
       debugWholeHere++;
       return true;
     }());
-    return jsonEncode(body);
+    return utf8.decode(body);
   }
 
   static Uint8List _bytes(String body) {
@@ -854,22 +369,26 @@ class ClaudeAgent {
   static bool isLong(Object? conversation) {
     var left = longFrom;
     bool past(Object? x) => switch (x) {
-          final String s => (left -= s.length) <= 0,
-          final List<Object?> l => l.any(past),
-          final Map<Object?, Object?> m => m.values.any(past),
-          _ => false,
-        };
+      final String s => (left -= s.length) <= 0,
+      final List<Object?> l => l.any(past),
+      final Map<Object?, Object?> m => m.values.any(past),
+      _ => false,
+    };
     return past(conversation);
   }
 
   // Functions of their own, so what the other isolate is handed is the request alone: as it stands when this is called,
   // whatever is changed in the conversation after. Where no other isolate can be had it is done here.
-  static Future<String> _jsonAside(Map<String, Object?> body) => runAside(() => _json(body)).catchError((Object _) => _json(body));
+  static Future<String> _bodyAside(Uint8List body) => runAside(() => _body(body)).catchError((Object _) => _body(body));
   static Future<Uint8List> _bytesAside(String body) => runAside(() => _bytes(body)).catchError((Object _) => _bytes(body));
 
   static Future<({int status, String body})> _ask(HttpClient client, String method, Uri url, Map<String, String> headers, String? body) async {
     // Before the connection is opened, so none waits open while they are made.
-    final bytes = body == null ? null : body.length < longFrom ? _bytes(body) : await _bytesAside(body);
+    final bytes = body == null
+        ? null
+        : body.length < longFrom
+        ? _bytes(body)
+        : await _bytesAside(body);
     final req = await client.openUrl(method, url);
     headers.forEach(req.headers.set);
     if (bytes != null) {
@@ -898,16 +417,21 @@ class ClaudeShell {
 
   Future<void> _start() async {
     final sh = PlatformInfo.isWindows ? 'bash' : (PlatformInfo.environment['SHELL'] ?? '/bin/zsh');
-    final p = await Process.start(sh, ['-l'], workingDirectory: dir, environment: {
-      'TERM': 'dumb',
-      'GIT_TERMINAL_PROMPT': '0',
-      'GIT_PAGER': 'cat',
-      'PAGER': 'cat',
-      // A push or fetch whose connection died (the network gone, the computer asleep) given up on after two minutes
-      // with next to nothing moving, not left to the shell's twenty.
-      'GIT_HTTP_LOW_SPEED_LIMIT': '1000',
-      'GIT_HTTP_LOW_SPEED_TIME': '120',
-    });
+    final p = await Process.start(
+      sh,
+      ['-l'],
+      workingDirectory: dir,
+      environment: {
+        'TERM': 'dumb',
+        'GIT_TERMINAL_PROMPT': '0',
+        'GIT_PAGER': 'cat',
+        'PAGER': 'cat',
+        // A push or fetch whose connection died (the network gone, the computer asleep) given up on after two minutes
+        // with next to nothing moving, not left to the shell's twenty.
+        'GIT_HTTP_LOW_SPEED_LIMIT': '1000',
+        'GIT_HTTP_LOW_SPEED_TIME': '120',
+      },
+    );
     void heard(String s) {
       _out.write(s);
       _wake?.complete();

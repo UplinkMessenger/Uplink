@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:crypto/crypto.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path_provider/path_provider.dart';
 
@@ -108,19 +108,12 @@ class McpImageCodex implements McpImageTools {
   }
 
   Future<void> _start() async {
-    final scope = sha256.convert(utf8.encode('${owner.toLowerCase()}:${provider.identity}')).toString().substring(0, 20);
-    _name = 'uplink_${provider.name}_$scope';
+    _name = core.pictureCodexName(provider.service(), owner);
+    final scope = _name.split('_').last;
     final dir = _testHome ?? Directory('${(await getApplicationSupportDirectory()).path}/mcp-images/${provider.name}/$scope');
     await dir.create(recursive: true);
     if (_closed) throw McpImageProblem.expired;
-    final args = [
-      'app-server',
-      '--stdio',
-      '-c',
-      'mcp_oauth_credentials_store="keyring"',
-      '-c',
-      'mcp_servers.$_name={url=${jsonEncode(_endpoint.toString())}, oauth={client_id=${jsonEncode(provider.codexClient)}}, enabled_tools=${jsonEncode(_tools)}}',
-    ];
+    final args = core.pictureSettings(service: provider.service(), owner: owner, testPort: _testHome == null ? null : _endpoint.port);
     final Process process;
     try {
       process = await Process.start(_binary, args, workingDirectory: dir.path, environment: {'CODEX_HOME': dir.path});
@@ -134,21 +127,13 @@ class McpImageCodex implements McpImageTools {
     _process = process;
     process.stderr.drain<void>().ignore();
     process.stdin.done.ignore();
-    process.stdout
-        .transform(utf8.decoder)
-        .transform(const LineSplitter())
-        .listen(_receive, onDone: close, onError: (Object _) => close());
+    process.stdout.transform(utf8.decoder).transform(const LineSplitter()).listen(_receive, onDone: close, onError: (Object _) => close());
     await _rpc('initialize', {
       'clientInfo': {'name': 'uplink', 'version': '1.0'},
       'capabilities': {'experimentalApi': true, 'requestAttestation': false},
     });
     _send({'method': 'initialized', 'params': {}});
-    final start = await _rpc('thread/start', {
-      'cwd': dir.path,
-      'ephemeral': true,
-      'sandbox': 'read-only',
-      'approvalPolicy': 'never',
-    });
+    final start = await _rpc('thread/start', {'cwd': dir.path, 'ephemeral': true, 'sandbox': 'read-only', 'approvalPolicy': 'never'});
     _thread = start['thread']['id'];
   }
 
@@ -165,15 +150,8 @@ class McpImageCodex implements McpImageTools {
     final before = await _status();
     if (before['runtimeStatus'] == 'connected' && before['tools']?[provider.profile.tool] != null) return;
     final auth = await _rpc('mcpServer/oauth/login', {'name': _name, 'threadId': _thread, 'timeoutSecs': 240});
-    final uri = Uri.parse(auth['authorizationUrl']);
-    final authorize = Uri.parse('${provider.issuer}/oauth/authorize');
-    if (uri.scheme != 'https' ||
-        uri.host != authorize.host ||
-        uri.port != 443 ||
-        uri.userInfo.isNotEmpty ||
-        uri.path != authorize.path ||
-        uri.queryParameters['client_id'] != provider.codexClient ||
-        !await open(uri.toString())) {
+    final url = auth['authorizationUrl'];
+    if (url is! String || !core.pictureMayOpen(provider.service(), url) || !await open(url)) {
       throw McpImageProblem.login;
     }
     final done = await _login.future.timeout(const Duration(minutes: 4));

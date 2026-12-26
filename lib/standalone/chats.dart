@@ -86,6 +86,7 @@ class UsernameChats {
         keepBlock: keepBlock,
         begin: (core) {
           begun = core.chatsBegin(file: file, oldForm: oldForm, base: base, record: record, again: begun != null)..ignore();
+          if (file == null && keepBlock != null) core.assistantsStore().ignore();
           _tellFriends(core);
           if (_notesTold) core.chatsNotes(true).ignore();
           if (_open != -1) core.chatOpen(_open).ignore();
@@ -96,6 +97,13 @@ class UsernameChats {
     _watch = _chats.chats().listen(_show);
     final read = await begun!;
     record = null;
+    // A retry can reopen the store while the same assistant watches are live.
+    // The empty, temporary chat list after a wipe has no store to reopen.
+    if (file != null || keepBlock != null) {
+      for (final dm in seat.assistants.values) {
+        dm.reopen();
+      }
+    }
     if (!read) await unreadable?.call();
     // Asked after the list was, so that is here once this is done.
     await _chats.chatsNotes(_notesTold = notes?.call() ?? false);

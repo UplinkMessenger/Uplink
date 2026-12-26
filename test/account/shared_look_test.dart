@@ -6,7 +6,10 @@ import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/account/shared_choices.dart';
 import 'package:ghost_messaging/account/shared_parts.dart';
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/claude/claude_dm.dart';
+import 'package:ghost_messaging/claude/claude_network.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/inbox/workspace_layout.dart';
 import 'package:ghost_messaging/net/net.dart';
@@ -39,6 +42,31 @@ Buddy _friend(String username) => Buddy.fromJson({'u': username, 'i': 'id-$usern
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (_) async => null));
+
+  test('reading an answer on another device clears the live Claude and Codex inbox counts', () async {
+    final app = AppState();
+    final seat = AppCore.of(app);
+    addTearDown(() async {
+      ClaudeNetwork.debugReset();
+      await seat.end();
+    });
+    ClaudeNetwork.startApp(app);
+    final shared = AssistantReadPart(app);
+    for (final network in [ClaudeNetwork.instance, ClaudeNetwork.codex]) {
+      final dm = network.dm;
+      final root = await dm.write('question');
+      final reply = await dm.write('answer', root: root, by: ClaudeBy.claude);
+      final at = dm.message(reply)!.at;
+      expect(network.chats.single.unread, 1);
+      shared.apply({network.id: at});
+      await seat.running.settled;
+      expect(network.chats.single.unread, 0);
+      shared.apply({network.id: at - 1});
+      await seat.running.settled;
+      expect(network.chats.single.unread, 0);
+      expect(shared.read()[network.id], at);
+    }
+  });
 
   void run(void Function(FakeAsync async, FakeRecord record, void Function() pass, _Device phone, _Device laptop) body, {Map<String, String> phoneHad = const {}, Map<String, String> laptopHad = const {}, List<SharedPart> Function(AppState app)? parts}) =>
       fakeAsync((async) {

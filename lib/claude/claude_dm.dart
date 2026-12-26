@@ -1,36 +1,12 @@
-/// Claude as a chat of your own.
-///
-/// **The chat.** One conversation, Claude, in Messages while the Claude plugin is on (lib/claude/claude_network.dart
-/// draws it as a network's chat, with threads). Each message written in the chat itself is a task: it becomes the root
-/// of a thread, and everything Claude says about that task, and everything said back, is in that thread. A reply in a
-/// task's thread carries on the same task: Claude Code's session for it is taken up again, with what came before.
-///
-/// **Where it runs.** On a computer of the account's with Claude Code on it, where Settings › Claude has "Run tasks on
-/// this computer" on (lib/claude/claude_runner.dart). The phone, and any other device, only writes and reads: the chat
-/// is the same on all of them, carried to the account's own devices by its own room ([kind], kept there so a device
-/// that was away catches up; [ClaudeDm.liveKind] for the line saying what a task is doing now, which is not kept).
-///
-/// **Asking back.** Claude ends a turn with a question where it needs a decision ("Push to main, or open a PR?"); the
-/// task is then [ClaudeTaskState.asking] until the person answers in its thread.
-///
-/// **Progress in the thread**. What Claude says while it works, between its steps, is put in the task's
-/// thread as it goes ([ClaudeMessage.progress]); its last words for a turn are the answer. What the person writes in
-/// the thread meanwhile reaches Claude at its next step ([ClaudeTaskState.heard]).
-///
-/// **Working, in the thread**. A task's thread says, over its box, that Claude is working and what on, or that it
-/// waits its turn behind
-/// others. The computer working on a task says so again every beat while it does (ClaudeRunner.beat), so a task whose
-/// computer went quiet for [quietAfter] says so ([quietFor]) instead of looking at work; a reply in its thread then
-/// has it waiting for a computer again, and a computer that ran it takes back on starting what it had left running.
-///
-/// **Who is ready.** A computer that can take tasks (running them on, with an Anthropic API key) says so to the
-/// account's other devices every [readyEvery], and when asked ([ready], [here]); Claude shows online while one has
-/// said so within [readyFor].
+/// The messages and tasks shown in a private assistant chat.
 library;
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:math' as math;
+import 'package:uplink_core/uplink_core.dart' as core;
+
+import '../app_core.dart';
+import 'assistant.dart';
 
 import 'package:flutter/foundation.dart';
 
@@ -40,7 +16,17 @@ enum ClaudeBy { me, claude }
 /// One message in the chat: a task (no [root]), or a message in a task's thread ([root] the task's id).
 @immutable
 class ClaudeMessage {
-  const ClaudeMessage({required this.id, required this.by, required this.text, required this.at, this.root, this.progress = false, this.files, this.model = '', this.effort = ''});
+  const ClaudeMessage({
+    required this.id,
+    required this.by,
+    required this.text,
+    required this.at,
+    this.root,
+    this.progress = false,
+    this.files,
+    this.model = '',
+    this.effort = '',
+  });
 
   final String id;
   final ClaudeBy by;
@@ -64,7 +50,17 @@ class ClaudeMessage {
 
   bool get isTask => root == null;
 
-  Map<String, Object?> toJson() => {'i': id, 'b': by.name, 't': text, 'at': at, if (root != null) 'r': root, if (progress) 'p': 1, 'f': ?files, if (model.isNotEmpty) 'mo': model, if (effort.isNotEmpty) 'ef': effort};
+  Map<String, Object?> toJson() => {
+    'i': id,
+    'b': by.name,
+    't': text,
+    'at': at,
+    if (root != null) 'r': root,
+    if (progress) 'p': 1,
+    'f': ?files,
+    if (model.isNotEmpty) 'mo': model,
+    if (effort.isNotEmpty) 'ef': effort,
+  };
 
   static ClaudeMessage? fromJson(Object? j) {
     if (j is! Map) return null;
@@ -105,7 +101,16 @@ enum ClaudeTaskStatus {
 /// What is known of one task: its status, the computer working on it, Claude Code's session for it, what it has cost.
 @immutable
 class ClaudeTaskState {
-  const ClaudeTaskState({required this.task, required this.status, required this.at, this.runner = '', this.session = '', this.cost = 0, this.doing = '', this.heard = 0});
+  const ClaudeTaskState({
+    required this.task,
+    required this.status,
+    required this.at,
+    this.runner = '',
+    this.session = '',
+    this.cost = 0,
+    this.doing = '',
+    this.heard = 0,
+  });
 
   /// The task's id: its message's.
   final String task;
@@ -130,7 +135,8 @@ class ClaudeTaskState {
   /// are what it hasn't heard yet. 0 where none was counted (a task from before this was kept).
   final int heard;
 
-  ClaudeTaskState copyWith({ClaudeTaskStatus? status, int? at, String? runner, String? session, double? cost, String? doing, int? heard}) => ClaudeTaskState(
+  ClaudeTaskState copyWith({ClaudeTaskStatus? status, int? at, String? runner, String? session, double? cost, String? doing, int? heard}) =>
+      ClaudeTaskState(
         task: task,
         status: status ?? this.status,
         at: at ?? this.at,
@@ -141,15 +147,16 @@ class ClaudeTaskState {
         heard: heard ?? this.heard,
       );
 
-  Map<String, Object?> toJson() => {'k': task, 's': status.name, 'at': at, if (runner.isNotEmpty) 'w': runner, if (session.isNotEmpty) 'x': session, if (cost > 0) 'c': cost, if (doing.isNotEmpty) 'd': doing, if (heard > 0) 'h': heard};
-
-  static ClaudeTaskState? fromJson(Object? j) {
-    if (j is! Map) return null;
-    final k = j['k'], at = j['at'];
-    if (k is! String || at is! int) return null;
-    final s = ClaudeTaskStatus.values.where((v) => v.name == j['s']).firstOrNull ?? ClaudeTaskStatus.waiting;
-    return ClaudeTaskState(task: k, status: s, at: at, runner: j['w'] is String ? j['w'] as String : '', session: j['x'] is String ? j['x'] as String : '', cost: j['c'] is num ? (j['c'] as num).toDouble() : 0, doing: j['d'] is String ? j['d'] as String : '', heard: j['h'] is int ? j['h'] as int : 0);
-  }
+  Map<String, Object?> toJson() => {
+    'k': task,
+    's': status.name,
+    'at': at,
+    if (runner.isNotEmpty) 'w': runner,
+    if (session.isNotEmpty) 'x': session,
+    if (cost > 0) 'c': cost,
+    if (doing.isNotEmpty) 'd': doing,
+    if (heard > 0) 'h': heard,
+  };
 }
 
 /// How the chat reaches the account's other devices and is kept here. The app's is lib/claude/claude_network.dart's;
@@ -159,57 +166,194 @@ abstract class ClaudeDmPort {
   String read();
   void write(String json);
 
-  /// Sends [body] to the account's other devices, kept in the account's room for those away where [keep]. With [live],
-  /// to those that are there now and kept nowhere, where that can be told: a line of what a task is doing now.
-  Future<bool> send(Map<String, Object?> body, {required bool keep, bool live = false});
+  /// Delivers a packet by the route the chat selected.
+  Future<bool> send(String packetKind, Map<String, Object?> body, core.TaskWay way);
   int now();
 }
 
-/// The chat: its messages and its tasks' states, the same on each of the account's devices.
+/// A mirror of one of the three chats in the core. Tests give each device a port and a clock of its own.
 class ClaudeDm extends ChangeNotifier {
-  ClaudeDm(this._port) {
-    _load();
+  ClaudeDm(
+    this.port, {
+    Assistant assistant = Assistant.claude,
+    AppCore? app,
+    String owner = '',
+    String read = '',
+    void Function(String)? keepRead,
+  }) : who = assistant.who,
+       seat = app ?? AppCore(now: () => DateTime.fromMillisecondsSinceEpoch(port.now())),
+       _own = app == null {
+    final name = '${assistant.name}_dm';
+    seat.assistants[who] = this;
+    running.add(
+      _part = core.CorePart(
+        kept: {name: port.read(), '${name}_read': read},
+        keep: (key, value) {
+          if (key == name) {
+            port.write(value);
+          } else {
+            keepRead?.call(value);
+          }
+        },
+        begin: (it) {
+          it.assistantBegin(who, owner).ignore();
+          restart?.call();
+        },
+      ),
+    );
+    _subscriptions.addAll([
+      running.assistantRows(who).listen(_show),
+      running.assistantPresence(who).listen((it) {
+        readyComputers = it.computers;
+        lastReady = it.last == null ? null : DateTime.fromMillisecondsSinceEpoch(it.last!);
+        notifyListeners();
+      }),
+      running.assistantOwed(who).listen((n) => owed = n),
+    ]);
   }
 
-  final ClaudeDmPort _port;
+  final ClaudeDmPort port;
+  final AppCore seat;
+  final bool _own;
+  final core.Assistant who;
+  core.Core get running => seat.running;
+  late final core.CorePart _part;
+  final _subscriptions = <StreamSubscription<Object>>[];
+  bool closed = false;
+  Future<void> Function(core.TaskJob)? onJob;
+  Future<void> Function(int, String?)? onLocal;
+  VoidCallback? restart;
 
-  /// What a message, or a task's state, is sent to the account's other devices as (kept in its room).
-  static const kind = 'claude-dm';
+  @override
+  void dispose() {
+    closed = true;
+    for (final subscription in _subscriptions) {
+      unawaited(subscription.cancel());
+    }
+    running.remove(_part);
+    if (seat.assistants[who] == this) seat.assistants.remove(who);
+    if (_own) unawaited(seat.end());
+    super.dispose();
+  }
 
-  /// What a task's line of what it is doing now is sent as: to the devices that are there, kept nowhere.
-  static const liveKind = 'claude-dm-live';
+  final _messages = <String, ClaudeMessage>{};
+  List<ClaudeMessage>? _ordered;
+  final _states = <String, ClaudeTaskState>{};
+  final _views = <String, core.TaskView>{};
+  int asking = 0, working = 0, unread = 0;
+  String? said;
+  final _seenAt = <String, int>{};
+  List<String> readyComputers = const [];
+  DateTime? lastReady;
+  bool get ready => readyComputers.isNotEmpty;
+  int owed = 0;
 
-  /// The most messages kept here; the oldest tasks' go first.
-  static const mostMessages = 600;
-
-  /// The longest message kept and sent: the routes' packets have room for a little under 64 KB, sealed.
-  static const mostText = 24000;
-
-  /// The longest words with files: their card takes up to about 40 KB (its small pictures, FileCard.thumbsMost).
-  static const mostTextWithFiles = 8000;
-
-  final Map<String, ClaudeMessage> _messages = {};
-  final Map<String, ClaudeTaskState> _states = {};
-
-  /// Tasks put away, and when that was said: the newest saying
-  /// wins, on each of the account's devices.
-  final Map<String, ({bool on, int at})> _archived = {};
-
-  /// Whether [task] is put away.
-  bool archived(String task) => _archived[task]?.on ?? false;
-
-  /// Puts [task] away, with its thread, or (with [on] false) back; here and on the account's other devices.
-  void archive(String task, {bool on = true}) {
-    if (!_messages.containsKey(task) || archived(task) == on) return;
-    final a = (on: on, at: math.max(_port.now(), (_archived[task]?.at ?? 0) + 1));
-    _archived[task] = a;
-    _save();
-    _send({'a': {'k': task, 'on': on ? 1 : 0, 'at': a.at}}, owe: 'a:$task');
+  void _show(core.AssistantRows change) {
+    if (change.reset) {
+      _ordered = null;
+      _messages.clear();
+      _states.clear();
+      _views.clear();
+      _seenAt.clear();
+    }
+    for (final row in change.rows) {
+      final id = row.id, m = row.message, s = row.state;
+      if (row.removed) {
+        _ordered = null;
+        _messages.remove(id);
+      } else if (m != null) {
+        _ordered = null;
+        _messages.putIfAbsent(
+          id,
+          () => ClaudeMessage(
+            id: id,
+            by: m.mine ? ClaudeBy.me : ClaudeBy.claude,
+            text: m.text,
+            at: m.at,
+            root: m.root,
+            progress: m.progress,
+            model: m.model,
+            effort: m.effort,
+            files: m.files == null ? null : jsonDecode(m.files!) as Map<String, Object?>,
+          ),
+        );
+      }
+      if (s == null) {
+        _states.remove(id);
+      } else {
+        _states[id] = ClaudeTaskState(
+          task: id,
+          status: ClaudeTaskStatus.values[s.status.index],
+          at: s.at,
+          runner: s.runner,
+          session: s.session,
+          cost: s.cost,
+          doing: s.doing,
+          heard: s.heard,
+        );
+      }
+      if (s?.seen case final at?) {
+        _seenAt[id] = at;
+      } else {
+        _seenAt.remove(id);
+      }
+      if (!_messages.containsKey(id) && s == null && row.view != core.TaskView.archived) {
+        _views.remove(id);
+      } else {
+        _views[id] = row.view;
+      }
+    }
+    asking = change.asking;
+    working = change.working;
+    unread = change.unread;
+    said = change.said;
     notifyListeners();
   }
 
-  /// When (this device's clock) each task's state was last said here or heard from another device.
-  final Map<String, int> _seenAt = {};
+  bool archived(String task) => _views[task] == core.TaskView.archived;
+  bool inView(String task, String view) => view == 'all' ? !archived(task) : _views[task]?.name == view;
+  Future<void> markRead() => running.assistantMark(who);
+
+  Future<void> readElsewhere(int at) => running.changed(_part, '${who.name}_dm_read', '$at');
+
+  /// Put this part after the reopened conversations, including on the next core restart.
+  void reopen() {
+    running.remove(_part);
+    running.add(_part);
+  }
+
+  Future<void> reply(String at, String text, {required String model, required String effort}) =>
+      running.assistantReply(who: who, at: at, text: text, model: model, effort: effort);
+  Future<void> archive(String task, {bool on = true}) => running.assistantArchive(who: who, task: task, away: on);
+  Future<void> stop(String task) => running.assistantStop(who, task);
+  Future<void> here(String? device) => running.assistantHere(who, device);
+  Future<void> clear() => running.assistantClear(who);
+  Future<void> sayRunning() => running.assistantRunning(who);
+  Future<void> ask() => running.assistantAsk(who);
+  Future<void> retryOwed() => running.assistantRetry(who);
+  Future<void> heard(Map<String, Object?> body) => running.assistantHeard(who, jsonEncode(body));
+  Future<void> say(ClaudeTaskState s, {bool live = false}) => running.assistantSay(who: who, state: jsonEncode(s.toJson()), live: live);
+  Future<String> write(
+    String text, {
+    String? root,
+    ClaudeBy by = ClaudeBy.me,
+    bool progress = false,
+    Map<String, Object?>? files,
+    String model = '',
+    String effort = '',
+  }) => running.assistantWrite(who, (
+    text: text,
+    root: root,
+    isIts: by == ClaudeBy.claude,
+    progress: progress,
+    files: files == null ? null : jsonEncode(files),
+    model: model,
+    effort: effort,
+  ));
+
+  static const mostTextWithFiles = 8000;
+  static const readyFor = Duration(seconds: 75);
+  static const readyEvery = Duration(seconds: 30);
 
   /// How long a running task's computer may say nothing before it is taken for gone ([quietFor]): several of its beats.
   static const quietAfter = Duration(seconds: 90);
@@ -220,7 +364,7 @@ class ClaudeDm extends ChangeNotifier {
     if (stateOf(task).status != ClaudeTaskStatus.running) return null;
     final seen = _seenAt[task];
     if (seen == null) return null;
-    final quiet = Duration(milliseconds: _port.now() - seen);
+    final quiet = Duration(milliseconds: port.now() - seen);
     return quiet > quietAfter ? quiet : null;
   }
 
@@ -233,45 +377,9 @@ class ClaudeDm extends ChangeNotifier {
   /// How many tasks run now, anywhere.
   int get runningCount => tasks.where((t) => stateOf(t.id).status == ClaudeTaskStatus.running).length;
 
-  /// How often a computer ready for tasks says so, and how long after it last did it counts as ready still.
-  static const readyEvery = Duration(seconds: 30);
-  static const readyFor = Duration(seconds: 75);
-
-  /// The account's other computers ready for tasks: each one's name, and when (this device's clock) it last said so.
-  final Map<String, int> _readyAt = {};
-
-  /// This computer's name while it is ready for tasks (its runner says so); null while it isn't.
-  String? _readyHere;
-  Timer? _readyTimer;
-
-  /// The computers ready for tasks now: this one, where it is, and the others that said so within [readyFor].
-  List<String> get readyComputers {
-    final since = _port.now() - readyFor.inMilliseconds;
-    final here = _readyHere;
-    return [?here, for (final e in _readyAt.entries) if (e.value > since && e.key != here) e.key];
-  }
-
-  /// Whether a computer is ready for tasks now: Claude is online.
-  bool get ready => readyComputers.isNotEmpty;
-
-  /// When a computer last said it was ready, where one ever did and none is now (Claude's "last seen").
-  DateTime? get lastReady => _readyAt.isEmpty ? null : DateTime.fromMillisecondsSinceEpoch(_readyAt.values.reduce(math.max));
-
-  /// This computer is ready for tasks, as [device] (or, with null, no longer is): said to the account's other devices
-  /// now, and again every [readyEvery] by its runner.
-  void here(String? device) {
-    final was = _readyHere;
-    _readyHere = device;
-    if (device != null) {
-      _send({'here': {'w': device}});
-    } else if (was != null) {
-      _send({'here': {'w': was, 'off': 1}});
-    }
-    if (was != device) notifyListeners();
-  }
-
   /// Every message, oldest first.
-  List<ClaudeMessage> get messages => _messages.values.toList()..sort((a, b) => a.at != b.at ? a.at.compareTo(b.at) : a.id.compareTo(b.id));
+  List<ClaudeMessage> get messages =>
+      _ordered ??= List.unmodifiable(_messages.values.toList()..sort((a, b) => a.at != b.at ? a.at.compareTo(b.at) : a.id.compareTo(b.id)));
 
   /// The tasks, oldest first.
   List<ClaudeMessage> get tasks => messages.where((m) => m.isTask).toList();
@@ -281,256 +389,10 @@ class ClaudeDm extends ChangeNotifier {
 
   ClaudeMessage? message(String id) => _messages[id];
 
-  /// The model and effort [task] works with: the newest the person chose, in the task or its thread ('' for the
-  /// computer's own).
-  ({String model, String effort}) picksOf(String task) {
-    var model = '', effort = '';
-    for (final m in [?_messages[task], ...threadOf(task)]) {
-      if (m.by != ClaudeBy.me) continue;
-      if (m.model.isNotEmpty) model = m.model;
-      if (m.effort.isNotEmpty) effort = m.effort;
-    }
-    return (model: model, effort: effort);
-  }
-
   /// Where [task] stands: waiting where nothing has been said of it.
-  ClaudeTaskState stateOf(String task) => _states[task] ?? ClaudeTaskState(task: task, status: ClaudeTaskStatus.waiting, at: _messages[task]?.at ?? 0);
+  ClaudeTaskState stateOf(String task) =>
+      _states[task] ?? ClaudeTaskState(task: task, status: ClaudeTaskStatus.waiting, at: _messages[task]?.at ?? 0);
 
   /// The tasks a computer is on now, or that wait for one.
   List<ClaudeMessage> get openTasks => tasks.where((t) => stateOf(t.id).status.open).toList();
-
-  /// The tasks that wait for the person's answer.
-  List<ClaudeMessage> get askingTasks => tasks.where((t) => stateOf(t.id).status == ClaudeTaskStatus.asking).toList();
-
-  // IDs are random within a millisecond. Give successive local turns distinct
-  // times so an instant response stays before the next prompt on every device.
-  int _lastWritten = -1;
-  final _rng = math.Random();
-  String _newId() => '${_port.now().toRadixString(36)}${List.generate(6, (_) => _rng.nextInt(36).toRadixString(36)).join()}';
-
-  /// Writes a new task, or (with [root]) a message in a task's thread; with [progress], Claude's word on how it is going;
-  /// with [files], pictures and files (a card of them). Its id.
-  String write(String text, {String? root, ClaudeBy by = ClaudeBy.me, bool progress = false, Map<String, Object?>? files, String model = '', String effort = ''}) {
-    final most = files == null ? mostText : mostTextWithFiles;
-    final words = text.length > most ? '${text.substring(0, most - 1)}…' : text;
-    _lastWritten = math.max(_port.now(), _lastWritten + 1);
-    final m = ClaudeMessage(id: _newId(), by: by, text: words, at: _lastWritten, root: root, progress: progress, files: files, model: model, effort: effort);
-    _take(m);
-    _save();
-    _send({'m': m.toJson()}, owe: 'm:${m.id}');
-    // A person's answer to a question, or more words for a task that ended, has it waiting for a computer again.
-    // So does one in a task whose computer went quiet: it was closed mid-task, and nothing would carry it on.
-    if (by == ClaudeBy.me && root != null) {
-      final s = stateOf(root);
-      if (!s.status.open || quietFor(root) != null) say(s.copyWith(status: ClaudeTaskStatus.waiting, doing: ''));
-    }
-    notifyListeners();
-    return m.id;
-  }
-
-  /// Says where a task stands, here and to the account's other devices.
-  void say(ClaudeTaskState s, {bool live = false}) {
-    final next = s.copyWith(at: math.max(_port.now(), (_states[s.task]?.at ?? 0) + 1));
-    _states[s.task] = next;
-    _seenAt[s.task] = _port.now();
-    if (!live) _save();
-    _send({'s': next.toJson()}, owe: live ? null : 's:${s.task}', live: live);
-    notifyListeners();
-  }
-
-  /// Says again, to the devices that are there, how the tasks this computer is at work on stand: one of them has come
-  /// back, and the lines said while it was away were kept for nobody.
-  void sayRunning() {
-    for (final s in _states.values.toList()) {
-      if (s.status == ClaudeTaskStatus.running && s.runner == _readyHere) _send({'s': s.toJson()}, live: true);
-    }
-  }
-
-  /// What was to be kept for the account's other devices and could not be sent (the connection down, this computer
-  /// asleep): the newest of each message, each task's state and its being put away, by what it is (`m:<id>`, `s:<task>`, `a:<task>`), oldest first. Sent
-  /// again by [retryOwed]: lost, a task done on the computer was left running on the phone for ever, its answer unsaid.
-  final Map<String, Map<String, Object?>> _owed = {};
-
-  /// The most kept to send again; the oldest go first.
-  static const mostOwed = 400;
-
-  /// How many wait to be sent again ([_owed]).
-  @visibleForTesting
-  int get owed => _owed.length;
-
-  /// Sends [body]: kept for the devices away where it is what [owe] names, and kept here to send again where it could
-  /// not be sent; something sent is a sign the connection is back, so what waits is sent then too.
-  void _send(Map<String, Object?> body, {String? owe, bool live = false}) {
-    unawaited(() async {
-      var ok = false;
-      try {
-        ok = await _port.send(body, keep: owe != null, live: live);
-      } catch (_) {}
-      if (owe != null) {
-        if (ok) {
-          if (identical(_owed[owe], body)) _owed.remove(owe);
-        } else {
-          _owed.remove(owe);
-          _owed[owe] = body;
-          while (_owed.length > mostOwed) {
-            _owed.remove(_owed.keys.first);
-          }
-        }
-      }
-      if (ok && _owed.isNotEmpty) await retryOwed();
-    }());
-  }
-
-  bool _retrying = false;
-
-  /// Sends again what could not be sent ([_owed]), oldest first, until one still can't be: run where the connection may
-  /// be back (anything heard from the account's devices, something sent, a computer's beat).
-  Future<void> retryOwed() async {
-    if (_retrying || _owed.isEmpty) return;
-    _retrying = true;
-    try {
-      for (final e in _owed.entries.toList()) {
-        var ok = false;
-        try {
-          ok = await _port.send(e.value, keep: true);
-        } catch (_) {}
-        if (!ok) break;
-        if (identical(_owed[e.key], e.value)) _owed.remove(e.key);
-      }
-    } finally {
-      _retrying = false;
-    }
-  }
-
-  /// What another device said: a message or a task's state.
-  void heard(Map<String, Object?> body) {
-    // Something to draw, and something to keep: a line of what a task is doing now is the one and not the other.
-    var changed = false, keep = false;
-    if (ClaudeMessage.fromJson(body['m']) case final m?) {
-      if (!_messages.containsKey(m.id)) {
-        _take(m);
-        changed = keep = true;
-      }
-    }
-    if (ClaudeTaskState.fromJson(body['s']) case final s?) {
-      final had = _states[s.task];
-      if (had == null || s.at > had.at) {
-        _states[s.task] = s;
-        _seenAt[s.task] = _port.now();
-        changed = true;
-        if (had == null || !_onlyDoing(had, s)) keep = true;
-      }
-    }
-    if (body['here'] case {'w': final String w} && final Map<Object?, Object?> here) {
-      final before = ready;
-      if (here['off'] == 1) {
-        _readyAt.remove(w);
-      } else {
-        _readyAt[w] = _port.now();
-      }
-      _armReady();
-      if (ready != before) notifyListeners();
-    }
-    if (body['a'] case {'k': final String k, 'at': final int at} && final Map<Object?, Object?> a) {
-      if (at > (_archived[k]?.at ?? 0)) {
-        _archived[k] = (on: a['on'] == 1, at: at);
-        changed = keep = true;
-      }
-    }
-    if (body['ask'] == 1) unawaited(_handOver());
-    if (keep) _save();
-    if (changed) notifyListeners();
-  }
-
-  /// Whether [s] says no more of its task than [had] did but what it is doing now, and when: all else it says is the
-  /// same. Kept nowhere, on the device that hears it as on the one that says it ([say]'s `live`): each one kept wrote
-  /// the whole chat again, up to every 2.5 seconds of a task. It goes in with the next thing that is kept. Told by
-  /// what is said and never by what it came as: a device asked for what it has ([_handOver]) sends its tasks' states
-  /// as lines are sent.
-  static bool _onlyDoing(ClaudeTaskState had, ClaudeTaskState s) {
-    Map<String, Object?> rest(ClaudeTaskState x) => x.toJson()
-      ..remove('d')
-      ..remove('at');
-    return had.doing.isNotEmpty && s.doing.isNotEmpty && mapEquals(rest(had), rest(s));
-  }
-
-  /// Asks the account's other devices for what they have (a device that was away, or new).
-  Future<void> ask() => _port.send({'ask': 1}, keep: false);
-
-  /// Told when the newest of the other computers' word that they are ready runs out, so Claude shows offline then.
-  void _armReady() {
-    _readyTimer?.cancel();
-    final since = _port.now() - readyFor.inMilliseconds;
-    final live = _readyAt.values.where((at) => at > since);
-    if (live.isEmpty) return;
-    final wait = live.reduce(math.max) - since;
-    _readyTimer = Timer(Duration(milliseconds: wait + 50), () {
-      _readyTimer = null;
-      notifyListeners();
-      _armReady();
-    });
-  }
-
-  @override
-  void dispose() {
-    _readyTimer?.cancel();
-    super.dispose();
-  }
-
-  /// Sends what this device has, to a device that asked: whether it is ready for tasks, the newest messages and every
-  /// task's state.
-  Future<void> _handOver() async {
-    if (_readyHere != null) await _port.send({'here': {'w': _readyHere}}, keep: false);
-    for (final m in messages.reversed.take(200).toList().reversed) {
-      await _port.send({'m': m.toJson()}, keep: false);
-    }
-    for (final s in _states.values) {
-      await _port.send({'s': s.toJson()}, keep: false);
-    }
-    for (final e in _archived.entries) {
-      await _port.send({'a': {'k': e.key, 'on': e.value.on ? 1 : 0, 'at': e.value.at}}, keep: false);
-    }
-  }
-
-  void _take(ClaudeMessage m) {
-    _messages[m.id] = m;
-    if (_messages.length > mostMessages) {
-      // The oldest tasks go, with their threads.
-      final old = tasks.take((_messages.length - mostMessages) ~/ 4 + 1).map((t) => t.id).toSet();
-      _messages.removeWhere((_, x) => old.contains(x.id) || old.contains(x.root));
-      _states.removeWhere((k, _) => old.contains(k));
-      _archived.removeWhere((k, _) => old.contains(k));
-    }
-  }
-
-  void _load() {
-    try {
-      final j = jsonDecode(_port.read());
-      if (j is! Map) return;
-      for (final x in (j['m'] as List? ?? const [])) {
-        if (ClaudeMessage.fromJson(x) case final m?) _messages[m.id] = m;
-      }
-      for (final x in (j['s'] as List? ?? const [])) {
-        if (ClaudeTaskState.fromJson(x) case final s?) _states[s.task] = s;
-      }
-      for (final x in (j['a'] as List? ?? const [])) {
-        if (x case {'k': final String k, 'at': final int at}) _archived[k] = (on: x['on'] == 1, at: at);
-      }
-    } catch (_) {}
-  }
-
-  void _save() => _port.write(jsonEncode({
-        'm': [for (final m in messages) m.toJson()],
-        's': [for (final s in _states.values) s.toJson()],
-        'a': [for (final e in _archived.entries) {'k': e.key, 'on': e.value.on ? 1 : 0, 'at': e.value.at}],
-      }));
-
-  /// Forgets everything (Settings › Claude › Clear the chat), here only.
-  void clear() {
-    _messages.clear();
-    _states.clear();
-    _archived.clear();
-    _save();
-    notifyListeners();
-  }
 }

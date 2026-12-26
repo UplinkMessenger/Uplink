@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:uplink_core/uplink_core.dart' as core;
+
 import '../sms.dart';
 import 'auth.dart';
 import 'codex.dart';
@@ -26,7 +28,7 @@ class McpImageSession {
 
   static final _open = <McpImageSession>{};
   // One vault entry per account allows sign-out to clear even removed plugins.
-  static String vaultKey(String owner) => 'mcp_images_${owner.isEmpty ? "local" : owner.toLowerCase()}';
+  static String vaultKey(String owner) => core.pictureVault(owner);
   Future<Map<String, String>> _grants() async {
     final raw = await _read();
     _check();

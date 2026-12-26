@@ -1,6 +1,6 @@
 # One Rust core under every screen
 
-What Uplink knows and does is moving out of Dart into one Rust library, so that Flutter only draws and animates. This page says where that library is and how far the move has come. [The plan](rust-core-plan.md) says where it is going and in what order, and [the audit](../reports/rust-core-audit/README.md) what was found in the code before it began.
+What Uplink knows and does is moving out of Dart into one Rust library, so that Flutter only draws and animates. This page says where that library is and how far the move has come. [The plan](rust-core-plan.md) says where it is going and in what order, [the audit](../reports/rust-core-audit/README.md) what was found in the code before it began, and [Taking a part](rust-core-handoff.md) who has what is left and how a part is moved.
 
 ## Why
 
@@ -67,5 +67,5 @@ A fifth, `uplink-core`, is in the [SDK's repository](https://github.com/UplinkMe
 | The same for the network: links to relays, which way a packet goes, where an account lives, its own room, who goes on under new keys, and which relay is used | Done. The Dart keeps the sockets, the direct connections and the signing |
 | The same for a space's chat: its messages, edits, votes, reactions and tips, who may do what there, its rules, and what someone who was away is handed | Done. `HangoutRoom` shows what the core says, and carries packets, keys and signatures between it and the relay |
 | The parts reaching each other inside the core, without a word through Dart | Begun: who goes on under new keys, and where accounts live |
-| The account with the record its devices share, money, the app's lock, the vault and agents | Being done, each in a copy of its own |
+| All that is left, from the account, files and calls to what the screens still work out | Being done, a part at a time: [who has what](rust-core-handoff.md#who-has-what) |
 | The rules of what comes after them: files, calls, the record an account's devices share, other apps' chats and signing in to them, the list of chats, search, the app's lock, the vault, agents, money, summaries and topics, the assistant, plugin packs, the account itself, and the programs that speak to Signal, WhatsApp, Matrix and Telegram | Done, each held to recordings of the Dart. The app doesn't ask for them yet |
