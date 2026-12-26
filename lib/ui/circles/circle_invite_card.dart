@@ -11,7 +11,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
-import 'package:uplink_core/uplink_core.dart' hide CircleInvite;
+import 'package:uplink_core/uplink_core.dart' show relayForLinks;
 
 import '../../art/app_icon.dart';
 import '../../circles/circles.dart';

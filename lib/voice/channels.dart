@@ -7,7 +7,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:uplink_core/uplink_core.dart' hide SpaceKind;
+import 'package:uplink_core/uplink_core.dart' show relayTidy;
 
 import '../app/app_seen.dart';
 import '../app_state.dart';
