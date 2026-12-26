@@ -1,6 +1,9 @@
 // Which addresses name something in a work app (lib/work/work_link.dart), and what Slack's copy of an app's post is about
 // (lib/work/work_from_card.dart).
 
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/work/work_from_card.dart';
@@ -30,6 +33,20 @@ InboxMessage post(String id, InboxCard card, {String text = 'Anonymous added in 
     InboxMessage(id: id, text: text, date: at ?? DateTime(2026, 12, 25, 17, 10), mine: mine, sender: 'Notion', cards: [card]);
 
 void main() {
+  test('work addresses and message order match the shared examples', () {
+    final examples = jsonDecode(File('native/core/vectors/work_v1.json').readAsStringSync()) as Map;
+    for (final row in (examples['addresses'] as List).cast<List>()) {
+      final url = row[0] as String;
+      final l = WorkLink.parse(url);
+      expect(l == null ? null : [l.service.name, l.kind.name, l.id, l.place, l.part, l.unsure, l.key], row[1], reason: url);
+      if (l != null) expect(l.url, url.trim());
+    }
+    for (final row in (examples['messages'] as List).cast<List>()) {
+      final text = row[0] as String;
+      expect(WorkLink.allIn(text, most: row[1] as int).map((l) => l.key).toList(), row[2], reason: text);
+    }
+  });
+
   test('an address is read as the thing it names', () {
     const right = {
       _page: 'notion:01234567-89ab-cdef-0123-456789abcdef page ',

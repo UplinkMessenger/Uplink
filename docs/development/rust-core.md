@@ -10,6 +10,8 @@ What Uplink knows and does is moving out of Dart into one Rust library, so that 
 
 ## Where it is
 
+Work links now have [shared address examples](../../test/work/work_link_test.dart) for all seven services. The Rust reader is being checked against the app's rules before the switch. The app still reads work links in Dart.
+
 The core is [a repository of its own](https://github.com/UplinkMessenger/core), pinned here at `native/core` as [the other parts](repos.md#parts-pinned-from-their-own-repositories) are. It holds the crate, the Dart package that asks it and the worker a browser runs it in. Its README says how it works and how to add to it. In the app it is one library, `uplink_core`, which Flutter builds whenever it builds the app or runs a test. There is no second implementation in Dart to fall back on.
 
 | Here | What it does |
