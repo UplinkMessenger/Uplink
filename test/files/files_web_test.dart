@@ -57,7 +57,17 @@ class StandInFetch {
     if (body != null) req.add(body);
     final res = await req.close();
     final wait = drip;
-    return (status: res.statusCode, body: wait == null ? res as Stream<List<int>> : res.asyncMap((p) => Future<List<int>>.delayed(wait, () => p)));
+    return (status: res.statusCode, body: wait == null ? res : _dripping(res, wait));
+  }
+
+  /// [body] in parts of 64 KB at most: a relay on this computer hands over megabytes at once.
+  static Stream<List<int>> _dripping(Stream<List<int>> body, Duration wait) async* {
+    await for (final part in body) {
+      for (var at = 0; at < part.length; at += 64 << 10) {
+        await Future<void>.delayed(wait);
+        yield part.sublist(at, min(at + (64 << 10), part.length));
+      }
+    }
   }
 
   void close() => _client.close(force: true);
@@ -238,7 +248,7 @@ void main() {
       final f = b.of(space).files.values.single;
       final held = HeldFiles.count;
       // A connection slow enough that the file is still coming once the first lot has been opened.
-      bFetch.drip = const Duration(milliseconds: 5);
+      bFetch.drip = const Duration(milliseconds: 10);
       final going = expectLater(b.fetch(space, f), throwsA(isA<FilesError>()));
       await until(() => b.downloading(f)?.done != null && b.downloading(f)!.done > 0);
       await b.cancel(b.downloading(f)!);
