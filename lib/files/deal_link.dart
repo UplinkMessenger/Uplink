@@ -231,9 +231,12 @@ class DealRooms extends ChangeNotifier {
     final expires = life.length == null ? 0 : _now().add(life.length!).millisecondsSinceEpoch;
     final base = dealBase(filesBase);
     final request = core.dealMake(
-      room: space, key: key, end: expires, title: manifest.title, from: manifest.from,
-      files: [for (final file in manifest.files) jsonEncode(file.withoutThumb().toJson())],
-      watermark: manifest.watermark, downloads: manifest.downloads,
+      room: space, key: key, end: expires,
+      details: (
+        title: manifest.title, from: manifest.from,
+        files: [for (final file in manifest.files) jsonEncode(file.withoutThumb().toJson())],
+        watermark: manifest.watermark, downloads: manifest.downloads,
+      ),
     );
     if (request == null) throw FilesError(-2, 'Invalid file.');
     final m = await _call(base, signer, request, token: token);
