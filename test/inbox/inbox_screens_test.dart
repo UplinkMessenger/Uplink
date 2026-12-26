@@ -436,7 +436,7 @@ void main() {
     addTearDown(() => SettingsSources.remove(inboxSettingsSections));
     for (final dark in [false, true]) {
       await _shoot(tester, sheet, SettingsSectionScreen('connections', key: ValueKey('connections-$dark')), '16-inbox-connections', dark: dark);
-      expect(find.text('CONNECTED'), findsOneWidget);
+      expect(find.text('SIGNED IN'), findsOneWidget);
       expect(find.byKey(const ValueKey('connection-telegram')), findsOneWidget);
       expect(find.byKey(const ValueKey('connection-bluesky')), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('connection-telegram')));

@@ -51,6 +51,7 @@ Color? settingsAccent(Tokens t, [String? destination]) {
     'look' || 'plugins' => WalletHues.activity,
     'devices' || 'automod' || 'claude' => WalletHues.withdraw,
     'network' => WalletHues.network,
+    'work-apps' => WalletHues.balances,
     'about-app' => WalletHues.send,
     final String id when id.startsWith('plugin-') => WalletHues.activity,
     _ => null,

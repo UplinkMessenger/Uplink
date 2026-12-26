@@ -91,6 +91,7 @@ import 'files/files.dart' show FilesShareIn;
 import 'ui/inbox/sign_in_asks.dart';
 import 'app/first_start.dart';
 import 'inbox/alerts.dart';
+import 'inbox/connection_check.dart';
 import 'plugins/workspace_collections.dart';
 import 'app/keep_running.dart';
 import 'plugins/human_check.dart' show startHumanCheck;
@@ -204,6 +205,8 @@ Future<void> startAppInbox(
   SpaceGroups.instance.start(app);
   addInboxSettings();
   addClaudeSettings();
+  // Asked every few minutes whether each still answers, and begun afresh where one stays away.
+  ConnectionCheck.instance.follow(() => Inbox.instance.networks, changes: Inbox.instance.changes);
   return Inbox.instance.start(app, launchDelay: launchDelay, launchSpacing: launchSpacing);
 }
 

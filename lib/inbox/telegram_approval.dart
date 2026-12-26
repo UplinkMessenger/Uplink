@@ -12,8 +12,9 @@
 /// - `here`: a device signed in to Telegram says so, as it starts, as it is signed in, and to a `who`.
 /// - `link`: the phone's login link, for the one device that said `here`.
 ///
-/// A phone does this by itself where the person has Telegram on on another device (PluginSync.saidOn) and hasn't switched
-/// it off here, and only until it has been signed in once: signed out of afterwards, it stays signed out.
+/// A phone does this by itself where the last the person did with Telegram's switch, on any of their devices, was to turn
+/// it on (PluginSync.saidOn), and only until it has been signed in once: signed out of afterwards, it stays signed out
+/// until they sign in to Telegram on another device again.
 library;
 
 import 'dart:async';
@@ -42,8 +43,10 @@ abstract class TelegramApprovalPort {
   /// A phone, on which the person would have Telegram: on here or on another of their devices, and not switched off here.
   bool get wanted;
 
-  /// Whether Telegram was ever signed in to here.
+  /// Whether Telegram was signed in to here since the person last switched it on, or signed in to it, anywhere.
   bool get wasIn;
+
+  /// It is signed in to here, or was until now.
   void nowIn();
 
   /// Switches Telegram on here, so that it can be signed in to.
@@ -104,9 +107,10 @@ class TelegramApproval {
   void _changed() {
     if (_ready == _in) return;
     _in = _ready;
-    if (!_in) return;
     _port.nowIn();
-    unawaited(say());
+    // Asked for again, should the person sign in to it on another device later ([read]).
+    if (!_in) _asked = false;
+    if (_in) unawaited(say());
   }
 
   /// Says that this device is signed in, or asks who is where it would be; nothing where neither is so. Tried again
@@ -198,15 +202,29 @@ class AppTelegramApprovalPort implements TelegramApprovalPort {
       PlatformInfo.isAndroid &&
       _telegram.configured &&
       _telegram.canConnect &&
-      _app.choice(Inbox.offByHandKey(_telegram.id), '') != 'hand' &&
-      !PluginSync.instance.saidOff('net${_telegram.id}') &&
-      PluginSync.instance.saidOn('net${_telegram.id}', null);
+      // Switched on since it was switched off here, or never switched off.
+      (_app.choice(Inbox.offByHandKey(_telegram.id), '') != 'hand' || _on > PluginSyncList.seedOn) &&
+      _on > 0;
+
+  /// When the person last switched it on, or signed in to it, on any of their devices; 0 where they switched it off since.
+  int get _on => PluginSync.instance.saidOnAt('net${_telegram.id}', null);
+
+  /// [_on] as it was when Telegram was last signed in to here.
+  static const _onKey = 'tg_in_on';
 
   @override
-  bool get wasIn => _app.flag('tg_was_in', fallback: false);
+  bool get wasIn {
+    if (!_app.flag('tg_was_in', fallback: false)) return false;
+    final then = int.tryParse(_app.choice(_onKey, ''));
+    // By a build that didn't note it: from now on.
+    if (then == null && PluginSync.instance.enabled) _app.set(_onKey, '$_on');
+    return then == null || _on <= then;
+  }
+
   @override
   void nowIn() {
-    if (!wasIn) _app.setFlag('tg_was_in', true);
+    if (!_app.flag('tg_was_in', fallback: false)) _app.setFlag('tg_was_in', true);
+    if (PluginSync.instance.enabled && _app.choice(_onKey, '') != '$_on') _app.set(_onKey, '$_on');
   }
 
   @override

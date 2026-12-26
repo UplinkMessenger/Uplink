@@ -1,4 +1,6 @@
 // The screen that links a WhatsApp account, by QR code or phone number. lib/ui/inbox/inbox_ui.dart opens it.
+import 'dart:async';
+
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -6,9 +8,12 @@ import 'package:glacier/glacier.dart';
 import '../../art/app_icon.dart';
 import '../../inbox/inbox.dart';
 import '../../inbox/whatsapp.dart';
+import '../../app/keep_running.dart';
 import '../../kit/semantic_colors.dart';
 import '../../kit/settings_kit.dart';
+import '../../app/native_client.dart';
 import '../../net/pair_room.dart';
+import '../../sms.dart';
 import '../common/common.dart';
 import '../network/network_warning.dart';
 import 'sign_in_window.dart';
@@ -22,7 +27,9 @@ Widget _icon(LucideIcon icon) => AppIcon(icon, size: 18);
 /// Linking WhatsApp. First
 /// the warning ([whatsAppWarning]), which has to be agreed to with "I understand, link WhatsApp" before anything is
 /// asked of WhatsApp; then the QR code WhatsApp on the person's phone scans (Settings › Linked devices › Link a device),
-/// or an eight-letter code to type there instead ("Link with phone number instead"). Looks as SignalLinkScreen does.
+/// or an eight-letter code to type there instead ("Link with phone number instead"). On an Android phone the eight-letter
+/// code comes first: it is typed in WhatsApp beside Uplink, where a QR code would need another screen. Looks as
+/// SignalLinkScreen does.
 class WhatsAppLinkScreen extends StatefulWidget {
   const WhatsAppLinkScreen({super.key, required this.network, this.pairing});
   final WhatsApp network;
@@ -34,14 +41,16 @@ class WhatsAppLinkScreen extends StatefulWidget {
 
 class _WhatsAppLinkScreenState extends State<WhatsAppLinkScreen> {
   /// The code on another screen, on the phone (lib/net/pair_room.dart).
-  late final _code = InboxLinkCode(widget.pairing, () => widget.network.qr);
+  late final _code = InboxLinkCode(widget.pairing, () => widget.network.qr, service: widget.network.id);
   final _phone = TextEditingController();
 
   /// The warning agreed to: only then is WhatsApp asked for a code.
   bool _agreed = false;
 
+  final bool _onPhone = NativeClient.current == NativeClient.android;
+
   /// Linking by phone number rather than the QR code.
-  bool _byNumber = false;
+  late bool _byNumber = _onPhone;
   bool _asking = false;
 
   @override
@@ -52,7 +61,32 @@ class _WhatsAppLinkScreenState extends State<WhatsAppLinkScreen> {
 
   void _agree() {
     setState(() => _agreed = true);
-    widget.network.begin();
+    // By number, WhatsApp is asked once there is one.
+    if (!_byNumber) widget.network.begin();
+    if (!_onPhone) return;
+    // The code is typed or scanned in WhatsApp, in front of Uplink: Uplink stays connected behind it.
+    KeepRunning.instance?.signingIn(widget.network.name);
+    unawaited(_ownNumber());
+  }
+
+  /// This phone's number to start from, where Android gives it with its country code.
+  Future<void> _ownNumber() async {
+    final number = await Sms.instance.ownNumber().catchError((_) => null);
+    if (mounted && _phone.text.isEmpty && number != null && number.startsWith('+')) _phone.text = number;
+  }
+
+  /// Copies the eight-letter code and opens WhatsApp, at its linked devices where it takes that address.
+  Future<void> _toWhatsApp(String code) async {
+    await Clipboard.setData(ClipboardData(text: code.replaceAll('-', ''))).catchError((_) {});
+    for (final app in const ['com.whatsapp', 'com.whatsapp.w4b']) {
+      if (await Sms.instance.openApp(app, at: 'https://wa.me/settings/linked_devices').catchError((_) => false)) return;
+    }
+    if (mounted) toast(context, 'WhatsApp could not be opened. The code is copied.'.t);
+  }
+
+  void _byQr() {
+    setState(() => _byNumber = false);
+    if (widget.network.qr == null) widget.network.begin();
   }
 
   /// Shows the QR code on another screen: opens the pair room once, puts the code in it and shares the room's link.
@@ -81,10 +115,67 @@ class _WhatsAppLinkScreenState extends State<WhatsAppLinkScreen> {
 
   @override
   void dispose() {
+    if (_onPhone) KeepRunning.instance?.signingIn(null);
     widget.network.removeListener(_changed);
     _code.close();
     _phone.dispose();
     super.dispose();
+  }
+
+  /// Linking by phone number. On a phone the code, once it is there, comes first with what to do with it: the rest may be
+  /// below the edge of a small screen.
+  Widget _numbered(Tokens t, WhatsApp n, Widget? error) {
+    final code = n.pairCode;
+    final first = _onPhone && code != null;
+    final number = <Widget>[
+      SettingRowBox(
+        child: GlacierInput(controller: _phone, type: GlacierInputType.tel, placeholder: '+1 555 010 0199'.t, ariaLabel: 'Your WhatsApp number', autoCorrect: false, size: GlacierFieldSize.md, onSubmitted: (_) => _pair()),
+      ),
+      SettingRow(icon: _icon(Lucide.arrowRight), label: _asking ? 'Asking WhatsApp…' : code == null ? 'Get a code' : 'A new code', disabled: _asking, onPress: _pair),
+    ];
+    return PaneSection(
+      title: 'Link with your phone number',
+      description: first
+          ? null
+          : _onPhone
+              ? const Tr('The number your WhatsApp uses, with its country code. WhatsApp then gives Uplink an eight-letter code to type in WhatsApp on this phone. Uplink becomes another of your devices, and your recent chats come across.')
+              : const Tr('Your WhatsApp number, with its country code. Uplink gets an eight-letter code from WhatsApp: in WhatsApp on your phone, Settings › Linked devices › Link a device › Link with phone number instead, then type it there.'),
+      footer: error,
+      children: [
+        if (!first) ...number,
+        if (code != null)
+          SettingRowBox(
+            child: Padding(
+              padding: EdgeInsets.all(t.space(4)),
+              child: Center(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(code, maxLines: 1, softWrap: false, style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w600, letterSpacing: 4)),
+                ),
+              ),
+            ),
+          ),
+        if (first)
+          SettingRow(
+            key: const ValueKey('whatsapp-open'),
+            icon: _icon(Lucide.externalLink),
+            label: 'Copy it and open WhatsApp',
+            hint: const Tr('There: Linked devices › Link a device › Link with phone number instead. Or press the notification WhatsApp sends. The code works for about two and a half minutes.'),
+            onPress: () => unawaited(_toWhatsApp(code)),
+          )
+        else if (code != null)
+          SettingRow(
+            icon: _icon(Lucide.keyRound),
+            label: 'Copy the code',
+            onPress: () {
+              Clipboard.setData(ClipboardData(text: code.replaceAll('-', '')));
+              toast(context, 'Code copied');
+            },
+          ),
+        if (first) ...number,
+        SettingRow(icon: _icon(Lucide.arrowLeft), label: 'Scan a QR code instead', onPress: _byQr),
+      ],
+    );
   }
 
   @override
@@ -92,7 +183,7 @@ class _WhatsAppLinkScreenState extends State<WhatsAppLinkScreen> {
     final t = context.tokens;
     final n = widget.network;
     return ListenableBuilder(
-      listenable: n,
+      listenable: Listenable.merge([n, _code.computer]),
       builder: (context, _) {
         final error = n.error == null ? null : Text(n.error!, style: TextStyle(color: t.danger));
         final sections = <Widget>[
@@ -112,6 +203,10 @@ class _WhatsAppLinkScreenState extends State<WhatsAppLinkScreen> {
               footer: error,
               children: [
                 SignInCode(data: n.qr, waiting: 'Asking WhatsApp for a code…'.t),
+                if (_code.computer?.on case final computer?)
+                  SettingRow(icon: _icon(Lucide.laptop), label: 'The code is on your computer', hint: computer.isEmpty ? null : Text(computer))
+                else
+                  ?_code.computerRow(context, n.name),
                 if (n.qr != null && _code.available)
                   SettingRow(
                     icon: _icon(Lucide.share2),
@@ -126,34 +221,7 @@ class _WhatsAppLinkScreenState extends State<WhatsAppLinkScreen> {
               ],
             )
           else
-            PaneSection(
-              title: 'Link with your phone number',
-              description: const Tr('Your WhatsApp number, with its country code. Uplink gets an eight-letter code from WhatsApp: in WhatsApp on your phone, Settings › Linked devices › Link a device › Link with phone number instead, then type it there.'),
-              footer: error,
-              children: [
-                SettingRowBox(
-                  child: GlacierInput(controller: _phone, type: GlacierInputType.tel, placeholder: '+1 555 010 0199'.t, ariaLabel: 'Your WhatsApp number', autoCorrect: false, size: GlacierFieldSize.md, onSubmitted: (_) => _pair()),
-                ),
-                SettingRow(icon: _icon(Lucide.arrowRight), label: _asking ? 'Asking WhatsApp…' : 'Get a code', disabled: _asking, onPress: _pair),
-                if (n.pairCode != null)
-                  SettingRowBox(
-                    child: Padding(
-                      padding: EdgeInsets.all(t.space(4)),
-                      child: Center(child: Text(n.pairCode!, style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w600, letterSpacing: 4))),
-                    ),
-                  ),
-                if (n.pairCode != null)
-                  SettingRow(
-                    icon: _icon(Lucide.keyRound),
-                    label: 'Copy the code',
-                    onPress: () {
-                      Clipboard.setData(ClipboardData(text: n.pairCode!.replaceAll('-', '')));
-                      toast(context, 'Code copied');
-                    },
-                  ),
-                SettingRow(icon: _icon(Lucide.arrowLeft), label: 'Scan a QR code instead', onPress: () => setState(() => _byNumber = false)),
-              ],
-            ),
+            _numbered(t, n, error),
         ];
         return SignInWindow(
           network: n,

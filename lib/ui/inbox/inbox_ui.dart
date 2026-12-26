@@ -35,6 +35,8 @@ import '../../appearance/backgrounds.dart';
 import '../../inbox/bluesky.dart';
 import '../../inbox/alerts.dart';
 import '../../claude/claude_network.dart' show ClaudeNetwork;
+import '../../work/work_from_card.dart' show workLinkOf;
+import '../../work/work_link.dart' show WorkLink;
 import '../../inbox/helper_store.dart';
 import '../../inbox/inbox.dart';
 import '../../inbox/workspaces.dart' show InboxWorkspace, WorkspaceFeature, WorkspaceMember, workspacesOf;
@@ -57,6 +59,7 @@ import '../chat/link_cards.dart';
 import '../assistant/claude_ui.dart' show ClaudeFace;
 import '../assistant/assistant_tasks.dart';
 import '../assistant/local_picker.dart';
+import 'connection_status.dart';
 import 'inbox_cards.dart';
 import '../../plugins/plugin.dart' show MessageFacts;
 import '../../friends/presence.dart' show Presence;
@@ -68,6 +71,7 @@ import '../chat/chat_text_file.dart';
 import '../common/common.dart';
 import 'inbox_link_code.dart';
 import '../chat/followed_topics.dart';
+import '../../app/keep_running.dart';
 import '../../app/native_client.dart';
 import 'sign_in_window.dart';
 import '../chat/skeleton.dart';
@@ -97,6 +101,7 @@ import '../chat/flat_line.dart';
 import '../chat/thread.dart' show LinkedText;
 import '../people/me.dart' show NetworkMark;
 import '../../inbox/account_helper.dart';
+import '../../inbox/curl_sync.dart';
 import '../../plugins/workspace_access.dart';
 import '../workspace/workspace_tools.dart';
 import 'inbox_signin_helper.dart';
@@ -105,6 +110,9 @@ import 'inbox_thread.dart';
 import '../chat/thread_aside.dart';
 import '../settings/settings.dart';
 import '../shell/shell.dart';
+import '../work/work_ledger.dart' show WorkRun;
+import '../work/work_prefs.dart';
+import '../work/work_runs.dart';
 import '../workspace/workspace_screen.dart' show WorkspaceFace;
 import '../workspace/workspace_pages.dart' show WorkspaceProfilePage, WorkspaceButton, openWorkspacePage, workspaceMessageChoices, workspaceChatActions, WorkspaceChatBar, workspaceCanWrite, showWorkspaceChannelMenu;
 import '../../kit/semantic_colors.dart';
@@ -423,6 +431,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
 
   /// Messages going in a puff, each with whether it goes for everyone; deleted once it has gone off.
   final Map<String, bool> _poofing = {};
+  final _workRuns = WorkRuns();
 
   InboxTimeline? _timeline;
 
@@ -828,6 +837,10 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                 _firstNewId = _findFirstNew(list);
               }
               final newAt = flat ? _firstNewId : null;
+              // One post of a bot's after another, drawn as one list where the first of them is (lib/ui/work/work_runs.dart).
+              final runs = flat && _n is! ClaudeNetwork && WorkLook.of(app) == WorkLook.ledger && app.flag(WorkPrefs.posts)
+                  ? _workRuns.of(list, from: newAt, alone: (m) => m.via == 'sms' || _poofing.containsKey(m.id) || threads.lineOf(m.id) != null || _n is AccountHelper && (_n as AccountHelper).childThread(widget.chatId, m.id) != null)
+                  : const <String, WorkPosts>{};
               // Which person here is oneself, as the network knows them: the face by one's own lines, and who a mention means.
               final myId = (_n is AccountHelper ? (_n as AccountHelper).selfFor(widget.chatId) : null) ?? (flat ? list.where((m) => m.mine && m.senderId.isNotEmpty).firstOrNull?.senderId ?? '' : '');
               final (mineBg, mineInk) = myBubble(t, app);
@@ -892,6 +905,9 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                   itemBuilder: (context, i) {
                     if (i >= list.length) return SkeletonChat(label: 'Loading earlier messages…', most: 3, shrink: true, group: flat, row: bone);
                     final m = list[i];
+                    final run = runs[m.rowId];
+                    // Its line is in the list the first of its run draws.
+                    if (run != null && run.first.$1.rowId != m.rowId) return SizedBox.shrink(key: ValueKey(('inbox-row', m.rowId)));
                     final asLine = flat && m.via != 'sms';
                     final older = i + 1 < list.length ? list[i + 1] : null;
                     final newer = i > 0 ? list[i - 1] : null;
@@ -922,6 +938,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                       newDay,
                       m.id == newAt,
                       focused, poofing, childThread,
+                      if (run != null) ...[_focusMessage, for (final (post, _) in run) InboxSaid(post)],
                       if (asLine) ...[newRun, myId, if (newRun) ...inboxRunOf(_n, widget.chatId, m, myId)]
                       else ...[firstOfRun, lastOfRun, mineBg, mineInk, if (lastOfRun) messageWhen(m.date)],
                       if (thread != null) ...[
@@ -967,6 +984,8 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                           padding: EdgeInsets.symmetric(horizontal: t.space(6), vertical: t.space(1) + 2),
                           child: Text(m.text, textAlign: TextAlign.center, style: pageText(t, t.fontSize('xs'), weight: 'medium', color: t.color('app-ink-3'))),
                         )
+                      else if (run != null)
+                        WorkRun(key: ValueKey('run-${m.rowId}'), entries: workEntriesOf(run, menu: _messageMenu, focused: _focusMessage))
                       else ...[
                       ColoredBox(color: focused ? t.color('app-accent').withValues(alpha: .12) : const Color(0x00000000), child: Poof(
                         key: ValueKey('poof-${m.rowId}'),
@@ -1078,7 +1097,7 @@ extension on _InboxChatScreenState {
                 translation: shown,
                 media: _inboxMedia(_n, m, c.ink),
                 // An app's cards (Slack's alerts), then a card for each link.
-                under: [...inboxCards(context, m), ..._linkCards(context, m)],
+                under: [...inboxCards(context, m, onMenu: () => _messageMenu(m)), ..._linkCards(context, m, onMenu: () => _messageMenu(m))],
                 status: failed ? 'Not sent' : (lastOfRun ? messageWhen(m.date) : null),
                 failed: failed,
                 faded: m.state == 'sending',
@@ -1193,11 +1212,16 @@ void showInboxMessageMenu(
 }
 
 /// Slack can supply previews that a public link fetch cannot reproduce.
-List<Widget> _linkCards(BuildContext context, InboxMessage message) => linkCardsUnder(
-  context,
-  message.shownText,
-  skip: (url) => message.cards.any((card) => card.source == url || card.link == url || card.images.any((image) => image.url == url)),
-);
+List<Widget> _linkCards(BuildContext context, InboxMessage message, {VoidCallback? onMenu}) {
+  // A page or an issue its card is about is that card's to draw, however either writes the address.
+  final work = {for (final card in message.cards) ?workLinkOf(card)?.key};
+  return linkCardsUnder(
+    context,
+    message.shownText,
+    skip: (url) => message.cards.any((card) => card.source == url || card.link == url || card.images.any((image) => image.url == url)) || work.isNotEmpty && work.contains(WorkLink.parse(url)?.key),
+    onMenu: onMenu,
+  );
+}
 
 /// The facts a plugin that shows a message's words otherwise is asked by (the Translate plugin,
 /// lib/plugins/translate.dart): none for the person's own, or one still going.
@@ -1334,7 +1358,7 @@ class InboxSaid {
 
   /// Whether something for it is asked for as its line is built, so that one is built at each event as ever: a picture
   /// still to come, and so asked for again where it failed ([InboxMediaView], [InboxSticker]), or what GitHub says of a
-  /// link, asked for again once that is old (lib/ui/inbox/github_card.dart).
+  /// link, asked for again once that is old (lib/ui/work/work_watch.dart).
   bool get _asks =>
       m.text.contains(_github) ||
       m.media.any((x) => switch (x.kind) {
@@ -1469,9 +1493,9 @@ class InboxLine extends StatelessWidget {
       else if (edited != null)
         Text.rich(TextSpan(children: [edited]), style: style),
       // An app's cards (Slack's alerts: lib/ui/inbox/inbox_cards.dart).
-      ...inboxCards(context, m),
+      ...inboxCards(context, m, onMenu: onMenu),
       // A card for each link, while Link previews is on.
-      ..._linkCards(context, m),
+      ..._linkCards(context, m, onMenu: onMenu),
     ]);
   }
 }
@@ -1672,8 +1696,10 @@ class _BlueskySignInScreenState extends State<BlueskySignInScreen> {
 }
 
 /// Linking Signal: the QR code Signal on the person's phone scans (Settings › Linked devices › Link new device). On a
-/// computer it is drawn here; on the phone, which cannot scan its own screen, it is drawn on another screen too, by
-/// the link to Uplink's pairing page (the same sealed room the Google Messages QR code uses), or the address copied.
+/// computer it is drawn here. A phone cannot scan its own screen, and Signal takes a code from its camera alone (its app
+/// answers the code's address with a warning, on purpose), so there it goes on another: the person's own computer
+/// (lib/inbox/code_on_computer.dart), or any, by the link to Uplink's pairing page (the same sealed room the Google
+/// Messages QR code uses). It is drawn on the phone only for a Signal that is on another phone.
 class SignalLinkScreen extends StatefulWidget implements UsagePage {
   const SignalLinkScreen({super.key, required this.network, this.pairing});
   final Signal network;
@@ -1689,13 +1715,25 @@ class SignalLinkScreen extends StatefulWidget implements UsagePage {
 
 class _SignalLinkScreenState extends State<SignalLinkScreen> {
   /// The code on another screen, on the phone (lib/net/pair_room.dart).
-  late final _code = InboxLinkCode(widget.pairing, () => widget.network.qr);
+  late final _code = InboxLinkCode(widget.pairing, () => widget.network.qr, service: widget.network.id);
+
+  final bool _onPhone = NativeClient.current == NativeClient.android;
+
+  /// On a phone: the code is drawn here all the same, for a Signal on another phone.
+  bool _drawn = false;
 
   @override
   void initState() {
     super.initState();
     widget.network.begin();
     widget.network.addListener(_changed);
+    // The code is scanned from Signal, in front of Uplink: Uplink stays connected behind it.
+    if (_onPhone) KeepRunning.instance?.signingIn(widget.network.name);
+  }
+
+  Future<void> _openSignal() async {
+    final ok = await Sms.instance.openApp('org.thoughtcrime.securesms', at: 'sgnl://linkdevice').catchError((_) => false);
+    if (!ok && mounted) toast(context, 'Signal could not be opened.'.t);
   }
 
   Future<void> _elsewhere() async {
@@ -1713,8 +1751,58 @@ class _SignalLinkScreenState extends State<SignalLinkScreen> {
     SignInWindow.leave(context);
   }
 
+  /// The ways to another screen, on a phone; and once the code is on the person's computer, what to do with it there.
+  Widget _forPhone(String? qr, Widget? error) {
+    Widget openSignal() => SettingRow(
+          key: const ValueKey('signal-open'),
+          icon: _icon(Lucide.externalLink),
+          label: 'Open Signal',
+          hint: const Tr('Signal first warns about links. Press Continue there, then link a new device and scan the code.'),
+          onPress: () => unawaited(_openSignal()),
+        );
+    if (_code.computer?.on case final computer?) {
+      return PaneSection(
+        title: 'The code is on your computer',
+        description: Text('In Signal on this phone: Settings › Linked devices › Link a new device, then point it at the code on {computer}.'.tf({'computer': computer.isEmpty ? 'your computer'.t : computer})),
+        footer: error,
+        children: [
+          openSignal(),
+          SettingRow(icon: _icon(Lucide.arrowLeft), label: 'Show it another way', onPress: () => _code.computer?.end()),
+        ],
+      );
+    }
+    return PaneSection(
+      title: 'Put the code on another screen',
+      description: const Tr('Signal links by scanning a code, and this phone can\'t scan its own screen. Uplink becomes another of your devices, as Signal Desktop is. Messages from now on come here; Signal keeps no older ones for a new device.'),
+      footer: error,
+      children: [
+        ?_code.computerRow(context, widget.network.name),
+        if (_code.available) _shareRow(qr),
+        if (_code.link != null) openSignal(),
+        SettingRow(
+          key: const ValueKey('signal-draw'),
+          icon: _icon(Lucide.smartphone),
+          label: 'Signal is on another phone',
+          hint: const Tr('Shows a code to scan with it.'),
+          onPress: () => setState(() => _drawn = true),
+        ),
+      ],
+    );
+  }
+
+  Widget _shareRow(String? qr) => SettingRow(
+        icon: _icon(Lucide.share2),
+        label: 'Show it on another screen',
+        hint: Text(_code.link != null
+            ? 'Open ${_code.link} on a computer or tablet: the code is drawn there, and changes there as it does here. Scan it with Signal on this phone.'
+            : 'This phone can\'t scan its own screen: a link opens the code on any other screen, sealed so only that page can read it.'),
+        disabled: qr == null,
+        onPress: qr == null ? null : _elsewhere,
+      );
+
   @override
   void dispose() {
+    if (_onPhone) KeepRunning.instance?.signingIn(null);
     widget.network.removeListener(_changed);
     _code.close();
     super.dispose();
@@ -1725,28 +1813,21 @@ class _SignalLinkScreenState extends State<SignalLinkScreen> {
     final t = context.tokens;
     final n = widget.network;
     return ListenableBuilder(
-      listenable: n,
+      listenable: Listenable.merge([n, _code.computer]),
       builder: (context, _) {
         final qr = n.qr;
+        final error = n.error == null ? null : Text(n.error!, style: TextStyle(color: t.danger));
         return SignInWindow(
           network: n,
           title: 'Link Signal',
           children: [
-            PaneSection(
+            if (_onPhone && !_drawn) _forPhone(qr, error) else PaneSection(
               title: 'Scan this with Signal',
               description: const Tr('In Signal on your phone: Settings › Linked devices › Link new device, then point it at this code. Uplink becomes another of your devices, as Signal Desktop is. Messages from now on come here; Signal keeps no older ones for a new device.'),
-              footer: n.error == null ? null : Text(n.error!, style: TextStyle(color: t.danger)),
+              footer: error,
               children: [
                 SignInCode(data: qr, waiting: 'Asking Signal for a code…'.t),
-                if (qr != null && _code.available)
-                  SettingRow(
-                    icon: _icon(Lucide.share2),
-                    label: 'Show it on another screen',
-                    hint: Text(_code.link != null
-                        ? 'Open ${_code.link} on a computer or tablet: the code is drawn there, and changes there as it does here. Scan it with Signal on this phone.'
-                        : 'This phone can\'t scan its own screen: a link opens the code on any other screen, sealed so only that page can read it.'),
-                    onPress: _elsewhere,
-                  ),
+                if (qr != null && _code.available) _shareRow(qr),
                 SettingRow(icon: _icon(Lucide.rotateCcw), label: 'A new code', onPress: n.begin),
               ],
             ),
@@ -2100,8 +2181,8 @@ List<SettingsSection> inboxSettingsSections() => [
         ),
     ];
 
-/// The Connections page: Telegram and Signal (the official networks) first, then plugins — the other networks, off
-/// until switched on. Each row shows where it stands and opens its own page.
+/// The Connections page: the networks signed in to first, each with how its connection stands
+/// (lib/inbox/connection_check.dart), then the others, off until switched on. Each row opens its network's own page.
 List<Widget> _connections(BuildContext context) => [
       ListenableBuilder(
         listenable: Listenable.merge([Inbox.instance.switches, HelperStore.instance, ...Inbox.instance.networks]),
@@ -2109,33 +2190,47 @@ List<Widget> _connections(BuildContext context) => [
       ),
     ];
 
-/// The page's sections, as things stand now: the official networks signed in to (or signing in), the official ones that
-/// are not, the plugins, and those still to come.
+/// The page's sections, as things stand now: the networks signed in to (and the official ones signing in), the official
+/// ones that are not, the other plugins, and those still to come.
 List<Widget> _connectionsBody(BuildContext context) {
   final officials = Inbox.instance.official;
   final plugins = Inbox.instance.plugins;
-  final on = [for (final n in officials) if (n.state == InboxState.ready || n.state == InboxState.signingIn) n];
+  final on = [
+    for (final n in officials) if (n.state == InboxState.ready || n.state == InboxState.signingIn) n,
+    for (final n in plugins) if (!n.soon && n.state == InboxState.ready) n,
+  ];
   final off = [for (final n in officials) if (!on.contains(n)) n];
-  final pluginRows = [for (final n in plugins) if (!n.soon) n];
+  final pluginRows = [for (final n in plugins) if (!n.soon && !on.contains(n)) n];
   final soon = [for (final n in plugins) if (n.soon) n];
   Widget row(InboxNetwork n, {String? hint}) => SettingRow(
         key: ValueKey('connection-${n.id}'),
         icon: inboxMark(n),
         label: n.name,
-        hint: Text(hint ?? _summary(n)),
+        hint: Text(linkSignedOut(n) ? n.error! : hint ?? _summary(n)),
+        value: n.canPing && n.state == InboxState.ready || linkSignedOut(n) ? LinkMark(n) : null,
         onPress: () => push<void>(context, (_) => SettingsSectionScreen('inbox-${n.id}')),
       );
   const intro = Tr('Your chats on other networks among your texts in Messages, each marked with its logo. Uplink signs in to each as an app of its own, on this device; its own server never sees your chats.');
   const pluginIntro = Tr('Uplink can bring in other networks as plugins. These aren\'t official Uplink connections — each signs in the way that network\'s own website or app does, and some don\'t allow other apps at all. Switch one on to connect it.');
   return [
-    if (on.isNotEmpty) PaneSection(title: 'Connected', description: intro, children: [for (final n in on) row(n)]),
+    if (on.isNotEmpty)
+      PaneSection(
+        title: 'Signed in',
+        description: intro,
+        footer: on.any((n) => n.canPing) ? const Tr('While Uplink is open, it checks every few minutes that each one still answers, and connects again by itself if one drops.') : null,
+        children: [if (on.any((n) => n.canPing && n.state == InboxState.ready)) const LinksRow(key: ValueKey('connections-check')), for (final n in on) row(n)],
+      ),
     if (off.isNotEmpty) PaneSection(title: on.isEmpty ? 'Official networks' : 'Add a connection', description: on.isEmpty ? intro : null, children: [for (final n in off) row(n)]),
     if (DiscordProfileCheck.available) const DiscordProfileCheck(),
     if (pluginRows.isNotEmpty)
-      PaneSection(title: 'Plugins', description: on.isEmpty && off.isEmpty ? const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [intro, SizedBox(height: 8), pluginIntro]) : pluginIntro, children: [for (final n in pluginRows) row(n, hint: !n.canConnect ? 'Unavailable' : n.enabled ? _summary(n) : 'Off')]),
+      PaneSection(title: 'Plugins', description: on.isEmpty && off.isEmpty ? const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [intro, SizedBox(height: 8), pluginIntro]) : pluginIntro, children: [for (final n in pluginRows) row(n, hint: !n.canConnect ? 'Unavailable' : n.enabled ? _summary(n) : _elsewhere(n) ? 'On your other devices, not on this one yet'.t : 'Off')]),
     if (soon.isNotEmpty) PaneSection(title: 'Coming soon', children: [for (final n in soon) row(n)]),
   ];
 }
+
+/// On a phone: the person has [n] on on another device, and it is not on here. What can come by itself does, a moment
+/// after the sign-in there (lib/inbox/curl_sync.dart); the others are signed in to here.
+bool _elsewhere(InboxNetwork n) => NativeClient.current == NativeClient.android && PluginSync.instance.saidOn('net${n.id}', null);
 
 /// Where a network stands, in a few words: the line under its name on the Connections page.
 String _summary(InboxNetwork n) => n.soon ? 'Coming soon' : n.fetching != null ? 'Downloading…' : switch (n.state) {
@@ -2181,7 +2276,12 @@ Future<void> turnOffNetwork(BuildContext context, InboxNetwork n) async {
 /// (Slack's), adding another. Done when the window is closed.
 Future<void> openInboxSignIn(BuildContext context, InboxNetwork n) async {
   final screen = switch (n) { Telegram tg => TelegramSignInScreen(network: tg), Bluesky b => BlueskySignInScreen(network: b), Mastodon m => MastodonSignInScreen(network: m), Signal sg => SignalLinkScreen(network: sg), TeamsConnection tm => TeamsSignInScreen(network: tm), GoogleChatConnection gc => GoogleChatSignInScreen(network: gc), WhatsApp wa => WhatsAppLinkScreen(network: wa), Matrix mx => MatrixSignInScreen(network: mx), AccountHelper h => HelperSignInScreen(network: h), _ => null };
-  if (screen != null) await SignInWindow.open(context, screen);
+  if (screen == null) return;
+  final was = n.state;
+  await SignInWindow.open(context, screen);
+  // Signing in is switching it on, also where it was on here already: a phone that switched it off before is to have it
+  // again (lib/inbox/curl_sync.dart).
+  if (was != InboxState.ready && n.state == InboxState.ready && !n.official && !n.soon) PluginSync.instance.switched('net${n.id}', true);
 }
 
 List<Widget> _paneBody(BuildContext context, InboxNetwork n) {
@@ -2206,7 +2306,8 @@ List<Widget> _paneBody(BuildContext context, InboxNetwork n) {
               if (!want) return unawaited(turnOffNetwork(context, n));
               // Other devices keep their own download decision.
               PluginSync.instance.switched('net${n.id}', true);
-              unawaited(Inbox.instance.enable(n));
+              // On a phone, a sign-in made on another device may be there for it already.
+              unawaited(Inbox.instance.enable(n).then((_) => NativeClient.current == NativeClient.android ? CurlSync.instance.pull() : null));
             }),
           ),
         ],
@@ -2234,6 +2335,7 @@ Widget _accountCard(BuildContext context, InboxNetwork n, {required String title
         if (n.soon)
           SettingRow(icon: _icon(Lucide.info), label: 'Coming soon', hint: Text('${n.name} chats aren\'t offered yet.'), disabled: true)
         else if (n.state == InboxState.ready) ...[
+          if (n.canPing) LinkRow(n, key: ValueKey('connection-status-${n.id}')),
           SettingRow(icon: _icon(Lucide.userRound), label: n.account ?? 'Signed in', hint: Text('${n.chats.length} chat${n.chats.length == 1 ? '' : 's'}')),
           SettingRow(
             icon: _icon(Lucide.logOut),

@@ -197,7 +197,12 @@ class NavRing extends StatelessWidget {
   /// ProfilePanel): round with its soft ring as the rail's are.
   final bool onPanel;
 
-  /// The rail's rings are a little smaller than the pill's (`--app-rail-ring`), their marks with them.
+  /// How much larger a mark stands in its ring here than in the pill: most of the rail's rings are drawn without a line
+  /// or a fill, so the mark is all there is of a place, beside faces as wide as the whole ring (Matt, 2026-12-25: "at
+  /// least 33% larger").
+  static const markScale = 1.36;
+
+  /// The rail's rings are a little smaller than the pill's (`--app-rail-ring`), and the size of their marks goes by them.
   @override
   Widget build(BuildContext context) => _Ring(item: item, shown: shown, onPressed: onPressed, beside: true, ringToken: 'app-rail-ring', onPanel: onPanel);
 }
@@ -329,8 +334,8 @@ class _RingState extends State<_Ring> {
     final onMenu = item.menu == null ? null : _showMenu;
     // On the profile panel a step smaller, for room round it ([NavRing.onPanel]).
     final ring = t.len(widget.ringToken) - (widget.onPanel ? t.space(1) : 0);
-    // The mark shrinks with its ring where the ring is the rail's.
-    final scale = ring / t.len('app-ring');
+    // The mark goes by its ring where the ring is the rail's, and stands larger in it.
+    final scale = ring / t.len('app-ring') * (widget.beside ? NavRing.markScale : 1);
     final size = (shown ? 18.0 : t.lenOf('1.15rem')) * scale;
     final stroke = shown ? 2.2 : 2.0;
     // The page shown wears the app's accent (lib/appearance/accent.dart); on a circle's dock, the circle's hue, its mark in the
@@ -436,7 +441,7 @@ extension on _RingState {
         faceHeight: side,
         minFaceWidth: side,
         padding: EdgeInsets.zero,
-        child: item.mark?.call(18) ?? AppIcon(item.icon, size: 18, strokeWidth: shown ? 2.2 : 2, color: c.onChrome, wash: false),
+        child: item.mark?.call(18 * NavRing.markScale) ?? AppIcon(item.icon, size: 18 * NavRing.markScale, strokeWidth: shown ? 2.2 : 2, color: c.onChrome, wash: false),
       );
       return HoverTip(
         message: item.label,

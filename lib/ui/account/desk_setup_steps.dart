@@ -18,7 +18,9 @@ import '../../me/me.dart' as me show networks;
 import '../../platform_info.dart';
 import '../../sms.dart';
 import '../../app/sounds.dart';
+import '../../inbox/connection_check.dart';
 import '../common/common.dart' show GhostSpinner;
+import '../inbox/connection_status.dart' show LinkMark, linkSignedOut, linkWords;
 import '../people/me.dart' show NetworkMark;
 import '../motion/motion.dart';
 import 'security_page.dart' show securitySummary, securitySwitches;
@@ -118,7 +120,8 @@ const androidTexts = 'texts';
 /// ([Sms.texts]).
 bool setupConnected(String id) => id == androidTexts ? Sms.texts : Inbox.instance.ready.any((n) => n.id == id);
 
-/// [apps] as tiles. One that is connected says so; the rest say [status], where there is anything to say.
+/// [apps] as tiles. One signed in to says how its connection stands (lib/inbox/connection_check.dart), as Settings ›
+/// Connections does; the rest say [status], where there is anything to say.
 class SetupApps extends StatelessWidget {
   const SetupApps({super.key, this.apps = setupApps, this.picked = const {}, required this.busy, this.status, required this.onPressed});
   final List<SetupApp> apps;
@@ -127,18 +130,21 @@ class SetupApps extends StatelessWidget {
   final ValueChanged<String> onPressed;
 
   @override
-  Widget build(BuildContext context) => _Grid(most: 3, least: 150, gap: 10, tiles: [
-        for (final app in apps)
-          _AppTile(
-            key: ValueKey('setup-app-${app.id}'),
-            app: app,
-            connected: setupConnected(app.id),
-            status: status?.call(app.id),
-            picked: picked.contains(app.id),
-            busy: busy.contains(app.id),
-            onPressed: () => onPressed(app.id),
-          ),
-      ]);
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: ConnectionCheck.instance,
+        builder: (context, _) => _Grid(most: 3, least: 150, gap: 10, tiles: [
+          for (final app in apps)
+            _AppTile(
+              key: ValueKey('setup-app-${app.id}'),
+              app: app,
+              connected: setupConnected(app.id),
+              status: status?.call(app.id),
+              picked: picked.contains(app.id),
+              busy: busy.contains(app.id),
+              onPressed: () => onPressed(app.id),
+            ),
+        ]),
+      );
 }
 
 class _AppTile extends StatelessWidget {
@@ -155,7 +161,12 @@ class _AppTile extends StatelessWidget {
     final radius = lookCorner(t, '1rem', most: 1);
     final ink = t.color('app-ink');
     final name = setupAppName(app);
-    final said = connected ? 'Connected'.t : status;
+    // The network whose connection can be told of: signed in to, or signed out of by its service.
+    final net = busy ? null : Inbox.instance.named(app.id);
+    final link = net == null ? LinkState.none : ConnectionCheck.instance.stateOf(net);
+    final out = net != null && !connected && linkSignedOut(net);
+    final said = out ? 'Signed out'.t : link != LinkState.none ? linkWords(link) : connected ? 'Connected'.t : status;
+    final style = pageText(t, t.lenOf('0.78125rem'), color: t.color('app-ink-2'));
     final network = me.networks.where((n) => n.id == app.id).firstOrNull ?? Network(app.id, name, 'blue', name.characters.first, signIn: false);
     return Semantics(
       // A tile that is picked is a choice made; one that is connected only says so.
@@ -189,7 +200,10 @@ class _AppTile extends StatelessWidget {
                   // The name, and how it stands at the end of its line, or under it where there isn't room for both.
                   Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.end, spacing: 8, runSpacing: 1, children: [
                     Text(name, maxLines: said == null ? 2 : 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.lenOf('0.9375rem'), weight: 'semibold', color: ink)),
-                    if (said != null) Text(said, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.lenOf('0.78125rem'), color: t.color('app-ink-2'))),
+                    if (net != null && (out || link != LinkState.none))
+                      DefaultTextStyle.merge(style: style, child: LinkMark(net))
+                    else if (said != null)
+                      Text(said, maxLines: 1, overflow: TextOverflow.ellipsis, style: style),
                   ]),
                 ]),
               ),

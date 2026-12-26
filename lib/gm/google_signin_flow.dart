@@ -260,28 +260,30 @@ class _GoogleSignInFlowState extends State<GoogleSignInFlow> {
             text('Or sign in with a browser, as below.', small: true),
           ]),
         ),
-      // The browser extension's sign-in, where it has synced one (GMFB-10); else where to get it.
-      Container(
-        key: const ValueKey('gm-synced'),
-        margin: EdgeInsets.only(bottom: t.space(3)),
-        padding: EdgeInsets.all(t.space(4)),
-        decoration: BoxDecoration(
-          color: t.color('app-paper-2'),
-          borderRadius: BorderRadius.circular(t.radius('lg')),
-          border: Border.all(color: synced != null ? t.color('app-ink') : t.color('app-rule'), width: synced != null ? 1.5 : 1),
+      // The browser extension's sign-in, where it has synced one (GMFB-10); else where to get it, which is for a computer's
+      // browser: not said on a phone.
+      if (synced != null || !widget.onPhone)
+        Container(
+          key: const ValueKey('gm-synced'),
+          margin: EdgeInsets.only(bottom: t.space(3)),
+          padding: EdgeInsets.all(t.space(4)),
+          decoration: BoxDecoration(
+            color: t.color('app-paper-2'),
+            borderRadius: BorderRadius.circular(t.radius('lg')),
+            border: Border.all(color: synced != null ? t.color('app-ink') : t.color('app-rule'), width: synced != null ? 1.5 : 1),
+          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(synced != null ? 'Your browser has signed in for you' : 'Or let your browser do steps 1 to 3', style: pageText(t, t.fontSize('md'), weight: 'semibold', color: t.color('app-ink'))),
+            SizedBox(height: t.space(1)),
+            if (synced != null) ...[
+              text('The Uplink keys extension signed in to Google in a private window and synced it to your account. Pair with it, then tap the emoji on your phone.'),
+              Row(children: [
+                button(_asking ? 'Asking Google…' : 'Use the Google sign-in from your browser', _asking ? null : _pairSynced, filled: true),
+              ]),
+            ] else
+              text('The Uplink keys extension for Chrome signs in to Google in a private window and hands the sign-in to all your devices: add it from uplinkmessenger.com/docs/browser-extension, open it, and choose Set up Google Messages. This page then has a button for it.', small: true),
+          ]),
         ),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(synced != null ? 'Your browser has signed in for you' : 'Or let your browser do steps 1 to 3', style: pageText(t, t.fontSize('md'), weight: 'semibold', color: t.color('app-ink'))),
-          SizedBox(height: t.space(1)),
-          if (synced != null) ...[
-            text('The Uplink keys extension signed in to Google in a private window and synced it to your account. Pair with it, then tap the emoji on your phone.'),
-            Row(children: [
-              button(_asking ? 'Asking Google…' : 'Use the Google sign-in from your browser', _asking ? null : _pairSynced, filled: true),
-            ]),
-          ] else
-            text('The Uplink keys extension for Chrome signs in to Google in a private window and hands the sign-in to all your devices: add it from uplinkmessenger.com/docs/browser-extension, open it, and choose Set up Google Messages. This page then has a button for it.', small: true),
-        ]),
-      ),
       if (widget.onPhone)
         text('Google only lets this be done in a computer\'s browser (it needs the browser\'s developer tools). Do steps 1 and 2 on a computer, then get the copied text to this phone (email or a note to yourself) and paste it in step 3. Or simpler: pair Uplink on your computer instead (Settings › Google Messages there).'),
       card(1, 'Sign in to Google in a private window', [

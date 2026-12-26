@@ -14,9 +14,12 @@ import 'package:ghost_messaging/kit/settings_kit.dart' show PaneSection, Setting
 import 'package:ghost_messaging/plugins/embeds.dart';
 import 'package:ghost_messaging/plugins/github.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
-import 'package:ghost_messaging/ui/common/common.dart' show IconTap;
 import 'package:ghost_messaging/ui/chat/composer_box.dart';
-import 'package:ghost_messaging/ui/inbox/github_card.dart';
+import 'package:ghost_messaging/ui/work/work_card.dart';
+import 'package:ghost_messaging/ui/work/work_embed.dart';
+import 'package:ghost_messaging/ui/work/work_source.dart';
+import 'package:ghost_messaging/ui/work/work_watch.dart';
+import 'package:ghost_messaging/work/work_link.dart';
 import 'package:ghost_messaging/ui/inbox/github_settings.dart';
 import 'package:ghost_messaging/ui/inbox/github_suggestion.dart';
 import 'package:ghost_messaging/ui/chat/link_cards.dart';
@@ -74,6 +77,9 @@ class _Fixture {
 }
 
 Finder _key(String name) => find.byKey(ValueKey(name));
+
+/// What a GitHub link is drawn as where the person chose cards (lib/ui/work/work_card.dart), read with [github].
+Widget _card(GitHub github, String url) => WorkCard(entry: WorkEntry(WorkLink.parse(url)!, from: GitHubWork(github)));
 bool _yes() => true;
 
 void main() {
@@ -379,7 +385,7 @@ void main() {
       Center(
         child: RepaintBoundary(
           key: const ValueKey('preview-shot'),
-          child: GitHubCard(github: github, link: GitHubLink.parse('$_url/pull/12')!),
+          child: _card(github, '$_url/pull/12'),
         ),
       ),
       AppState(),
@@ -555,7 +561,7 @@ void main() {
       Center(
         child: ValueListenableBuilder(
           valueListenable: link,
-          builder: (_, value, _) => GitHubCard(github: github, link: value),
+          builder: (_, value, _) => _card(github, value.url),
         ),
       ),
       AppState(),
@@ -567,7 +573,7 @@ void main() {
           ? {..._repo, 'private': false}
           : {'title': 'Issue ${path.split('/').last}', 'state': path == first.path ? 'open' : 'closed'},
     );
-    await tester.tap(find.byWidgetPredicate((w) => w is IconTap && w.label == 'Retry GitHub preview'));
+    await tester.tap(_key('work-again'));
     await settle(tester);
     expect(find.text('Open'), findsOneWidget);
     expect(find.text(GitHubProblem.missing.message), findsNothing);
@@ -645,10 +651,11 @@ void main() {
     registry.prefsOf(const EmbedsPlugin(), store).setFlag('others', false);
     expect(linkCardsUnder(context, 'https://unknown.example/article', registry: registry), isEmpty);
     registry.setOn(const GitHubPlugin(), store, true);
-    expect(cards().whereType<GitHubCard>(), hasLength(2));
+    // One list of the two, the repository and its pull request.
+    expect([for (final e in cards().whereType<WorkEmbeds>().single.entries) e.link.kind], [WorkKind.repository, WorkKind.pull]);
     expect(cards().whereType<EmbedCard>(), isEmpty);
     registry.setOn(const EmbedsPlugin(), store, false);
-    expect(cards().whereType<GitHubCard>(), hasLength(2));
+    expect(cards().single, isA<WorkEmbeds>());
     registry.setOn(const GitHubPlugin(), store, false);
     expect(cards(), isEmpty);
   });

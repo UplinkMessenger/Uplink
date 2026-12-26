@@ -12,6 +12,7 @@ import '../chat/reactions.dart' show bareEmoji;
 import '../desktop/profile.dart';
 import '../sms.dart';
 import '../l10n/words.dart';
+import 'connection_check.dart';
 import 'cookie_paste.dart';
 import 'discord_voice.dart';
 import 'helper_start.dart';
@@ -58,6 +59,7 @@ class HelperService {
     this.workspaceFeatures = WorkspaceFeature.values,
     this.sharesPresence = false,
     this.byCode = false,
+    this.androidApp,
     this.page,
   });
 
@@ -65,6 +67,10 @@ class HelperService {
   /// The helper makes the session for itself, so it stays on this device ([AccountHelper.heldSignIn]). A browser's sign-in
   /// is still taken, as another way.
   final bool byCode;
+
+  /// The service's own app on Android, which opens the code's link straight to its approval: how a phone signs in with a
+  /// code, having no second screen to scan it from.
+  final String? androidApp;
 
   /// Its own sign-in page, shown in the app where the app can ([SignInPage.here]): Messenger's, Instagram's, X's and
   /// Slack's. A browser's sign-in is still taken, as another way.
@@ -196,6 +202,7 @@ const discordService = HelperService(
   copyFrom: 'any request to discord.com/api (the one with an authorization header)',
   also: 'Discord\'s terms forbid automating a user account, and Discord can disable an account it finds doing so.',
   byCode: true,
+  androidApp: 'com.discord',
   // Each server the account is in is a workspace on the rail, its text channels under their categories. Its direct
   // messages are the account's, so they stay among the conversations. The rest of what a Slack
   // workspace offers is there (native/bridges/discord/PROTOCOL.md, Servers), but browsing channels to join (Discord has none)
@@ -449,6 +456,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     // be, or what it says first is heard by no one.
     final ahead = KeptAhead.begin(_file), given = this.link;
     if (ahead != null && given != null) await ahead.done;
+    if (gone case final before?) await before;
     final link = await (given ?? () => _process(ahead))();
     if (link == null) {
       _state = InboxState.unavailable;
@@ -495,6 +503,25 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   }
 
   @override
+  Future<LinkAnswer?> ping({bool now = false}) => askLink(_ask, now: now);
+
+  /// Its helper is ended, and started again as one that ended by itself is (lib/inbox/helper_watch.dart). Not while a
+  /// Discord voice channel is being heard, whose call would end with it, nor while anything is on its way ([busy]) or a
+  /// server is being cloned.
+  @override
+  Future<bool> reconnect() async {
+    final link = _link, cloned = _cloned;
+    if (link == null || busy || _voice.hasListener) return false;
+    if (cloned != null && DateTime.now().difference(cloned) < const Duration(minutes: 2)) return false;
+    _ended(link);
+    await letEnd(link.close());
+    return true;
+  }
+
+  /// When the Discord cloner last asked for something: it asks for a great deal, one thing after another.
+  DateTime? _cloned;
+
+  @override
   Future<void> releaseRuntime() async {
     onlineInUplink.removeListener(_sayOnline);
     final link = _link;
@@ -502,7 +529,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     helperDone();
     _state = InboxState.unavailable;
     notifyListeners();
-    await link?.close();
+    if (link != null) await letEnd(link.close());
   }
 
   /// The helper ended (a crash, or the system let it go): whatever waited on it fails, and it is started again
@@ -821,6 +848,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
       }
       unawaited(_readWorkspaces());
     }
+    linkFound(s);
     notifyListeners();
     unawaited(_tellOff());
     _sayOnline();
@@ -979,7 +1007,10 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
         notifyListeners();
         // Not where the person signs out here, which the helper may answer with the same words.
         if (was == InboxState.ready && !signOutWaits) _endings.add(this);
+      case 'disconnected':
+        ConnectionCheck.instance.said(this, false);
       case 'connected':
+        ConnectionCheck.instance.said(this, true);
         if (_state == InboxState.ready) unawaited(_tellOff());
         if (_state == InboxState.ready) unawaited(_listChats());
         if (_state == InboxState.ready && service.workspaces) unawaited(_readWorkspaces());
@@ -3707,7 +3738,10 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
 
   /// Asks the helper for [op] for the Discord cloner (lib/discord_clone/cloner.dart: `clone_layout`, `clone_messages`,
   /// `download`; native/bridges/discord/PROTOCOL.md, The Discord cloner) and waits for its answer, as [_ask] does.
-  Future<Object?> askForClone(String op, [Map<String, Object?> args = const {}]) => _ask(op, args);
+  Future<Object?> askForClone(String op, [Map<String, Object?> args = const {}]) {
+    _cloned = DateTime.now();
+    return _ask(op, args);
+  }
 
   /// What the helper says of the cloner's work as it goes: `clone_wait`, Discord asking it to wait.
   Stream<Map<String, Object?>> get cloneHeard => _cloneHeard.stream;
@@ -3724,11 +3758,11 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     // The request's own id last: nothing in [args] may take its place (a `read` once named its message `id`).
     link.say({...args, 'id': id, 'op': op});
     // Longer than a helper gives each, so its own reason arrives.
-    final wait = switch (op) { 'download' || 'send_media' => 190, 'status' || 'who' => 30, _ => 90 };
-    return done.future.timeout(Duration(seconds: wait), onTimeout: () {
+    final wait = switch (op) { 'download' || 'send_media' => 190, 'status' || 'who' || 'ping' => 30, _ => 90 };
+    return counted(op, done.future.timeout(Duration(seconds: wait), onTimeout: () {
       _waiting.remove(id);
       throw StateError('${service.name} took too long to answer');
-    });
+    }));
   }
 
   bool _disposed = false;
@@ -3794,12 +3828,7 @@ class _ProcessLink implements HelperLink {
   }
 
   @override
-  Future<void> close() async {
-    try {
-      await p.stdin.close();
-    } catch (_) {}
-    p.kill();
-  }
+  Future<void> close() => endHelper(p);
 }
 
 /// One line of an account helper's log, shortened, where it is worth keeping in the Developer log: its own lines about

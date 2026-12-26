@@ -26,7 +26,7 @@ import 'package:ghost_messaging/inbox/whatsapp.dart';
 import 'package:ghost_messaging/sms.dart' show Conversation;
 import 'package:ghost_messaging/ui/common/common.dart';
 import 'package:ghost_messaging/ui/chat/flat_line.dart';
-import 'package:ghost_messaging/ui/inbox/github_card.dart';
+import 'package:ghost_messaging/ui/work/work_ledger.dart';
 import 'package:ghost_messaging/ui/inbox/inbox_thread.dart';
 import 'package:ghost_messaging/ui/inbox/inbox_ui.dart';
 
@@ -649,7 +649,7 @@ void main() {
       var now = DateTime(2026, 10, 5, 9);
       GitHub.forUser('').now = () => now;
       await ui.pumpScreen(tester, await ui.loadSheet(tester), InboxChatScreen(network: h.n, chatId: h.id), app);
-      expect(_in(h.name(9), find.byType(GitHubCard)), findsOneWidget);
+      expect(_in(h.name(9), find.byType(WorkLedger)), findsOneWidget);
       expect(internet.asked, 1);
       await _built(tester, () => h.react(10, 'U5'));
       expect(internet.asked, 1, reason: 'read less than three minutes ago');

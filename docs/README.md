@@ -20,13 +20,16 @@ Features as people use them, and how each is built.
 | [Follow this topic](app/follow-this-topic.md) | Being told when a subject comes up again |
 | [Friends](app/friends.md) | Adding friends and what they see |
 | [GitHub previews](app/github-previews.md) | Cards for GitHub links |
+| [Work apps](app/work-apps.md) | Notion, Sentry, Vercel, Expo, Linear and Figma in a chat |
 | [Groups](app/groups.md) | Chats with several friends |
 | [Loading states](app/loading-states.md) | What to draw while something loads |
 | [Me](app/me.md) | Your profile, and friends joining |
 | [The same on every device](app/same-on-every-device.md) | What follows you between devices, and what stays on each |
+| [Whether each network still answers](app/connection-checks.md) | How Uplink checks the other apps' connections and gets them back |
 | [Motion](app/motion.md) | How things move, and when they don't |
 | [Open space](app/open-space.md) | Rooms you walk around in a call |
 | [Other apps' DMs](app/other-apps-dms.md) | Telegram, Signal, WhatsApp and the other networks |
+| [Sign-ins on every device](app/sign-ins-on-every-device.md) | How a sign-in to another network reaches your phone |
 | [Vault](app/vault.md) | Uplink Vault and other built-in features |
 | [Whispers](app/whispers.md) | Speaking to one person in a group call |
 

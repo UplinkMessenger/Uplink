@@ -125,8 +125,20 @@ object Arriving {
         return parts.size >= 2 && parts.none { it.isEmpty() } && host.none { it.isWhitespace() }
     }
 
-    /** Opens a link pressed in a message in the phone's browser. False where it is no web address or nothing takes it. */
-    fun openLink(context: Context, url: String): Boolean =
-        isWebAddress(url) && start(context, Intent(Intent.ACTION_VIEW, Uri.parse(url.trim())).addCategory(Intent.CATEGORY_BROWSABLE))
+    /**
+     * Opens a link pressed in a message in the phone's browser, or in [app] alone where one is named (a sign-in approved
+     * in the service's own app). False where it is no web address or nothing takes it.
+     */
+    fun openLink(context: Context, url: String, app: String? = null): Boolean =
+        isWebAddress(url) && start(context, Intent(Intent.ACTION_VIEW, Uri.parse(url.trim())).addCategory(Intent.CATEGORY_BROWSABLE).setPackage(app))
+
+    /**
+     * Opens [app] alone: at [at], an address of its own, where it takes that; else as its icon does. False where the phone
+     * has no such app (a network linked from its own app on this phone: lib/ui/inbox/inbox_signin_whatsapp.dart). Android
+     * gives the way its icon goes only for an app the manifest's queries name.
+     */
+    fun openApp(context: Context, app: String, at: String?): Boolean = app.isNotEmpty() && (
+        at != null && start(context, Intent(Intent.ACTION_VIEW, Uri.parse(at)).addCategory(Intent.CATEGORY_BROWSABLE).setPackage(app)) ||
+            context.packageManager.getLaunchIntentForPackage(app)?.let { start(context, it) } ?: false)
 
 }

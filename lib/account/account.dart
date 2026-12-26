@@ -31,6 +31,7 @@ import '../net/net.dart';
 import '../net/p2p/p2p.dart';
 import '../sms.dart';
 import '../voice/channels.dart' show Voice;
+import '../work/work.dart';
 import 'package:uplink_crypto/account_crypto.dart';
 import 'own_things.dart';
 import 'recovery_world.dart';
@@ -1071,6 +1072,7 @@ class Account extends ChangeNotifier {
     final githubOwner = address ?? '';
     if (githubOwner.isNotEmpty) store.set(OwnThings.ofKey, githubOwner);
     final leavingGitHub = GitHub.leave(githubOwner);
+    final leavingWork = Work.leave(githubOwner);
     final leavingImages = McpImageSession.leave(githubOwner);
     store.set('acct_address', '');
     store.set('inbox_links', '');
@@ -1096,6 +1098,11 @@ class Account extends ChangeNotifier {
     try {
       await leavingGitHub;
       final name = GitHub.vaultKey(githubOwner);
+      if ((await port.secretRead(name) ?? '').isNotEmpty) await port.secretKeep(name, '');
+    } catch (_) {}
+    try {
+      await leavingWork;
+      final name = Work.vaultKey(githubOwner);
       if ((await port.secretRead(name) ?? '').isNotEmpty) await port.secretKeep(name, '');
     } catch (_) {}
     // And what a start over made here keeps (lib/account/recovery.dart): the old words and the new.

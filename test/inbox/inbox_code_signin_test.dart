@@ -8,6 +8,8 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/desktop/ui/qr.dart';
 import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
+import 'package:ghost_messaging/app/keep_running.dart';
+import 'package:ghost_messaging/app/native_client.dart';
 import 'package:ghost_messaging/ui/inbox/inbox_signin_helper.dart';
 
 import '../support/space_call_harness.dart';
@@ -233,13 +235,19 @@ void main() {
   });
 
   group('the screen', () {
+    /// Whether the phone has Discord's app.
+    var hasApp = true;
+
     /// The screen, past its warning, in each theme.
     Future<void> each(WidgetTester tester, Future<void> Function(SpaceHarness h, AccountHelper n, _Helper helper, bool dark, List<String> opened) body) async {
       final h = await SpaceHarness.load(tester);
       final opened = <String>[];
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async {
-        if (call.method == 'openLink') opened.add('${(call.arguments as Map)['url']}');
-        return call.method == 'openLink' ? true : null;
+        if (call.method != 'openLink') return null;
+        final asked = call.arguments as Map, app = asked['app'];
+        if (app != null && !hasApp) return false;
+        opened.add('${app == null ? '' : '$app '}${asked['url']}');
+        return true;
       });
       for (final dark in [false, true]) {
         opened.clear();
@@ -340,6 +348,86 @@ void main() {
         await tester.pumpWidget(const SizedBox());
         await tester.pump();
         expect((helper.ops.last, n.codeSignIn), ('link_cancel', null));
+      });
+    });
+
+    testWidgets('on an Android phone: Discord\'s own app is handed the code, and Uplink stays connected behind it', (tester) async {
+      final kept = <List<String>>[];
+      KeepRunning.instance = KeepRunning(keep: (names, {required calls}) => kept.add(names))..networks(const ['Slack']);
+      NativeClient.overrideForTest = NativeClient.android;
+      addTearDown(() {
+        KeepRunning.instance = null;
+        NativeClient.overrideForTest = null;
+      });
+      await each(tester, (h, n, helper, dark, opened) async {
+        // Kept from before the person leaves for Discord.
+        expect(kept.last, ['Slack', 'Discord']);
+        await h.again(tester, 'code-phone-asking', dark: dark);
+        expect(find.byType(QrView), findsNothing);
+        // Nothing to open until Discord has given a code.
+        await tester.tap(find.byKey(const ValueKey('code-open-app')), warnIfMissed: false);
+        await tester.pump();
+        expect(opened, isEmpty);
+
+        helper.tell('qr', more: _qr);
+        await h.again(tester, 'code-phone', dark: dark);
+        await tester.tap(find.byKey(const ValueKey('code-open-app')));
+        await tester.pump();
+        // In Discord's app alone: a browser would be asked to sign in itself.
+        expect(opened, ['com.discord ${_qr['url']}']);
+
+        helper.tell('link_scanned', more: {'name': 'matt_example'});
+        await h.again(tester, 'code-phone-scanned', dark: dark);
+        expect(find.textContaining('That device is this phone'), findsOneWidget);
+        expect(kept.last, ['Slack', 'Discord']);
+
+        // It joins the networks signed in before the screen has gone: Android is asked for nothing new.
+        final said = kept.length;
+        KeepRunning.instance!.networks(const ['Discord', 'Slack']);
+        helper.done();
+        await tester.pump();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(n.state, InboxState.ready);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump();
+        expect(kept, hasLength(said));
+        KeepRunning.instance!.networks(const ['Slack']);
+      });
+    });
+
+    testWidgets('on an Android phone without Discord\'s app, or with it on another: the code is drawn; leaving lets the phone rest', (tester) async {
+      final kept = <List<String>>[];
+      KeepRunning.instance = KeepRunning(keep: (names, {required calls}) => kept.add(names));
+      NativeClient.overrideForTest = NativeClient.android;
+      addTearDown(() {
+        KeepRunning.instance = null;
+        NativeClient.overrideForTest = null;
+      });
+      await each(tester, (h, n, helper, dark, opened) async {
+        helper.tell('qr', more: _qr);
+        await tester.pump();
+        await tester.pump();
+        if (dark) {
+          await tester.tap(find.byKey(const ValueKey('code-draw')));
+          await tester.pump();
+          expect(opened, isEmpty);
+        } else {
+          hasApp = false;
+          await tester.tap(find.byKey(const ValueKey('code-open-app')));
+          await tester.pump();
+          await tester.pump();
+          hasApp = true;
+          expect(find.textContaining('could not be opened'), findsOneWidget);
+        }
+        await h.again(tester, 'code-phone-drawn', dark: dark);
+        expect(tester.widget<QrView>(find.byType(QrView)).data, _qr['url']);
+        expect(kept.last, ['Discord']);
+        await tester.pump(const Duration(seconds: 7));
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump();
+        expect(helper.ops.last, 'link_cancel');
+        expect(kept.last, isEmpty);
       });
     });
   });

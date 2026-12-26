@@ -25,7 +25,10 @@ import 'package:ghost_messaging/sms.dart' show Attachment;
 import 'package:ghost_messaging/ui/common/boned.dart';
 import 'package:ghost_messaging/ui/chat/chat_rows.dart';
 import 'package:ghost_messaging/ui/chat/chat_text_file.dart';
-import 'package:ghost_messaging/ui/inbox/github_card.dart';
+import 'package:ghost_messaging/ui/work/work_card.dart';
+import 'package:ghost_messaging/ui/work/work_source.dart';
+import 'package:ghost_messaging/ui/work/work_watch.dart';
+import 'package:ghost_messaging/work/work_link.dart';
 import 'package:ghost_messaging/ui/inbox/inbox_ui.dart';
 import 'package:ghost_messaging/ui/spaces/space_chat_files.dart';
 import 'package:ghost_messaging/ui/chat/text_attachment.dart';
@@ -37,7 +40,7 @@ import '../../support/list_harness.dart';
 
 /// The sixth performance audit, batch "cards": an agent's poll of every space it may read (cards1: lib/agents,
 /// lib/api/methods.dart), the first frame of a text file's and a GitHub link's card when its row comes back (cards2:
-/// lib/ui/chat/chat_text_file.dart, lib/ui/inbox/github_card.dart) and what the GitHub cards ask GitHub (cards3:
+/// lib/ui/chat/chat_text_file.dart, lib/ui/work/work_card.dart) and what the GitHub cards ask GitHub (cards3:
 /// lib/github/github.dart). Each measurement prints `PERF|<finding>|<what>|<number>|<unit>`. Counts are exact; the one
 /// line that says "noisy timing" is a timing on a busy machine and only says roughly.
 void perf(String finding, String what, num number, String unit) {
@@ -338,6 +341,9 @@ const _pull = {
   'deletions': 5,
 };
 const GitHubResponse _missing = (status: 404, data: {});
+
+/// The card of the pull request, in the look that has everything in view.
+Widget _gitHubCard(GitHub github) => WorkCard(entry: WorkEntry(WorkLink.parse('$_url/pull/12')!, from: GitHubWork(github)));
 
 GitHubLink _link(String after) => GitHubLink.parse('$_url$after')!;
 GitHubResponse _ok(Map data) => (status: 200, data: data);
@@ -751,7 +757,7 @@ void main() {
       final api = _GitHubApi((path, token) async => token != _work ? _missing : _ok(path.contains('/pulls/') ? _pull : _repo));
       final github = api.client();
       await github.connect(_work, current: () => true);
-      final again = await _shown(tester, () => GitHubCard(github: github, link: _link('/pull/12')), size: const Size(300, 600));
+      final again = await _shown(tester, () => _gitHubCard(github), size: const Size(300, 600));
       final title = find.text(_pull['title'] as String);
       final settled = _height(tester), calls = api.calls.length;
       expect(title, findsOneWidget);
@@ -850,7 +856,7 @@ void main() {
       final github = api.client();
       var at = DateTime(2026, 12, 21, 9);
       github.now = () => at;
-      final again = await _shown(tester, () => GitHubCard(github: github, link: _link('/pull/12')), size: const Size(300, 600));
+      final again = await _shown(tester, () => _gitHubCard(github), size: const Size(300, 600));
       expect(find.text('First title'), findsOneWidget);
       at = at.add(const Duration(minutes: 4));
       title = 'Second title';
@@ -890,12 +896,13 @@ void main() {
         await answer?.future;
         return open ? _ok(path.contains('/pulls/') ? _pull : _public) : _missing;
       });
-      final again = await _shown(tester, () => GitHubCard(github: api.client(), link: _link('/pull/12')), size: const Size(300, 600));
+      final client = api.client();
+      final again = await _shown(tester, () => _gitHubCard(client), size: const Size(300, 600));
       final problem = find.text(GitHubProblem.missing.message);
       expect(problem, findsOneWidget);
       open = true;
       answer = Completer();
-      await tester.tap(find.byWidgetPredicate((w) => w is Semantics && w.properties.label == 'Retry GitHub preview'), warnIfMissed: false);
+      await tester.tap(find.byKey(const ValueKey('work-again')), warnIfMissed: false);
       await tester.pump();
       // The problem stays while GitHub is asked: the card keeps what it says until it has something else to say.
       expect(problem, findsOneWidget);

@@ -9,6 +9,7 @@ import '../app_state.dart';
 import '../desktop/profile.dart';
 import '../sms.dart';
 import 'package:uplink_crypto/crypto.dart' show NetCrypto;
+import 'connection_check.dart';
 import 'helper_start.dart';
 import 'helper_store.dart';
 import 'helper_watch.dart';
@@ -108,6 +109,7 @@ class Matrix extends InboxNetwork with HelperWatch {
     // be, or what it says first is heard by no one.
     final ahead = KeptAhead.begin(_file), given = this.link;
     if (ahead != null && given != null) await ahead.done;
+    if (gone case final before?) await before;
     final link = await (given ?? () => _process(ahead))();
     if (link == null) {
       _state = InboxState.unavailable;
@@ -155,13 +157,27 @@ class Matrix extends InboxNetwork with HelperWatch {
   }
 
   @override
+  Future<LinkAnswer?> ping({bool now = false}) => askLink(_ask, now: now);
+
+  /// Its helper is ended, and started again as one that ended by itself is (lib/inbox/helper_watch.dart).
+  /// Not while anything is on its way ([busy]).
+  @override
+  Future<bool> reconnect() async {
+    final link = _link;
+    if (link == null || busy) return false;
+    _ended(link);
+    await letEnd(link.close());
+    return true;
+  }
+
+  @override
   Future<void> releaseRuntime() async {
     final link = _link;
     if (link != null) _ended(link);
     helperDone();
     _state = InboxState.unavailable;
     notifyListeners();
-    await link?.close();
+    if (link != null) await letEnd(link.close());
   }
 
   /// The helper ended (a crash, or the system let it go): whatever waited on it fails, and it is started again
@@ -247,6 +263,7 @@ class Matrix extends InboxNetwork with HelperWatch {
     _state = InboxState.ready;
     _error = null;
     _save();
+    linkFound(s);
     notifyListeners();
     unawaited(_refreshRooms());
   }
@@ -468,6 +485,10 @@ class Matrix extends InboxNetwork with HelperWatch {
         _rooms['${m['id']}'] = Map<String, Object?>.from(m)..remove('ev');
         _save();
         notifyChat('${m['id']}');
+      case 'connected':
+        ConnectionCheck.instance.said(this, true);
+      case 'disconnected':
+        ConnectionCheck.instance.said(this, false);
       case 'room_gone':
         _rooms.remove('${m['room']}');
         _messages.remove('${m['room']}');
@@ -1112,10 +1133,10 @@ class Matrix extends InboxNetwork with HelperWatch {
       'login_password' || 'login_token' || 'sso_url' || 'send' || 'react' || 'redact' || 'read' || 'messages' || 'join' || 'leave' || 'logout' => 75,
       _ => 30,
     };
-    return done.future.timeout(Duration(seconds: wait), onTimeout: () {
+    return counted(op, done.future.timeout(Duration(seconds: wait), onTimeout: () {
       _waiting.remove(id);
       throw StateError('Matrix took too long to answer');
-    });
+    }));
   }
 
   bool _disposed = false;
@@ -1197,12 +1218,7 @@ class _ProcessLink implements MatrixLink {
   }
 
   @override
-  Future<void> close() async {
-    try {
-      await p.stdin.close();
-    } catch (_) {}
-    p.kill();
-  }
+  Future<void> close() => endHelper(p);
 }
 
 /// A message's reactions as Matrix keeps them (reaction event id → {from, emoji}; one person may give several), as

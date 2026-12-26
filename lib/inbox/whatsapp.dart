@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 import '../app_state.dart';
 import '../desktop/profile.dart';
 import '../sms.dart';
+import 'connection_check.dart';
 import 'helper_start.dart';
 import 'helper_store.dart';
 import 'helper_watch.dart';
@@ -119,6 +120,7 @@ class WhatsApp extends InboxNetwork with HelperWatch {
     // be, or what it says first is heard by no one.
     final ahead = KeptAhead.begin(_file), given = this.link;
     if (ahead != null && given != null) await ahead.done;
+    if (gone case final before?) await before;
     final link = await (given ?? () => _process(ahead))();
     if (link == null) {
       _state = InboxState.unavailable;
@@ -159,13 +161,27 @@ class WhatsApp extends InboxNetwork with HelperWatch {
   }
 
   @override
+  Future<LinkAnswer?> ping({bool now = false}) => askLink(_ask, now: now);
+
+  /// Its helper is ended, and started again as one that ended by itself is (lib/inbox/helper_watch.dart).
+  /// Not while anything is on its way ([busy]).
+  @override
+  Future<bool> reconnect() async {
+    final link = _link;
+    if (link == null || busy) return false;
+    _ended(link);
+    await letEnd(link.close());
+    return true;
+  }
+
+  @override
   Future<void> releaseRuntime() async {
     final link = _link;
     if (link != null) _ended(link);
     helperDone();
     _state = InboxState.unavailable;
     notifyListeners();
-    await link?.close();
+    if (link != null) await letEnd(link.close());
   }
 
   /// The helper ended (a crash, or the system let it go): whatever waited on it fails, and it is started again
@@ -262,6 +278,9 @@ class WhatsApp extends InboxNetwork with HelperWatch {
     }
   }
 
+  /// How long the first QR code of a round of linking lasts, in seconds; the others last 20.
+  static const _firstCodeFor = 60;
+
   /// WhatsApp's "Link with phone number instead": an eight-letter code for [phone] ([pairCode]), typed on the phone.
   Future<String?> pairWithPhone(String phone) async {
     if (_link == null) return null;
@@ -281,6 +300,11 @@ class WhatsApp extends InboxNetwork with HelperWatch {
       return null;
     }
     try {
+      // The code is of one round of linking, which WhatsApp ends 160 seconds after it began (native/bridges/whatsapp
+      // linkRound): a round of its own, so the code has all of them.
+      _pairCode = null;
+      _qr = null;
+      await _ask('link', {'name': 'Uplink'});
       final r = (await _ask('pair_phone', {'phone': digits}) as Map?) ?? const {};
       _pairCode = r['code'] as String?;
     } catch (e) {
@@ -304,6 +328,7 @@ class WhatsApp extends InboxNetwork with HelperWatch {
     _pairCode = null;
     _state = InboxState.ready;
     _error = null;
+    linkFound(s);
     notifyListeners();
     unawaited(_who());
   }
@@ -490,6 +515,12 @@ class WhatsApp extends InboxNetwork with HelperWatch {
       case 'qr':
         _qr = m['url'] as String?;
         _state = InboxState.signingIn;
+        // The first QR code of a round is the one that lasts a minute. A round begun since the eight-letter code came is
+        // another device to WhatsApp, which refuses the code from then on.
+        if (_pairCode != null && m['timeout'] == _firstCodeFor) {
+          _pairCode = null;
+          _error = 'That code ran out. Get a new one.';
+        }
         notifyListeners();
       case 'pair_code':
         _pairCode = m['code'] as String?;
@@ -522,7 +553,10 @@ class WhatsApp extends InboxNetwork with HelperWatch {
         _takeGroup(m);
         _save();
         notifyListeners();
+      case 'disconnected':
+        ConnectionCheck.instance.said(this, false);
       case 'connected':
+        ConnectionCheck.instance.said(this, true);
         final now = DateTime.now();
         if (_whoAt == null || now.difference(_whoAt!) > const Duration(minutes: 1)) unawaited(_who());
       case 'history':
@@ -1065,10 +1099,10 @@ class WhatsApp extends InboxNetwork with HelperWatch {
     link.say({'id': id, 'op': op, ...args});
     // Longer than the helper gives each (native/bridges/whatsapp's do: a minute, three for files), so its own reason arrives.
     final wait = switch (op) { 'download' || 'send_media' => 190, 'send' || 'react' || 'delete' || 'read' || 'groups' || 'group_info' || 'pair_phone' => 75, _ => 30 };
-    return done.future.timeout(Duration(seconds: wait), onTimeout: () {
+    return counted(op, done.future.timeout(Duration(seconds: wait), onTimeout: () {
       _waiting.remove(id);
       throw StateError('WhatsApp took too long to answer');
-    });
+    }));
   }
 
   bool _disposed = false;
@@ -1130,12 +1164,7 @@ class _ProcessLink implements WhatsAppLink {
   }
 
   @override
-  Future<void> close() async {
-    try {
-      await p.stdin.close();
-    } catch (_) {}
-    p.kill();
-  }
+  Future<void> close() => endHelper(p);
 }
 
 /// One line of the WhatsApp helper's log, shortened, where it is worth keeping in the Developer log: the helper's own

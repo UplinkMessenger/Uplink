@@ -22,14 +22,13 @@ import '../../sms.dart' show Sms;
 import '../../art/app_icon.dart';
 import '../chat/chat_rail.dart';
 import '../chat/chat_rows.dart';
-import '../inbox/notion_card.dart';
 import '../../agents/agents.dart' show AgentAttribution, SpaceAgentMode;
 import '../../claude/assistant.dart';
 import '../../circles/claude.dart' show AssistantCircle;
 import '../assistant/claude_ui.dart' show ClaudeFace, ClaudeTag, assistantColor;
 import '../common/agent_badge.dart' show AgentDelegationChip, AgentFace, AgentTag, AgentsOnlyFoot, SpaceAgentModePill, agentColor, showAgentAttributionSheet;
 import '../chat/link_cards.dart';
-import '../../notion/notion.dart' show NotionLink;
+import '../work/work_source.dart' show circleNotion;
 import '../../kit/settings_kit.dart';
 import '../../kit/semantic_colors.dart';
 import '../../voice/channels.dart';
@@ -2393,10 +2392,9 @@ extension on _Message {
         if (m.text.isNotEmpty) SizedBox(height: t.space(1)),
       ],
       if (m.text.isNotEmpty) _words(t, shown, pageText(t, t.chatTextSize, color: ink, height: 1.4), ink),
-      // Notion links, opened out where the circle has Notion (lib/ui/inbox/notion_card.dart).
-      ...notionCardsUnder(context, room.channel, m.text, maxWidth: math.min(maxWidth, t.lenOf('30rem'))),
-      // Every other link's card, and a GIF's or a picture's link as the picture (lib/ui/chat/link_cards.dart).
-      ...linkCardsUnder(context, m.text, skip: (url) => NotionLink.of(url) != null),
+      // Every link's card, a Notion one read with the circle's own Notion where it has that, and a GIF's or a picture's
+      // link as the picture (lib/ui/chat/link_cards.dart).
+      ...linkCardsUnder(context, m.text, work: (link) => circleNotion(context, room.channel, link)),
       // An app's cards (lib/ui/chat/message_card_view.dart).
       ...messageCardsUnder(context, m, maxWidth: math.min(maxWidth, t.lenOf('30rem'))),
     ]);

@@ -483,7 +483,11 @@ void main() {
         size: const Size(1024, 1366),
       );
       await press(t, 'I understand, sign in to X');
+      // Android is signed in with what the person's computer signs in to; an iPhone is not.
+      expect(find.byKey(const ValueKey('helper-waits')), phone == NativeClient.android ? findsOneWidget : findsNothing);
+      if (phone == NativeClient.android) await press(t, 'I don\'t have Uplink on a computer');
       expect(find.textContaining('Do steps 1 and 2 on a computer'), findsOneWidget);
+      expect(find.byKey(const ValueKey('helper-extension')), findsNothing);
       expect(find.text('Open in a private window'), findsNothing);
       expect(find.text('Copy the link'), findsOneWidget);
       expect(n.submissions, isEmpty);

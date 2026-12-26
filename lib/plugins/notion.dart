@@ -1,6 +1,6 @@
 /// Notion: a link to a Notion page or board written in a circle's space is drawn under its message as what it links
 /// to.
-/// The reading is lib/notion/notion.dart's and the card is lib/ui/inbox/notion_card.dart; this is the plugin a circle turns
+/// The reading is lib/notion/notion.dart's and the card is lib/ui/work's; this is the plugin a circle turns
 /// on, and where the circle's token is kept and read.
 ///
 /// A plugin for a whole circle and nothing else: it does nothing in a chat that is not a circle's space. Whoever may
