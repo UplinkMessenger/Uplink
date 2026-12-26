@@ -11,6 +11,7 @@ import 'package:ghost_messaging/l10n/words.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/move_statement.dart';
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/net/moves.dart';
 import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/sms.dart' show Person;
@@ -23,6 +24,7 @@ import '../support/list_harness.dart';
 /// the same friend under the new id, contested where two new keys are claimed, picked by this person after comparing.
 void main() {
   late Moves moves;
+  late AppCore seat;
   late _Port port;
   late Buddies buddies;
   final me = KeysSigner(NetKeys.generate());
@@ -33,7 +35,7 @@ void main() {
 
   Future<void> start(List<Buddy> list) async {
     port = _Port(me, jsonEncode([for (final b in list) b.toJson()]));
-    buddies = Buddies(port);
+    buddies = Buddies(port, seat: seat);
     await buddies.start();
   }
 
@@ -41,7 +43,7 @@ void main() {
     maya = KeysSigner(NetKeys.generate());
     mayaNew = KeysSigner(NetKeys.generate());
     thief = KeysSigner(NetKeys.generate());
-    Moves.instance = moves = Moves();
+    Moves.instance = moves = Moves()..follow(seat = AppCore());
   });
   tearDown(() {
     buddies.dispose();

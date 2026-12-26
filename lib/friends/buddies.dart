@@ -3,7 +3,6 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
-import 'package:uplink_crypto/crypto.dart';
 import 'package:uplink_crypto/packet.dart';
 import 'package:uplink_routes/carrier.dart';
 
@@ -533,7 +532,6 @@ class Buddies extends ChangeNotifier {
     _pictures = null;
     _relay = null;
     _tell(it);
-    _tellMoves(it).ignore();
     if (_started) it.peopleStart().ignore();
   }
 
@@ -588,24 +586,6 @@ class Buddies extends ChangeNotifier {
     if (relay != _relay) it.peopleRelay(_relay = relay).ignore();
   }
 
-  /// Tells it of every account that is known to have started over with new keys.
-  Future<void> _tellMoves(core.Core it) {
-    final moves = Moves.instance;
-    core.AccountKey? now(String old) => switch ((moves.current(old), moves.currentKey(old))) {
-      (final id?, final key?) when !moves.contested(old) => (id: id, key: base64Encode(NetCrypto.unhex(key))),
-      _ => null,
-    };
-    return it.peopleMoved([
-      for (final old in moves.olds)
-        (old: old, to: now(old), claims: [if (moves.contested(old)) for (final m in moves.claims(old)) (id: m.n, key: base64Encode(m.nk))]),
-    ]);
-  }
-
-  Moves? _movesHeard;
-
-  /// The last choice made between accounts that claim to be a friend's new one: done once it is kept.
-  Future<void>? _chosen;
-  void _moved() => _up().then(_tellMoves).ignore();
   void _changed() => unawaited(_up());
 
   /// What the core said of the list: only whoever changed, but for the first time.
@@ -816,11 +796,7 @@ class Buddies extends ChangeNotifier {
   /// claimant is blocked.
   Future<void> chooseMove(Buddy b, String newId) async {
     if (_remote) return;
-    final it = await _up();
-    await it.friendChoose(b.id, newId);
-    // What is told of the moves is to have the choice in it.
-    await _chosen;
-    await _tellMoves(it);
+    await (await _up()).friendChoose(b.id, newId);
   }
 
   /// This account started over with new keys (lib/account/recovery.dart): [mv] said to each friend not in [done], in the
@@ -1071,7 +1047,6 @@ class Buddies extends ChangeNotifier {
       it.introductions().listen(introductions._show),
     ]);
     Me.instance.addListener(_changed);
-    _movesHeard = Moves.instance..addListener(_moved);
     _across?.homesChanged.addListener(_changed);
     _changed();
   }
@@ -1091,7 +1066,6 @@ class Buddies extends ChangeNotifier {
     _started = false;
     _poll?.cancel();
     Me.instance.removeListener(_changed);
-    _movesHeard?.removeListener(_moved);
     _across?.homesChanged.removeListener(_changed);
     for (final it in [..._subs, for (final v in _vouches.values) ?v.watch]) {
       it.cancel();

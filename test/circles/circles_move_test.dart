@@ -1,12 +1,15 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/circles/circles.dart';
+import 'package:uplink_core/uplink_core.dart' show Turns;
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/move_statement.dart';
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/net/moves.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import '../support/circle_records.dart';
@@ -131,10 +134,14 @@ void main() {
   late Circles mine, copy, hers, his;
   late Circle c;
   late _Route ear;
-  final devices = <Circles>[];
+  final devices = <Circles>[], seats = <AppCore>[];
 
+  /// The first is the one whose moves the app shows here.
   Circles device(KeysSigner who) {
-    final d = Circles.forTest(signer: who, route: _Route(hub, who.id));
+    final seat = AppCore();
+    if (seats.isEmpty) Moves.instance.follow(seat);
+    seats.add(seat);
+    final d = Circles.forTest(signer: who, route: _Route(hub, who.id), seat: seat);
     devices.add(d);
     return d;
   }
@@ -166,8 +173,15 @@ void main() {
       await d.clear();
     }
     devices.clear();
+    seats.clear();
     Moves.instance = Moves();
   });
+
+  /// Every device hears these moves, as from its relay. What each made of them.
+  Future<List<MoveTook>> hear(List<MoveStatement> all) async {
+    final took = [for (final seat in seats) await seat.running.movesHeard(said: [for (final it in all) it.it.json], checked: false)];
+    return took.reduce((one, other) => listEquals(one, other) ? one : fail('$one on one device, $other on another'));
+  }
 
   /// Maya's new identity comes into the circle (by its link, as the write side will) and says her move there.
   Future<MoveStatement> mayaMoves() async {
@@ -255,7 +269,7 @@ void main() {
 
     test('a contested move does nothing: neither new id is folded in or let in, and the old id isn\'t banned for it', () async {
       final first = await MoveStatement.make(maya, mayaNew), second = await MoveStatement.make(maya, thief);
-      expect(await Moves.instance.takeAll([first, second]), [MoveTook.first, MoveTook.contested]);
+      expect(await hear([first, second]), [MoveTook.first, MoveTook.contested]);
       await _settle();
       final m = mine.bySeed(c.seed)!.manifest;
       expect(m.removed, isEmpty);
@@ -295,7 +309,7 @@ void main() {
       await _until(() => mine.presentIn(c).contains(ownerNew.id));
       final before = _heardIn(ear, c).length;
       final mv = await MoveStatement.make(owner, ownerNew);
-      await Moves.instance.take(mv);
+      await hear([mv]);
       expect(await theirs.sayMoved(owner, mv, <String>{}), (told: 1, of: 1));
       expect(theirs.bySeed(c.seed)!.owner, NetCrypto.hex(ownerNew.publicKey));
       await _until(() => his.bySeed(c.seed)!.owner == NetCrypto.hex(ownerNew.publicKey));

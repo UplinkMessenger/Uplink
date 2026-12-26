@@ -103,19 +103,6 @@ mixin PeopleHost implements core.Host {
   void ownHome(String record) => _homes?.fromOwnDevice(jsonDecode(record));
 
   @override
-  Future<List<String>> takeMove(String statement) async {
-    final moves = Moves.instance, move = MoveStatement.check(jsonDecode(statement), now: DateTime.utc(9999));
-    if (move == null) return const [];
-    await moves.take(move);
-    return [if (moves.contested(move.o)) for (final other in moves.claims(move.o)) if (other.n != move.n) other.newKeyHex];
-  }
-
-  @override
-  void chooseMove(String old, String to) {
-    if (Moves.instance.contested(old)) people?._chosen = Moves.instance.choose(old, to);
-  }
-
-  @override
   void friendNews({required String id, required core.FriendNews news, required String what}) {
     void count(String event, [Map<String, Object> of = const {}]) => Analytics.instance.capture(event, of);
     void sound() => Sounds.instance.play(UiSound.notification);

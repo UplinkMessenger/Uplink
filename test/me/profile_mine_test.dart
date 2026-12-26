@@ -5,7 +5,6 @@ import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/me/own_links.dart';
 import 'package:ghost_messaging/me/picture_make.dart';
-import 'package:ghost_messaging/net/moves.dart';
 import 'package:ghost_messaging/net/own_room.dart' show OwnRoom;
 import 'package:uplink_crypto/packet.dart';
 
@@ -265,16 +264,11 @@ void main() {
       }
     });
 
-    test('disposing friends lets go of what was to be told and of the listeners', () async {
-      final previous = Moves.instance;
-      final moves = _ObservedMoves();
-      Moves.instance = moves;
-      addTearDown(() => Moves.instance = previous);
+    test('disposing friends lets go of what was to be told', () async {
       final world = VouchWorld();
       final phone = _Device(world, 'sam'), friends = phone.open();
       await friends.start();
       await world.clock.pass(const Duration(minutes: 1));
-      expect(moves.observed, isTrue);
       phone.mine.clear();
       me.setBanner('Zmlyc3Q=');
       await world.clock.pass(const Duration(seconds: 3));
@@ -284,7 +278,6 @@ void main() {
       me.setBanner('cGVuZGluZw==');
       await pumpEventQueue();
       friends.dispose();
-      expect(moves.observed, isFalse);
       await world.clock.pass(const Duration(minutes: 1));
       expect(phone.mine, isEmpty);
     });
@@ -374,10 +367,6 @@ void main() {
 
 /// Whether the account's other devices are asked what they have.
 bool _asking(Envelope e) => (e.kind == 'vouch-mine' && e.body['q'] == 1) || (e.kind == 'profile-mine' && e.body['q'] is Map);
-
-class _ObservedMoves extends Moves {
-  bool get observed => hasListeners;
-}
 
 /// One device of an account that has others: what it tells them is written down, with whether it was to be kept for
 /// the devices that are away ([toKeep], by id).

@@ -23,7 +23,6 @@ import '../invites/link_relay.dart';
 import '../me/me.dart';
 import '../net/hub_carrier.dart';
 import '../net/move_statement.dart';
-import '../net/moves.dart';
 import '../net/net.dart';
 import '../net/switchboard.dart';
 import '../sms.dart';
@@ -125,7 +124,6 @@ class Circles extends ChangeNotifier {
       circles._loadPosts(app);
     }
     circles
-      .._listenMoves()
       .._ask((_) async {})
       .._rooms.route = route;
     return circles;
@@ -190,7 +188,6 @@ class Circles extends ChangeNotifier {
           _told = null;
           _signIn(it);
           unawaited(it.circlesBegin(keys: _keysText, device: _device, quantum: CircleKeys.postQuantum).catchError(_missed));
-          _sayMoves(it);
         },
       ),
     );
@@ -333,7 +330,6 @@ class Circles extends ChangeNotifier {
     _device = HubCarrier.device.isEmpty ? _device : HubCarrier.device;
     _leaveSeat();
     _seat = AppCore.of(app);
-    _listenMoves();
     PaidAccess.instance.addListener(notifyListeners);
     Net.instance.listen(_received);
     Voice.instance.addListener(_follow);
@@ -945,33 +941,6 @@ class Circles extends ChangeNotifier {
   Future<void> fromPhone(Map<String, dynamic> got) => _core.circlesPairHas(jsonEncode(got));
 
   // Accounts that go on under another key.
-
-  Moves? _moves;
-
-  void _listenMoves() {
-    final m = Moves.instance;
-    if (identical(m, _moves)) return;
-    _moves?.removeListener(_movesChanged);
-    _moves = m..addListener(_movesChanged);
-  }
-
-  /// Those that change in one breath are said at once.
-  void _movesChanged() {
-    if (_movesToSay) return;
-    _movesToSay = true;
-    scheduleMicrotask(() {
-      _movesToSay = false;
-      if (_part != null) _sayMoves(_core);
-    });
-  }
-
-  bool _movesToSay = false;
-
-  void _sayMoves(core.Core it) {
-    final m = Moves.instance;
-    final all = [for (final old in m.olds) (old: old, now: m.current(old), contested: m.contested(old))];
-    unawaited(it.circlesMoved(all).catchError(_missed));
-  }
 
   /// The account that this one goes on from, while it signs that it does.
   NetSigner? _old;
