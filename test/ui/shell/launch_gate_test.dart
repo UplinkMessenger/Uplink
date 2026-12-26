@@ -194,6 +194,8 @@ void main() {
     final open = source.indexOf('launch.open(GhostMessagingApp(');
     expect(up, greaterThan(0));
     expect(open, greaterThan(up));
+    expect(source.indexOf('InstalledPlugins.instance.prepare('), inExclusiveRange(up, source.indexOf('InstalledPlugins.instance.load(')),
+        reason: 'the plugin folder scan starts under the splash before load waits for it');
     for (final read in ['await openStandalonePhone(StandaloneCalls.defaultDir())', 'await overlaySetup()', 'state.load()', 'AccentSheets.load()', 'InstalledPlugins.instance.load(', 'AppLock.start(']) {
       expect(source.indexOf(read), inExclusiveRange(up, open), reason: '$read is waited for under the splash');
     }

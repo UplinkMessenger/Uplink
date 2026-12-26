@@ -24,9 +24,19 @@ void main() {
   String roster(int chain) => '0x${[chain, 64, 1].map((n) => n.toRadixString(16).padLeft(64, '0')).join()}${address.substring(2).padLeft(64, '0')}';
 
   test('the registry\'s roster is read, and fails closed on another chain or malformed result', () async {
-    expect(TeamProtocol.decode(roster(10143)), [address]);
-    for (final answer in ['0x', roster(143), '${roster(10143)}00', roster(10143).substring(0, 209)]) {
-      expect(() => TeamProtocol.decode(answer), throwsFormatException);
+    final good = roster(10143);
+    expect(TeamProtocol.decode(good), [address]);
+    var answer = good;
+    final team = TeamRoster(read: () async => answer);
+    addTearDown(team.dispose);
+    for (final broken in ['0x', roster(143), '${good}00', good.substring(0, 209)]) {
+      expect(() => TeamProtocol.decode(broken), throwsFormatException);
+      answer = good;
+      await team.refresh(force: true);
+      expect(team.admins, [address]);
+      answer = broken;
+      await team.refresh(force: true);
+      expect(team.admins, isEmpty);
     }
   });
 

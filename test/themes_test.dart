@@ -718,6 +718,7 @@ final _camille = InboxChat(network: 'telegram', id: '11', title: 'Camille Lauren
 
 InstalledPlugins? _installedBefore;
 MarketState? _marketBefore;
+MarketState? _marketHere;
 InstalledPlugins? _packsHere;
 Directory? _packsDir;
 
@@ -739,19 +740,25 @@ Future<void> _listing(WidgetTester tester) async {
   _packsGone();
   _installedBefore = InstalledPlugins.instance;
   _marketBefore = MarketState.instance;
-  _packsDir = Directory.systemTemp.createTempSync('theme-packs-');
-  // Nothing installed: only the review key it pins is asked.
-  final here = _packsHere = InstalledPlugins(root: Directory('${_packsDir!.path}/plugins'), reviewKeys: [reviewKey]);
-  InstalledPlugins.instance = here;
-  final relay = FakeRelay();
-  await relay.list(billsPack(whatsNew: 'Receipts are a kind of their own.'));
-  final m = marketOver(relay, Directory('${_packsDir!.path}/market'), installed: here);
-  await tester.runAsync(() => m.refresh(force: true));
-  MarketState.instance = m;
+  await tester.runAsync(() async {
+    _packsDir = Directory.systemTemp.createTempSync('theme-packs-');
+    // The catalog is checked against a loaded, empty registry on this device.
+    final here = _packsHere = await installedFor(AppState(), Directory('${_packsDir!.path}/plugins'));
+    InstalledPlugins.instance = here;
+    final relay = FakeRelay();
+    final pack = billsPack(whatsNew: 'Receipts are a kind of their own.');
+    await relay.list(pack);
+    final m = _marketHere = marketOver(relay, Directory('${_packsDir!.path}/market'), installed: here);
+    await m.refresh(force: true);
+    expect(m.listings.single.pack.id, pack.id);
+    MarketState.instance = m;
+  });
 }
 
 void _packsGone() {
   PluginRegistry.instance.uninstall('xbills');
+  _marketHere?.dispose();
+  _marketHere = null;
   _packsHere?.dispose();
   _packsHere = null;
   if (_installedBefore != null) InstalledPlugins.instance = _installedBefore!;
