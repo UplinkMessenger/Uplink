@@ -14,6 +14,7 @@ import '../sms.dart';
 import '../store_build.dart';
 import 'account_helper.dart';
 import 'inbox.dart';
+import 'sign_in_rules.dart';
 import 'synced_sign_in.dart';
 import 'telegram_approval.dart';
 
@@ -446,33 +447,33 @@ class CurlSync {
       app.set(doneKey, hash);
       return _addOthers(app, n, one);
     }
-    // Switched off by the person, here or on another of their devices: left off. Not a switch that is off only because
-    // the app settled it so: every network a device finds no session of at its first start is settled off
-    // (Inbox._startOne), and that was taken for the person's choice, so a computer never signed in with what the phone
-    // had (GMFB-69). On a phone, not one they switched on again since, by signing in to it on another device: the switch
-    // here cannot follow by itself (PluginSync leaves off what has to be fetched), and stayed off for good.
-    final again = phone && on > PluginSyncList.seedOn;
-    if (!again && app.choice('inbox_on_$serviceId', '') == 'off' && (app.choice(Inbox.offByHandKey(serviceId), '') == 'hand' || _saidOff('net$serviceId'))) return;
-    // These very cookies signed in with here before, and since signed out of: not again, whatever time they carry. Only
-    // another sign-in, made somewhere since, is tried. (`curl_tried` alone, from a build that kept nothing else, was
-    // set before the sign-in was asked for and stayed whether it worked or not: it is a sign-in that worked only where
-    // the entry was also marked applied, which a failure never was.)
-    if (app.choice(doneKey, '') == hash) return;
-    if (app.choice(triedKey, '') == hash && at <= already) return;
-    // Tried and not signed in (below): again later, a few times, further apart each time.
-    final failed = _Failed.read(app.choice(failedKey, ''));
-    if (failed.hash == hash && !failed.due(_now())) return;
-    // Nothing newer than what we last signed in with, and not currently signed in: the cookies likely expired the
-    // same way here; try again only when the extension has captured fresher ones.
-    if (at <= already && already > 0) return;
+    final failed = FailedSignIn.read(app.choice(failedKey, ''));
+    final use = syncedUse(
+      mark: hash,
+      at: at,
+      now: _now(),
+      phone: phone,
+      on: n.enabled,
+      canConnect: n.canConnect,
+      always: n.id == 'discord',
+      passcode: n.service.passcode,
+      // Every network a device finds no session of at its first start is settled off (Inbox._startOne), which is not the
+      // person's choice: taken for it, a computer never signed in with what the phone had (GMFB-69).
+      switchedOff: app.choice('inbox_on_$serviceId', '') == 'off' && (app.choice(Inbox.offByHandKey(serviceId), '') == 'hand' || _saidOff('net$serviceId')),
+      asked: asked,
+      askedAt: on > PluginSyncList.seedOn ? on : 0,
+      done: app.choice(doneKey, ''),
+      tried: app.choice(triedKey, ''),
+      applied: already,
+      failed: failed,
+    );
+    if (use == SyncedUse.leave) return;
 
     // Not started yet (a plugin switched off, or never started): switch it on so its helper runs, then sign in.
     // What it runs on is fetched first where it isn't here, and waited for; a fetch that fails goes on at the next pull.
-    final byItself = phone && asked && n.canConnect;
-    if (n.service.passcode ? !byItself : !(n.enabled || byItself || n.id == 'discord')) return;
     if (n.state == InboxState.unavailable) await Inbox.instance.enable(n);
     // X also needs its passcode, which only the person can give: it is ready for it, and its sign-in screen offers this.
-    if (n.service.passcode) {
+    if (use == SyncedUse.askPasscode) {
       n.waitsForPasscode = true;
       return;
     }
@@ -491,7 +492,7 @@ class CurlSync {
     // yet, no connection that moment, the service slow to answer). The two can't be told apart from here, and one try
     // used to be the only one these cookies ever got on this device, so a computer that was offline for it stayed at
     // "Sign in" for good.
-    app.set(failedKey, _Failed(hash, failed.hash == hash ? failed.times + 1 : 1, _now()).words);
+    app.set(failedKey, FailedSignIn(hash, failed.mark == hash ? failed.times + 1 : 1, _now()).words);
   }
 
   /// This device was signed in to [serviceId] with [one], by itself or by the person. It counts as made when it was made,
@@ -511,7 +512,7 @@ class CurlSync {
 
   /// On a phone signed in to [n]: adds the workspaces of [one] that aren't here (Slack's, each with a token of its own).
   /// Each is added once, so one signed out of here stays away; one that was turned away is tried again as a sign-in is
-  /// ([_Failed]). `curl_others_<service>` has the fingerprints of those dealt with. [justIn]: [one] itself was signed in
+  /// ([FailedSignIn]). `curl_others_<service>` has the fingerprints of those dealt with. [justIn]: [one] itself was signed in
   /// with this moment, and only its [SyncedSignIn.others] are left.
   Future<void> _addOthers(AppState app, AccountHelper n, SyncedSignIn one, {bool justIn = false}) async {
     if (!phone || one.others.isEmpty) return;
@@ -522,13 +523,13 @@ class CurlSync {
     done.addAll([if (justIn) mark(one), if (here != null) for (final s in here.each) mark(s)]);
     for (final s in one.each) {
       final hash = mark(s), failedKey = '${key}_$hash';
-      final failed = _Failed.read(app.choice(failedKey, ''));
+      final failed = FailedSignIn.read(app.choice(failedKey, ''));
       if (n.state != InboxState.ready || done.contains(hash) || (failed.times > 0 && !failed.due(_now()))) continue;
       if (await n.signInSynced(s)) {
         done.add(hash);
         app.set(failedKey, '');
       } else {
-        app.set(failedKey, _Failed(hash, failed.times + 1, _now()).words);
+        app.set(failedKey, FailedSignIn(hash, failed.times + 1, _now()).words);
       }
     }
     if (app.choice(key, '') != done.join(',')) app.set(key, done.join(','));
@@ -538,26 +539,4 @@ class CurlSync {
   @visibleForTesting
   int Function() now = () => DateTime.now().millisecondsSinceEpoch;
   int _now() => now();
-}
-
-/// A synced sign-in that was tried on this device and did not sign in: which cookies (their fingerprint), how many
-/// times, and when last. Kept as `hash:times:at`.
-class _Failed {
-  const _Failed(this.hash, this.times, this.at);
-  final String hash;
-  final int times, at;
-
-  static _Failed read(String words) {
-    final p = words.split(':');
-    if (p.length != 3) return const _Failed('', 0, 0);
-    return _Failed(p[0], int.tryParse(p[1]) ?? 0, int.tryParse(p[2]) ?? 0);
-  }
-
-  String get words => '$hash:$times:$at';
-
-  /// How long after each failure the next try waits: five tries in all, over about a day.
-  static const waits = [Duration(minutes: 5), Duration(minutes: 30), Duration(hours: 3), Duration(hours: 20)];
-
-  /// Whether it is time to try again: never once every wait has been used.
-  bool due(int now) => times > 0 && times <= waits.length && now - at >= waits[times - 1].inMilliseconds;
 }
