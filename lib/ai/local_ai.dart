@@ -184,7 +184,7 @@ class LocalAi {
 
   /// Keep an independent answer for each use of the same transcript.
   Future<String?> summarize(String text, {SummaryKind kind = SummaryKind.conversation, bool refresh = false, ProfileTask task = ProfileTask.manual, bool Function()? wanted}) {
-    if (text.trim().isEmpty || (kind.isRecap && !SummaryKind.hasContent(text))) return Future.value(null);
+    if (!kind.allows(text)) return Future.value(null);
     final target = kind == SummaryKind.actions ? '' : SummaryLanguage.code;
     bool current() => (kind == SummaryKind.actions || target == SummaryLanguage.code) && (wanted?.call() ?? true);
     final key = '$target:${kind.name}:$text';

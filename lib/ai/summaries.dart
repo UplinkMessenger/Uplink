@@ -3,6 +3,7 @@ import 'dart:collection';
 
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import 'qwen.dart';
 import 'summary_language.dart';
@@ -263,21 +264,8 @@ class Summaries extends ChangeNotifier {
   /// The unread run of [recent] (newest first, as the phone gives them: the texts since the person last wrote, among
   /// the newest [most]) as the model reads a conversation, oldest first, a line a text, `<name>: <words>`; null where there is too little
   /// to sum up (one short text), so the text itself is shown.
-  static String? conversationFor(List<Message> recent, List<Person> people) {
-    final run = <Message>[];
-    for (final m in recent.take(most)) {
-      if (m.outgoing) break;
-      if (m.body.trim().isNotEmpty) run.add(m);
-    }
-    if (run.isEmpty) return null;
-    if (run.length < fewest && run.first.body.trim().length < long) return null;
-    String name(String address) {
-      for (final p in people) {
-        if (p.address == address && (p.name ?? '').trim().isNotEmpty) return p.name!.trim();
-      }
-      return people.length == 1 && (people.first.name ?? '').trim().isNotEmpty ? people.first.name!.trim() : 'Them';
-    }
-
-    return [for (final m in run.reversed) '${name(m.address)}: ${m.body.replaceAll('\n', ' ').trim()}'].join('\n');
-  }
+  static String? conversationFor(List<Message> recent, List<Person> people) => core.recapUnread(
+    [for (final m in recent.take(most)) (who: m.address, mine: m.outgoing, text: m.body)],
+    [for (final p in people) (address: p.address, name: p.name ?? '')],
+  );
 }

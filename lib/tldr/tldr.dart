@@ -269,7 +269,7 @@ class TldrCard {
   String transcript({int most = Summaries.most}) {
     if (most > Summaries.most) most = Summaries.most;
     final shown = lines.length > most ? lines.sublist(lines.length - most) : lines;
-    return [for (final l in shown) SummaryKind.line(mine: l.mine, who: l.who, text: l.text)].join('\n');
+    return core.recapTranscript([for (final l in shown) (who: l.who, mine: l.mine, text: l.text)]);
   }
 
   /// Its newest lines as the device's model reads them for replies (lib/ai/local_ai.dart), the oldest first.

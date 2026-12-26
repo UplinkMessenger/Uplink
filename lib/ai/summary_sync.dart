@@ -8,6 +8,7 @@ import 'dart:convert';
 import 'package:clock/clock.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../app_state.dart';
 import '../net/net.dart';
@@ -119,10 +120,7 @@ class SummarySync extends ChangeNotifier {
 
   static String _hash(SummaryKind kind, String lines) {
     debugKeys++;
-    return sha256.convert(utf8.encode(jsonEncode([
-      'recap-v1', kind.name, lines,
-      if (kind != SummaryKind.actions && SummaryLanguage.code.isNotEmpty) SummaryLanguage.code,
-    ]))).toString();
+    return core.recapName(kind: kind.name, text: lines, code: SummaryLanguage.code);
   }
 
   /// How many inputs have been hashed ([key]), for a test to count.

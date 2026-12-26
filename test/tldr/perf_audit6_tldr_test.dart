@@ -1041,6 +1041,7 @@ void main() {
     List<TopicChunk> sections(int n, {String tag = ''}) => [
           for (var i = 0; i < n; i++)
             TopicChunk(
+              worthSummarizing: true,
               section: ChatSection(oldest: i * 18 + 17, newest: i * 18, count: 18, group: i),
               said: [for (var k = 17; k >= 0; k--) i * 18 + k],
               lines: [for (var k = 0; k < 18; k++) 'Person ${k % 4}: message $k of section $i$tag, ${'with words enough to make it as long as people write ' * 3}'].join('\n'),
