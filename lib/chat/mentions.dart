@@ -6,7 +6,6 @@
 /// means the one who was picked, and whoever reads it guesses nothing from the words.
 ///
 /// - [Mention], [Mention.checked]: what a message carries, and how much of it is believed.
-/// - [MentionQuery.at]: the "@…" being written where the cursor is.
 /// - [MentionPerson], [matchMentions]: who is offered for it, and in what order.
 /// - [MentionEdit.of]: what becomes of the mentions already in the composer's words as the words are edited.
 ///
@@ -17,6 +16,7 @@ library;
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 /// One "@Name" in a message's words, and who it means.
 @immutable
@@ -36,7 +36,6 @@ class Mention {
   /// The most mentions one message carries, and the longest a mention's words may be ("@" and a name).
   static const most = 30;
   static const longest = 81;
-
 
   /// What an id may be made of: nothing else is taken from the wire as one.
   static final _id = RegExp(r'^[0-9A-Za-z_.:-]{1,64}$');
@@ -94,60 +93,6 @@ class Mention {
 bool _highHalf(int unit) => unit >= 0xD800 && unit <= 0xDBFF;
 bool _lowHalf(int unit) => unit >= 0xDC00 && unit <= 0xDFFF;
 
-/// The "@…" being written where the cursor is: what the list of people is narrowed by.
-@immutable
-class MentionQuery {
-  const MentionQuery(this.start, this.text);
-
-  /// Where its "@" is in the words, and what is written after it up to the cursor ("" just after the "@").
-  final int start;
-  final String text;
-
-  /// Where the cursor is: the end of what a pick replaces.
-  int get end => start + 1 + text.length;
-
-  /// The longest a query is followed for: a name is not longer.
-  static const longest = 40;
-
-  /// What may not stand just before the "@": a letter, a digit or what joins the parts of an address, so the "@" of
-  /// "maya@example.com" or of a link starts nothing.
-  static final _joined = RegExp(r'[\p{L}\p{N}_.@/:+\-]', unicode: true);
-
-  /// The query at [cursor] in [words], or null where there is none: the nearest "@" before the cursor on the same
-  /// line, standing at the start of a word, with something other than a space after it, and not already one of
-  /// [mentions] (the cursor just after a mention picked is not a query for it again).
-  ///
-  /// A name can be of several words ("Maya Chen"), so a space does not end the query: it goes on for as long as it
-  /// still finds someone ([matchMentions]), and the list closes by itself once it finds nobody.
-  static MentionQuery? at(String words, int cursor, {Iterable<Mention> mentions = const []}) {
-    if (cursor < 1 || cursor > words.length) return null;
-    for (var i = cursor - 1; i >= 0 && cursor - i <= longest + 1; i--) {
-      final unit = words.codeUnitAt(i);
-      if (unit == 0x0A || unit == 0x0D) return null;
-      if (unit != 0x40) continue;
-      if (i > 0) {
-        final two = i > 1 && _lowHalf(words.codeUnitAt(i - 1)) && _highHalf(words.codeUnitAt(i - 2));
-        if (_joined.hasMatch(words.substring(two ? i - 2 : i - 1, i))) return null;
-      }
-      final text = words.substring(i + 1, cursor);
-      if (text.isNotEmpty && text.trimLeft().length != text.length) return null;
-      // The cursor in or after a mention already made, or an "@" inside one, is no query.
-      if (mentions.any((m) => i >= m.start && i < m.end)) return null;
-      return MentionQuery(i, text);
-    }
-    return null;
-  }
-
-  @override
-  bool operator ==(Object other) => other is MentionQuery && other.start == start && other.text == text;
-
-  @override
-  int get hashCode => Object.hash(start, text);
-
-  @override
-  String toString() => 'MentionQuery($start "$text")';
-}
-
 /// Someone who can be mentioned in a space, as the list offers them.
 @immutable
 class MentionPerson {
@@ -179,38 +124,12 @@ class MentionPerson {
   }
 }
 
-/// The people of [people] that [query] (what is written after the "@") finds, best first, [most] at the most.
-///
-/// Whoever's name begins with it comes first, then whoever has a later word of their name or their username
-/// beginning with it, then (from two letters on) whoever has it anywhere in either. Among those alike: people here
-/// now, then whoever wrote here last, then by name. Capitals are not told apart. An empty query finds everyone.
+/// The people of [people] that [query] (what is written after the "@") finds, best first, [most] at the most. An empty query
+/// finds everyone.
 List<MentionPerson> matchMentions(String query, Iterable<MentionPerson> people, {int most = 8}) {
-  final q = query.toLowerCase();
-  final found = <(int, MentionPerson)>[];
-  for (final p in people) {
-    final name = p.name.toLowerCase();
-    if (name.isEmpty) continue;
-    final user = (p.username ?? '').toLowerCase();
-    final int rank;
-    if (q.isEmpty || name.startsWith(q)) {
-      rank = 0;
-    } else if (user.startsWith(q) || name.split(' ').skip(1).any((w) => w.startsWith(q))) {
-      rank = 1;
-    } else if (q.length >= 2 && (name.contains(q) || user.contains(q))) {
-      rank = 2;
-    } else {
-      continue;
-    }
-    found.add((rank, p));
-  }
-  found.sort((a, b) {
-    if (a.$1 != b.$1) return a.$1.compareTo(b.$1);
-    if (a.$2.here != b.$2.here) return a.$2.here ? -1 : 1;
-    if (a.$2.last != b.$2.last) return b.$2.last.compareTo(a.$2.last);
-    final byName = a.$2.name.toLowerCase().compareTo(b.$2.name.toLowerCase());
-    return byName != 0 ? byName : a.$2.id.compareTo(b.$2.id);
-  });
-  return [for (final f in found.take(most)) f.$2];
+  final all = people.toList();
+  final among = [for (final p in all) (id: p.id, name: p.name, username: p.username ?? '', isHere: p.here, last: p.last)];
+  return [for (final at in core.searchMembers(among: among, written: query, most: most)) all[at]];
 }
 
 /// What became of the mentions in the composer's words when the words changed.

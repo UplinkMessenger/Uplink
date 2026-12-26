@@ -120,7 +120,7 @@ class HangoutMessage {
         name: it.name,
         text: it.text,
         at: it.at,
-        files: [for (final file in it.files) _file(file, it)],
+        files: [for (final file in it.files) fileOf(file, by: it.from, byName: it.name, at: it.at)],
         sticker: it.sticker,
         voice: it.voice,
         shape: VoiceShape.read(it.shape),
@@ -149,7 +149,7 @@ class HangoutMessage {
         summary: it.summary,
       );
 
-  static SpaceFile _file(core.RoomFile it, core.RoomMessage of) => SpaceFile(
+  static SpaceFile fileOf(core.RoomFile it, {required String by, required String byName, required int at}) => SpaceFile(
     id: it.id,
     name: it.name,
     size: it.size,
@@ -157,9 +157,9 @@ class HangoutMessage {
     sha: it.sha,
     key: it.key,
     prefix: it.prefix,
-    by: of.from,
-    byName: of.name,
-    at: of.at,
+    by: by,
+    byName: byName,
+    at: at,
     chunk: it.chunk,
     folder: it.folder,
     thumb: it.thumb,

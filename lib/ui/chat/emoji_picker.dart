@@ -89,7 +89,7 @@ class _EmojiSheetState extends State<EmojiSheet> {
   /// cursor moves in the search and as each emoji is picked, with the same words to search for.
   EmojiData? _foundIn;
   String _foundFor = '';
-  List<EmojiEntry> _found = const [];
+  List<EmojiShown> _found = const [];
 
   @override
   void initState() {
@@ -168,7 +168,7 @@ class _EmojiSheetState extends State<EmojiSheet> {
 
     // Apply the tone as cells enter the viewport. The same group index
     // serves every tone, including changes while the sheet stays open.
-    SliverGrid entries(List<EmojiEntry> items) => grid(items.length, (i) => emojiCell(items[i].toned(tone), items[i].label));
+    SliverGrid entries(List<EmojiShown> items) => grid(items.length, (i) => emojiCell(items[i].toned(tone), items[i].label));
 
     Widget heading(int section, String words) => SliverToBoxAdapter(
           child: Padding(

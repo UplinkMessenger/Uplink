@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'package:uplink_core/uplink_core.dart';
 import 'package:uplink_crypto/packet.dart';
 
+import 'app/searches.dart' show SearchHost;
 import 'app_state.dart';
 import 'chat/scheduled.dart';
 import 'chat/snooze.dart';
@@ -33,7 +34,7 @@ import 'voice/calls_host.dart';
 import 'voice/channels.dart' show Voice;
 import 'voice/rooms_host.dart';
 
-class AppCore with LinkHost, BoardHost, HomesHost, OwnRoomHost, RelaysHost, FallbackHost, PeopleHost, FriendsHost, CirclesHost, RoomsHost, AssistantHost, FilesHost, CallsHost, PacksHost {
+class AppCore with _RecapDefaults, LinkHost, BoardHost, HomesHost, OwnRoomHost, RelaysHost, FallbackHost, PeopleHost, FriendsHost, CirclesHost, RoomsHost, AssistantHost, FilesHost, CallsHost, PacksHost, SearchHost {
   /// A test may give it a clock and timers of its own.
   AppCore({Net? network, DateTime Function()? now, Timer Function(Duration, void Function())? timer}) : _given = network, _now = now, _timer = timer;
 
@@ -167,4 +168,21 @@ class AppCore with LinkHost, BoardHost, HomesHost, OwnRoomHost, RelaysHost, Fall
     if (tellMine(Envelope(kind: kind, body: said), keep: keep) case final told?) return told;
     return Sms.ownNetwork && (await network.sendMine(Envelope(kind: kind, body: said, ack: keep), room: keep ? 'kept' : 'live', relay: keep)).sent;
   }
+}
+
+/// A host without a recap model declines the job immediately. A recap host can override these answers.
+mixin _RecapDefaults implements Host {
+  Core get running;
+
+  @override
+  void recapModel(RecapJob job) => unawaited(running.recapAnswer(session: job.session, ticket: job.ticket));
+
+  @override
+  void recapStop(int session, int ticket) {}
+
+  @override
+  void recapResult({required int session, required int id, String? answer}) {}
+
+  @override
+  Future<bool> recapSend(int session, String body) async => false;
 }

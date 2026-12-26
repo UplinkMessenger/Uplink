@@ -1,5 +1,4 @@
-// Messages found on the screen as native/core/vectors/search_v1.json says, which native/core/tests/search_v1.rs holds
-// the core to as well.
+// Messages found on the screen as native/core/vectors/search_v1.json says, which the core is held to as well.
 import 'dart:convert';
 import 'dart:io';
 

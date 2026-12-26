@@ -1,5 +1,7 @@
-// Finding rows and messages (lib/app/finding.dart). Which rows answer, and in what order, is tested in Rust
-// (native/core/src/search): here, that they come back as the rows they are, and that only the latest answer does.
+// Finding rows (lib/app/finding.dart). Which rows answer, and in what order, is tested in Rust (native/core/src/search):
+// here, that they come back as the rows they are.
+import 'dart:math';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app/finding.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
@@ -34,28 +36,21 @@ void main() {
     expect(filterInbox([1], '+1-23', row, digits: '123'), [1]);
   });
 
-  test('many messages, and letters UTF-8 has no way to write', () async {
-    final search = MessageSearch(3073, (i) => (at: i, title: i == 1023 ? '‘BÉTA’ 🚀' : 'item $i', about: i == 1024 ? 'Ελλάδα FILe' : 'Ελλάδα \uD800'));
-    addTearDown(search.close);
-    expect((await search.find("'béta' 🚀"))!.places, [1023]);
-    expect((await search.find('Ελλάδα file'))!.places, [1024]);
-    final every = (await search.find('ΕΛΛΆΔΑ'))!;
-    expect(every.total, 3073);
-    expect(every.places, List.generate(60, (i) => 3072 - i));
+  test('the best of many rows are given, and all are counted, also with letters UTF-8 has no way to write', () {
+    final random = Random(7);
+    final rows = List.generate(10000, (_) => random.nextInt(1300));
+    final best = select(rows, Matching.ranked, '', (i) => foundBy('', at: i), limit: 60);
+    rows.sort((a, b) => b.compareTo(a));
+    expect(best.total, rows.length);
+    expect(best.items, rows.take(60));
+    expect(select(['a \uD800', 'b'], Matching.ranked, 'a', foundBy).items, ['a \uD800']);
   });
 
-  for (final inline in [true, false]) {
-    test('only what was asked last is answered, and nothing once it is closed, inline = $inline', () async {
-      core.debugCoreInline = inline;
-      addTearDown(() => core.debugCoreInline = true);
-      final search = MessageSearch(5000, (i) => (at: i, title: 'test $i', about: null));
-      final first = search.find('test'), second = search.find('test 10');
-      expect(await first, isNull);
-      expect((await second)!.total, 199);
-      final late = search.find('test');
-      search.close();
-      expect(await late, isNull);
-      expect(await search.find('test'), isNull);
-    });
-  }
+  test('a name or an emoji being written is told by where it begins', () {
+    expect(Writing.name('😀 @Maya ch', 11), const Writing(3, 'Maya ch'));
+    expect(Writing.name('@Maya Chen @d', 13, made: [(from: 0, to: 10)]), const Writing(11, 'd'));
+    expect(Writing.name('@Maya Chen', 10, made: [(from: 0, to: 10)]), isNull);
+    expect(Writing.code('hi :jo there', 6), const Writing(3, 'jo'));
+    expect([Writing.code(':jo', -1), Writing.name('@', 5)], [null, null]);
+  });
 }

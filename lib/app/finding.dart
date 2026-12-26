@@ -1,7 +1,8 @@
-/// Finding what was typed: rows of anything at once, and a long list of messages asked again at each letter. Which rows
-/// answer, and in what order, is the core's to say (native/core/src/search); which they are stays here.
+/// Finding what was typed among rows of anything. Which rows answer, and in what order, is the core's to say
+/// (native/core/src/search/rows.rs); which they are stays here. Messages are searched by lib/app/searches.dart.
 library;
 
+import 'package:flutter/foundation.dart' show immutable;
 import 'package:uplink_core/uplink_core.dart' as core;
 
 export 'package:uplink_core/uplink_core.dart' show Matching;
@@ -30,41 +31,33 @@ List<T> filterInbox<T>(Iterable<T> rows, String query, core.SearchRow Function(T
   return select(rows, digits.isEmpty ? core.Matching.phrase : core.Matching.chats, query, by, words: [digits]).items;
 }
 
-/// Messages given to the core once, to be asked at each letter typed. Those that come after need one of their own.
-class MessageSearch {
-  MessageSearch(this.length, this.message);
-
-  /// As many as a list of messages shows.
-  static const most = 60;
-
-  final int length;
-  final core.SearchMessage Function(int place) message;
-  late final Future<int> _ready = _give();
-  int _asked = 0;
-  bool _closed = false;
-
-  /// Some at a time, so that no one step of it keeps the screen from being drawn.
-  Future<int> _give() async {
-    final search = await core.searchOpen();
-    for (var from = 0; from < length && !_closed; from += 1024) {
-      final to = from + 1024 < length ? from + 1024 : length;
-      await core.searchAdd(search, [for (var place = from; place < to; place++) message(place)]);
-    }
-    return search;
+/// What is being written where the cursor is, that someone or an emoji can be offered for: where its "@" or ":" is, and what
+/// is written after that.
+@immutable
+class Writing {
+  const Writing(this.start, this.text);
+  static Writing? _from(String words, int cursor, int? Function(int cursor) find) {
+    final start = cursor < 0 ? null : find(cursor);
+    return start == null ? null : Writing(start, words.substring(start + 1, cursor));
   }
 
-  /// The best of those that answer [typed]. Null where something else was asked before they were found, or it closed.
-  Future<core.SearchFound?> find(String typed) async {
-    final ask = ++_asked, search = await _ready;
-    if (_closed || ask != _asked) return null;
-    final found = await core.searchFind(search: search, typed: typed, ask: ask);
-    return ask == _asked ? found : null;
-  }
+  /// A name, which may be of several words, outside the mentions already [made].
+  static Writing? name(String words, int cursor, {Iterable<core.SearchMade> made = const []}) =>
+      _from(words, cursor, (cursor) => core.searchNameAt(words: words, cursor: cursor, made: made.toList()));
 
-  void close() {
-    if (_closed) return;
-    _closed = true;
-    _asked++;
-    _ready.then(core.searchClose);
-  }
+  /// Two letters or more of an emoji's code.
+  static Writing? code(String words, int cursor) => _from(words, cursor, (cursor) => core.searchCodeAt(words, cursor));
+
+  final int start;
+  final String text;
+
+  /// Where the cursor is: the end of what a pick replaces.
+  int get end => start + 1 + text.length;
+
+  @override
+  bool operator ==(Object other) => other is Writing && other.start == start && other.text == text;
+  @override
+  int get hashCode => Object.hash(start, text);
+  @override
+  String toString() => 'Writing($start "$text")';
 }

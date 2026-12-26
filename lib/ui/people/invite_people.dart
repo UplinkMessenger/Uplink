@@ -18,6 +18,7 @@ import 'package:glacier/glacier.dart';
 
 import '../common/boned.dart';
 import '../../analytics/analytics.dart';
+import '../../app/finding.dart' show filterInbox, foundBy;
 import '../../art/app_icon.dart';
 import '../../circles/circles.dart';
 import '../../desktop/ui/qr.dart';
@@ -27,6 +28,7 @@ import '../../inbox/inbox.dart';
 import '../../inbox/people.dart';
 import '../../invites/invite_seal.dart';
 import '../../invites/text_invites.dart';
+import '../../kit/fold.dart';
 import '../../kit/gradient_fill.dart';
 import '../../kit/graphite.dart';
 import '../../kit/semantic_colors.dart';
@@ -293,6 +295,18 @@ class _InvitePeopleSheetState extends State<InvitePeopleSheet> {
     return _buddies.friends.where((f) => f.id == id).firstOrNull;
   }
 
+  /// Those who answer what is typed: by their name, their number or what they go by on a network.
+  static Set<Someone> _answering(List<Someone> all, String query) {
+    final typed = fold(query.trim());
+    return filterInbox(all, typed, (s) {
+      final said = [if (s.number?.startsWith('@') ?? false) s.number, for (final r in s.reaches) ...[r.contact?.name, '@${r.contact?.handle ?? ''}']];
+      final numbers = [s.number, for (final r in s.reaches) r.contact?.number];
+      return foundBy(fold(s.name), about: fold(said.nonNulls.join('\n')), title: [for (final n in numbers.nonNulls) _digits(n)].join(' '));
+    }, digits: _digits(typed)).toSet();
+  }
+
+  static String _digits(String text) => text.replaceAll(RegExp(r'\D'), '');
+
   /// Everyone offered, friends on Uplink first and by name, then the contacts in the phone's order; each
   /// narrowed by the search. A whole number typed that nobody has is offered too, to text.
   List<InviteCandidate> _candidates([String? search]) {
@@ -306,7 +320,8 @@ class _InvitePeopleSheetState extends State<InvitePeopleSheet> {
     final rest = <InviteCandidate>[];
     final numbers = <String>{};
     final listedFriends = {for (final f in _buddies.friends) f.id};
-    for (final s in _contacts ?? const <Someone>[]) {
+    final contacts = _contacts ?? const <Someone>[], found = _answering(contacts, query);
+    for (final s in contacts) {
       final number = s.reaches.firstWhere((r) => r.address != null).address!;
       final k = numberKey(number);
       if (k.isNotEmpty && !numbers.add(k)) continue;
@@ -316,12 +331,12 @@ class _InvitePeopleSheetState extends State<InvitePeopleSheet> {
         final buddy = _buddyOf(number);
         if (buddy != null && listedFriends.contains(buddy.id)) continue;
       }
-      if (!answers(s, query)) continue;
+      if (!found.contains(s)) continue;
       final c = InviteCandidate(key: 'n:${k.isEmpty ? number : k}', name: s.name, number: number, photo: s.photo, ghost: s.friend);
       (s.friend ? ghost : rest).add(c);
     }
     ghost.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-    final digits = query.replaceAll(RegExp(r'\D'), '');
+    final digits = _digits(query);
     if (digits.length >= 7 && !numbers.contains(numberKey(query)) && RegExp(r'^[\d\s()+.\-]+$').hasMatch(query.trim())) {
       rest.insert(0, InviteCandidate(key: 'n:${numberKey(query)}', name: query.trim(), number: query.trim(), typed: true));
     }

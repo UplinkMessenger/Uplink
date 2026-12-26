@@ -46,7 +46,10 @@ class DownloadHost {
         await _disk.parent.create(recursive: true);
         if (_ended) return;
         final out = await _disk.open(mode: FileMode.append);
-        if (_ended) return out.close();
+        if (_ended) {
+          await out.close();
+          return;
+        }
         _out = out;
         length = await out.length();
       }

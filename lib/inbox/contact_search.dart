@@ -233,26 +233,15 @@ class ContactSearch extends ChangeNotifier {
       contacts.addAll(unique.values);
     }
     gathered++;
-    final people = gather(phone, contacts);
-    final listed = {for (final s in people) if (s.number != null) s.number!.toLowerCase()};
-    for (final b in Buddies.instance.shownFriends) {
-      final address = '@${b.username}';
-      if (listed.add(address.toLowerCase())) {
-        people.add(Someone(name: b.shown, number: address, friend: true, reaches: [Reach.phone(address)]));
-      }
-    }
-
-    final nativeMatches = {for (final c in _phone) c['address']};
-    bool matches(Someone s) {
-      if (query.isEmpty) return true;
-      if ((filter == 'all' || filter == 'phone' || filter == 'friends') && s.inPhone && nativeMatches.contains(s.number)) return true;
-      if (filter == 'all' || filter == 'phone' || filter == 'friends') {
-        return answers(s, query, includeNetworks: filter == 'all');
-      }
-      return s.reaches.any((r) => r.kind == filter && r.contact != null && contactAnswers(r.contact!, query));
-    }
     _peopleFor = linked;
-    return _people = friendsFirst(narrowed(people, filter).where(matches).toList());
+    return _people = gather(
+      phone,
+      contacts,
+      friends: [for (final b in Buddies.instance.shownFriends) PhoneContact(address: '@${b.username}', name: b.shown, friend: true)],
+      whom: filter,
+      typed: query,
+      onPhone: [for (final c in _phone) ?c['address']],
+    );
   }
 
   @override

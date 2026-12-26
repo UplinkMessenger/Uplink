@@ -4,6 +4,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' show min;
 
@@ -11,11 +12,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/account/account.dart';
+import 'package:ghost_messaging/app/searches.dart' show SearchSource;
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
-import 'package:ghost_messaging/app/command_search.dart';
-import 'package:ghost_messaging/app/finding.dart';
-import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:ghost_messaging/files/drive.dart';
 import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
@@ -45,6 +45,7 @@ import 'package:ghost_messaging/voice/hangout_store.dart' show AppHangoutStore;
 import 'package:ghost_messaging/voice/hangout.dart' show HangoutMessage;
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart' show GlacierPressable;
+import 'package:uplink_core/uplink_core.dart' show SearchMessage, Turns;
 
 import '../support/circle_records.dart';
 import 'inbox_account_helper_test.dart' show FakeHelper;
@@ -54,6 +55,7 @@ import 'inbox_screens_test.dart' show FakeNetwork;
 import 'inbox_signal_test.dart' as sig;
 import 'inbox_telegram_test.dart' show FakeTd;
 import 'inbox_whatsapp_test.dart' as wa;
+import '../support/kept_searches.dart';
 import '../support/list_harness.dart';
 import '../support/space_store.dart';
 
@@ -82,33 +84,36 @@ class _Chats extends FakeNetwork {
   /// Each chat takes as long to read as the search reads at a time, so it reads one of them every 4 ms however quick
   /// the machine is.
   bool slow = false;
+
+  /// How many messages it has given to the search, and whether that is asking.
+  int given = 0;
+  bool isSearched = false;
   @override
   List<InboxMessage> messagesOf(String chatId) {
     final watch = Stopwatch()..start();
     while (slow && watch.elapsedMicroseconds < 2700) {}
-    return super.messagesOf(chatId);
+    final all = super.messagesOf(chatId);
+    if (isSearched) given += all.length;
+    return all;
   }
 }
 
-/// The core as the app has it, with the questions it has still to answer counted: fake time does not bring those.
-class _AuditSearch implements MessageSearch {
-  _AuditSearch(this.length, this.message) : _search = MessageSearch(length, message);
-
-  final MessageSearch _search;
-  @override
-  final int length;
-  @override
-  final core.SearchMessage Function(int) message;
-  static int pending = 0;
+/// What the search asks of the app, with what it reads of [chats] for that counted.
+class _Counted implements SearchSource {
+  _Counted(this.source, this.chats);
+  final SearchSource source;
+  final _Chats chats;
 
   @override
-  Future<core.SearchFound?> find(String typed) {
-    pending++;
-    return _search.find(typed).whenComplete(() => pending--);
+  Future<bool> fill({required bool anew, required bool deep, required String? scope, required bool files}) {
+    chats.isSearched = true;
+    return source.fill(anew: anew, deep: deep, scope: scope, files: files).whenComplete(() => chats.isSearched = false);
   }
 
   @override
-  void close() => _search.close();
+  Future<List<SearchMessage>> thread(String place, {required bool near}) => source.thread(place, near: near);
+  @override
+  void due(int count) => source.due(count);
 }
 
 class _Account extends Account {
@@ -322,7 +327,6 @@ void main() {
 
   group('sources1: the search', () {
     final shipped = PluginRegistry.instance, oldStore = FilesStore.instance;
-    final pref = 'local_search_v1_${paletteId(['|'])}';
     late Directory data;
     late FilesStore store;
     late AppState app;
@@ -334,8 +338,6 @@ void main() {
     late AppShellState shell;
 
     setUp(() {
-      CommandPalette.debugMessageSearch = _AuditSearch.new;
-      addTearDown(() => CommandPalette.debugMessageSearch = null);
       app = AppState()
         ..setTheme('dark')
         ..set(NavStyle.pref, NavStyle.rail.name);
@@ -381,15 +383,15 @@ void main() {
       network.notifyChat('c$c');
     }
 
-    /// What the person has kept in the search before the app is opened.
-    void keep(void Function(SearchLibrary library) put) {
-      final library = SearchLibrary((raw) => app.keep(pref, raw));
-      put(library);
-      library.commit();
-    }
-
-    /// A saved search for 'lantern' in the messages, that does [effect].
-    SavedSearch lamps(SearchTrigger trigger, SearchEffect effect) => SavedSearch('Lamps', SearchSpec('lantern', const [], kind: 'messages'))..configure(trigger, effect);
+    /// A saved search for 'lantern' in the messages, that does [effect] with those that come.
+    Map<String, Object?> lamps(String effect) => KeptSearches.search(
+      'Lamps',
+      'lantern',
+      kind: 'messages',
+      trigger: 'arrival',
+      effect: effect,
+      since: now.subtract(const Duration(minutes: 30, seconds: 30)).millisecondsSinceEpoch,
+    );
 
     List<String> rows() => [for (final r in CommandPalette.live!.rows) r.id];
     const row = 'command-hit-';
@@ -402,12 +404,7 @@ void main() {
       return null;
     }
 
-    Future<void> frame(WidgetTester t) async {
-      if (_AuditSearch.pending != 0) {
-        await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
-      }
-      await t.pump(const Duration(milliseconds: 16));
-    }
+    Future<void> frame(WidgetTester t) => t.pump(const Duration(milliseconds: 16));
 
     /// Long enough for news to be looked at (300 ms) and for all of the messages to be gone through a chat at a time
     /// (4 ms between slices).
@@ -421,6 +418,8 @@ void main() {
       await pumpScreen(t, await loadSheet(t), const AppShell(), app, theme: 'dark', platform: 'desktop', size: const Size(1240, 850));
       await settle(t);
       shell = AppShellState.live!;
+      final core = AppCore.of(app);
+      core.searched = _Counted(core.searched!, network);
       if (!search) return;
       shell.quickSwitch();
       await settle(t);
@@ -460,7 +459,7 @@ void main() {
     /// What the search showed, a frame at a time, while [news] was taken in: the fewest rows there were, whether the
     /// row chosen gave way to another in any frame, and how many messages were gone through.
     Future<({int least, int lost, int read})> during(WidgetTester t, void Function() news) async {
-      final was = said(t)!, read = CommandPalette.debugMessagesRead;
+      final was = said(t)!, read = network.given;
       var least = rows().length, lost = 0;
       news();
       for (var i = 0; i < 80; i++) {
@@ -468,7 +467,7 @@ void main() {
         least = min(least, rows().length);
         if (said(t) != was) lost = 1;
       }
-      return (least: least, lost: lost, read: CommandPalette.debugMessagesRead - read);
+      return (least: least, lost: lost, read: network.given - read);
     }
 
     testWidgets('a row chosen in it, someone typing, and a message in another chat', (t) async {
@@ -521,7 +520,7 @@ void main() {
       await open(t);
       const zebra = 'msg:inbox:telegram:c2:zebra';
       await type(t, 'zebra', [zebra]);
-      // One letter alone reads no messages, and finds those read already.
+      // One letter alone finds messages too.
       await t.enterText(field, 'z');
       await still(t);
       expect(rows(), contains(zebra));
@@ -567,16 +566,15 @@ void main() {
     testWidgets('a rule for messages as they arrive, the search shut, and someone typing', (t) async {
       make();
       // Thirty-one of the chats have something newer than the rule.
-      keep((library) => library.searches.add(lamps(SearchTrigger.arrival, SearchEffect.digest)
-        ..enabledAt = now.subtract(const Duration(minutes: 30, seconds: 30)).millisecondsSinceEpoch));
-      int digest() => SearchLibrary((_) {}, raw: app.choice(pref, '')).digest.length;
+      final kept = KeptSearches(app)..keep(searches: [lamps('digest')]);
+      int digest() => kept.digest.length;
       await open(t, search: false);
       await still(t);
       expect(digest(), 1);
-      final read = CommandPalette.debugMessagesRead;
+      final read = network.given;
       network.typing('c7');
       await still(t);
-      perf('sources1', 'messages gone through again by a rule for new messages, the search shut, as someone types in a chat (31 chats of 30 newer than the rule)', CommandPalette.debugMessagesRead - read, 'messages', most: 0); // 930 before
+      perf('sources1', 'messages gone through again by a rule for new messages, the search shut, as someone types in a chat (31 chats of 30 newer than the rule)', network.given - read, 'messages', most: 0); // 930 before
       expect(digest(), 1);
       say(5, 'fresh', 'Another lantern');
       await still(t);
@@ -586,31 +584,33 @@ void main() {
 
     testWidgets('the app shut while a rule is going through the messages', (t) async {
       make();
-      keep((library) => library.searches.add(lamps(SearchTrigger.arrival, SearchEffect.digest)
-        ..enabledAt = now.subtract(const Duration(minutes: 30, seconds: 30)).millisecondsSinceEpoch));
+      KeptSearches(app).keep(searches: [lamps('digest')]);
       await open(t, search: false);
       await still(t);
       network.slow = true;
-      final before = CommandPalette.debugMessagesRead;
+      final before = network.given;
       say(5, 'fresh', 'Nothing of the kind');
       // It looks 450 ms after the news, a chat every 8 ms.
       await t.pump(const Duration(milliseconds: 460));
-      final read = CommandPalette.debugMessagesRead;
+      final read = network.given;
       expect(read - before, inExclusiveRange(0, 930));
       await close(t);
       expect(t.takeException(), isNull);
-      expect(CommandPalette.debugMessagesRead, read, reason: 'it goes no further');
+      expect(network.given, read, reason: 'it goes no further');
     });
 
     testWidgets('a filter\'s count, a message kept by a tag, the test of a rule and a chat searched alone, as a message comes', (t) async {
       make();
       phone.conversations.add(ListPhone.conversation(1, '+15550101', 'Meet at noon', name: 'Mina', minutes: 1));
       Map<String, Object?> text(int id, String body, DateTime at) => {'id': id, 'kind': 'sms', 'body': body, 'date': at.millisecondsSinceEpoch};
-      final old = DateTime.fromMillisecondsSinceEpoch(1700000000000), place = paletteId(['c:1', '', null, '+15550101']);
+      final old = DateTime.fromMillisecondsSinceEpoch(1700000000000);
+      final door = KeptSearches.message('c:1', '+15550101', 'The key is by the door', old);
       phone.messages[1] = [text(3, 'Meet at noon', now), text(2, 'Where is it', old.add(const Duration(minutes: 1))), text(1, 'The key is by the door', old)];
-      keep((library) => library
-        ..searches.add(lamps(SearchTrigger.manual, SearchEffect.digest))
-        ..toggleTag(paletteId([place, 'message', 'The key is by the door', old.millisecondsSinceEpoch]), 'Doors', thread: place));
+      KeptSearches(app).keep(
+        searches: [KeptSearches.search('Lamps', 'lantern', kind: 'messages', effect: 'digest')],
+        tags: {door.ref: ['Doors']},
+        threads: {door.ref: door.place},
+      );
       await open(t);
 
       // The numbers beside a filter's values: the thirty newest messages of each chat, and Mina's.
@@ -650,7 +650,7 @@ void main() {
       perf('sources1', 'times the message chosen in the test of a rule gave way to another row by itself as another message for it came', tried.lost, 'times', most: 0); // 1 before
       expect(said(t), 'By the lantern of 199');
       await still(t);
-      expect(labels(), ['Apply to 3 results', 'By the lantern of 0', 'A third lantern', 'By the lantern of 199']);
+      expect(labels(), ['Apply to 3 results', 'A third lantern', 'By the lantern of 0', 'By the lantern of 199']);
       await t.sendKeyEvent(LogicalKeyboardKey.escape);
       await t.sendKeyEvent(LogicalKeyboardKey.escape);
       await t.sendKeyEvent(LogicalKeyboardKey.escape);
@@ -758,16 +758,15 @@ void main() {
       await t.sendKeyEvent(LogicalKeyboardKey.escape);
       await t.pump();
       expect(shell.paletteOpen, isFalse);
-      final read = CommandPalette.debugMessagesRead;
+      final read = network.given;
       await still(t);
-      expect(CommandPalette.debugMessagesRead, read);
+      expect(network.given, read);
       await close(t);
     });
 
     testWidgets('a filter by a tag that a rule gives each new message', (t) async {
       make();
-      keep((library) => library.searches.add(lamps(SearchTrigger.arrival, SearchEffect.review)
-        ..enabledAt = now.subtract(const Duration(minutes: 30, seconds: 30)).millisecondsSinceEpoch));
+      KeptSearches(app).keep(searches: [lamps('review')]);
       await open(t, search: false);
       await still(t);
       shell.quickSwitch();
@@ -867,8 +866,8 @@ void main() {
     testWidgets('what someone blocked has said in a group, in a space or in a text is found still, and not in TL;DR', (t) async {
       make();
       // All that has 'lantern' in it goes into TL;DR.
-      keep((library) => library.searches.add(lamps(SearchTrigger.arrival, SearchEffect.digest)
-        ..enabledAt = now.subtract(const Duration(days: 1)).millisecondsSinceEpoch));
+      final since = now.subtract(const Duration(days: 1)).millisecondsSinceEpoch;
+      KeptSearches(app).keep(searches: [{...lamps('digest'), 'since': since}]);
       phone.conversations.add(ListPhone.conversation(1, '+15550101', 'A lantern, says eve', name: 'Eve', minutes: 1));
       chats.addAll([
         InboxChat(network: 'telegram', id: 'fay', title: 'Fay', date: now),
@@ -899,7 +898,8 @@ void main() {
         await Circles.instance.clear();
       });
       void friends(List<String> blocked) {
-        Buddies.instance.all = [for (final who in blocked) Buddy(username: who, id: who, key: '', state: 'blocked')];
+        final all = Buddies.instance.all = [for (final who in blocked) Buddy(username: who, id: who, key: '', state: 'blocked')];
+        AppCore.of(app).running.peopleBegin((id: '', key: ''), jsonEncode([for (final it in all) it.toJson()])).ignore();
         network.notifyListeners();
       }
 
