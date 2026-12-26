@@ -96,6 +96,7 @@ Where code is, testing, CI and releasing.
 | [Performance profiler](development/performance-profiler.md) | Measuring a running build |
 | [Native compute](development/native-compute.md) | Work done in Rust rather than Dart |
 | [Native search](development/native-search.md) | Search in Rust |
+| [One Rust core](development/rust-core.md) | The plan for one Rust library under every screen |
 
 ## Reports
 
