@@ -382,10 +382,12 @@ class ClaudeNetwork extends InboxNetwork {
       owner: a.isLocal ? 'local' : owner.toLowerCase(),
       read: app.choice(readKey, ''),
       keepRead: (at) {
-        if (a.isLocal || !OwnThings.turned) app.keep(readKey, at);
+        if (!a.isLocal && OwnThings.turned) return;
+        if ((int.tryParse(at) ?? 0) > (int.tryParse(app.choice(readKey, '')) ?? 0)) app.keep(readKey, at);
       },
     ), a);
     n._app = app;
+    n._readAt = int.tryParse(app.choice(readKey, '')) ?? 0;
     n.listStore = app;
     if (!a.isLocal) port.listen(n.dm);
     app.addListener(n._appChanged);
@@ -394,7 +396,15 @@ class ClaudeNetwork extends InboxNetwork {
   }
 
   bool? _wasOn;
+  int _readAt = 0;
   void _appChanged() {
+    if (!assistant.isLocal) {
+      final at = int.tryParse(_app?.choice('${id}_dm_read', '') ?? '') ?? 0;
+      if (at > _readAt) {
+        _readAt = at;
+        unawaited(dm.readElsewhere(at));
+      }
+    }
     final now = on(_app, assistant);
     if (now != _wasOn) {
       _wasOn = now;

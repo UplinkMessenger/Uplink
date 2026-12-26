@@ -14,6 +14,7 @@ import 'package:ghost_messaging/claude/claude_files.dart';
 import 'package:ghost_messaging/claude/claude_network.dart';
 import 'package:ghost_messaging/claude/claude_runner.dart';
 import 'package:ghost_messaging/friends/file_card.dart';
+import 'package:ghost_messaging/standalone/chats.dart';
 import 'package:image/image.dart' as img;
 import 'package:uplink_core/uplink_core.dart' as core;
 
@@ -160,6 +161,30 @@ Map<String, Object?> _card(List<(String, String, int)> files) => {
 List<int> _png(int w, int h) => img.encodePng(img.Image(width: w, height: h)..clear(img.ColorRgb8(200, 40, 40)));
 
 void main() {
+  test('a same-process conversations reopen reconnects a live assistant to the file', () async {
+    final folder = await Directory.systemTemp.createTemp('uplink-assistant-');
+    final file = '${folder.path}/chats.db';
+    final chats = UsernameChats(buddies: () => const []);
+    await chats.open(file: file);
+    final dm = ClaudeDm(_Port(() => 1000), app: chats.seat, owner: 'owner');
+    addTearDown(() async {
+      dm.dispose();
+      await chats.close();
+      await chats.seat.end();
+      await folder.delete(recursive: true);
+    });
+    final first = await dm.write('first');
+    await chats.close();
+    await chats.open(file: file);
+    await dm.running.settled;
+    expect(dm.message(first)?.text, 'first');
+    final second = await dm.write('second');
+    expect(second, isNotEmpty);
+    await chats.open(file: file);
+    await dm.running.settled;
+    expect(dm.message(second)?.text, 'second');
+  });
+
   test('instant replies stay before the next prompt across reload and out-of-order delivery', () async {
     final port = _Port(() => 1000);
     final chat = ClaudeDm(port);

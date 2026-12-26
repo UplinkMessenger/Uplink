@@ -313,6 +313,15 @@ class ClaudeDm extends ChangeNotifier {
   bool archived(String task) => _views[task] == core.TaskView.archived;
   bool inView(String task, String view) => view == 'all' ? !archived(task) : _views[task]?.name == view;
   Future<void> markRead() => running.assistantMark(who);
+
+  Future<void> readElsewhere(int at) => running.changed(_part, '${who.name}_dm_read', '$at');
+
+  /// Put this part after the reopened conversations, including on the next core restart.
+  void reopen() {
+    running.remove(_part);
+    running.add(_part);
+  }
+
   Future<void> reply(String at, String text, {required String model, required String effort}) =>
       running.assistantReply(who: who, at: at, text: text, model: model, effort: effort);
   Future<void> archive(String task, {bool on = true}) => running.assistantArchive(who: who, task: task, away: on);
