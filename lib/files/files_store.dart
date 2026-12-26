@@ -3,7 +3,6 @@ import '../app_core.dart';
 import 'video_frame.dart';
 import '../circles/circles.dart' show Circles, CirclePerm;
 import '../circles/circle_keys.dart' show CircleKeys;
-import '../l10n/words.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';

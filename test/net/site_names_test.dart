@@ -14,7 +14,7 @@ import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/net/relay_choice.dart';
 import 'package:ghost_messaging/site.dart';
 import 'package:ghost_messaging/voice/voice.dart';
-import 'package:uplink_core/uplink_core.dart' hide SpaceKind;
+import 'package:uplink_core/uplink_core.dart' hide SpaceKind, dealUrl;
 
 /// Uplink's name moved from gogho.st to satellite.im: every link and address the app makes is satellite.im's, and
 /// what was made under gogho.st before still opens, since builds from before keep making such links and the box keeps

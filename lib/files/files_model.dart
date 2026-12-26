@@ -525,7 +525,8 @@ class FilesList {
     }
     for (final row in change.rows) {
       final added = log[row.entry];
-      final file = next[row.id] ?? added._read.whole(added);
+      final read = added._read;
+      final file = read.bare ? read.whole(added) : read.file ?? read.whole(added);
       if (file != null) next[row.id] = file.copyWith(name: row.name, folder: row.folder, clearFolder: row.folder == null);
     }
     final paths = (change.after == 0 ? <String>{} : {...folders})..removeAll(change.lost)..addAll(change.folders);
