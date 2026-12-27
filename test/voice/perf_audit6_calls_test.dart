@@ -311,6 +311,11 @@ Future<({HangoutRoom room, List<HangoutRoom> here, List<HangoutRoom> elsewhere, 
   final sheet = await loadSheet(tester);
   await pumpScreen(tester, sheet, const AppShell(), app, size: const Size(1400, 900), platform: 'desktop');
   late final HangoutRoom room, other;
+  // The rail's previews read the same files first, on the test's own clock: a room opened meanwhile waits for them.
+  for (var i = 0; i < 10; i++) {
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.pump();
+  }
   await tester.runAsync(() async {
     room = Voice.instance.hangoutFor(_space('Lounge'))!;
     other = Voice.instance.hangoutFor(_space('General'))!;
