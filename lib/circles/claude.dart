@@ -447,7 +447,7 @@ class ClaudeHost extends ChangeNotifier {
       agents: Circles.instance.agentModeOf(room.channel).allowsAgents,
       store: StoreBuild.on,
       seen: _answered,
-      replied: [for (final x in room.messages) (reply: x.reply?.id, from: x.from, plugin: x.note?.plugin)],
+      replied: [for (final x in room.messages) if (x.reply != null) (reply: x.reply?.id, from: x.from, plugin: x.note?.plugin)],
       items: [for (final m in fresh) (id: m.id, asks: config.asks(m, id: reader.speaker), at: m.at, fromCircle: room.fromCircle(m))],
     ));
     _answered = inbox.seen;

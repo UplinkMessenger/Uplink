@@ -856,8 +856,12 @@ class Voice extends ChangeNotifier {
 
   static List<SpaceThreadEntry> _findThreads(List<HangoutMessage> messages) {
     threadMessagesVisited += messages.length;
-    final byId = {for (final m in messages) m.id: m};
-    final counts = rust.spaceCounts(lines: [for (final m in messages) _line(m, false)], me: '', since: 0, except: const []);
+    // Most spaces have none, and of the others only a thread's messages and the ones they hang from are asked about.
+    final roots = {for (final m in messages) ?m.thread};
+    if (roots.isEmpty) return const [];
+    final told = [for (final m in messages) if (m.thread != null || roots.contains(m.id)) m];
+    final byId = {for (final m in told) m.id: m};
+    final counts = rust.spaceCounts(lines: [for (final m in told) _line(m, false)], me: '', since: 0, except: const []);
     return [for (final it in counts.threads) SpaceThreadEntry(root: byId[it.root]!, count: it.count, lastAt: it.lastAt)];
   }
 
