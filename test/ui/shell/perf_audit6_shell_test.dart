@@ -40,6 +40,7 @@ import '../../support/space_store.dart';
 import '../../support/relay_words.dart';
 import '../../support/relays.dart';
 import '../../support/vouch_world.dart';
+import '../../inbox/map_helper.dart';
 
 /// What the app's frame costs (the sixth performance audit, batch "shell"): the rail and the pill at every word from a
 /// linked network, the choices a store keeps for itself, the frame's merged listenables, a page's slide, and a circle's
@@ -257,7 +258,7 @@ void main() {
             ],
           _ => const [],
         };
-    final n = _Counted(discordService, link: () async => link, folder: dir.path)..listStore = state;
+    final n = _Counted(discordService, link: () async => link.lines, folder: dir.path)..listStore = state;
     Inbox.instance = Inbox.of([n]);
     await tester.runAsync(() async {
       await n.start(state);
@@ -449,7 +450,7 @@ void main() {
       expect(onPill('1'), findsNothing);
       await tester.runAsync(() async {
         await n.archive('guild:100:0', true);
-        n.flush();
+        await n.flush();
         await helper.settle();
       });
       await tester.pump();
@@ -514,7 +515,7 @@ void main() {
               ],
             _ => const [],
           };
-      final other = _Counted(discordService, link: () async => link, folder: '${dir.path}/other');
+      final other = _Counted(discordService, link: () async => link.lines, folder: '${dir.path}/other');
       await tester.runAsync(() async {
         await other.start(state);
         await helper.settle();

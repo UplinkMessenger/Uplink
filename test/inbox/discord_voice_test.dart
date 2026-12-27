@@ -317,7 +317,7 @@ void main() {
       ],
       _ => null,
     };
-    final n = AccountHelper(discordService, link: () async => helper, folder: dir.path);
+    final n = AccountHelper(discordService, link: () async => helper.lines, folder: dir.path);
     await n.start(AppState());
     await settle();
     expect(n.hasVoiceChannels, isTrue);
@@ -438,7 +438,7 @@ void main() {
         ],
         _ => null,
       };
-      final n = AccountHelper(discordService, link: () async => helper, folder: '${dir.path}/$dark');
+      final n = AccountHelper(discordService, link: () async => helper.lines, folder: '${dir.path}/$dark');
       await tester.runAsync(() async {
         await n.start(AppState());
         await settle();

@@ -10,24 +10,30 @@ import 'dart:isolate';
 import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart' show kReleaseMode;
 
-import 'td_json.dart' show TdTransport;
+import 'linked_account.dart' show HelperLink;
 
-bool _clientClosed(Map<String, Object?> event) =>
-    event['@type'] == 'updateAuthorizationState' &&
-    (event['authorization_state'] as Map?)?['@type'] == 'authorizationStateClosed';
+/// A line of TDLib's: which client it is for, and whether it is that client's last.
+typedef _Said = ({int client, String line, bool closed});
+
+_Said? _said(String line) => switch (jsonDecode(line)) {
+  {'@client_id': final int client, '@type': 'updateAuthorizationState', 'authorization_state': {'@type': 'authorizationStateClosed'}} =>
+    (client: client, line: line, closed: true),
+  {'@client_id': final int client} => (client: client, line: line, closed: false),
+  _ => null,
+};
 
 /// TDLib's JSON client (libtdjson, built by tool/build/build-tdlib.sh), through its four C functions.
 ///
 /// `td_receive` blocks, and TDLib aborts the whole process if it is ever called from two threads at once, so it is
 /// called from ONE isolate for the life of the app ([_Receiver]), whatever clients come and go: each client takes
-/// from it what carries its own "@client_id".
-class TdJson implements TdTransport {
-  TdJson._(this._lib, this._id, Stream<Map<String, Object?>> all) {
+/// from it what is for it.
+class TdJson implements HelperLink {
+  TdJson._(this._lib, this._id, Stream<_Said> all) {
     _active.add(this);
-    _sub = all.listen((j) {
-      if (j['@client_id'] != _id) return;
-      _out.add(j);
-      if (_clientClosed(j)) _finish();
+    _sub = all.listen((it) {
+      if (it.client != _id) return;
+      _out.add(it.line);
+      if (it.closed) _finish();
     });
   }
 
@@ -39,8 +45,8 @@ class TdJson implements TdTransport {
   // The library, this client's number in it, and what TDLib says for this client alone.
   final DynamicLibrary _lib;
   final int _id;
-  late final StreamSubscription<Map<String, Object?>> _sub;
-  final _out = StreamController<Map<String, Object?>>.broadcast();
+  late final StreamSubscription<_Said> _sub;
+  final _out = StreamController<String>.broadcast();
   late final _send = _lib.lookupFunction<Void Function(Int32, Pointer<Utf8>), void Function(int, Pointer<Utf8>)>('td_send');
 
   // The library once opened, and where it was found: the receiving isolate opens it again by that path.
@@ -83,21 +89,22 @@ class TdJson implements TdTransport {
   }
 
   @override
-  Stream<Map<String, Object?>> get received => _out.stream;
+  Stream<String> get heard => _out.stream;
 
   @override
-  void send(Map<String, Object?> request) {
+  void say(String line) {
     if (_closed.isCompleted || _closing) return;
-    final s = jsonEncode(request).toNativeUtf8();
+    final s = line.toNativeUtf8();
     _send(_id, s);
     malloc.free(s);
   }
 
+  /// Done once TDLib has closed this client, and let go of its folder.
   @override
-  void close() {
-    if (_closing || _closed.isCompleted) return;
-    send({'@type': 'close'});
+  Future<void> close() {
+    say(jsonEncode({'@type': 'close'}));
     _closing = true;
+    return _closed.future;
   }
 
   void _finish() {
@@ -115,11 +122,7 @@ class TdJson implements TdTransport {
   static Future<void> _closeAll() async {
     final clients = _active.toList();
     try {
-      for (final client in clients) {
-        client.close();
-      }
-      await Future.wait([for (final client in clients) client._closed.future])
-          .timeout(const Duration(seconds: 3));
+      await Future.wait([for (final client in clients) client.close()]).timeout(const Duration(seconds: 3));
     } finally {
       await _Receiver.stop();
     }
@@ -128,7 +131,7 @@ class TdJson implements TdTransport {
 
 /// The one isolate that calls `td_receive`, a second at a time, for as long as the app runs.
 class _Receiver {
-  static Future<Stream<Map<String, Object?>>>? _started;
+  static Future<Stream<_Said>>? _started;
   static final _control = Completer<SendPort>();
   static final _stopped = Completer<void>();
 
@@ -141,19 +144,18 @@ class _Receiver {
 
   /// Everything TDLib says, for every client: the isolate is started at the first asking and the same stream handed
   /// back after.
-  static Future<Stream<Map<String, Object?>>> start(DynamicLibrary lib, String path) => _started ??= () async {
+  static Future<Stream<_Said>> start(DynamicLibrary lib, String path) => _started ??= () async {
         final execute = lib.lookupFunction<Pointer<Utf8> Function(Pointer<Utf8>), Pointer<Utf8> Function(Pointer<Utf8>)>('td_execute');
         // TDLib's own log, kept to errors: it writes to stderr otherwise.
         final quiet = jsonEncode({'@type': 'setLogVerbosityLevel', 'new_verbosity_level': 1}).toNativeUtf8();
         execute(quiet);
         malloc.free(quiet);
         final port = ReceivePort();
-        final out = StreamController<Map<String, Object?>>.broadcast();
-        // What TDLib says is read (JSON) in the receiving isolate, not here: thousands of updates as it starts were
-        // each parsed on the thread that draws (docs/reports/performance-audit.md, finding 2). A map comes across as it is.
+        final out = StreamController<_Said>.broadcast();
+        // Whose a line is, is read in the receiving isolate: thousands come as it starts, and this thread draws.
         port.listen((m) {
           if (m is SendPort) _control.complete(m);
-          if (m is Map<String, Object?>) out.add(m);
+          if (m is _Said) out.add(m);
           if (m == null) {
             port.close();
             unawaited(out.close());
@@ -183,10 +185,9 @@ class _Receiver {
       justClosed = false;
       if (r != nullptr) {
         try {
-          final j = jsonDecode(r.toDartString());
-          if (j is Map<String, Object?>) {
-            out.send(j);
-            justClosed = _clientClosed(j);
+          if (_said(r.toDartString()) case final it?) {
+            out.send(it);
+            justClosed = it.closed;
           }
         } catch (_) {}
         if (!justClosed && ++batch < 64) continue;

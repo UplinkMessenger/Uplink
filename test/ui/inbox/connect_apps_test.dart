@@ -26,6 +26,7 @@ import 'package:glacier/glacier.dart';
 
 import '../../support/list_harness.dart';
 import '../../support/space_call_harness.dart' show SpaceHarness;
+import '../../inbox/map_helper.dart';
 
 /// A network as far as the window sees it: [onStart] is what switching it on comes to.
 class _Net extends InboxNetwork {
@@ -78,7 +79,7 @@ class _Net extends InboxNetwork {
 }
 
 /// Discord's helper, not signed in to unless [linked].
-class _Helper implements HelperLink {
+class _Helper with MapHelper {
   _Helper({this.linked = false});
   final bool linked;
 
@@ -278,7 +279,7 @@ void main() {
   testWidgets('a press on an app switches its plugin on, then opens its sign-in over the window, with the way back', (tester) async {
     final folder = (await tester.runAsync(() => Directory.systemTemp.createTemp('connect-discord')))!;
     addTearDown(() => folder.deleteSync(recursive: true));
-    final discord = AccountHelper(discordService, link: () async => _Helper(), folder: folder.path);
+    final discord = AccountHelper(discordService, link: () async => _Helper().lines, folder: folder.path);
     final app = await shell(tester, [discord]);
     expect(app.choice('inbox_on_discord', ''), isEmpty);
     await open(tester);
@@ -367,7 +368,7 @@ void main() {
     final folder = (await tester.runAsync(() => Directory.systemTemp.createTemp('connect-setup')))!;
     addTearDown(() => folder.deleteSync(recursive: true));
     DeskSetup.signIn = connectNetwork; // as the computer's app sets it (lib/desktop/main.dart)
-    await shell(tester, [AccountHelper(discordService, link: () async => _Helper(), folder: folder.path)]);
+    await shell(tester, [AccountHelper(discordService, link: () async => _Helper().lines, folder: folder.path)]);
     unawaited(showDeskSetup(tester.element(find.byType(AppShell)), start: SetupStep.chats));
     await settle(tester);
     await tester.tap(_key('setup-app-discord'));
@@ -391,7 +392,7 @@ void main() {
     addTearDown(() => folder.deleteSync(recursive: true));
     addInboxSettings();
     final link = _Helper(linked: true);
-    final discord = AccountHelper(discordService, link: () async => link, folder: folder.path);
+    final discord = AccountHelper(discordService, link: () async => link.lines, folder: folder.path);
     await shell(tester, [discord]);
     await tester.runAsync(() async {
       await Inbox.instance.enable(discord);
@@ -463,7 +464,7 @@ void main() {
     }
 
     for (final (name, size, light) in [('dark', const Size(1280, 800), false), ('light', const Size(1280, 800), true), ('small', const Size(700, 520), false)]) {
-      final discord = AccountHelper(discordService, link: () async => _Helper(), folder: folder.path);
+      final discord = AccountHelper(discordService, link: () async => _Helper().lines, folder: folder.path);
       final slack = _Net('slack')..onStart = () => Completer<InboxState>().future;
       await shell(tester, [
         discord,

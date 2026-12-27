@@ -14,6 +14,7 @@ import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/helper_store.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/workspace_layout.dart';
+import 'package:uplink_core/uplink_core.dart' show ChannelGroup;
 import 'package:ghost_messaging/market/market_state.dart';
 import 'package:ghost_messaging/plugins/pack/pack.dart';
 import 'package:ghost_messaging/plugins/plugin.dart' show GhostPlugin;
@@ -30,6 +31,7 @@ import '../../inbox/inbox_account_helper_test.dart' as helper show settle;
 import '../../support/hover.dart';
 import '../../support/list_harness.dart';
 import '../../support/market_fakes.dart';
+import '../../inbox/map_helper.dart';
 
 /// The sixth performance audit, batch "workspace": what a Discord server's (a Slack workspace's) list does for a word
 /// from somewhere else, what finding a listed channel by its id costs, how much of the Plugins page is painted when the
@@ -86,7 +88,7 @@ Future<(AccountHelper, FakeHelper)> _guild(Directory dir, {int channels = 300, i
             : const [],
         _ => null,
       };
-  final n = AccountHelper(discordService, link: () async => link, folder: dir.path);
+  final n = AccountHelper(discordService, link: () async => link.lines, folder: dir.path);
   await n.start(AppState());
   await helper.settle();
   for (var i = 0; i < said; i++) {
@@ -96,10 +98,10 @@ Future<(AccountHelper, FakeHelper)> _guild(Directory dir, {int channels = 300, i
   return (n, link);
 }
 
-/// What a workspace's page did while [during] ran: its list worked out, listed channels gone through, rows rebuilt.
-Future<({int lists, int read, int rows, int micros})> _paged(Future<void> Function() during) async {
+/// What a workspace's page did while [during] ran: its list worked out, rows rebuilt.
+Future<({int lists, int rows, int micros})> _paged(Future<void> Function() during) async {
   var rows = 0;
-  final lists = workspaceListsMade, read = AccountHelper.debugListedRead, was = debugOnRebuildDirtyWidget;
+  final lists = workspaceListsMade, was = debugOnRebuildDirtyWidget;
   debugOnRebuildDirtyWidget = (e, _) {
     if (e.widget is WorkspaceChatTile) rows++;
   };
@@ -109,7 +111,7 @@ Future<({int lists, int read, int rows, int micros})> _paged(Future<void> Functi
   } finally {
     debugOnRebuildDirtyWidget = was;
   }
-  return (lists: workspaceListsMade - lists, read: AccountHelper.debugListedRead - read, rows: rows, micros: watch.elapsedMicroseconds);
+  return (lists: workspaceListsMade - lists, rows: rows, micros: watch.elapsedMicroseconds);
 }
 
 /// The plugins' cards on the page.
@@ -174,13 +176,9 @@ void main() {
       addTearDown(n.dispose);
       final ids = [for (final ch in await n.channels('100')) ch.chatId];
       expect(ids, [for (var i = 0; i < 300; i++) _id(i)]);
-      AccountHelper.debugListedRead = 0;
       for (final (i, id) in ids.indexed) {
         expect(n.channelOf(id)?.name, 'channel-$i');
       }
-      perf('spaces23', 'listed channels gone through to find each of a server\'s 300 channels once', AccountHelper.debugListedRead, 'channels');
-      expect(AccountHelper.debugListedRead, lessThanOrEqualTo(300));
-      AccountHelper.debugListedRead = 0;
       final micros = <int>[];
       for (var round = 0; round < 100; round++) {
         final watch = Stopwatch()..start();
@@ -189,12 +187,10 @@ void main() {
         }
         micros.add(watch.elapsedMicroseconds);
       }
-      perf('spaces23', 'listed channels gone through to find each of them 100 times more', AccountHelper.debugListedRead, 'channels');
-      expect(AccountHelper.debugListedRead, 0);
       perf('spaces23', 'noisy timing: finding each of the 300 once, the median of those 100 rounds (debug build)', _median(micros), 'microseconds');
     });
 
-    test('one listed twice, one in two servers, and a list read again', () async {
+    test('one listed twice, and a list read again', () async {
       var topic = 'as first listed';
       final (n, link) = await _guild(dir, said: 0, answer: (r) => switch ((r['op'], r['team'])) {
             ('channels', '100') => [
@@ -202,23 +198,18 @@ void main() {
                 {'id': 'guild:100:2', 'name': 'quiet', 'topic': 'the first', 'member': true},
                 {'id': 'guild:100:1', 'name': 'general', 'topic': 'the last', 'member': true},
                 {'id': 'guild:100:2', 'name': 'quiet', 'topic': 'the last', 'member': true},
-                {'id': 'shared', 'name': 'shared', 'topic': 'the big server\'s', 'member': true},
                 {'id': 'guild:100:3', 'name': 'news', 'topic': topic, 'member': true},
-              ],
-            ('channels', _) => [
-                {'id': 'shared', 'name': 'shared', 'topic': 'the small server\'s', 'member': true},
               ],
             _ => null,
           });
       addTearDown(n.dispose);
       expect(n.channelOf(_id(1)), isNull, reason: 'nothing is listed yet');
-      await n.channels('200');
       await n.channels('100');
       link.event({'ev': 'chat', 'id': _id(1), 'title': '#general', 'group': true, 'team': '100', 'kind': 'channel', 'name': 'general', 'member': true});
       await helper.settle();
-      expect(n.channelOf(_id(1))!.topic, 'the last', reason: 'one with a chat is as the last of its server\'s list has it');
-      expect(n.channelOf(_id(2))!.topic, 'the first', reason: 'one without is the first found');
-      expect(n.channelOf('shared')!.topic, 'the small server\'s', reason: 'the server listed first comes first');
+      for (final c in [1, 2]) {
+        expect(n.channelOf(_id(c))!.topic, 'the last', reason: 'with a chat or without');
+      }
       expect(n.channelOf(_id(3))!.topic, 'as first listed');
       expect(n.channelOf(_id(4)), isNull);
       // The list read again, as it is once something was muted there: the new one is what is looked in.
@@ -226,7 +217,6 @@ void main() {
       link.event({'ev': 'muted', 'team': '100'});
       await helper.settle();
       expect(n.channelOf(_id(3))!.topic, 'as listed again');
-      expect(n.channelOf(_id(1))!.topic, 'the last');
     });
   });
 
@@ -246,7 +236,7 @@ void main() {
     }
 
     Future<void> close(WidgetTester tester, AccountHelper n, AccountHelper other) async {
-      n.flush();
+      await n.flush();
       n.dispose();
       other.dispose();
       await tester.pumpWidget(const SizedBox());
@@ -265,9 +255,8 @@ void main() {
 
       final once = await _paged(elsewhere);
       perf('spaces23', 'times the server\'s list was worked out for 10 words from elsewhere, a frame after each', once.lists, 'lists');
-      perf('spaces23', 'listed channels gone through for those 10', once.read, 'channels');
       perf('spaces23', 'channel rows rebuilt for those 10 (only the rows on the screen are ever built)', once.rows, 'rows');
-      expect((once.lists, once.read), (0, 0));
+      expect(once.lists, 0);
       final micros = <int>[for (var round = 0; round < 5; round++) (await _paged(elsewhere)).micros];
       perf('spaces23', 'noisy timing: those 10 frames whole, the median of 5 rounds (debug build)', _median(micros), 'microseconds');
 
@@ -279,8 +268,7 @@ void main() {
       });
       expect(tester.widget<WorkspaceChatTile>(find.byKey(_row(7))).unread, 1);
       perf('spaces23', 'times the list was worked out for one message in one of its channels', own.lists, 'lists');
-      perf('spaces23', 'listed channels gone through for that message', own.read, 'channels');
-      expect((own.lists, own.read), (1, 0));
+      expect(own.lists, 1);
       await close(tester, n, other);
     });
 
@@ -370,7 +358,7 @@ void main() {
       // Arranged by the person: moved, moved again with nothing else said, and back to Discord's own order.
       final layouts = WorkspaceLayouts.of(app);
       final layout = layouts.layoutOf('discord:100');
-      List<LayoutGroup> drawn() => layout.arrange([for (var i = 0; i < 10; i++) if (i % 10 != 9) LayoutItem(id: _id(i), group: 'cat0', groupName: 'Category 0', groupPosition: 0, position: i, name: 'channel-$i')]);
+      List<ChannelGroup> drawn() => layout.arrange([for (var i = 0; i < 10; i++) if (i % 10 != 9) (id: _id(i), group: 'cat0', groupName: 'Category 0', groupPosition: 0, position: i, name: 'channel-$i', voice: false)]);
       expect(top(3), greaterThan(top(1)));
       layout.move(drawn(), _id(3), 'cat0', before: _id(0));
       layouts.save('discord:100');

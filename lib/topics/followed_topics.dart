@@ -419,6 +419,13 @@ class FollowedTopics {
       final id = int.tryParse(entry.key);
       if (id != null) texts[entry.key] = await _readThread(id, entry.value);
     }
+    // The page that shows a message of another app draws it from its chat, which is held from here on.
+    for (final (network, chat) in {for (final r in refs) (r.provider, r.chat)}) {
+      final n = Inbox.instance.named(network);
+      if (n == null || n.holds(chat)) continue;
+      n.messagesOf(chat);
+      await n.heldMessages(chat);
+    }
     if (!active) return {};
     final rows = <String, TopicSource?>{};
     final transcripts = <String, Transcript?>{};

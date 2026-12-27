@@ -25,6 +25,7 @@ import '../inbox/inbox_signal_test.dart' as signal;
 import '../inbox/inbox_telegram_test.dart' as telegram;
 import '../inbox/inbox_whatsapp_test.dart' as whatsapp;
 import '../support/list_harness.dart';
+import '../inbox/map_helper.dart';
 
 /// What was run, as one line.
 String _line((String, List<String>) r) => [r.$1, ...r.$2].join(' ');
@@ -308,7 +309,7 @@ void main() {
 
     test('by the shared helper (Discord, Slack, Instagram, Messenger, X); and one found from before, but not a picture', () async {
       final link = helper.FakeHelper()..linked = true;
-      final n = AccountHelper(discordService, link: () async => link, folder: dir.path);
+      final n = AccountHelper(discordService, link: () async => link.lines, folder: dir.path);
       await n.start(AppState());
       await helper.settle();
       link.answer = writes();
@@ -321,14 +322,14 @@ void main() {
       final paths = [for (final id in ids) (await n.fileOf(id))!];
       expect(marked, paths);
       if (Platform.isMacOS) expect((await Process.run('xattr', ['-p', 'com.apple.quarantine', paths.first])).stdout, contains('Uplink'));
-      n.flush();
+      await n.flush();
       n.dispose();
 
       marked.clear();
-      final again = AccountHelper(discordService, link: () async => helper.FakeHelper()..linked = true, folder: dir.path);
+      final again = AccountHelper(discordService, link: () async => (helper.FakeHelper()..linked = true).lines, folder: dir.path);
       await again.start(AppState());
       await helper.settle();
-      expect(again.messagesOf('t').single.media, hasLength(2));
+      expect((await again.heldMessages('t')).single.media, hasLength(2));
       for (final id in ids) {
         await again.fileOf(id);
       }
@@ -339,7 +340,7 @@ void main() {
     test('by Matrix\'s', () async {
       final link = matrix.FakeHelper()..status = matrix.signedIn;
       link.answer = writes((r) => r['op'] == 'rooms' ? [matrix.dm()] : null);
-      final m = Matrix(link: () async => link, folder: dir.path);
+      final m = Matrix(link: () async => link.lines, folder: dir.path);
       await m.start(AppState());
       await matrix.settle();
       link.event(matrix.msg('!dm:matrix.org', 'x', media: [{'mxc': 'mxc://a/b', 'name': 'a.zip', 'mime': 'application/zip', 'size': 3}]));
@@ -350,7 +351,7 @@ void main() {
 
     test('by Signal\'s, once it has its own name', () async {
       final link = signal.FakeHelper()..linked = true;
-      final s = Signal(link: () async => link, folder: dir.path);
+      final s = Signal(link: () async => link.lines, folder: dir.path);
       await s.start(AppState());
       await signal.settle();
       link.event({'ev': 'message', 'chat': 'j', 'group': false, 'from': 'j', 'mine': false, 'ts': 1763200100000, 'text': '', 'media': [{'pointer': {'cdnKey': 'k', 'key': 'a2V5'}, 'mime': 'application/zip', 'name': 'a.zip', 'size': 3}]});
@@ -364,7 +365,7 @@ void main() {
     test('by WhatsApp\'s', () async {
       final link = whatsapp.FakeHelper()..linked = true;
       link.answer = writes();
-      final w = WhatsApp(link: () async => link, folder: dir.path);
+      final w = WhatsApp(link: () async => link.lines, folder: dir.path);
       await w.start(AppState());
       await whatsapp.drain();
       link.event({'ev': 'message', 'chat': whatsapp.jo, 'id': 'A', 'from': whatsapp.jo, 'mine': false, 'ts': 1763200100000, 'text': '', 'media': [{'pointer': {'kind': 'document', 'msg': {'directPath': '/v/x'}}, 'mime': 'application/zip', 'name': 'a.zip', 'size': 3}]});
@@ -375,12 +376,22 @@ void main() {
 
     test('by Telegram, in its own folder; one sent from where the person has it is left as it is', () async {
       final td = telegram.FakeTd();
-      final tg = Telegram(apiId: 1, apiHash: 'h', folder: dir.path, transport: () async => td);
+      final tg = Telegram(apiId: 1, apiHash: 'h', folder: dir.path, link: () async => td.lines);
       await tg.start(AppState());
       await tg.begin();
       td.auth('authorizationStateReady');
       await telegram.settle();
       Map<String, Object?> at(int id, String path) => {'@type': 'updateFile', 'file': {'id': id, 'local': {'path': path, 'is_downloading_completed': true}}};
+      Map<String, Object?> sent(int id, {bool mine = false}) => {
+        '@type': 'updateNewMessage',
+        'message': {
+          'id': id, 'chat_id': 7, 'is_outgoing': mine, 'date': 1763200000 + id,
+          'content': {'@type': 'messageDocument', 'document': {'file_name': '$id.zip', 'document': {'id': id}}},
+        },
+      };
+      tg.messagesOf('7');
+      td.say(sent(1));
+      td.say(sent(2, mine: true));
       final came = '${dir.path}/files/documents/a.zip';
       td.say(at(1, came));
       td.say(at(1, came));

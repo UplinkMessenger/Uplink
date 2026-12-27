@@ -138,7 +138,7 @@ void main() {
       // the next widget test's fake clock. Each install starts empty.
       final folder = Directory.systemTemp.createTempSync('graphite-discord-');
       addTearDown(() => folder.deleteSync(recursive: true));
-      final discord = AccountHelper(discordService, link: () async => orbit, folder: folder.path);
+      final discord = AccountHelper(discordService, link: () async => orbit.lines, folder: folder.path);
       final signal = _ConnectingChat();
       final networks = [discord, signal, SampleChat('messenger', 'Messenger', 1, 'Hi!', 3)];
       Inbox.instance = Inbox.of(networks);

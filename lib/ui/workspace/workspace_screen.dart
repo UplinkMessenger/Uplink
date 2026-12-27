@@ -15,6 +15,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' show ChannelGroup, PlacedChannel;
 
 import '../../kit/gradient_fill.dart';
 import '../../kit/graphite.dart';
@@ -328,8 +329,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     final layout = layouts.layoutOf(ws.key);
     final items = [
       for (final c in arranged.values)
-        LayoutItem(id: c.id, group: categorised ? (c.ch?.categoryId ?? '') : '', groupName: c.ch?.category ?? '', groupPosition: c.ch?.categoryPosition ?? -1, position: c.ch?.position ?? (1 << 30), name: c.name),
-      for (final v in voice.values) LayoutItem(id: v.id, group: v.categoryId, groupName: v.category, groupPosition: v.categoryPosition, position: v.position, name: v.name, voice: true),
+        (id: c.id, group: categorised ? (c.ch?.categoryId ?? '') : '', groupName: c.ch?.category ?? '', groupPosition: c.ch?.categoryPosition ?? -1, position: c.ch?.position ?? (1 << 30), name: c.name, voice: false),
+      for (final v in voice.values) (id: v.id, group: v.categoryId, groupName: v.category, groupPosition: v.categoryPosition, position: v.position, name: v.name, voice: true),
     ];
     final drawn = layout.arrange(items);
     final arrange = _Arrangement(
@@ -435,12 +436,12 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
               key: const ValueKey('workspace-drop-top'),
               halves: false,
               takes: (d) => d is CircleSpaceDrag && d.grouping == ws.key,
-              onDrop: (d, {required after}) => arrange.move((d as CircleSpaceDrag).seed, '', before: drawn.where((g) => g.id == '').firstOrNull?.items.where((i) => i != d.seed).firstOrNull),
+              onDrop: (d, {required after}) => arrange.move((d as CircleSpaceDrag).seed, '', before: drawn.where((g) => g.id == '').firstOrNull?.channels.where((i) => i != d.seed).firstOrNull),
               child: SizedBox(height: t.space(1)),
             ),
             // One heading per section, including the ungrouped channels. A
             // category folds both kinds of channel and keeps active rows visible.
-            for (final g in drawn.isEmpty ? const [LayoutGroup(id: '', name: '', items: [])] : drawn) ...[
+            for (final g in drawn.isEmpty ? const [noChannelGroup] : drawn) ...[
               if (g.id.isEmpty)
                 _Heading(
                   key: const ValueKey('workspace-heading-channels'),
@@ -453,7 +454,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                 )
               else
                 arrange.heading(context, g, folded: folding.isFolded('category:${g.id}'), onFold: () => folding.toggle('category:${g.id}')),
-              for (final id in g.items)
+              for (final id in g.channels)
                 if (arranged[id] case final c?)
                   ..._textRows(context, arrange, g, c, threads[id] ?? const [], selected, folded: folding.isFolded('category:${g.id}'))
                 else if (voice[id] case final v?)
@@ -515,7 +516,7 @@ typedef _Chan = ({String id, String name, bool private, int unread, int mentions
 typedef _Listed = ({Map<String, _Chan> arranged, Map<String, List<_Chan>> threads, Map<String, DiscordVoiceChannel> voice, _Arrangement arrange, List<InboxChat> dms});
 
 extension on _WorkspaceScreenState {
-  Iterable<Widget> _textRows(BuildContext context, _Arrangement arrange, LayoutGroup g, _Chan c, List<_Chan> threads, bool Function(String) selected, {required bool folded}) sync* {
+  Iterable<Widget> _textRows(BuildContext context, _Arrangement arrange, ChannelGroup g, _Chan c, List<_Chan> threads, bool Function(String) selected, {required bool folded}) sync* {
     bool visible(_Chan item) => !folded || (item.unread > 0 && !item.muted) || selected(item.id);
     final children = folded ? threads.where(visible).toList() : threads;
     yield Unfold(
@@ -526,7 +527,7 @@ extension on _WorkspaceScreenState {
     );
   }
 
-  Iterable<Widget> _shownRows(BuildContext context, _Arrangement arrange, LayoutGroup g, _Chan c, List<_Chan> children, bool Function(String) selected) sync* {
+  Iterable<Widget> _shownRows(BuildContext context, _Arrangement arrange, ChannelGroup g, _Chan c, List<_Chan> children, bool Function(String) selected) sync* {
     yield arrange.row(g, c.id, WorkspaceChatTile(
       key: ValueKey('workspace-chat-${c.id}'),
       typing: SidebarTyping.workspace(_n, c.id),
@@ -560,7 +561,7 @@ extension on _WorkspaceScreenState {
     }
   }
 
-  Widget _voiceRow(BuildContext context, InboxWorkspace ws, _Arrangement arrange, LayoutGroup g, DiscordVoiceChannel c) {
+  Widget _voiceRow(BuildContext context, InboxWorkspace ws, _Arrangement arrange, ChannelGroup g, DiscordVoiceChannel c) {
     final session = discordCallIn(ws.id, c.id);
     void open() => joinDiscordVoice(context, _voiceHelper!, ws.id, c);
     void menu() => showChoices(context, title: c.name, choices: [
@@ -585,17 +586,17 @@ class _Arrangement {
   final String workspace;
   final String network;
   final WorkspaceLayouts layouts;
-  final List<LayoutGroup> drawn;
+  final List<ChannelGroup> drawn;
 
   /// The channels as the service places them, which [drawn] is arranged from.
-  final List<LayoutItem> items;
+  final List<PlacedChannel> items;
   final Map<String, String> names;
   final Map<String, LucideIcon> icons;
 
   WorkspaceLayout get _layout => layouts.layoutOf(workspace);
 
   /// What a group is called here: none ('') is "No category" in Discord, "No section" in Slack.
-  String nameOf(LayoutGroup g) => g.id.isEmpty ? (network == 'discord' ? 'No category'.t : 'No section'.t) : g.name;
+  String nameOf(ChannelGroup g) => g.id.isEmpty ? (network == 'discord' ? 'No category'.t : 'No section'.t) : g.name;
 
   void move(String id, String group, {String? before}) {
     _layout.move(drawn, id, group, before: before);
@@ -608,14 +609,14 @@ class _Arrangement {
   }
 
   /// Channel [id]'s row in group [g] of the workspace ([child]), dragged and dropped on with a mouse.
-  Widget row(LayoutGroup g, String id, Widget child) => CircleDraggable(
+  Widget row(ChannelGroup g, String id, Widget child) => CircleDraggable(
         data: CircleSpaceDrag(id, workspace),
         label: names[id] ?? id,
         child: CircleDropZone(
           takes: (d) => d is CircleSpaceDrag && d.grouping == workspace && d.seed != id,
           onDrop: (d, {required after}) {
             final moved = (d as CircleSpaceDrag).seed;
-            final rest = [for (final i in g.items) if (i != moved) i];
+            final rest = [for (final i in g.channels) if (i != moved) i];
             final at = rest.indexOf(id);
             move(moved, g.id, before: after ? (at + 1 < rest.length ? rest[at + 1] : null) : id);
           },
@@ -625,7 +626,7 @@ class _Arrangement {
 
   /// Group [g]'s heading in the workspace: dragged with a mouse it moves the group; a channel dropped on it goes in
   /// at its top; a group dropped on it goes above or below it.
-  Widget heading(BuildContext context, LayoutGroup g, {required bool folded, required VoidCallback onFold}) => CircleDraggable(
+  Widget heading(BuildContext context, ChannelGroup g, {required bool folded, required VoidCallback onFold}) => CircleDraggable(
         data: CircleGroupingDrag(g.id),
         label: nameOf(g),
         child: CircleDropZone(
@@ -634,7 +635,7 @@ class _Arrangement {
           onDrop: (d, {required after}) {
             switch (d) {
               case CircleSpaceDrag():
-                move(d.seed, g.id, before: g.items.where((i) => i != d.seed).firstOrNull);
+                move(d.seed, g.id, before: g.channels.where((i) => i != d.seed).firstOrNull);
               case CircleGroupingDrag():
                 final rest = [for (final x in drawn) if (x.id != d.name) x.id];
                 final at = rest.indexOf(g.id);
@@ -653,11 +654,11 @@ class _Arrangement {
 
   /// Move to: the groups it may go into, and a new section for it.
   Choice moveChoice(BuildContext context, String id) => Choice('Move to…'.t, Lucide.folderInput, () {
-        final now = drawn.where((g) => g.items.contains(id)).firstOrNull?.id;
+        final now = drawn.where((g) => g.channels.contains(id)).firstOrNull?.id;
         showChoices(context, title: 'Move {name} to'.tf({'name': names[id] ?? id}), choices: [
           for (final g in drawn)
             if (g.id != now) Choice(nameOf(g), g.own ? Lucide.folder : Lucide.listTree, () => move(id, g.id)),
-          if (now != '' && !drawn.any((g) => g.id == '')) Choice(nameOf(const LayoutGroup(id: '', name: '', items: [])), Lucide.listTree, () => move(id, '')),
+          if (now != '' && !drawn.any((g) => g.id == '')) Choice(nameOf(noChannelGroup), Lucide.listTree, () => move(id, '')),
           Choice('New section…'.t, Lucide.plus, () => newSection(context, then: (g) => move(id, g))),
         ]);
       });
@@ -670,7 +671,7 @@ class _Arrangement {
         then?.call(id);
       });
 
-  void groupMenu(BuildContext context, LayoutGroup g) => showChoices(context, title: nameOf(g), choices: [
+  void groupMenu(BuildContext context, ChannelGroup g) => showChoices(context, title: nameOf(g), choices: [
         if (g.own) Choice('Rename'.t, Lucide.pencil, () => askCircleWords(context, title: 'Rename {name}'.tf({'name': g.name}), initial: g.name, then: (name) {
               if (name.trim().isEmpty) return;
               _layout.renameGroup(g.id, name.trim());

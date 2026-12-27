@@ -249,7 +249,7 @@ void main() {
             },
           _ => const [],
         };
-    final n = AccountHelper(discordService, link: () async => link, folder: dir.path)..listStore = state;
+    final n = AccountHelper(discordService, link: () async => link.lines, folder: dir.path)..listStore = state;
     Inbox.instance = Inbox.of([n]);
     await tester.runAsync(() async {
       await n.start(state);

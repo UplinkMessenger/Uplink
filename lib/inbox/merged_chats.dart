@@ -395,12 +395,19 @@ class MergedChats extends InboxNetwork {
   @override
   List<InboxMessage> shownMessages(String chatId) => messagesOf(chatId);
 
+  @override
+  bool holds(String chatId) => membersOf(chatId).every((m) => m.network?.holds(m.chatId) ?? true);
+
+  @override
+  Future<List<InboxMessage>> heldMessages(String chatId, {int? newest}) async {
+    messagesOf(chatId);
+    await Future.wait([for (final m in membersOf(chatId)) ?m.network?.heldMessages(m.chatId)]);
+    return messagesOf(chatId);
+  }
+
   /// Which list of [chatId]'s messages [n] hands out now; 0 while there are none. It is another once a picture of
-  /// theirs is found on this device, which nobody is told of: [InboxNetwork.stampFor] moves for that only where the
-  /// network holds the chat's messages ([InboxNetwork.touchFile]), and one that holds as many as it may does not, so
-  /// the picture stayed in bones here. Read twice running, by which a network knows a chat that is open and holds it.
+  /// theirs is found on this device, which nobody may be told of.
   static int _listIn(InboxNetwork n, String chatId) {
-    n.messagesOf(chatId);
     final now = n.messagesOf(chatId);
     return now.isEmpty ? 0 : identityHashCode(now);
   }

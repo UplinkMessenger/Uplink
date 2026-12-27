@@ -160,17 +160,41 @@ class _PaletteTasks with WidgetsBindingObserver implements SearchSource {
       places: [for (final (_, it) in places) it, if (mine) _myFiles],
     );
     var watch = owner.scanStopwatch()..start();
-    var some = <core.SearchContent>[];
+    final some = <core.SearchContent>[], linked = <core.SearchLinked>[];
+    Future<void> give() async {
+      if (some.isNotEmpty) await running.searchHand(some);
+      if (linked.isNotEmpty && !isOver()) await running.searchLinked(linked, 'This message is encrypted and this device has no key for it yet.');
+      some.clear();
+      linked.clear();
+    }
+
     for (final (it, _) in places) {
       if (isOver()) return false;
-      if (_said(it, deep: deep || it.id == scope) case final said?) some.add((place: it.id, messages: said));
-      if (watch.elapsedMicroseconds < _some) continue;
-      await running.searchHand(some);
-      some = [];
+      final more = deep || it.id == scope, chat = it.chat, n = it.network;
+      final network = n is LinkedAccount ? n.inCore(running) : null;
+      if (network != null && n != null && chat != null) {
+        final deleted = n.localList('deleted_msg_${chat.id}');
+        final stamp = (it.account, n.stampFor(chat.id), chat.date, chat.unread, chat.title, more, deleted);
+        if (_handed[it.id] == stamp) continue;
+        _handed[it.id] = stamp;
+        linked.add((
+          place: it.id, network: network, chat: chat.id, deep: more, unread: chat.unread,
+          deleted: deleted.toList(), latest: _preview(chat),
+        ));
+      } else if (n != null && chat != null && !n.holds(chat.id)) {
+        final history = await n.shownOnceHeld(chat.id, newest: more ? 200 : 30);
+        if (isOver()) return false;
+        some.add((place: it.id, messages: _network(history, chat, deep: more)));
+      } else if (_said(it, deep: more) case final said?) {
+        some.add((place: it.id, messages: said));
+      }
+      if (linked.length < 12 && watch.elapsedMicroseconds < _some) continue;
+      await give();
       await Future<void>.delayed(const Duration(milliseconds: 4));
       watch = owner.scanStopwatch()..start();
     }
-    await running.searchHand(some);
+    await give();
+    if (isOver()) return false;
     if (mine) {
       // It can't be had while the device is offline.
       final found = await (_driving ??= Drive.mine()).catchError((_) => _driving = null);
@@ -288,7 +312,7 @@ class _PaletteTasks with WidgetsBindingObserver implements SearchSource {
       });
     }
     if (chat == null || n == null) return null;
-    return _new(it.id, (it.account, n.stampFor(chat.id), chat.date, chat.unread, chat.title, deep), () => _network(n, chat, deep: deep));
+    return _new(it.id, (it.account, n.stampFor(chat.id), chat.date, chat.unread, chat.title, deep), () => _network(n.shownMessages(chat.id), chat, deep: deep));
   }
 
   List<core.SearchMessage>? _new(String place, Object stamp, List<core.SearchMessage> Function() read) {
@@ -300,15 +324,15 @@ class _PaletteTasks with WidgetsBindingObserver implements SearchSource {
     return all;
   }
 
-  /// The last messages of a chat of a network, whose names are said with them.
-  static List<core.SearchMessage> _network(InboxNetwork n, InboxChat chat, {required bool deep}) {
-    final history = n.shownMessages(chat.id);
+  static core.SearchMessage? _preview(InboxChat chat) {
+    if (chat.snippet.trim().isEmpty) return null;
+    final (who, by) = chat.lastFromMe ? ('self', '') : chat.group ? ('', '') : (chat.id, chat.title);
+    return _message('latest', chat.date, chat.snippet, who: who, name: by, unread: chat.unread > 0);
+  }
+
+  static List<core.SearchMessage> _network(List<InboxMessage> history, InboxChat chat, {required bool deep}) {
+    if (history.isEmpty) return [?_preview(chat)];
     final (them, name) = chat.group ? ('', '') : (chat.id, chat.title);
-    if (history.isEmpty) {
-      if (chat.snippet.trim().isEmpty) return const [];
-      final (who, by) = chat.lastFromMe ? ('self', '') : (them, name);
-      return [_message('latest', chat.date, chat.snippet, who: who, name: by, unread: chat.unread > 0)];
-    }
     var unread = chat.unread;
     return [
       for (final m in history.reversed.take(deep ? 200 : 30))

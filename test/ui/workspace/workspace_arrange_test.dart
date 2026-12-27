@@ -19,6 +19,7 @@ import 'package:ghost_messaging/ui/workspace/workspace_screen.dart' show Workspa
 import '../../inbox/inbox_account_helper_test.dart' show FakeHelper, settle;
 import '../../support/list_harness.dart' as ui;
 import '../../support/space_call_harness.dart';
+import '../../inbox/map_helper.dart';
 
 /// Channels and their groups moved in an integrated Discord server and Slack workspace
 /// (lib/inbox/workspace_layout.dart), kept in Uplink: nothing is asked of the helper.
@@ -61,7 +62,7 @@ void main() {
   Future<(AccountHelper, FakeHelper)> started(WidgetTester tester, Object? Function(Map<String, Object?>) answer, String network) async {
     final helper = FakeHelper()..linked = true;
     helper.answer = answer;
-    final n = AccountHelper(network == 'discord' ? discordService : slackService, link: () async => helper, folder: '${dir.path}/$network');
+    final n = AccountHelper(network == 'discord' ? discordService : slackService, link: () async => helper.lines, folder: '${dir.path}/$network');
     await tester.runAsync(() async {
       await n.start(AppState());
       await settle();
@@ -230,7 +231,7 @@ void main() {
     expect(wire.asked.where((r) => r['op'] == 'read').map((r) => r['to']), unorderedEquals(['T1-C1', 'T1-C2']));
     expect(phone.asked, isNot(contains('markRead 1')));
     expect(phone.conversations.single['unread'], isTrue);
-    n.flush();
+    await n.flush();
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -273,7 +274,7 @@ void main() {
     expect(shell.workspaceUnread, isNull);
     await checkCommand(enabled: true, detail: '1 unread');
     expect(phone.conversations.single['unread'], isTrue);
-    n.flush();
+    await n.flush();
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -322,7 +323,7 @@ void main() {
     expect(reads, unorderedEquals(['T1-C1', 'T1-C2', 'T1-D1']));
     expect(n.unreadInWorkspace('T1'), isEmpty);
     expect(n.chatById('T2-D1')?.unread, 5);
-    n.flush();
+    await n.flush();
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -343,7 +344,7 @@ void main() {
     expect(wire.asked.singleWhere((r) => r['op'] == 'read')['to'], 'T1-C1');
     expect(n.channelOf('T1-C1')?.unread, 0);
     expect(n.channelOf('T1-C1')?.mentions, 0);
-    n.flush();
+    await n.flush();
   });
 
   testWidgets('a custom section can be created for a channel, renamed, then removed without losing its channel', (
@@ -397,8 +398,13 @@ void main() {
   testWidgets('a Discord server drawn as arranged: a category moved up, a channel and a voice channel moved into it', (tester) async {
     final h = await SpaceHarness.load(tester);
     final (n, helper) = await started(tester, discord, 'discord');
-    final layout = WorkspaceLayout(groups: ['60', '', '50'], placed: {'guild:100:1': '60', '300': '60'}, order: {'60': ['guild:100:1', 'guild:100:6', '300', '301']});
-    await h.shoot(tester, WorkspaceScreen(network: n, workspace: '100'), 'discord-arranged', choices: {WorkspaceLayouts.pref('discord:100'): jsonEncode(layout.toJson())});
+    final layout = jsonEncode({
+      'groups': ['60', '', '50'],
+      'placed': {'guild:100:1': '60', '300': '60'},
+      'order': {'60': ['guild:100:1', 'guild:100:6', '300', '301']},
+      'own': <String, String>{},
+    });
+    await h.shoot(tester, WorkspaceScreen(network: n, workspace: '100'), 'discord-arranged', choices: {WorkspaceLayouts.pref('discord:100'): layout});
     await tester.runAsync(settle);
     await h.again(tester, 'discord-arranged');
     // Games first, general at its top before chess; news (no category) after, then Clubs.
@@ -548,8 +554,13 @@ void main() {
               _ => null,
             },
         'slack');
-    final layout = WorkspaceLayout(groups: ['own:w', ''], placed: {'T1:C3': 'own:w'}, own: {'own:w': 'Work'});
-    await h.shoot(tester, WorkspaceScreen(network: n, workspace: 'T1'), 'slack-sections', choices: {WorkspaceLayouts.pref('slack:T1'): jsonEncode(layout.toJson())});
+    final layout = jsonEncode({
+      'groups': ['own:w', ''],
+      'placed': {'T1:C3': 'own:w'},
+      'order': <String, List<String>>{},
+      'own': {'own:w': 'Work'},
+    });
+    await h.shoot(tester, WorkspaceScreen(network: n, workspace: 'T1'), 'slack-sections', choices: {WorkspaceLayouts.pref('slack:T1'): layout});
     await tester.runAsync(settle);
     await h.again(tester, 'slack-sections');
     // Work, with random in it, above the rest (by name, as Slack has them).

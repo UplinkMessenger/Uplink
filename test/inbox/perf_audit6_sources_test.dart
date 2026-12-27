@@ -57,6 +57,7 @@ import 'inbox_telegram_test.dart' show FakeTd;
 import 'inbox_whatsapp_test.dart' as wa;
 import '../support/kept_searches.dart';
 import '../support/list_harness.dart';
+import 'map_helper.dart';
 import '../support/space_store.dart';
 
 /// The sixth performance audit, batch "sources": what the search (the command palette) goes through again, and what
@@ -241,7 +242,7 @@ void main() {
       test('${service.name}: a message, its words, a name, a block, signing out; not someone typing', () async {
         final link = FakeHelper()..linked = true;
         link.answer = (r) => r['op'] == 'workspaces' ? [{'id': team, 'name': 'Acme', 'me': 'U1', 'my_name': 'Matt', 'connected': true}] : null;
-        final n = AccountHelper(service, link: () async => link, folder: dir.path);
+        final n = AccountHelper(service, link: () async => link.lines, folder: dir.path);
         addTearDown(n.dispose);
         await n.start(AppState());
         await helper.settle();
@@ -265,10 +266,10 @@ void main() {
       final x = mx.FakeHelper()
         ..status = mx.signedIn
         ..answer = (r) => r['op'] == 'rooms' ? [mx.dm()] : null;
-      final signal = Signal(link: () async => s, folder: '${dir.path}/signal');
-      final whatsapp = WhatsApp(link: () async => w, folder: '${dir.path}/whatsapp');
-      final matrix = Matrix(link: () async => x, folder: '${dir.path}/matrix');
-      final telegram = Telegram(apiId: 1, apiHash: 'test', folder: '${dir.path}/telegram', transport: () async => td);
+      final signal = Signal(link: () async => s.lines, folder: '${dir.path}/signal');
+      final whatsapp = WhatsApp(link: () async => w.lines, folder: '${dir.path}/whatsapp');
+      final matrix = Matrix(link: () async => x.lines, folder: '${dir.path}/matrix');
+      final telegram = Telegram(apiId: 1, apiHash: 'test', folder: '${dir.path}/telegram', link: () async => td.lines);
       for (final InboxNetwork n in [signal, whatsapp, matrix, telegram]) {
         addTearDown(n.dispose);
         await n.start(AppState());
@@ -1101,7 +1102,7 @@ void main() {
               ],
             _ => null,
           };
-      final n = _Aside(discordService, link: () async => link, folder: '${dir.path}/$name');
+      final n = _Aside(discordService, link: () async => link.lines, folder: '${dir.path}/$name');
       await n.start(AppState());
       await helper.settle();
       for (var i = 0; i < 150; i++) {
@@ -1126,7 +1127,7 @@ void main() {
 
     Future<void> close(WidgetTester tester, List<AccountHelper> networks) async {
       for (final n in networks) {
-        n.flush();
+        await n.flush();
         n.dispose();
       }
       await tester.pumpWidget(const SizedBox());

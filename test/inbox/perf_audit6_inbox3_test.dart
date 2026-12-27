@@ -209,7 +209,7 @@ void main() {
           'history' || 'thread' => const {'messages': <Object?>[]},
           _ => null,
         };
-    final n = _Account(service, link: () async => wire, folder: '${dir.path}/${service.id}');
+    final n = _Account(service, link: () async => wire.lines, folder: '${dir.path}/${service.id}');
     final h = _Helped(n, wire, id ?? switch (service.id) { 'slack' => 'T1-C1', 'discord' => 'guild:10:100', _ => 't1' });
     await n.start(app);
     wire.event({'ev': 'linked', 'linked': true, 'conversation_v2': true, 'connected': true, 'me': 'me-1', 'name': 'Matt', 'handle': 'matt'});
@@ -235,7 +235,7 @@ void main() {
 
   Future<_Chat> signal(WidgetTester tester) async {
     final wire = sig.FakeHelper()..linked = true;
-    final n = Signal(link: () async => wire, folder: '${dir.path}/signal');
+    final n = Signal(link: () async => wire.lines, folder: '${dir.path}/signal');
     await n.start(app);
     wire.event({'ev': 'group', 'id': 'crew', 'title': 'Weekend crew'});
     await tester.pump();
@@ -252,7 +252,7 @@ void main() {
 
   Future<_Chat> whatsapp(WidgetTester tester) async {
     final wire = wa.FakeHelper()..linked = true;
-    final n = WhatsApp(link: () async => wire, folder: '${dir.path}/whatsapp');
+    final n = WhatsApp(link: () async => wire.lines, folder: '${dir.path}/whatsapp');
     await n.start(app);
     wire.event({'ev': 'group', 'id': wa.crew, 'title': 'Weekend crew'});
     await tester.pump();
@@ -273,7 +273,7 @@ void main() {
     final wire = mx.FakeHelper()
       ..status = mx.signedIn
       ..answer = (r) => switch (r['op']) { 'rooms' => [mx.group(), mx.dm()], 'messages' => const {'messages': <Object?>[], 'end': ''}, _ => null };
-    final n = Matrix(link: () async => wire, folder: '${dir.path}/matrix');
+    final n = Matrix(link: () async => wire.lines, folder: '${dir.path}/matrix');
     await n.start(app);
     await tester.pump();
     return _Chat(n, room,
@@ -693,14 +693,14 @@ void main() {
           replyTo: of(now, 'replyTo', '0'), replyText: of(now, 'replyText', 'Hi'), replySender: of(now, 'replySender', 'Bo'), replyAuthor: of(now, 'replyAuthor', 'U2'),
           thread: of(now, 'thread', '0'), replyCount: of(now, 'replyCount', 2), replyUsers: of(now, 'replyUsers', ['U3']), lastReply: of(now, 'lastReply', at),
           broadcast: of(now, 'broadcast', false), mentioned: of(now, 'mentioned', false), unreadReply: of(now, 'unreadReply', false), pinned: of(now, 'pinned', false),
-          cards: of(now, 'cards', [card()]), cardsOnly: of(now, 'cardsOnly', false),
+          cards: of(now, 'cards', [card()]), cardsOnly: of(now, 'cardsOnly', false), stays: of(now, 'stays', false), unsends: of(now, 'unsends', false),
         );
 
     for (final (type, make, others) in <(String, InboxMessage Function(Map<String, Object?> now), Map<String, Object?>)>[
       ('InboxMessage', message, {
         'id': '2', 'localId': null, 'via': null, 'text': 'Hello!', 'date': later, 'mine': true, 'sender': 'Ana Ruiz', 'senderId': 'U9', 'state': 'failed', 'event': true, 'edited': true,
         'versions': <String>[], 'mentions': <InboxMention>[], 'media': <InboxMedia>[], 'reactions': <InboxReaction>[], 'replyTo': null, 'replyText': 'Hey', 'replySender': 'Bo Li', 'replyAuthor': null,
-        'thread': null, 'replyCount': 3, 'replyUsers': ['U3', 'U4'], 'lastReply': later, 'broadcast': true, 'mentioned': true, 'unreadReply': true, 'pinned': true, 'cards': <InboxCard>[], 'cardsOnly': true,
+        'thread': null, 'replyCount': 3, 'replyUsers': ['U3', 'U4'], 'lastReply': later, 'broadcast': true, 'mentioned': true, 'unreadReply': true, 'pinned': true, 'cards': <InboxCard>[], 'cardsOnly': true, 'stays': true, 'unsends': true,
       }),
       ('InboxMedia', (now) => message({'media': [media(now)]}), {
         'kind': 'photo', 'fileId': 3, 'mime': null, 'path': null, 'name': 'b.mp4', 'size': 11, 'width': 21, 'height': 31, 'duration': 41, 'thumbId': null, 'thumbPath': '/b.jpg',

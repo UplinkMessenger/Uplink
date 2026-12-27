@@ -16,7 +16,7 @@ void main() {
 
   test('TDLib in a browser: no library, so Telegram says it isn\'t in this build', () async {
     expect(await web_td.TdJson.start(), isNull);
-    final tg = Telegram(apiId: 12345, apiHash: 'hash', folder: '/tmp/tg', transport: web_td.TdJson.start);
+    final tg = Telegram(apiId: 12345, apiHash: 'hash', folder: '/tmp/tg', link: web_td.TdJson.start);
     await tg.start(AppState());
     expect(tg.state, InboxState.signedOut);
     await tg.begin();

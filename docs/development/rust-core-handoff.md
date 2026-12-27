@@ -97,7 +97,7 @@ Half finished or further, with their branches. Those of parts 5 to 9 were begun 
 | 5 | Sending from friends to the network inside the core | `lib/friends`, `lib/net` | `friends`, `people`, `net` | Core 2 | | [core](https://github.com/UplinkMessenger/core/tree/claude/wires), [app](https://github.com/UplinkMessenger/Uplink/tree/claude/core-wires): switched; some tests of `test/friends` still to follow the new stand-ins. Its base is older than the others' |
 | 6 | Money, then the app's lock, the vault and agents | `lib/wallet`, `lib/stardust`, `lib/app_lock`, `lib/vault`, `lib/agents` | `money`, `locks`, `agents` | Core 2 | | **In the branch** |
 | 7 | The account, the profile and the record its devices share | `lib/account`, `lib/me`, `lib/invites` | `account`, `sign_ins` | Core 2 | | **In the branch** |
-| 8 | Other apps' chats | `lib/inbox` | `linked`, `helpers` | Core 2 | | [core](https://github.com/UplinkMessenger/core/tree/claude/inbox), [app](https://github.com/UplinkMessenger/Uplink/tree/claude/core-inbox): switched, its tests being carried over |
+| 8 | Other apps' chats | `lib/inbox` | `linked`, `helpers` | Core 2 | | **In the branch** |
 | 9 | Search and emoji | `lib/app`, `lib/emoji`, `lib/ui/command_palette` | `search` | Core 2 | | **In the branch** |
 | 10 | The list of all chats | `lib/chat`, `lib/ui/chat` | `list` | Core 2 | 8, 9 | Rules written, no call yet |
 | 11 | Summaries, topics and the day | `lib/ai`, `lib/tldr`, `lib/topics` | `recaps` | Core | 10, for reading all chats | [core](https://github.com/UplinkMessenger/core/tree/codex/recaps), [app](https://github.com/UplinkMessenger/Uplink/tree/codex/core-recaps) |

@@ -118,7 +118,7 @@ void main() {
       ],
       _ => null,
     };
-    final n = AccountHelper(service, link: () async => helper, folder: '${folder.path}/${service.id}');
+    final n = AccountHelper(service, link: () async => helper.lines, folder: '${folder.path}/${service.id}');
     await n.start(app);
     await fake.settle();
     addTearDown(n.dispose);
@@ -263,7 +263,7 @@ void main() {
     final page = tester.widget<InboxChatScreen>(find.byType(InboxChatScreen));
     expect((page.chatId, page.showMessage, page.showRoot), ('other0', '1700000002.000000', '1700000001.000000'));
     // Opening the real thread schedules the account's deferred save of the read receipt.
-    await tester.pump(AccountHelper.saveAfter);
+    await tester.pump(const Duration(seconds: 10));
     expect(helper.asked.where((op) => op['op'] == 'thread_read').last['target'], page.showRoot);
     expect(tester.takeException(), isNull);
   });
@@ -404,7 +404,7 @@ void main() {
     await _press(tester, find.text('Remove TL;DR dashboard'));
     removed();
     expect(shown(), open);
-    await tester.pump(AccountHelper.saveAfter);
+    await tester.pump(const Duration(seconds: 10));
     expect(tester.takeException(), isNull);
   });
 

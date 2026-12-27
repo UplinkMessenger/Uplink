@@ -258,8 +258,16 @@ class InboxMessage {
     this.cards = const [],
     this.cardsOnly = false,
     this.via,
+    this.stays = false,
+    this.unsends = false,
   });
   final String id;
+
+  /// Whether it stays where it is, as far as its network says: nobody set it to go by itself.
+  final bool stays;
+
+  /// Whether the account can take it back for everyone.
+  final bool unsends;
 
   /// Stable identity of an optimistic row while its network ID changes.
   final String? localId;
@@ -328,7 +336,8 @@ class InboxMessage {
 
 /// One of an app's cards under a message ([InboxMessage.cards]), as Slack's attachments and Block Kit lay one out:
 /// the app's colour, a line above it, who it is from, a title (a link where [link] is given), words, labelled
-/// fields (two to a row where [InboxCardField.short]), a footer and its time, and buttons that open an address.
+/// fields (two to a row where [InboxCardField.short]), a footer and its time, and buttons that open an address: a web page's
+/// alone, of what a helper gives. What only this app may do is never read from one.
 @immutable
 class InboxCard {
   const InboxCard({
@@ -346,66 +355,14 @@ class InboxCard {
     this.buttons = const [],
   });
 
-  /// As a helper gives one: `{"color": "#rrggbb", "pretext", "author", "title", "link", "text", "fields": [{"title",
-  /// "value", "short"}], "footer", "ts" (ms), "buttons": [{"text", "url"}]}`.
-  factory InboxCard.of(Map m) {
-    final hex = '${m['color'] ?? ''}'.replaceFirst('#', '');
-    final rgb = hex.length == 6 ? int.tryParse(hex, radix: 16) : null;
-    final ts = (m['ts'] as num?)?.toInt();
-    String s(String k) => '${m[k] ?? ''}'.trim();
-    return InboxCard(
-      color: rgb == null ? null : 0xFF000000 | rgb,
-      pretext: s('pretext'),
-      author: s('author'),
-      title: s('title'),
-      link: _web(s('link')),
-      source: _web(s('source')),
-      images: [
-        if (m['images'] case final List images)
-          for (final image in images)
-            if (image is Map)
-              if (_web(image['url']) case final url?) (url: url, alt: '${image['alt'] ?? ''}'.trim()),
-      ],
-      text: s('text'),
-      fields: [
-        for (final f in (m['fields'] as List? ?? const []))
-          if (f is Map) InboxCardField('${f['title'] ?? ''}'.trim(), '${f['value'] ?? ''}'.trim(), short: f['short'] == true),
-      ],
-      footer: s('footer'),
-      date: ts == null || ts <= 0 ? null : DateTime.fromMillisecondsSinceEpoch(ts),
-      buttons: [
-        for (final b in (m['buttons'] as List? ?? const []))
-          if (b is Map)
-            if (_web(b['url']) case final url?) (text: '${b['text'] ?? url}', url: url),
-      ],
-    );
-  }
-
   /// 0xAARRGGBB, where the app gave one.
   final int? color;
   final String pretext, author, title, text, footer;
   final String? link, source;
   final List<({String url, String alt})> images;
-
-  // Helper-supplied buttons may open web pages only. Local app actions are
-  // created directly by the app and never decoded from a bridge.
-  static String? _web(Object? value) {
-    if (value is! String) return null;
-    final uri = Uri.tryParse(value.trim());
-    return uri != null && (uri.scheme == 'https' || uri.scheme == 'http') && uri.host.isNotEmpty && uri.userInfo.isEmpty
-        ? value.trim()
-        : null;
-  }
-
   final List<InboxCardField> fields;
   final DateTime? date;
   final List<({String text, String url})> buttons;
-
-  /// Every card in [list], a helper's `cards`.
-  static List<InboxCard> listOf(Object? list) => [
-    for (final c in (list as List? ?? const []))
-      if (c is Map) InboxCard.of(c),
-  ];
 }
 
 /// One labelled value on an [InboxCard].
@@ -540,6 +497,8 @@ bool sameInboxMessage(InboxMessage a, InboxMessage b) =>
         a.replyText == b.replyText &&
         a.replySender == b.replySender &&
         a.cardsOnly == b.cardsOnly &&
+        a.stays == b.stays &&
+        a.unsends == b.unsends &&
         _each(a.replyUsers, b.replyUsers, _equal) &&
         _each(a.versions, b.versions, _equal) &&
         _each(a.mentions, b.mentions, _equal) &&

@@ -30,7 +30,6 @@ import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/inbox/chat_links.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/merged_chats.dart';
-import 'package:ghost_messaging/inbox/td_json.dart' show TdTransport;
 import 'package:ghost_messaging/inbox/telegram.dart' show Telegram;
 import 'package:ghost_messaging/kit/settings_css.dart' show installSettingsStyles;
 import 'package:ghost_messaging/main.dart' show GhostMessagingApp;
@@ -73,6 +72,7 @@ import 'package:glacier/glacier.dart';
 
 import '../../support/pass_chain.dart';
 import '../../support/still_clock.dart';
+import '../../inbox/inbox_telegram_test.dart' show FakeTd;
 import '../../support/circle_records.dart';
 import '../../support/list_harness.dart';
 import '../../support/open_space_fakes.dart';
@@ -202,18 +202,6 @@ class _Net extends InboxNetwork {
     change();
     presenceChanges.changed();
   }
-}
-
-/// TDLib, saying what the test has it say.
-class _Td implements TdTransport {
-  final _said = StreamController<Map<String, Object?>>.broadcast();
-  void say(Map<String, Object?> m) => _said.add(m);
-  @override
-  Stream<Map<String, Object?>> get received => _said.stream;
-  @override
-  void send(Map<String, Object?> request) {}
-  @override
-  void close() {}
 }
 
 /// Friends kept nowhere and sent nowhere: the list is put in by the test ([Buddies.all]).
@@ -924,7 +912,7 @@ void main() {
 
     testWidgets('somebody Telegram tells of for the first time, on the face of their texts', (tester) async {
       ListPhone(const []).install();
-      final td = _Td(), telegram = Telegram(apiId: 1, apiHash: 'test', transport: () async => td), app = AppState();
+      final td = FakeTd(), telegram = Telegram(apiId: 1, apiHash: 'test', link: () async => td.lines), app = AppState();
       Inbox.instance = Inbox.of([telegram]);
       await telegram.start(app);
       await telegram.begin();

@@ -74,7 +74,7 @@ void main() {
       ],
       _ => null,
     };
-    slack = AccountHelper(slackService, link: () async => helper, folder: folder.path);
+    slack = AccountHelper(slackService, link: () async => helper.lines, folder: folder.path);
     destination = ValueNotifier(channel);
     final previous = Inbox.instance;
     Inbox.instance = Inbox.of([slack]);

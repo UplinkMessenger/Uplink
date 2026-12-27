@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -29,7 +28,7 @@ void main() {
           'groups' => [{'id': crew, 'title': 'Weekend crew', 'members': [jo, sam, me]}],
           _ => null,
         };
-    s = Signal(link: () async => helper, folder: dir.path);
+    s = Signal(link: () async => helper.lines, folder: dir.path);
     await s.start(AppState());
     await settle();
     expect(s.state, InboxState.ready);
@@ -67,7 +66,7 @@ void main() {
       await comes(jo, 2000, from: '', mine: true);
       await s.react(jo, '2000', '👍');
       expect(helper.asked.lastWhere((r) => r['op'] == 'react')['author'], me);
-      await expectLater(s.react(jo, '9999', '👍'), throwsA(isA<StateError>().having((e) => e.message, 'message', 'That message isn\'t one Signal can react to')));
+      await expectLater(s.react(jo, '9999', '👍'), throwsA(isA<StateError>().having((e) => e.message, 'message', 'The original message is unavailable')));
     });
 
     test('each person has one reaction on a message: a new one replaces theirs, and taking off another emoji takes off nothing', () async {
@@ -100,19 +99,13 @@ void main() {
 
     test('a reply Signal refused stays, marked failed, with the reason shown; nothing to say sends nothing', () async {
       await comes(jo, 6000);
-      final refusing = _Refusing(helper, 'send', 'untrusted identity');
-      final s2 = Signal(link: () async => refusing, folder: dir.path);
-      await s2.start(AppState());
-      await settle();
-      refusing.event({'ev': 'message', 'chat': jo, 'group': false, 'from': jo, 'mine': false, 'ts': 6000, 'text': 'hi', 'media': []});
-      await settle();
-      await s2.reply(jo, '6000', 'ok');
-      expect(s2.messagesOf(jo).last.state, 'failed');
-      expect(s2.error, contains('untrusted identity'));
-      final before = refusing.asked.length;
-      await s2.reply(jo, '6000', '   ');
-      expect(refusing.asked.length, before);
-      s2.dispose();
+      helper.answer = (r) => r['op'] == 'send' ? throw StateError('untrusted identity') : null;
+      await s.reply(jo, '6000', 'ok');
+      expect(s.messagesOf(jo).last.state, 'failed');
+      expect(s.error, contains('untrusted identity'));
+      final before = helper.asked.length;
+      await s.reply(jo, '6000', '   ');
+      expect(helper.asked.length, before);
     });
   });
 
@@ -180,29 +173,4 @@ void main() {
       expect(s.messagesOf(crew), isEmpty);
     });
   });
-}
-
-/// The helper, answering [op] with an error in [reason]'s words as native/bridges/signal does, and the rest as [inner].
-class _Refusing extends FakeHelper {
-  _Refusing(FakeHelper inner, this.op, this.reason) {
-    linked = true;
-    answer = inner.answer;
-  }
-  final String op, reason;
-  final _events = StreamController<Map<String, Object?>>.broadcast();
-
-  @override
-  Stream<Map<String, Object?>> get heard => _events.stream;
-
-  @override
-  void event(Map<String, Object?> e) => _events.add(e);
-
-  @override
-  void say(Map<String, Object?> line) {
-    asked.add(line);
-    final out = line['op'] == op
-        ? {'id': line['id'], 'ok': false, 'error': reason}
-        : {'id': line['id'], 'ok': true, 'result': line['op'] == 'status' ? {'linked': true, 'number': '+15550100199'} : answer(line)};
-    scheduleMicrotask(() => _events.add(out));
-  }
 }

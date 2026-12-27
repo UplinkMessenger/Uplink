@@ -13,9 +13,10 @@ import 'package:ghost_messaging/app/native_client.dart';
 import 'package:ghost_messaging/ui/inbox/inbox_signin_helper.dart';
 
 import '../support/space_call_harness.dart';
+import 'map_helper.dart';
 
 /// Discord's helper as a sign-in with a code needs it (native/bridges/discord/PROTOCOL.md, Signing in with a code).
-class _Helper implements HelperLink {
+class _Helper with MapHelper {
   final asked = <Map<String, Object?>>[];
   final _out = StreamController<Map<String, Object?>>.broadcast();
   bool linked = false;
@@ -30,7 +31,9 @@ class _Helper implements HelperLink {
     final op = line['op'];
     final refused = op == 'link' ? refuses : null;
     final result = switch (op) { 'status' => {'linked': linked}, 'chats' || 'workspaces' => const [], _ => null };
-    scheduleMicrotask(() => _out.add({'id': line['id'], 'ok': refused == null, 'result': result, 'error': refused}));
+    scheduleMicrotask(() {
+      if (!_out.isClosed) _out.add({'id': line['id'], 'ok': refused == null, 'result': result, 'error': refused});
+    });
   }
 
   /// Something said of the sign-in last asked for, or of the one numbered [of].
@@ -68,7 +71,7 @@ void main() {
   group('the sign-in', () {
     Future<(AccountHelper, _Helper)> started({bool linked = false}) async {
       final helper = _Helper()..linked = linked;
-      final n = AccountHelper(discordService, link: () async => helper, folder: dir.path);
+      final n = AccountHelper(discordService, link: () async => helper.lines, folder: dir.path);
       addTearDown(n.dispose);
       await n.start(AppState());
       await _settle();
@@ -159,6 +162,7 @@ void main() {
       final (n, helper) = await started();
       helper.refuses = 'unknown op';
       await n.beginCode();
+      await _settle();
       expect((n.state, n.codeSignIn?.error), (InboxState.signedOut, 'unknown op'));
       helper.refuses = null;
       await n.beginCode();
@@ -172,7 +176,7 @@ void main() {
       var made = 0;
       final n = AccountHelper(discordService, link: () async {
         made++;
-        return helper;
+        return helper.lines;
       }, folder: dir.path);
       addTearDown(n.dispose);
       await n.start(AppState());
@@ -252,7 +256,7 @@ void main() {
       for (final dark in [false, true]) {
         opened.clear();
         final helper = _Helper();
-        final n = AccountHelper(discordService, link: () async => helper, folder: '${dir.path}/$dark');
+        final n = AccountHelper(discordService, link: () async => helper.lines, folder: '${dir.path}/$dark');
         await tester.runAsync(() => n.start(AppState()));
         await h.shoot(tester, HelperSignInScreen(network: n, synced: () async => null), 'code-warning', dark: dark);
         // Nothing is asked of Discord before the warning is agreed to.

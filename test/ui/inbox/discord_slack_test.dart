@@ -20,6 +20,7 @@ import 'package:ghost_messaging/plugins/workspace_access.dart';
 
 import '../../inbox/inbox_account_helper_test.dart' show FakeHelper, msg, settle;
 import '../../support/list_harness.dart' as ui;
+import '../../inbox/map_helper.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -65,7 +66,7 @@ void main() {
       'send_media' => throw StateError('Stopped by the probe'),
       _ => null,
     };
-    final network = AccountHelper(service, link: () async => wire, folder: '${dir.path}/${service.id}');
+    final network = AccountHelper(service, link: () async => wire.lines, folder: '${dir.path}/${service.id}');
     await network.start(app);
     expect(network.state, InboxState.ready);
     wire.event({
@@ -256,7 +257,7 @@ void main() {
     await ui.settle(tester);
     expect(tester.widget<EditableText>(input).controller.text, 'Project');
     expect(w.ops.where((op) => op == 'start_thread'), hasLength(1));
-    n.flush();
+    await n.flush();
     await tester.pumpWidget(const SizedBox.shrink());
     await ui.settle(tester);
   });
@@ -361,6 +362,7 @@ void main() {
     expect(w.ops.where((o) => o == 'reopen_thread'), hasLength(1));
     expect(w.ops, isNot(contains('send')));
     await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 2)); // kept
     await ui.settle(tester);
   });
 
@@ -543,17 +545,20 @@ void main() {
       addTearDown(n.dispose);
       final chat = service == slackService ? channel : parent;
       final counts = <int>[];
-      n.addListener(() => counts.add(n.messagesOf(chat).length));
+      InboxMessage? first;
+      n.addListener(() {
+        counts.add(n.messagesOf(chat).length);
+        first ??= n.messagesOf(chat).firstOrNull;
+      });
       wire.answer = (r) {
         if (r['op'] != 'send') return null;
         wire.event({...msg(chat, '41', 'Hi Sam!', ts: sentAt, mine: true), 'pinned': true});
         return {'id': '41', 'ts': sentAt};
       };
-      final send = n.send(chat, 'Hi Sam');
-      final pending = n.messagesOf(chat).single;
-      expect(pending.state, 'sending');
-      await send;
+      await n.send(chat, 'Hi Sam');
       await settle();
+      final pending = first!;
+      expect(pending.state, 'sending');
       expect(counts, everyElement(1));
       final sent = n.messagesOf(chat).single;
       expect((sent.id, sent.rowId, sent.state, sent.text, sent.pinned), ('41', pending.rowId, 'sent', 'Hi Sam!', true));
@@ -580,6 +585,7 @@ void main() {
     await settle();
     expect(n.unreadInWorkspace('T2'), unorderedEquals([channel, 'T2-D1', 'T2-C9']));
     await n.markWorkspaceRead('T2');
+    await settle();
     expect(n.unreadInWorkspace('T2'), isEmpty);
     expect(n.chatById('T1-D1')?.unread, 2);
     final reads = wire.asked.where((r) => r['op'] == 'read');
@@ -904,10 +910,8 @@ void main() {
         ],
       };
     };
-    final first = n.loadThread(channel, root);
-    expect(n.loadThread(channel, root), same(first));
-    final cursor = await first;
-    expect(cursor, 'next-page');
+    final [cursor, beside] = await Future.wait([n.loadThread(channel, root), n.loadThread(channel, root)]);
+    expect((cursor, beside), ('next-page', 'next-page'));
     expect(w.ops.where((op) => op == 'thread'), hasLength(1));
     await expectLater(n.loadThread(channel, root, cursor: cursor), throwsStateError);
     expect(n.messagesOf(channel).map((m) => m.text), ['Root', 'Initial']);

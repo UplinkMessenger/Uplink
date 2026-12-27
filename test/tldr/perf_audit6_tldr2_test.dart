@@ -647,7 +647,7 @@ void main() {
             'voice_channels' => [{'id': 'stage', 'name': 'Talk', 'people': [...people]}],
             _ => null,
           };
-      final discord = AccountHelper(discordService, link: () async => helper, folder: folder.path);
+      final discord = AccountHelper(discordService, link: () async => helper.lines, folder: folder.path);
       await t.runAsync(() async {
         await discord.start(app);
         await fake.settle();
@@ -679,7 +679,7 @@ void main() {
       expect(_label(t, 'seatingChart-mark-0'), endsWith('Sam, Jo'));
       expect(asked(), hasLength(2));
       await t.pumpWidget(const SizedBox());
-      await t.pump(AccountHelper.saveAfter);
+      await t.pump(const Duration(seconds: 10));
     });
   });
 

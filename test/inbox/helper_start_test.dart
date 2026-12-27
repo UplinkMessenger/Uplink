@@ -54,17 +54,9 @@ void main() {
   }, skip: PlatformInfo.isWindows);
 
   group('the session\'s key', () {
-    // The same bytes as the helpers' own test (bridges, seal_test.go): key 32 x 7, nonce 12 x 3.
+    // As the helpers seal (bridges, seal_test.go).
     final vector = NetCrypto.unhex('75706c696e6b2d7365616c65642d310a0303030303030303030303035edcd76c314d30604062377e96a286a445da4c166265067de7187c8785');
     final seven = Uint8List.fromList(List.filled(32, 7));
-
-    test('opens what a helper sealed, and nothing under another name or key', () {
-      expect(HelperSeal.open(vector, name: 'session.json', key: seven), '{"token":"t"}');
-      expect(HelperSeal.open(vector, name: 'sessions.json', key: seven), isNull);
-      expect(HelperSeal.open(vector, name: 'session.json', key: Uint8List(32)), isNull);
-      expect(HelperSeal.open(vector, name: 'session.json'), isNull);
-      expect(HelperSeal.open(Uint8List.fromList(utf8.encode('{"a":1}')), name: 'session.json', key: seven), '{"a":1}', reason: 'one from before');
-    });
 
     test('is made once for each network, and kept', () async {
       final a = await HelperSeal.keyFor('discord', dir.path);

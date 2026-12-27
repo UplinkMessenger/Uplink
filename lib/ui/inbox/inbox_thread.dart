@@ -322,7 +322,7 @@ class _InboxThreadViewState extends State<InboxThreadView> with WidgetsBindingOb
                 of: [
                   _n,
                   widget.chatId,
-                  InboxSaid(m),
+                  InboxSaid(m, _n.stampFor(widget.chatId)),
                   first,
                   myId,
                   unnamed,

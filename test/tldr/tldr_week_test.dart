@@ -107,7 +107,7 @@ void main() {
       'chats' => [],
       _ => answer(r),
     };
-    final helper = AccountHelper(service, link: () async => fake, folder: dir.path);
+    final helper = AccountHelper(service, link: () async => fake.lines, folder: dir.path);
     helper.listStore = app;
     helpers.add(helper);
     await helper.start(app);

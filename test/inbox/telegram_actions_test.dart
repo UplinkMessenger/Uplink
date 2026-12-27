@@ -32,7 +32,7 @@ void main() {
           'loadChats' => {'@type': 'error', 'code': 404, 'message': 'Not Found'},
           _ => {'@type': 'ok'},
         };
-    final tg = Telegram(apiId: 1, apiHash: 'h', folder: dir.path, transport: () async => td);
+    final tg = Telegram(apiId: 1, apiHash: 'h', folder: dir.path, link: () async => td.lines);
     await tg.start(AppState());
     await tg.begin();
     td.auth('authorizationStateReady');
@@ -64,7 +64,7 @@ void main() {
     });
 
     test('Telegram\'s own choices are offered, its 🤣 for a laugh', () async {
-      final tg = Telegram(apiId: 1, apiHash: 'h', folder: dir.path, transport: () async => FakeTd());
+      final tg = Telegram(apiId: 1, apiHash: 'h', folder: dir.path, link: () async => FakeTd().lines);
       expect(tg.canReact, isTrue);
       expect(tg.reactionChoices, contains('🤣'));
       expect(tg.reactionChoices, isNot(contains('😂')));

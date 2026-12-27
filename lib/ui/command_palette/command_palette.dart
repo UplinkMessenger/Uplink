@@ -44,6 +44,7 @@ import '../../files/files_store.dart';
 import '../../friends/buddies.dart';
 import '../../friends/file_card.dart';
 import '../../inbox/inbox.dart';
+import '../../inbox/linked_account.dart' show LinkedAccount;
 import '../../inbox/people.dart' show numberKey;
 import '../../app/keys.dart';
 import '../../app/searches.dart';

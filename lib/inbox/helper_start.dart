@@ -149,20 +149,6 @@ class HelperSeal {
     return data.length >= m.length && listEquals(data.sublist(0, m.length), m);
   }
 
-  /// What the session file [name] holds, its bytes [data] opened with [key]; as it is where it was never sealed. Null
-  /// where it can't be opened.
-  static String? open(Uint8List data, {required String name, Uint8List? key}) {
-    if (!isSealed(data)) return utf8.decode(data);
-    final at = utf8.encode(mark).length;
-    if (key == null) return null;
-    try {
-      final clear = NetCrypto.openBound(key, utf8.encode('$mark$name'), Uint8List.sublistView(data, at));
-      return clear == null ? null : utf8.decode(clear);
-    } catch (_) {
-      return null;
-    }
-  }
-
   /// Runs the helper at [binary] with its session in [dir], handing it [key] where there is one.
   static Future<Process> start(String binary, String dir, {Uint8List? key}) async {
     final (program, args) = helperCommand(binary, ['--dir', dir]);

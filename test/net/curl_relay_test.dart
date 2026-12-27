@@ -1,3 +1,4 @@
+import '../inbox/map_helper.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -34,7 +35,7 @@ import 'package:ghost_relay/relay.dart';
 /// The other tests go through a relay of their own (test/support/shared_record.dart), which never touches what Me hears.
 
 /// A helper that says it is signed in or not, and takes a sign-in.
-class _Helper implements HelperLink {
+class _Helper with MapHelper {
   _Helper({this.linked = false});
   bool linked;
   final signIns = <Map<String, Object?>>[];
@@ -386,7 +387,7 @@ void main() {
   Future<(Me, CurlSync)> signedIn(NetKeys keys, HelperService service, String file, String session, {AppState? app, String? named}) async {
     final folder = Directory('${dir.path}/signed-in-${service.id}')..createSync();
     File('${folder.path}/$file').writeAsStringSync(session);
-    final n = AccountHelper(service, link: () async => _Helper(linked: true), folder: folder.path);
+    final n = AccountHelper(service, link: () async => _Helper(linked: true).lines, folder: folder.path);
     final state = app ?? AppState();
     n.listStore = state..set('inbox_on_${service.id}', 'on');
     await n.start(state);
@@ -425,7 +426,7 @@ void main() {
     Future<(CurlSync, AccountHelper, _Helper, AppState, Me)> phone(HelperService service, {bool isPhone = true, AppState? app}) async {
       final helper = _Helper(), state = (app ?? AppState())..set('acct_address', 'acct-1');
       final folder = Directory('${dir.path}/phone-${service.id}')..createSync();
-      final n = _Fetchable(service, link: () async => helper, folder: folder.path);
+      final n = _Fetchable(service, link: () async => helper.lines, folder: folder.path);
       n.listStore = state..set('inbox_on_${service.id}', 'off');
       final me = await device(keys, app: state);
       _Switches().begin(state, me.seat);
@@ -498,9 +499,9 @@ void main() {
       final slack = _Fetchable(slackService, link: () async {
         started.complete();
         await goOn.future; // what it runs on is still being fetched
-        return slackHelper;
+        return slackHelper.lines;
       }, folder: (Directory('${dir.path}/phone-slack')..createSync()).path);
-      final meta = _Fetchable(instagramService, link: () async => metaHelper, folder: (Directory('${dir.path}/phone-instagram')..createSync()).path);
+      final meta = _Fetchable(instagramService, link: () async => metaHelper.lines, folder: (Directory('${dir.path}/phone-instagram')..createSync()).path);
       for (final n in [slack, meta]) {
         n.listStore = state..set('inbox_on_${n.id}', 'off');
       }
@@ -652,7 +653,7 @@ void main() {
 
     // The desktop, signed out, takes it at its own pull.
     final state = AppState()..set('inbox_on_discord', 'on'), helper = _Helper();
-    final discord = AccountHelper(discordService, link: () async => helper, folder: (Directory('${dir.path}/desk')..createSync()).path)..listStore = state;
+    final discord = AccountHelper(discordService, link: () async => helper.lines, folder: (Directory('${dir.path}/desk')..createSync()).path)..listStore = state;
     await discord.start(state);
     await _until(() => discord.state == InboxState.signedOut);
     final desk = await device(keys, app: state);
@@ -688,7 +689,7 @@ void main() {
     // Signed out on one device: gone from the relay's copy, the rest of it as it was.
     final state = AppState(), one = await device(keys, app: state);
     one.curlNow = () => DateTime.fromMillisecondsSinceEpoch(2000);
-    final out = signIns(one, state, [AccountHelper(discordService, link: () async => _Helper(), folder: dir.path)])..unshare('discord');
+    final out = signIns(one, state, [AccountHelper(discordService, link: () async => _Helper().lines, folder: dir.path)])..unshare('discord');
     await out.pull().timeout(const Duration(seconds: 10));
     final kept = (await one.curlKept(strict: true))!;
     expect((kept['entries'] as Map)['discord'], {'gone': 2000});
@@ -725,7 +726,7 @@ void main() {
     });
     final folder = Directory('${dir.path}/away')..createSync();
     File('${folder.path}/session.json').writeAsStringSync('{"token":"new-token"}');
-    final n = AccountHelper(discordService, link: () async => _Helper(linked: true), folder: folder.path);
+    final n = AccountHelper(discordService, link: () async => _Helper(linked: true).lines, folder: folder.path);
     await n.start(AppState());
     await _until(() => n.state == InboxState.ready);
     final app = AppState()
@@ -763,7 +764,7 @@ void main() {
     final state = (app ?? AppState())..set('inbox_on_discord', 'on'), helper = _Helper();
     final me = await device(keys, app: state);
     await keepDiscord(me, token, at);
-    final n = AccountHelper(discordService, link: () async => helper, folder: Directory.systemTemp.createTempSync('discord').path)..listStore = state;
+    final n = AccountHelper(discordService, link: () async => helper.lines, folder: Directory.systemTemp.createTempSync('discord').path)..listStore = state;
     addTearDown(() => Directory(n.folder!).deleteSync(recursive: true));
     await n.start(state);
     await _until(() => n.state == InboxState.signedOut);

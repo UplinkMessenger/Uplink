@@ -206,17 +206,18 @@ class _Net extends InboxNetwork {
   void tell() => notifyListeners();
 }
 
-/// One that makes its messages of what it keeps, as Signal, WhatsApp, Matrix and the helpers do ([keptMessages]), and
-/// has every file on this device already: found as it is first asked for, which nobody is told of ([touchFile]).
+/// One that makes a chat's messages once for each change of it, and has every file on this device already: found as it is
+/// first asked for, which nobody is told of.
 class _Maker extends _Net {
   _Maker(super.id, super.name, super.held, super.said);
   final _here = <int, String>{};
 
   /// How many messages it has made.
   int made = 0;
+  final _lists = <String, List<InboxMessage>>{};
 
   @override
-  List<InboxMessage> messagesOf(String chatId) => keptMessages(chatId, () {
+  List<InboxMessage> messagesOf(String chatId) => _lists[chatId] ??= () {
         final all = said[chatId] ?? const <InboxMessage>[];
         made += all.length;
         return [
@@ -225,12 +226,18 @@ class _Maker extends _Net {
               for (final f in m.media) InboxMedia(kind: f.kind, fileId: f.fileId, path: _here[f.fileId]),
             ]),
         ];
-      });
+      }();
+
+  @override
+  void touch([String? chatId]) {
+    chatId == null ? _lists.clear() : _lists.remove(chatId);
+    super.touch(chatId);
+  }
 
   @override
   void wantFile(int fileId) {
-    touchFile(fileId);
     _here[fileId] = '/here/$fileId.png';
+    said.keys.where((chat) => said[chat]!.any((m) => m.media.any((f) => f.fileId == fileId))).forEach(touch);
   }
 }
 

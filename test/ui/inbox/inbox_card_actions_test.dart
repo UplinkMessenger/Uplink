@@ -13,6 +13,7 @@ import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/ui/chat/composer_box.dart';
 import 'package:ghost_messaging/ui/inbox/inbox_cards.dart';
 
+import '../../inbox/cards.dart';
 import '../../support/list_harness.dart';
 
 class _Assistant extends Fake implements ClaudeNetwork {
@@ -73,7 +74,7 @@ void main() {
     const help = 'https://example.invalid/events/help';
     await open(
       t,
-      InboxCard.of({
+      cardOf({
         'title': 'New activity',
         'link': page,
         'author': 'Notifications',

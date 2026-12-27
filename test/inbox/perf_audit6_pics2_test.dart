@@ -158,7 +158,7 @@ void main() {
       }
       late AccountHelper net;
       await t.runAsync(() async {
-        net = AccountHelper(discordService, link: () async => helper, folder: dir.path);
+        net = AccountHelper(discordService, link: () async => helper.lines, folder: dir.path);
         await net.start(AppState());
         await Future<void>.delayed(const Duration(milliseconds: 30));
         for (var i = 0; i < 40; i++) {

@@ -51,7 +51,7 @@ void main() {
           'channels' => r['team'] == '100' ? channels : const [],
           _ => answer?.call(r),
         };
-    final n = AccountHelper(discordService, link: () async => helper, folder: dir.path);
+    final n = AccountHelper(discordService, link: () async => helper.lines, folder: dir.path);
     await n.start(AppState());
     await settle();
     return (n, helper);
@@ -134,7 +134,7 @@ void main() {
           'open' => {'id': 'D1', 'title': 'Ben', 'group': false},
           _ => null,
         };
-    final s = AccountHelper(slackService, link: () async => helper, folder: '${dir.path}/slack');
+    final s = AccountHelper(slackService, link: () async => helper.lines, folder: '${dir.path}/slack');
     await s.start(AppState());
     await settle();
     expect(await s.directWith('T1', 'U5'), 'D1');
@@ -240,8 +240,12 @@ void main() {
       // A server muted until a time gone is not muted; one muted for a while yet is.
       expect(InboxWorkspace(network: 'discord', id: '1', name: 'x', muted: true, mutedUntil: DateTime.now().subtract(const Duration(minutes: 1))).mutedNow, isFalse);
       expect(InboxWorkspace(network: 'discord', id: '1', name: 'x', muted: true, mutedUntil: DateTime.now().add(const Duration(hours: 1))).mutedNow, isTrue);
-      expect(WorkspaceChannel.of({'id': 'guild:100:1', 'name': 'general', 'muted': true, 'muted_until': DateTime.now().subtract(const Duration(seconds: 1)).millisecondsSinceEpoch}).muted, isFalse);
-      expect(WorkspaceChannel.of({'id': 'guild:100:1', 'name': 'general', 'muted': true, 'muted_until': 0}).muted, isTrue);
+      helper.event(general(muted: true, until: DateTime.now().subtract(const Duration(seconds: 1)).millisecondsSinceEpoch));
+      await settle();
+      expect(n.channelOf('guild:100:1')!.muted, isFalse);
+      helper.event(general(muted: true, until: 0));
+      await settle();
+      expect(n.channelOf('guild:100:1')!.muted, isTrue);
     });
   });
 
@@ -267,7 +271,7 @@ void main() {
             'channels' => r['team'] == '100' ? channels : const [],
             _ => null,
           };
-      final n = AccountHelper(discordService, link: () async => helper, folder: dir.path);
+      final n = AccountHelper(discordService, link: () async => helper.lines, folder: dir.path);
       await n.start(app);
       await settle();
       return (n, helper, app);
@@ -414,7 +418,7 @@ void main() {
             'channels' => channels,
             _ => null,
           };
-      final n = AccountHelper(discordService, link: () async => helper, folder: '${dir.path}/$dark');
+      final n = AccountHelper(discordService, link: () async => helper.lines, folder: '${dir.path}/$dark');
       await tester.runAsync(() async {
         await n.start(AppState());
         await settle();

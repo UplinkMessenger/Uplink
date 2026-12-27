@@ -340,7 +340,7 @@ void main() {
 
   testWidgets('Discord\'s page is its sign-in and account, its mark on its row, and is found once by a search', (tester) async {
     final helper = FakeHelper()..linked = true;
-    final discord = AccountHelper(discordService, link: () async => helper, folder: '${dir.path}/discord');
+    final discord = AccountHelper(discordService, link: () async => helper.lines, folder: '${dir.path}/discord');
     Inbox.instance = Inbox.of([discord]);
     discord.listStore = state;
     state.set('inbox_on_discord', 'on');

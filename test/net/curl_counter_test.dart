@@ -20,6 +20,8 @@ import 'package:ghost_relay/handles.dart';
 import 'package:ghost_relay/hub.dart';
 import 'package:ghost_relay/relay.dart';
 
+import '../inbox/map_helper.dart' show MapHelper;
+
 /// The counter `n` in the account's sealed blob (the extension's audit, 2026-12-11, finding L4): the blob said nothing
 /// of which copy it was, so a relay could hand back an older one, and a service the person stopped syncing came back.
 /// Against a real relay over a real socket, as test/net/curl_relay_test.dart is; the relay here is honest, so an older
@@ -39,7 +41,7 @@ class _Weather extends PluginSync {
 }
 
 /// A network that is signed in to.
-class _Slack implements HelperLink {
+class _Slack with MapHelper {
   @override
   Stream<Map<String, Object?>> get heard => _out.stream;
   final _out = StreamController<Map<String, Object?>>.broadcast();
@@ -128,7 +130,7 @@ void main() {
   Future<void> share(Me me, AppState app) async {
     final folder = Directory('${dir.path}/slack')..createSync();
     File('${folder.path}/sessions.json').writeAsStringSync('[{"team":"T1","token":"xoxc","cookies":{"d":"dee"}}]');
-    final slack = AccountHelper(slackService, link: () async => _Slack(), folder: folder.path);
+    final slack = AccountHelper(slackService, link: () async => _Slack().lines, folder: folder.path);
     await slack.start(AppState());
     await _until(() => slack.state == InboxState.ready);
     final sync = CurlSync.forTest(networks: () => [slack])..begin(app, seat: me.seat)..share('slack', {'d': 'dee', 'token': 'xoxc'});

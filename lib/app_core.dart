@@ -22,6 +22,7 @@ import 'files/files_host.dart';
 import 'friends/buddies.dart';
 import 'friends/friends_host.dart';
 import 'inbox/curl_sync.dart' show SignInsHost;
+import 'inbox/linked_account.dart' show LinkedHost;
 import 'me/me.dart' show AppMeStore, KeptHost, Me;
 import 'net/added_relays.dart';
 import 'net/circle_fallback.dart';
@@ -43,7 +44,7 @@ import 'voice/rooms_host.dart';
 import 'wallet/money_host.dart';
 
 class AppCore
-    with _RecapDefaults, LinkHost, BoardHost, HomesHost, OwnRoomHost, RelaysHost, FallbackHost, PeopleHost, FriendsHost, CirclesHost, RoomsHost, AssistantHost, FilesHost, CallsHost, PacksHost, SearchHost, KeptHost, RecordsHost, SwitchesHost, SignInsHost, MoneyHost, LockHost, VaultDevice, AgentsHost {
+    with _RecapDefaults, LinkHost, BoardHost, HomesHost, OwnRoomHost, RelaysHost, FallbackHost, PeopleHost, FriendsHost, CirclesHost, RoomsHost, AssistantHost, FilesHost, CallsHost, PacksHost, SearchHost, KeptHost, RecordsHost, SwitchesHost, SignInsHost, MoneyHost, LockHost, VaultDevice, AgentsHost, LinkedHost {
   /// A test may give it a clock and timers of its own.
   AppCore({Net? network, DateTime Function()? now, Timer Function(Duration, void Function())? timer}) : _given = network, _now = now, _timer = timer;
 

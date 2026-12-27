@@ -17,10 +17,11 @@ import 'package:glacier/glacier.dart';
 
 import '../../support/list_harness.dart';
 import '../../support/space_call_harness.dart' show SpaceHarness;
+import '../../inbox/map_helper.dart';
 
 /// The window every network is signed in to in (lib/ui/inbox/sign_in_window.dart): over the app, closed by its cross, Escape and
 /// being signed in, and by nothing else.
-class _Helper implements HelperLink {
+class _Helper with MapHelper {
   final asked = <Map<String, Object?>>[];
   final _out = StreamController<Map<String, Object?>>.broadcast();
 
@@ -65,7 +66,7 @@ void main() {
     // With the app's own fonts, whose widths decide how tall a step is.
     final sheet = (await SpaceHarness.load(tester)).sheet;
     final helper = _Helper();
-    final n = AccountHelper(discordService, link: () async => helper, folder: dir.path);
+    final n = AccountHelper(discordService, link: () async => helper.lines, folder: dir.path);
     addTearDown(n.dispose);
     await tester.runAsync(() => n.start(AppState()));
     await pumpScreen(tester, sheet, const GhostPage(title: 'The page behind', body: SizedBox.expand()), AppState()..setTheme(theme), size: size, platform: platform, theme: theme, direction: direction);

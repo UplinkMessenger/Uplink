@@ -33,7 +33,7 @@ void main() {
           'loadChats' => {'@type': 'error', 'code': 404, 'message': 'Not Found'},
           _ => {'@type': 'ok'},
         };
-    final tg = Telegram(apiId: 12345, apiHash: 'hash', folder: Directory.systemTemp.createTempSync('tg').path, transport: () async => td)..listStore = AppState();
+    final tg = Telegram(apiId: 12345, apiHash: 'hash', folder: Directory.systemTemp.createTempSync('tg').path, link: () async => td.lines)..listStore = AppState();
     await tg.start(AppState());
     await tg.begin();
     td.auth('authorizationStateReady');
@@ -118,7 +118,7 @@ void main() {
           'blocked' => phoneList,
           _ => null,
         };
-    final s = Signal(link: () async => helper, folder: dir.path)..listStore = AppState();
+    final s = Signal(link: () async => helper.lines, folder: dir.path)..listStore = AppState();
     await s.start(AppState());
     await settle();
     expect(s.state, InboxState.ready);
