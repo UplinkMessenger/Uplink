@@ -19,7 +19,7 @@ import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/github/github.dart';
 import 'package:ghost_messaging/github/link.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
-import 'package:uplink_core/uplink_core.dart' show apiResult;
+import 'package:uplink_core/uplink_core.dart' show apiResult, apiRoute;
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/sms.dart' show Attachment;
@@ -152,12 +152,20 @@ class _Member {
     }
   }
 
-  /// Use both halves of the gateway. The host reads authorized rows, then
-  /// the core orders the page and supplies the cursor and hasMore flag.
+  /// Use the gateway's checked arguments and defaults before reading authorized
+  /// rows. The core then orders the page and supplies the cursor and hasMore.
   Future<Object?> ask(String method, [Map<String, Object?> p = const {}]) async {
     final host = agentApiMethods(manager: mgr).firstWhere((m) => m.name == method);
-    final raw = await host.run({...p, Api.authenticatedAgentParam: agent});
-    return jsonDecode(apiResult(method: method, params: jsonEncode(p), raw: jsonEncode(jsonSafe(raw))));
+    final request = apiRoute(
+      verb: 'POST',
+      path: '/api',
+      body: jsonEncode({'method': method, 'params': p}),
+      registry: jsonEncode([host.toJson()]),
+      agent: true,
+    );
+    expect(request.answer, isNull, reason: 'The authenticated request must reach the device');
+    final raw = await host.run({...jsonDecodeObject(request.params), Api.authenticatedAgentParam: agent});
+    return jsonDecode(apiResult(method: request.method, params: request.params, raw: jsonEncode(jsonSafe(raw))));
   }
 
   /// What was said in [space], as the API gives it. Worked out from the rooms here, with nothing of the manager's.

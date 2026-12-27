@@ -151,7 +151,10 @@ void main() {
   test('the Lotus frame: a decoration priced and levelled as the Galaxy plate, its wings chosen from level 3, worn as lotus-<level>-<wings>', () {
     final lotus = CosmeticCatalog.find(CosmeticKind.decoration, 'lotus')!;
     final galaxy = CosmeticCatalog.find(CosmeticKind.nameplate, 'galaxy')!;
-    expect((lotus.price, lotus.levels, lotus.style, lotus.coded), (galaxy.price, galaxy.levels, NameStyle.frame, true));
+    expect((lotus.price, lotus.style, lotus.coded), (galaxy.price, NameStyle.frame, true));
+    // Each catalog lookup decodes a new list from the core. Compare all prices in order.
+    expect(lotus.levels, orderedEquals(galaxy.levels));
+    expect(lotus.levels, [1000, 2000, 3000, 5000]);
     expect([for (var n = 1; n <= 5; n++) lotus.levelItem(n)], ['d:lotus', 'd:lotus-2', 'd:lotus-3', 'd:lotus-4', 'd:lotus-5']);
     expect(lotus.choices.single.from, 3);
     expect(lotus.shownId, 'lotus-5-prismatic');

@@ -254,6 +254,8 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
     Analytics.instance.capture(UsageEvent.signupDone, {'account': made, 'attempts': _attempts});
     // The claim may already have moved the app past the welcome page.
     if (mounted) widget.onDone();
+    // A failed creation leaves no account whose session we can query.
+    if (!made) return;
     if (core.entryCallsign((
       made: made,
       ended: Account.instance.ended,
