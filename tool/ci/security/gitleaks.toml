@@ -97,7 +97,7 @@ paths = ['''(?:^|/)vectors/(?:list|money)_v1\.json$''']
 [[allowlists]]
 description = "Sealed text in the desktop link's test vectors, which begins as a Grafana key does"
 targetRules = ["grafana-api-key"]
-paths = ['''(?:^|/)test/desk_vectors\.json$''']
+paths = ['''(?:^|/)(?:test|vectors)/desk_vectors\.json$''']
 
 [[allowlists]]
 description = "Lock files: a package's name and checksum"
