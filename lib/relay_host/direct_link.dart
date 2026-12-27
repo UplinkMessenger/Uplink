@@ -9,6 +9,11 @@ import '../net/p2p/node.dart';
 import '../net/p2p/p2p.dart';
 import 'address.dart';
 
+final _timings = core.hostingTimings();
+final _dialTimeout = Duration(milliseconds: _timings.dial);
+final _hopTimeout = Duration(milliseconds: _timings.hop);
+final _writeTimeout = Duration(milliseconds: _timings.write);
+
 /// A hub connection over the direct network (docs/network/open-network.md, section 5): to a relay hosted from someone's app,
 /// reached from anywhere by the node id of the device it runs on, on channel 1 ([P2pChannel.hub]), with no port opened
 /// and no certificate. Both ends need Direct on. What it carries is what a hub's WebSocket carries, each message one
@@ -62,7 +67,7 @@ class DirectDialError implements Exception {
 /// device's relay named (both ends on one relay's helpers find each other through it) or, on one network, as it is.
 /// Fails with a [DirectDialError] where this device has no direct route, Direct is off here, the address names no
 /// device, or the device isn't reached within [timeout].
-Future<HubLink> dialOverDirect(P2p? p2p, GhostRelayAddress address, {Duration timeout = const Duration(seconds: 10)}) async {
+Future<HubLink> dialOverDirect(P2p? p2p, GhostRelayAddress address, {Duration? timeout}) async {
   final node = address.node;
   switch (core.hostingDirectDial(node: node != null, built: p2p != null, on: p2p?.on ?? false)) {
     case core.HostDial.missing: throw const DirectDialError("This relay's address names no device to reach it at over Direct.");
@@ -74,7 +79,7 @@ Future<HubLink> dialOverDirect(P2p? p2p, GhostRelayAddress address, {Duration ti
   try {
     await p2p.up();
     final helper = p2p.helpers.firstOrNull;
-    final stream = await p2p.node.open(node!, P2pChannel.hub, hint: helper == null ? null : Whereabouts(helper: helper), timeout: timeout);
+    final stream = await p2p.node.open(node!, P2pChannel.hub, hint: helper == null ? null : Whereabouts(helper: helper), timeout: timeout ?? _dialTimeout);
     return DirectHubLink(stream, onClose: () => p2p.busy(false));
   } catch (e) {
     p2p.busy(false);
@@ -154,8 +159,8 @@ Future<HubLink> dialCircleHop(P2p p2p, {required String via, required String roo
   try {
     await p2p.up();
     final helper = p2p.helpers.firstOrNull;
-    stream = await p2p.node.open(via, P2pChannel.relays, hint: helper == null ? null : Whereabouts(helper: helper), timeout: const Duration(seconds: 10));
-    await stream.add(core.hostingHop(room, relay)).timeout(const Duration(seconds: 5));
+    stream = await p2p.node.open(via, P2pChannel.relays, hint: helper == null ? null : Whereabouts(helper: helper), timeout: _dialTimeout);
+    await stream.add(core.hostingHop(room, relay)).timeout(_hopTimeout);
     return _Hopped(stream, target, onClose: () => p2p.busy(false));
   } catch (_) {
     p2p.busy(false);
@@ -184,20 +189,22 @@ class CircleBridge {
     StreamIterator<Uint8List>? back;
     Future<void> pipe(StreamIterator<Uint8List> from, P2pStream to) async {
       while (!_closed && await from.moveNext()) {
-        await to.add(from.current).timeout(const Duration(seconds: 30));
+        await to.add(from.current).timeout(_writeTimeout);
       }
     }
     try {
-      if (!await source.moveNext().timeout(const Duration(seconds: 5)) || _closed) return;
+      if (!await source.moveNext().timeout(_hopTimeout) || _closed) return;
       final hop = core.hostingIncoming(source.current);
       if (hop == null) return;
       final room = hop.room, relay = hop.relay;
-      final node = resolve(room, relay);
-      if (node == null || node == incoming.nodeId) return;
+      final from = incoming.nodeId;
+      String? peer([String? connected]) => core.hostingBridgePeer(source: from, resolved: resolve(room, relay), connected: connected);
+      final node = peer();
+      if (node == null) return;
       final next = _out = await dial(node);
-      if (_closed || resolve(room, relay) != node) return;
-      _check = Timer.periodic(const Duration(seconds: 5), (_) {
-        if (resolve(room, relay) != node) unawaited(close());
+      if (_closed || peer(node) == null) return;
+      _check = Timer.periodic(Duration(milliseconds: _timings.recheck), (_) {
+        if (peer(node) == null) unawaited(close());
       });
       back = StreamIterator(next.frames);
       await Future.any([pipe(source, next), pipe(back, incoming)]);

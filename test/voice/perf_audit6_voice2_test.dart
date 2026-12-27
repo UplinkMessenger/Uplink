@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -198,21 +199,26 @@ class _Call {
       [mine, theirs].forEach(newKey);
       _now(() => session.blendKeys = mine);
     }
-    // Whose connection is made is said the moment before (RtcMedia.peerWith).
+    // peerWith announces each line before the offers start opening their WebRTC connections.
+    // In a batch all the announcements can arrive before the first connection opens.
     var links = media.links.value;
-    late String making;
+    final making = Queue<String>();
     media.links.addListener(() {
       final now = media.links.value;
       for (final e in now.entries) {
-        if (e.value == PeerLink.connecting && links[e.key] != PeerLink.connecting) making = e.key;
+        if (e.value == PeerLink.connecting && links[e.key] != PeerLink.connecting) making.addLast(e.key);
       }
       links = now;
     });
-    RtcMedia.connect = (_) async => far[making] = _Far(this, making);
+    RtcMedia.connect = (_) async {
+      final id = making.removeFirst();
+      return far[id] = _Far(this, id);
+    };
     media.clock = () => DateTime(2026, 12, 18, 12).add(stopped ?? time.elapsed);
     var joined = false;
     _now(() => unawaited(session.join().then((_) => joined = true)));
     expect([joined, far.keys.toList()], [true, ids]);
+    expect(making, isEmpty);
     ids.forEach(through);
     calls.add(this);
   }
@@ -249,6 +255,7 @@ class _Call {
   void through(String id) {
     far[id]!.sending = true;
     state(id, RTCPeerConnectionState.RTCPeerConnectionStateConnected);
+    expect(media.links.value[id], PeerLink.connected, reason: 'the connection must report back for $id');
   }
 
   void say(String id, Map<String, Object?> what) {

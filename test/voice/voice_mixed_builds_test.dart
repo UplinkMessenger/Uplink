@@ -14,6 +14,7 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:uplink_crypto/crypto.dart';
+import 'package:ghost_messaging/app_core.dart' show AppCore;
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/voice/voice.dart' as cur;
 import '../support/voice_builds/voice_0_12_18.dart' as v18;
@@ -112,7 +113,7 @@ class _Media implements cur.VoiceMedia, v18.VoiceMedia, v19.VoiceMedia, cur.Link
   @override
   bool? linkUp(String id) {
     final b = blindUntil[id];
-    if (b != null && DateTime.now().isBefore(b)) return true;
+    if (b != null && AppCore.clock().isBefore(b)) return true;
     final p = peers[id];
     if (p == null || p.closed) return null;
     return p.through;
@@ -377,6 +378,44 @@ void main() {
     results.add('head vs head, break seen 7 s apart: ${t == null ? 'NEVER' : '${t.toStringAsFixed(1)} s'} [${_hub.log.join('; ')}]');
     expect(t, isNotNull);
     expect(t!, lessThan(14), reason: 'healed by the first mending round');
+  });
+
+  test('both sides offer at the first eligible check when the break is noticed 7 s apart', () {
+    fakeAsync((clock) {
+      final was = AppCore.clock;
+      AppCore.clock = () => DateTime.utc(2026).add(clock.elapsed);
+      latency = 2;
+      final a = _make('a', Build.head), b = _make('b', Build.head);
+      try {
+        unawaited(a.join());
+        clock.flushMicrotasks();
+        unawaited(b.join());
+        clock.elapse(const Duration(milliseconds: 4));
+        expect(allThrough(), isTrue);
+        _hub.log.clear();
+        a.media.blindUntil['b'] = AppCore.clock().add(const Duration(milliseconds: 140));
+        a.media.peers.remove('b')!.closed = true;
+        b.media.peers.remove('a')!.closed = true;
+
+        // At the 2 s check b notices the break. At 8 s a notices it. At 12 s (240 ms)
+        // both have waited their turn, but neither has received the other's offer yet.
+        clock.elapse(const Duration(milliseconds: 235));
+        expect(_hub.log, isEmpty);
+        clock.elapse(const Duration(milliseconds: 1));
+        expect(_hub.log, unorderedEquals(['a offer(a) -> b', 'b offer(a) -> a']));
+        clock.elapse(const Duration(milliseconds: 4));
+        expect(allThrough(), isTrue);
+      } finally {
+        var left = 0;
+        for (final m in [a, b]) {
+          unawaited(m.leave().then((_) => left++));
+        }
+        clock.flushMicrotasks();
+        AppCore.clock = was;
+        members.clear();
+        expect(left, 2);
+      }
+    });
   });
 
   // The stage race (review probe 2, adapted): b2 brought up to speak as c3 comes in; c3's roster catches up later.

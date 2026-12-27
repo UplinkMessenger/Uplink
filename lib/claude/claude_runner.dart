@@ -482,12 +482,15 @@ class ClaudeRunner extends ChangeNotifier {
     this.fetchFile,
     this.putFiles,
     ClaudeBrowsing Function(Directory saveDir)? browserFor,
-    this.claimWait = const Duration(milliseconds: 1500),
-    this.beat = const Duration(seconds: 20),
-    this.doingEvery = const Duration(milliseconds: 2500),
+    Duration? claimWait,
+    Duration? beat,
+    Duration? doingEvery,
     this.readyEvery = ClaudeDm.readyEvery,
     this.reachWait,
-  }) : _send = send,
+  }) : claimWait = claimWait ?? Duration(milliseconds: ClaudeAgent.limits.claim),
+       beat = beat ?? Duration(milliseconds: ClaudeAgent.limits.beat),
+       doingEvery = doingEvery ?? Duration(milliseconds: ClaudeAgent.limits.doing),
+       _send = send,
        _log = log ?? ClaudeTaskFiles(null, setup().assistant, profile),
        _shellFor = shellFor ?? ClaudeShell.new,
        _notes = notes,
@@ -610,7 +613,8 @@ class ClaudeRunner extends ChangeNotifier {
 
   void stopTask(String task) => unawaited(dm.stop(task));
 
-  static const fileWait = Duration(minutes: 5), endWait = Duration(seconds: 30);
+  static final fileWait = Duration(milliseconds: ClaudeAgent.limits.transfer);
+  static final endWait = Duration(milliseconds: ClaudeAgent.limits.finish);
   static Future<void> _quietly(Future<void>? action) async {
     try {
       await action?.timeout(endWait);
@@ -753,7 +757,7 @@ class ClaudeRunner extends ChangeNotifier {
       }
       return;
     }
-    final client = work.client = HttpClient()..connectionTimeout = const Duration(seconds: 20);
+    final client = work.client = HttpClient()..connectionTimeout = ClaudeAgent.connectWait;
     final sleep = ClaudeAgent.sleepWatch(() => client.close(force: true));
     try {
       final req = await client.postUrl(url);
@@ -762,9 +766,9 @@ class ClaudeRunner extends ChangeNotifier {
       headers.forEach(req.headers.set);
       req.contentLength = job.body.length;
       req.add(job.body);
-      final response = await req.close().timeout(const Duration(minutes: 10));
+      final response = await req.close().timeout(ClaudeAgent.receiveWait);
       int? status = response.statusCode;
-      await for (final piece in response.timeout(const Duration(minutes: 10))) {
+      await for (final piece in response.timeout(ClaudeAgent.receiveWait)) {
         if (!active()) return;
         await answer(status, Uint8List.fromList(piece));
         status = null;

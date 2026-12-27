@@ -310,7 +310,7 @@ class ClaudeAgent {
   /// lid closed), the connection is let go of as it wakes, so the question is asked again ([work]) rather than waited on
   /// for the ten minutes a connection that died in its sleep would hold.
   static Future<({int status, String body})> http(String method, Uri url, Map<String, String> headers, String? body) async {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 20);
+    final client = HttpClient()..connectionTimeout = connectWait;
     final woke = Completer<({int status, String body})>();
     final sleep = sleepWatch(() {
       client.close(force: true);
@@ -325,7 +325,11 @@ class ClaudeAgent {
   }
 
   /// How often [sleepWatch] looks, and how far behind a look may come before the computer is taken to have slept.
-  static const sleepTick = Duration(seconds: 5), sleptAfter = Duration(seconds: 90);
+  static final limits = core.assistantLimits();
+  static final sleepTick = Duration(milliseconds: limits.interval);
+  static final sleptAfter = Duration(milliseconds: limits.slack);
+  static final connectWait = Duration(milliseconds: limits.connect);
+  static final receiveWait = Duration(milliseconds: limits.receive);
 
   /// Calls [slept] where a look every [sleepTick] comes more than [sleptAfter] late: the computer slept (no timer
   /// fires while it does) and has woken.
@@ -333,7 +337,7 @@ class ClaudeAgent {
     var last = now();
     return Timer.periodic(sleepTick, (_) {
       final now_ = now();
-      if (now_.difference(last) > sleptAfter + sleepTick) slept();
+      if (core.assistantSlept(now_.difference(last).inMicroseconds)) slept();
       last = now_;
     });
   }
@@ -395,8 +399,8 @@ class ClaudeAgent {
       req.contentLength = bytes.length;
       req.add(bytes);
     }
-    final res = await req.close().timeout(const Duration(minutes: 10));
-    final text = await res.transform(utf8.decoder).join().timeout(const Duration(minutes: 10));
+    final res = await req.close().timeout(receiveWait);
+    final text = await res.transform(utf8.decoder).join().timeout(receiveWait);
     return (status: res.statusCode, body: text);
   }
 }
@@ -404,7 +408,7 @@ class ClaudeAgent {
 /// The task's shell: one, kept between commands, so what one does (a `cd`, a variable) holds for the next; started as
 /// a login shell in [dir], so the PATH is the person's own (flutter, gh, node).
 class ClaudeShell {
-  ClaudeShell(this.dir, {this.timeout = const Duration(minutes: 20)});
+  ClaudeShell(this.dir, {Duration? timeout}) : timeout = timeout ?? Duration(milliseconds: ClaudeAgent.limits.shell);
   final String dir;
   final Duration timeout;
 
@@ -466,21 +470,20 @@ class ClaudeShell {
     while (true) {
       final s = _out.toString();
       final at = s.indexOf(mark);
-      if (at >= 0) {
-        final code = int.tryParse(s.substring(at + mark.length).trim().split(RegExp(r'\s')).first) ?? 0;
-        return (code: code, out: s.substring(0, at).trimRight());
-      }
-      // The shell was ended meanwhile (the task stopped, or an interrupt that its command outlived): over now, not at
-      // the timeout, so the task gives back its place at once.
-      if (_ended != ended) return (code: 130, out: '${_out.toString().trimRight()}\n(stopped)'.trimLeft());
-      final left = until.difference(DateTime.now());
-      if (left.isNegative) {
-        final had = _out.toString();
-        await restart();
-        return (code: 124, out: '$had\n(stopped after ${timeout.inMinutes} minutes; the shell was restarted)');
+      final step = core.assistantPoll(
+        trailer: at < 0 ? null : s.substring(at + mark.length),
+        ended: _ended != ended,
+        leftUs: until.difference(DateTime.now()).inMicroseconds,
+      );
+      if (step.code case final code?) {
+        if (step.restart) {
+          await restart();
+          return (code: code, out: '$s\n(stopped after ${timeout.inMinutes} minutes; the shell was restarted)');
+        }
+        return (code: code, out: at < 0 ? '${s.trimRight()}\n(stopped)'.trimLeft() : s.substring(0, at).trimRight());
       }
       _wake = Completer<void>();
-      await _wake!.future.timeout(left < const Duration(seconds: 1) ? left : const Duration(seconds: 1), onTimeout: () {});
+      await _wake!.future.timeout(Duration(microseconds: step.waitUs!), onTimeout: () {});
     }
   }
 
@@ -509,7 +512,7 @@ class ClaudeShell {
       await killTree(p.pid, self: false);
     } catch (_) {}
     final ended = _ended;
-    await Future<void>.delayed(const Duration(seconds: 3));
+    await Future<void>.delayed(Duration(milliseconds: ClaudeAgent.limits.interrupt));
     if (_ended == ended && identical(_p, p) && _busy) await restart();
   }
 

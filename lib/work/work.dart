@@ -28,9 +28,17 @@ import 'work_net.dart';
 import 'work_reader.dart';
 
 /// Every app read here, in the order they are listed. GitHub is read by its plugin (lib/github/github.dart).
-const workReaders = <WorkReader>[NotionReader(), SentryReader(), VercelReader(), ExpoReader(), LinearReader(), FigmaReader()];
+const _readers = <WorkService, WorkReader>{
+  WorkService.notion: NotionReader(),
+  WorkService.sentry: SentryReader(),
+  WorkService.vercel: VercelReader(),
+  WorkService.expo: ExpoReader(),
+  WorkService.linear: LinearReader(),
+  WorkService.figma: FigmaReader(),
+};
+final workReaders = List<WorkReader>.unmodifiable(core.workNetwork().services.map((name) => _readers[WorkService.values.byName(name)]!));
 
-WorkReader? workReader(WorkService service) => workReaders.where((r) => r.service == service).firstOrNull;
+WorkReader? workReader(WorkService service) => _readers[service];
 
 class _Read {
   _Read(this.ticket);
@@ -81,7 +89,7 @@ class Work extends ChangeNotifier {
   }
 
   /// Something under way is asked after this often while it is on the screen.
-  static const again = Duration(seconds: 20);
+  static final again = Duration(milliseconds: core.workNetwork().refresh);
 
   @visibleForTesting
   DateTime Function() now = DateTime.now;

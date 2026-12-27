@@ -10,6 +10,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/friends/friends.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
@@ -17,6 +18,7 @@ import 'package:ghost_messaging/chat/mentions.dart' show Mention;
 import 'package:uplink_crypto/crypto.dart' show NetKeys, NetCrypto;
 import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent, KeysSigner;
 import 'package:ghost_messaging/sms.dart' show Person, Sms;
+import 'package:ghost_messaging/standalone/chats.dart';
 import 'package:ghost_messaging/ui/calls/hangout_screen.dart';
 import 'package:ghost_messaging/ui/inbox/inbox_ui.dart';
 import 'package:ghost_messaging/ui/chat/thread.dart';
@@ -442,10 +444,27 @@ void main() {
 
     test('read here, the account\'s other devices are told its mark', () async {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (_) async => null);
-      final port = FakePort('@matt')..twin = FakePort('@matt');
+      // In the app the list of spaces and the account's conversations run in
+      // the same core. Setting Voice.own alone only draws the list.
+      final app = AppState();
+      final chats = UsernameChats(seat: AppCore.of(app), buddies: () => const []);
+      await chats.open();
+      final port = FakePort('@matt', chats: chats)..twin = FakePort('@matt');
       final friends = Friends(port);
       Friends.instance = friends;
-      await friends.start();
+      final previous = v.app;
+      v.testApp = app;
+      addTearDown(() async {
+        v.testApp = previous;
+        await friends.shutdown();
+        await port.net.leave();
+        await chats.close();
+        await chats.seat.end();
+      });
+      await friends.start(app);
+      await v.takeShared(room.channel);
+      await chats.seat.running.settled;
+      expect(v.unreadIn(room.channel), 5);
       v.markRead(room.channel);
       expect(v.unreadIn(room.channel), 0);
       for (var i = 0; i < 200 && !port.mineSent.any((e) => e.kind == Own.read); i++) {

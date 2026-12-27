@@ -74,156 +74,108 @@ class LosslessEar {
   final void Function(LosslessWhy why) onGiveUp;
   final DateTime Function() clock;
 
-  /// What waits before any of it is played: 600 ms. Past [most] of it waiting, what comes is let go of.
-  static const start = losslessRate * 6 ~/ 10, most = losslessRate * 2;
+  static final _limits = core.musicThresholds();
+  static final start = _limits.start, most = _limits.most, proving = _limits.proving;
+  static final gapMost = _limits.gap, driftMost = _limits.driftMost, driftNear = _limits.driftNear;
+  static final low = _limits.low, strikes = _limits.strikes, strikeWindow = Duration(microseconds: _limits.window);
 
-  /// How long it plays, unheard, before it is heard in the Opus's place.
-  static const proving = losslessRate;
-
-  /// A gap no longer than this is played as silence, so what comes after keeps its time; past it everything starts again.
-  static const gapMost = losslessRate;
-
-  /// How far what waits may be from [start], and how near it is brought back to, before the clocks are evened out.
-  static const driftMost = losslessRate ~/ 12, driftNear = losslessRate ~/ 50;
-
-  /// Left waiting when nothing has come: the Opus is heard from here, before the player runs out.
-  static const low = losslessRate * 12 ~/ 100;
-
-  /// This many times in trouble within [strikeWindow], and it isn't tried any more for now.
-  static const strikes = 3, strikeWindow = Duration(seconds: 60);
-
-  bool _opened = false, _opening = false, _closed = false, _priming = true, _heard = false;
-  int? _next;
+  core.MusicBuffer _buffer = core.musicBuffer();
   final List<Int16List> _held = [];
-  int _heldFrames = 0;
-
-  /// What the player had waiting when it last said, what has been given to it since, and how often it had run out (-1:
-  /// not known since it last began).
-  int _waiting = 0, _flying = 0, _dry = -1;
-
-  /// What was written to it since it last began, for the second it has to prove.
-  int _given = 0;
-  double? _fill;
-  int _evening = 0;
   Timer? _lowTimer;
-  final List<DateTime> _troubles = [];
 
-  /// Whether the DJ plays: while they don't, nothing coming is no trouble.
-  bool get playing => _playing;
-  bool _playing = true, _paused = false;
-  set playing(bool on) {
-    _playing = on;
-    if (!on) _paused = true;
-  }
+  bool get playing => _buffer.playing;
+  set playing(bool on) => _step(on ? core.MusicBufferEvent.play : core.MusicBufferEvent.pause);
+  bool get heard => _buffer.heard;
 
-  bool get heard => _heard;
-
-  /// For whoever wants to know: the frames written, the chunks that were broken, gaps, repeats, and frames put in or out.
-  int written = 0, broken = 0, gaps = 0, repeats = 0, evened = 0;
+  /// What the player was given and what the connection skipped or corrected.
+  int written = 0;
+  int get broken => _buffer.broken;
+  int get gaps => _buffer.gaps;
+  int get repeats => _buffer.repeats;
+  int get evened => _buffer.evened;
 
   final List<({int to, double peak})> _peaks = [];
 
   /// How loud what plays now is, 0 to 1.
   double level() {
-    final at = written - (_waiting + _flying);
+    final at = written - (_buffer.waiting + _buffer.flying);
     while (_peaks.length > 1 && _peaks.first.to < at) {
       _peaks.removeAt(0);
     }
-    return _priming || _peaks.isEmpty ? 0 : _peaks.first.peak;
+    return _buffer.priming || _peaks.isEmpty ? 0 : _peaks.first.peak;
   }
 
-  /// A message of the channel's.
+  /// A message of the channel's. Decode the PCM locally, leaving its timing to the core.
   void take(Uint8List bytes) {
-    if (_closed) return;
+    if (_buffer.closed) return;
     final c = MusicChunk.read(bytes);
     if (c == null) {
       final v = MusicChunk.version(bytes);
-      if (v != null && v != MusicChunk.now) return _giveUp(LosslessWhy.version);
-      return _bad();
-    }
-    if (_playing) _paused = false;
-    final next = _next;
-    if (next != null && c.at < next) {
-      // Come before, or come late: what is played is never gone back on.
-      repeats++;
-      return;
-    }
-    // More than the player may hold: someone sends faster than it plays, or it does not play.
-    if (_waiting + _flying + _heldFrames + c.frames > most) {
-      _reset();
-      _trouble();
-      return;
+      return _step(v != null && v != MusicChunk.now ? core.MusicBufferEvent.unsupported : core.MusicBufferEvent.broken);
     }
     final lr = c.samples();
-    if (lr == null) return _bad();
-    if (next != null && c.at > next) {
-      gaps++;
-      final gap = c.at - next;
-      _trouble();
-      if (_closed) return;
-      if (gap > gapMost) {
-        _reset();
-      } else if (!_priming) {
-        _give(Int16List(gap * 2));
-      }
-    }
-    _next = c.at + c.frames;
-    if (_priming) {
-      _held.add(lr);
-      _heldFrames += c.frames;
-      unawaited(_begin());
-      return;
-    }
-    _give(_even(lr));
+    _step(lr == null ? core.MusicBufferEvent.corrupt : core.MusicBufferEvent.data, at: c.at, frames: c.frames, samples: lr);
   }
 
-  void _bad() {
-    broken++;
-    _trouble();
-  }
-
-  Future<void> _begin() async {
-    if (_heldFrames < start || _opening) return;
-    if (!_opened) {
-      _opening = true;
-      final ok = await sink.open(device).catchError((_) => false);
-      _opening = false;
-      if (_closed) {
-        if (ok) unawaited(sink.close().catchError((_) {}));
-        return;
-      }
-      if (!ok) return _giveUp(LosslessWhy.sink);
-      _opened = true;
-      await sink.set(volume: _volume, silent: true).catchError((_) {});
-      if (_closed || _heldFrames < start) return;
+  /// The PCM stays here until the core asks for it to be written or let go.
+  void _step(core.MusicBufferEvent event, {int at = 0, int frames = 0, Int16List? samples, SinkNow? report}) {
+    final action = core.musicPlayout(
+      buffer: _buffer, event: event, now: clock().microsecondsSinceEpoch, at: at,
+      frames: frames, waiting: report?.waiting ?? 0, dry: report?.dry ?? 0,
+    );
+    _buffer = action.buffer;
+    if (action.restart || _buffer.closed) {
+      _lowTimer?.cancel();
+      _held.clear();
     }
-    _priming = false;
-    _given = 0;
-    _fill = null;
-    _dry = -1;
-    _paused = !_playing;
-    final held = _held.toList();
-    _held.clear();
-    _heldFrames = 0;
-    for (final lr in held) {
-      _give(lr);
+    // Overflow discards the old buffer immediately. When a new batch replaces
+    // it after a gap, silence the player first, then clear it before queuing.
+    if (action.clear && !action.hold) unawaited(sink.clear().catchError((_) {}));
+    if (action.hear case final on?) {
+      onHeard(on);
+      _tune(closing: action.close);
+    }
+    if (action.close) unawaited(sink.close().catchError((_) {}));
+    if (action.why case final word?) onGiveUp(LosslessWhy.values.byName(word));
+    if (_buffer.closed) return;
+    if (action.hold) {
+      if (action.clear) unawaited(sink.clear().catchError((_) {}));
+      _held.add(samples!);
+    }
+    if (action.open) unawaited(_open());
+    if (action.silence) unawaited(_silence());
+    if (action.flush) {
+      final held = _held.toList();
+      _held.clear();
+      held.forEach(_give);
+    }
+    if (action.gap != 0) _give(Int16List(action.gap * 2));
+    if (action.write) {
+      _give(switch (_buffer.adjust) {
+        1 => Drift.fewer(samples!),
+        -1 => Drift.more(samples!),
+        _ => samples!,
+      });
+    }
+    if (action.watch case final ms?) {
+      _lowTimer?.cancel();
+      _lowTimer = Timer(Duration(milliseconds: ms), () => _step(core.MusicBufferEvent.low));
     }
   }
 
-  Int16List _even(Int16List lr) {
-    final fill = _fill;
-    if (fill == null) return lr;
-    _evening = core.musicAdjust(_evening, fill - start);
-    if (_evening == 0) return lr;
-    evened++;
-    return _evening > 0 ? Drift.fewer(lr) : Drift.more(lr);
+  Future<void> _open() async {
+    final ok = await sink.open(device).catchError((_) => false);
+    _step(ok ? core.MusicBufferEvent.opened : core.MusicBufferEvent.failed);
+  }
+
+  Future<void> _silence() async {
+    await sink.set(volume: _volume, silent: true).catchError((_) {});
+    _step(core.MusicBufferEvent.ready);
   }
 
   void _give(Int16List lr) {
     final n = lr.length ~/ 2;
     written += n;
-    _given += n;
-    _flying += n;
     var peak = 0;
     for (final v in lr) {
       peak = math.max(peak, v.abs());
@@ -234,80 +186,9 @@ class LosslessEar {
     for (var i = 0; i < lr.length; i++) {
       bytes.setInt16(i * 2, lr[i], Endian.little);
     }
-    unawaited(sink.write(bytes.buffer.asUint8List()).then((now) => _said(n, now)).catchError((_) => _said(n, null)));
-  }
-
-  void _said(int frames, SinkNow? now) {
-    _flying = math.max(0, _flying - frames);
-    if (_closed) return;
-    if (now == null) return _giveUp(LosslessWhy.sink);
-    // What ran out while it waited to begin is no trouble.
-    final ran = _dry >= 0 && now.dry > _dry;
-    if (_priming) return;
-    _dry = now.dry;
-    _waiting = now.waiting;
-    if (ran) {
-      // It ran out though it was not foreseen ([_runLow]): begun again.
-      _restart();
-      _trouble(quiet: _paused);
-      return;
-    }
-    // Smoothed over some seconds, as what comes does not come evenly; with what was given and not answered for yet.
-    final f = _fill, fill = (_waiting + _flying).toDouble();
-    _fill = f == null ? fill : f + (fill - f) * 0.02;
-    _watchLow();
-    if (!_heard && _given - _waiting - _flying >= proving) _hear(true);
-  }
-
-  /// Told when no more has come and little is left: [low] frames before the player runs out.
-  void _watchLow() {
-    _lowTimer?.cancel();
-    final ms = (_waiting + _flying - low) * 1000 ~/ losslessRate;
-    _lowTimer = Timer(Duration(milliseconds: math.max(0, ms)), _runLow);
-  }
-
-  void _runLow() {
-    if (_closed || _priming) return;
-    _restart();
-    // Nothing coming is trouble only where something should be: paused, the Opus has nothing in it either.
-    _trouble(quiet: _paused || !_playing);
-  }
-
-  /// Waits for [start] again, with what the player has left played out.
-  void _restart() {
-    _lowTimer?.cancel();
-    _priming = true;
-    _given = 0;
-    _fill = null;
-    _evening = 0;
-    _held.clear();
-    _heldFrames = 0;
-  }
-
-  /// Everything from the beginning: nothing that came is kept.
-  void _reset() {
-    _restart();
-    _next = null;
-    _waiting = 0;
-    unawaited(sink.clear().catchError((_) {}));
-  }
-
-  /// Not clean: the Opus is heard at once, and the second to prove begins again. [quiet]: it counts for nothing more.
-  void _trouble({bool quiet = false}) {
-    _hear(false);
-    _given = 0;
-    if (quiet) return;
-    final now = clock();
-    _troubles.removeWhere((t) => now.difference(t) >= strikeWindow);
-    _troubles.add(now);
-    if (_troubles.length >= strikes) _giveUp(LosslessWhy.slow);
-  }
-
-  void _hear(bool on) {
-    if (_heard == on) return;
-    _heard = on;
-    onHeard(on);
-    _tune();
+    unawaited(sink.write(bytes.buffer.asUint8List()).then<void>((now) {
+      _step(now == null ? core.MusicBufferEvent.failed : core.MusicBufferEvent.report, frames: n, report: now);
+    }, onError: (Object _) => _step(core.MusicBufferEvent.failed)));
   }
 
   // --- how loud, and where ---------------------------------------------------------------------------------------------
@@ -323,32 +204,18 @@ class LosslessEar {
     _tune();
   }
 
-  void _tune() {
-    if (_opened && !_closed) unawaited(sink.set(volume: _volume, silent: _silent || !_heard).catchError((_) {}));
+  void _tune({bool closing = false}) {
+    if (_buffer.opened && (!_buffer.closed || closing)) unawaited(sink.set(volume: _volume, silent: _silent || !heard).catchError((_) {}));
   }
 
   void output(String to) {
     if (to == device) return;
     device = to;
-    if (_opened && !_closed) unawaited(sink.output(to).catchError((_) {}));
-  }
-
-  void _giveUp(LosslessWhy why) {
-    if (_closed) return;
-    close();
-    onGiveUp(why);
+    if (_buffer.opened && !_buffer.closed) unawaited(sink.output(to).catchError((_) {}));
   }
 
   /// Ends it: the Opus is heard, and the player is let go of.
-  void close() {
-    if (_closed) return;
-    _hear(false);
-    _closed = true;
-    _lowTimer?.cancel();
-    _held.clear();
-    _heldFrames = 0;
-    if (_opened) unawaited(sink.close().catchError((_) {}));
-  }
+  void close() => _step(core.MusicBufferEvent.close);
 }
 
 /// Why a listener has the Opus and not the music without loss; [word] is what is said of it between devices.
@@ -417,49 +284,41 @@ class LosslessWay {
   final Future<void> Function(Uint8List chunk) send;
   final Future<int> Function() buffered;
 
-  static const mostChunks = 5, mostWaiting = 48 * 1024;
+  static final mostChunks = LosslessEar._limits.chunks, mostWaiting = LosslessEar._limits.bytes;
 
   /// The channel is open; and it is known that the connection goes through no relay.
   bool isOpen = false, allowed = false;
-  int sent = 0, bytes = 0, dropped = 0;
+  core.MusicOutbox? _outbox;
+  int get sent => _outbox?.sent ?? 0;
+  int get bytes => _outbox?.bytes ?? 0;
+  int get dropped => _outbox?.dropped ?? 0;
   final List<Uint8List> _held = [];
-  int _waiting = 0;
-  bool _asking = false;
 
   void push(Uint8List chunk) {
-    if (!isOpen || !allowed) {
-      _held.clear();
-      return;
-    }
     _held.add(chunk);
-    _drain();
-    while (_held.length > mostChunks) {
-      _held.removeAt(0);
-      dropped++;
-    }
-    unawaited(_ask());
+    _batch(push: true);
   }
 
-  void _drain() {
-    while (_held.isNotEmpty && _waiting + _held.first.length <= mostWaiting) {
-      final c = _held.removeAt(0);
-      _waiting += c.length;
-      sent++;
-      bytes += c.length;
+  void _batch({required bool push, int? waiting}) {
+    final plan = core.musicBatch(
+      previous: _outbox, sizes: [for (final chunk in _held) chunk.length],
+      open: isOpen, allowed: allowed, push: push, buffered: waiting,
+    );
+    _outbox = plan.outbox;
+    final sending = _held.take(plan.send).toList();
+    _held.removeRange(0, plan.send + plan.discard);
+    for (final c in sending) {
       unawaited(send(c).catchError((_) {}));
     }
+    if (plan.ask) unawaited(_ask());
   }
 
   Future<void> _ask() async {
-    if (_asking) return;
-    _asking = true;
+    int? waiting;
     try {
-      _waiting = await buffered();
-      if (isOpen && allowed) _drain();
-    } catch (_) {
-    } finally {
-      _asking = false;
-    }
+      waiting = await buffered();
+    } catch (_) {}
+    _batch(push: false, waiting: waiting);
   }
 }
 

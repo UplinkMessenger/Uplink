@@ -76,12 +76,21 @@ abstract class WorkReader {
     });
   }
 
-  /// Whose [token] is. Throws a [WorkError] where the app doesn't take it.
-  Future<WorkAccount> who(WorkAsk ask, String token);
+  core.WorkTarget _target(String operation, {WorkAccount? account, WorkLink? link, String key = '', String value = '', String label = '', String words = ''}) => (
+    service: service.name,
+    operation: operation,
+    url: link?.source ?? '',
+    who: account?.whoId ?? '',
+    places: jsonEncode(account?.places ?? const {}),
+    key: key,
+    value: value,
+    label: label,
+    words: words,
+  );
 
-  WorkAccount identity(String token, Object? person, {Object? places, WorkTrouble unavailable = WorkTrouble.odd}) {
-    final account = core.workIdentity(service: service.name, person: jsonEncode(person), places: jsonEncode(places));
-    if (account == null) throw WorkError(unavailable);
+  /// Whose [token] is. Throws a [WorkError] where the app doesn't take it.
+  Future<WorkAccount> who(WorkAsk ask, String token) async {
+    final account = (await ask.run(_target('who'))).identity!;
     return WorkAccount(
       service: service, id: account.id, token: token, who: account.who, whoId: account.whoId,
       name: account.more == 0 ? account.name : '{name} and {n} more'.tf({'name': account.name, 'n': account.more}),
@@ -90,11 +99,17 @@ abstract class WorkReader {
   }
 
   /// What [link] names, as [account] sees it.
-  Future<WorkItem> read(WorkAsk ask, WorkAccount account, WorkLink link);
+  Future<WorkItem> read(WorkAsk ask, WorkAccount account, WorkLink link) async =>
+      show(account, link, await ask.run(_target('read', account: account, link: link)));
 
-  /// Does what the button [act] says. [words] are the ones written for it, where it takes some.
-  Future<void> act(WorkAsk ask, WorkAccount account, WorkItem item, WorkAct act, String words) => throw const WorkError(WorkTrouble.readOnly);
+  /// Give the core's card its local words and icons.
+  WorkItem show(WorkAccount account, WorkLink link, core.WorkPlan card);
 
-  /// Changes [field] to [to].
-  Future<void> change(WorkAsk ask, WorkAccount account, WorkItem item, WorkField field, WorkState to) => throw const WorkError(WorkTrouble.readOnly);
+  Future<void> act(WorkAsk ask, WorkAccount account, WorkItem item, WorkAct act, String words) async {
+    await ask.run(_target('act', account: account, link: item.link, key: act.id, label: item.title, words: words));
+  }
+
+  Future<void> change(WorkAsk ask, WorkAccount account, WorkItem item, WorkField field, WorkState to) async {
+    await ask.run(_target('change', account: account, link: item.link, key: field.key, value: to.id, label: to.name));
+  }
 }

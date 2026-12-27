@@ -81,16 +81,44 @@ class WorkAsk {
     return answer;
   }
 
-  /// An app that asks to be left alone for this long or less is asked once more; for longer, the card says it is busy.
-  static const patience = Duration(seconds: 4);
-
   WorkAsk at(String host) => WorkAsk(_send, host, headers)..memo = memo;
 
   /// The answer to one request, read. [path] is under [host], its parts already held to the letters an app uses.
-  Future<Object?> ask(String method, String path, {Map<String, String>? query, Object? body}) async {
+  Future<Object?> ask(String method, String path, {Map<String, String>? query, Object? body}) async =>
+      jsonDecode(await _request(method, path, query, body == null ? null : jsonEncode(body)));
+
+  /// Only the core chooses the next batch. Futures run concurrently in the
+  /// order given, including the optional requests in a page or file preview.
+  Future<core.WorkPlan> run(core.WorkTarget target) async {
+    core.WorkCursor? cursor;
+    var received = <core.WorkReceived>[];
+    while (true) {
+      final step = core.workRequestPlan(target: target, cursor: cursor, received: received);
+      if (step.error case final error?) throw WorkError(WorkTrouble.values.byName(error));
+      cursor = step.cursor;
+      if (cursor == null) return step;
+      received = await Future.wait(step.requests.map(_fetch));
+    }
+  }
+
+  Future<core.WorkReceived> _fetch(core.WorkFetch request) async {
+    try {
+      final client = request.host == null ? this : at(request.host!);
+      final query = request.query == null ? null : (jsonDecode(request.query!) as Map).cast<String, String>();
+      if (request.memo case final key?) {
+        final answer = await once(key, () => client.map(request.method, request.path, query: query));
+        return (body: jsonEncode(answer), error: null);
+      }
+      final answer = await client._request(request.method, request.path, query, request.body);
+      return (body: answer, error: null);
+    } on WorkError catch (e) {
+      return (body: '', error: e.trouble.name);
+    }
+  }
+
+  Future<String> _request(String method, String path, Map<String, String>? query, String? text) async {
     final url = Uri.https(host, path, query);
-    final out = {...headers, 'Accept': _network.accept, if (body != null) 'Content-Type': _network.accept};
-    final text = body == null ? null : jsonEncode(body);
+    final out = {...headers, 'Accept': _network.accept, if (text != null) 'Content-Type': _network.accept};
     for (var tried = 0;; tried++) {
       final WorkAnswer r;
       try {
@@ -105,7 +133,7 @@ class WorkAsk {
       if (result.wait case final ms?) {
         await Future<void>.delayed(Duration(milliseconds: ms));
       } else {
-        return jsonDecode(result.body!);
+        return result.body!;
       }
     }
   }
@@ -185,23 +213,12 @@ Future<WorkAnswer> workHttp(String method, Uri url, Map<String, String> headers,
   }
 }
 
-// --- reading an answer --------------------------------------------------------------------------------------------------
-
-/// A few words of an answer: one line, and no longer than a card has room for.
-String workWords(Object? v, {int most = 300}) => v is String ? core.workWords(v, most) : '';
-
-Map<String, Object?> workMap(Object? v) => v is Map ? v.cast<String, Object?>() : const {};
-List<Object?> workList(Object? v) => v is List ? v : const [];
-
-/// A time as an app writes it: in words, or in milliseconds.
-DateTime? workTime(Object? v) => switch (v) {
-      final String s => DateTime.tryParse(s)?.toLocal(),
-      final num n when n > 0 => DateTime.fromMillisecondsSinceEpoch(n.toInt()),
-      _ => null,
-    };
-
-/// An address of an answer that may be opened: https, and with no name or password in it.
-String workUrl(Object? v) => v is String ? core.workUrl(v) : '';
+/// The device knows the local zone, including for timestamps without one.
+DateTime? workTime(core.WorkMoment? value) {
+  if (value == null) return null;
+  if (value.millis case final n?) return DateTime.fromMillisecondsSinceEpoch(n);
+  return DateTime.tryParse(value.text)?.toLocal();
+}
 
 /// How long something took, in the two largest parts: "41 s", "6 min", "1 h 5 min".
 String workSpan(Duration d) {

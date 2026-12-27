@@ -113,11 +113,11 @@ class RelayHandover {
   }
 
   /// Takes the lock, waiting up to [wait] for the side that holds it to let it go.
-  Future<bool> takeWithin(Duration wait, {Duration every = const Duration(milliseconds: 250)}) async {
+  Future<bool> takeWithin(Duration wait, {Duration? every}) async {
     final end = _now().add(wait);
     while (true) {
       if (await take()) return true;
-      final delay = core.hostingLockRetry(deadline: end.microsecondsSinceEpoch, at: _now().microsecondsSinceEpoch, interval: every.inMicroseconds);
+      final delay = core.hostingLockRetry(deadline: end.microsecondsSinceEpoch, at: _now().microsecondsSinceEpoch, interval: every?.inMicroseconds);
       if (delay == null) return false;
       await Future<void>.delayed(Duration(microseconds: delay));
     }

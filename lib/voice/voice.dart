@@ -898,7 +898,7 @@ class VoiceSession extends ChangeNotifier {
       case rust.MediaStep.exit:
         _exit();
       case rust.MediaStep.check:
-        _paths();
+        _paths(checked: true);
       case rust.MediaStep.missing:
         if (!channel.blend && channel.circle != null) circleKeys?.missing(channel.circle!);
       case rust.MediaStep.mute:
@@ -1033,10 +1033,10 @@ class VoiceSession extends ChangeNotifier {
   void _way(int line, rust.CallLink way) {
     if (_gone || !_lines.containsKey(line) || _ways[line] == way) return;
     _ways[line] = way;
-    _core.callPaths(_number, [(line: line, way: way)]).ignore();
+    _core.callPaths(call: _number, paths: [(line: line, way: way)], checked: false).ignore();
   }
 
-  void _paths() {
+  void _paths({bool checked = false}) {
     if (_gone || _seat == null) return;
     final m = media, changes = <rust.CallPath>[];
     for (final MapEntry(key: line, value: id) in _lines.entries) {
@@ -1052,7 +1052,9 @@ class VoiceSession extends ChangeNotifier {
         changes.add((line: line, way: way));
       }
     }
-    if (changes.isNotEmpty) _core.callPaths(_number, changes).ignore();
+    // The periodic check makes its repair decision once the current sample is in, including
+    // when all the connections are still in the same state.
+    if (checked || changes.isNotEmpty) _core.callPaths(call: _number, paths: changes, checked: checked).ignore();
   }
 
   void _reset() {

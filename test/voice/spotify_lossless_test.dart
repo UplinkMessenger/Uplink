@@ -56,10 +56,47 @@ class Listening {
   }
 }
 
+class _OpeningSink extends FakeSink {
+  final ready = Completer<void>();
+
+  @override
+  Future<bool> open(String to) async {
+    await ready.future;
+    return super.open(to);
+  }
+}
+
+class _ChangingSink extends FakeSink {
+  Completer<MusicWay>? reading;
+
+  @override
+  Future<MusicWay> way(String to) {
+    final next = reading;
+    if (next == null) return super.way(to);
+    asked.add(to);
+    reading = null;
+    return next.future;
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('the listener\'s side', () {
+    test('a player that finishes opening after close is released without a single write', () async {
+      final sink = _OpeningSink();
+      final ear = LosslessEar(sink: sink, onHeard: (_) => fail('no audio'), onGiveUp: (_) => fail('normal close'));
+      for (var i = 0; i < 16; i++) {
+        ear.take(plainChunk(i * n, block(i * n)));
+      }
+      ear.close();
+      sink.ready.complete();
+      await settle();
+      expect(sink.log, ['open ', 'close']);
+      expect(ear.written, 0);
+      expect(sink.heard, isEmpty);
+    });
+
     testWidgets('it waits for 600 ms, plays a second unheard, and is heard then: bit for bit, at the loudness there is', (tester) async {
       final l = Listening(tester);
       l.ear.set(volume: 0.6, silent: false);
@@ -267,6 +304,37 @@ void main() {
   });
 
   group('the DJ\'s side', () {
+    test('a pending WebRTC reading batches pushes and cannot drain onto a disallowed path', () async {
+      final report = Completer<int>();
+      final sent = <int>[];
+      var questions = 0;
+      final way = LosslessWay(
+        send: (bytes) async => sent.add(bytes.first),
+        buffered: () {
+          questions++;
+          return report.future;
+        },
+      )
+        ..isOpen = true
+        ..allowed = true;
+      for (var i = 0; i < 15; i++) {
+        way.push(Uint8List(6144)..[0] = i);
+      }
+      expect(questions, 1);
+      expect(sent, [0, 1, 2, 3, 4, 5, 6, 7]);
+      expect(way.dropped, 2);
+      way.allowed = false;
+      report.complete(0);
+      await settle();
+      expect(sent, [0, 1, 2, 3, 4, 5, 6, 7]);
+      way.push(Uint8List(6144)..[0] = 15);
+      way.allowed = true;
+      way.push(Uint8List(6144)..[0] = 16);
+      await settle();
+      expect(questions, 2);
+      expect(sent, [0, 1, 2, 3, 4, 5, 6, 7, 16]);
+    });
+
     test('a listener who can\'t be sent it in time loses the oldest, whole; nothing is sent until no relay is known', () async {
       final sent = <int>[];
       var buffered = 0;
@@ -531,11 +599,35 @@ void main() {
       expect(sam.music.hearing, isTrue);
       expect(sam.music.hearingLossless, isFalse);
       expect(sam.music.losslessWords, contains('DJ\'s version'));
-      final said = sam.out.length;
+      final said = maya.quality.length;
       sam.sink!.where = const MusicWay(MusicTo.speakers, 48000);
       sam.music.setVolume(50);
       await sam.lookWay();
-      expect(sam.out.skip(said).where((m) => m['k'] == 'll'), isEmpty);
+      expect(maya.quality.skip(said).where((m) => m.from == 'sam'), isEmpty);
+    });
+
+    test('speaker changes during a device query inspect only the latest output and reuse the channel', () async {
+      final sink = _ChangingSink();
+      final (maya, sam) = await playing(sink: sink);
+      final mark = sam.heardOffers.last['l'];
+      final reading = sink.reading = Completer<MusicWay>();
+      sink.asked.clear();
+      maya.quality.clear();
+      sam.speaker.value = 'speakers';
+      sam.speaker.value = 'dock';
+      sam.speaker.value = 'headset';
+      expect(sink.asked, ['speakers']);
+      sink.where = const MusicWay(MusicTo.headphones, 48000);
+      reading.complete(const MusicWay(MusicTo.speakers, 48000));
+      await settle();
+      expect(sink.asked, ['speakers', 'headset']);
+      expect(sam.ears, hasLength(1));
+      expect(sam.ear.take, isTrue);
+      expect(maya.quality.map((m) => m.from), ['sam', 'sam']);
+      expect(maya.quality.map((m) => m.packet), [
+        {'t': 'mu', 'k': 'll', 'to': 'maya', 'l': mark, 'w': 0},
+        {'t': 'mu', 'k': 'll', 'to': 'maya', 'l': mark, 'w': 1},
+      ]);
     });
 
     test('never asked over the relay: every path is tried first, and the relay alone carries Opus alone', () async {
@@ -902,7 +994,8 @@ class Someone {
   bool relay = false;
 
   /// What this device heard of offers, and what it said of the music's way.
-  final List<Map<String, dynamic>> heardOffers = [], out = [];
+  final List<Map<String, dynamic>> heardOffers = [];
+  final List<({String from, Map<String, dynamic> packet})> quality = [];
 
   late final music = SpotifyMusic.forTest(
     isOn: () => true,
@@ -929,6 +1022,7 @@ class Someone {
     final heard = session.onMusic!;
     session.onMusic = (from, m) {
       if (m['k'] == 'offer' && m['to'] == id) heardOffers.add(m);
+      if (m['k'] == 'll') quality.add((from: from, packet: m));
       heard(from, m);
     };
     await settle();

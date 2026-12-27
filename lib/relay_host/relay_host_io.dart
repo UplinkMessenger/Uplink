@@ -243,13 +243,16 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
     }
   }
 
+  static final _timings = hostingTimings();
+  static final _bounds = hostingDefaults();
+
   /// How long the side the person moved it to waits for the other to let it go: the other's next look
   /// ([lookEvery]) and its stop.
-  static const handoverWait = Duration(seconds: 15);
+  static final handoverWait = Duration(milliseconds: _timings.handover);
 
   /// The choices that move with the relay from one side to the other (with its pass phrase); its key and what it keeps
   /// are in the folder both use.
-  static const movedKeys = [lanKey, portKey, viaKey, helpersKey, idKey];
+  static final movedKeys = List<String>.unmodifiable(hostingMovedKeys());
 
   /// The last move ([RelayHandover.homeAt]) this side handed its choices over for, where it wasn't running it.
   static const givenKey = 'relay_host_given';
@@ -279,28 +282,30 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
   static const _quickKey = 'relay_host_quick';
 
   /// The port devices on the same network reach it at, unless the person chose another.
-  static const defaultPort = 7787;
+  static final defaultPort = _bounds.port;
 
   /// Its limits (the hub's own settings): connections, what it keeps for people away and for rooms, and what
   /// connections hold together and each.
-  static const maxConnections = 200, heldBytes = 24 << 20, roomKeepBytes = 8 << 20, wireMost = 16 << 20, wireEach = 4 << 20;
+  static final maxConnections = _bounds.connections, heldBytes = _bounds.held, roomKeepBytes = _bounds.history;
+  static final wireMost = _bounds.wireMost, wireEach = _bounds.wireEach;
 
   /// What it keeps of who signs in and where people live: v2 keys (and new ones an hour, from everywhere), its own
   /// people's home records and others'.
-  static const maxSignsV2 = 2000, newV2AnHourAll = 200, homesOwn = 1000, homesOthers = 1000;
+  static final maxSignsV2 = _bounds.signs, newV2AnHourAll = _bounds.newSigns, homesOwn = _bounds.homesOwn, homesOthers = _bounds.homesOthers;
 
   /// The local network's door ([LanDoor]): the most connections at it at once, all together and from one address, and
   /// how long one may take to finish its request before it is closed.
-  static const doorMost = 64, doorEach = 8, doorThrough = 3, doorWait = Duration(seconds: 5);
+  static final doorMost = _bounds.doorMost, doorEach = _bounds.doorEach, doorThrough = _bounds.doorThrough;
+  static final doorWait = Duration(milliseconds: _timings.door);
 
   /// What waits for the public relay while it can't be reached.
-  static const viaQueue = 8 << 20;
+  static final viaQueue = _bounds.viaQueue;
 
   /// How long after the app is put away a phone's relay stops.
-  static const awayFor = Duration(minutes: 1);
+  static final awayFor = Duration(milliseconds: _timings.away);
 
   /// How often what it shows is looked at again while it runs (connections, the link to via, Direct).
-  static const lookEvery = Duration(seconds: 2);
+  static final lookEvery = Duration(milliseconds: _timings.look);
 
   /// Where it keeps its files: `relay/` under the folder this copy of the app keeps everything in (a computer's store
   /// folder; Android's files); in memory where there is none, and under a test.
@@ -316,7 +321,7 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
   static Future<List<String>> lanAddresses() async {
     try {
       final all = await NetworkInterface.list(includeLoopback: false, type: InternetAddressType.IPv4);
-      return [for (final i in all) for (final a in i.addresses) if (lanAddressOk(i.name, a)) a.address].take(4).toList();
+      return [for (final i in all) for (final a in i.addresses) if (lanAddressOk(i.name, a)) a.address].take(_bounds.addresses).toList();
     } catch (_) {
       return const [];
     }
@@ -534,10 +539,15 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
         await _lookAtRunner(seat);
       }
       final at = !home && _hub == null && _starting == null ? await seat.homeAt() : 0;
-      final step = hostingMove((
+      var step = hostingMove((
         home: home, running: _hub != null, starting: _starting != null, away: _handedAway, holding: seat.holding,
         used: _read(idKey).isNotEmpty, at: at, sent: _read(givenKey),
       ));
+      if (step == HostMove.takeBack) {
+        _handedAway = false;
+        notifyListeners();
+        step = hostingResumed(enabled: on, running: _hub != null, holding: seat.holding);
+      }
       switch (step) {
         case HostMove.handOver:
           // Write while this side still holds the lock.
@@ -551,18 +561,16 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
           _write(givenKey, '$at');
           notifyListeners();
           return;
-        case HostMove.takeBack:
-          _handedAway = false;
-          notifyListeners();
-          if (on && _hub == null) unawaited(_start());
+        case HostMove.start:
+          unawaited(_start());
         case HostMove.checkSettings:
-          break;
+          if (await _takeHanded(seat)) {
+            await _stop();
+            await _start();
+          }
+        case HostMove.takeBack:
         case HostMove.wait:
           return;
-      }
-      if (_hub != null && seat.holding && await _takeHanded(seat)) {
-        await _stop();
-        await _start();
       }
     } catch (_) {
       await _stop();
@@ -584,8 +592,8 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
     away: _handedAway, enabled: on, failed: _state == HostState.failed, seat: handover != null, transfer: transfer,
   );
 
-  void _lookAgain() {
-    _awayLook ??= _timer(lookEvery, () {
+  void _lookAgain([Duration? after]) {
+    _awayLook ??= _timer(after ?? lookEvery, () {
       _awayLook = null;
       switch (_probe()) {
         case HostProbe.handover: unawaited(lookAtHandover());
@@ -694,8 +702,8 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
         dial: traffic == null ? _viaDial : (url) async => _MeteredVia(await (_viaDial ?? fed.guard.dial)(url), traffic),
         queueBytes: viaQueue,
         queuedBytes: viaQueue,
-        maxLinks: 4,
-        maxPeers: 16,
+        maxLinks: _bounds.links,
+        maxPeers: _bounds.peers,
         // Home records sized for the few who use it, not a server's twenty thousand.
         homes: HomeBook(file: dir == null ? null : File('${dir.path}/homes.json'), maxOwn: homesOwn, maxOthers: homesOthers),
       );
@@ -705,9 +713,9 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
         maxConnections: maxConnections,
         // A circle relay's share of its disk for DMs held and rooms' history, on disk too; else the small ones, in
         // memory.
-        heldBytes: limits?.heldBytes ?? heldBytes,
-        roomKeepBytes: limits?.historyBytes ?? roomKeepBytes,
-        keepHeld: limits != null && data != null,
+        heldBytes: plan.held,
+        roomKeepBytes: plan.history,
+        keepHeld: data != null,
         heldDir: data == null ? null : Directory('${data.path}${PlatformInfo.pathSeparator}held'),
         // The v2 keys it keeps, and how many new ones an hour, sized for the few who use it (a server's are 200,000 and
         // 5,000: found in the second review, 2026-11-23).
@@ -729,11 +737,11 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
       // Its circles' Files chunks, placed here by the official relays (stage 4; docs/network/circle-relays.md, section 5): in
       // circles/ on the drive the host chose, within the disk given to files, divided between the circles by the
       // shares in limits.json.
-      if (limits != null && data != null) {
+      if (data != null) {
         fed.circleStore = _HostedCircleStore(
           traffic: traffic!,
           dir: Directory('${data.path}${PlatformInfo.pathSeparator}circles'),
-          disk: () => hostingAvailable(total: limits.filesBytes, used: files?.used ?? 0, other: fed.publicStore?.used ?? 0, ceiling: null),
+          disk: () => hostingAvailable(total: plan.files!, used: files?.used ?? 0, other: fed.publicStore?.used ?? 0, ceiling: null),
           circles: () => _quick ? fed.ownGrantRooms.where(circlesChosen.contains) : fed.ownGrantRooms,
           keepGranted: hub.keepGranted,
           diskOk: () => !traffic.diskLow && !traffic.capped && !hub.persistenceDegraded,
@@ -748,15 +756,15 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
         fed.publicStore = _HostedPublicStore(
           capacity: capacity,
           dir: dir == null ? null : Directory('${dir.path}/public'),
-          available: () => (limits?.filesBytes ?? capacity) - (files?.used ?? 0) - (fed.circleStore?.used ?? 0),
+          available: () => (plan.files ?? capacity) - (files?.used ?? 0) - (fed.circleStore?.used ?? 0),
         );
       }
       _sharePublic = share;
       // Load existing reservations before the first link can accept new chunks.
-      if (limits != null && data != null) {
+      if (data != null) {
         files = Files(
           dir: Directory('${data.path}${PlatformInfo.pathSeparator}files'),
-          config: _HostedFilesConfig(limits.filesBytes, () => (fed.circleStore?.used ?? 0) + (fed.publicStore?.used ?? 0)),
+          config: _HostedFilesConfig(plan.files!, () => (fed.circleStore?.used ?? 0) + (fed.publicStore?.used ?? 0)),
           traffic: traffic,
         );
         await files.start();
@@ -778,7 +786,8 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
     } catch (e) {
       await _teardown();
       _state = HostState.failed;
-      if (handover != null && e is StateError && e.message == RelayPassPolicy.unavailable) _lookAgain();
+      final retry = hostingRetryAfter(handover != null, e is StateError && e.message == RelayPassPolicy.unavailable);
+      if (retry != null) _lookAgain(Duration(milliseconds: retry));
       _problem = 'It couldn\'t start: ${'$e'.split('\n').first}';
     }
     notifyListeners();
@@ -859,7 +868,7 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
       }
       _lanProblem = null;
     } catch (e) {
-      final taken = e is SocketException && const {48, 98, 10048}.contains(e.osError?.errorCode);
+      final taken = hostingPortTaken(e is SocketException ? e.osError?.errorCode : null);
       _lanProblem = taken ? 'Devices on this network can\'t reach it: port $port is taken on this device. Choose another port.' : 'Devices on this network can\'t reach it: port $port couldn\'t be opened (${e is SocketException ? e.message : e}).';
     }
   }
@@ -875,35 +884,34 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
   /// A request at the local network's door: the hub, at any address ending `/hub`; a line saying what this is,
   /// anywhere else.
   Future<void> _door(HttpRequest r) async {
-    final target = hostingEndpoint(
+    final reply = hostingDoor(
       admitted: _lanDoor?.through(r.connectionInfo?.remoteAddress, r.connectionInfo?.remotePort) ?? true,
       upgrade: WebSocketTransformer.isUpgradeRequest(r), hub: _hub != null, files: _files != null,
-      path: r.uri.path, first: r.uri.pathSegments.firstOrNull,
+      path: r.uri.path, first: r.uri.pathSegments.firstOrNull, full: doorFullWords,
     );
-    switch (target) {
+    switch (reply.endpoint) {
       case HostEndpoint.hub: return _hub!.accept(r);
       case HostEndpoint.files: return _files!.handle(r);
-      case HostEndpoint.busy:
-        r.response
-          ..statusCode = HttpStatus.tooManyRequests
-          ..persistentConnection = false;
-        return r.response.close();
       case HostEndpoint.busySocket:
         try {
           final ws = await WebSocketTransformer.upgrade(r);
-          ws.add(hostingFull(doorFullWords));
-          await ws.close(4429, 'full');
+          ws.add(reply.body!);
+          await ws.close(reply.code, reply.reason);
         } catch (_) {}
         return;
+      case HostEndpoint.busy:
       case HostEndpoint.welcome:
       case HostEndpoint.missing:
         break;
     }
     r.response
       ..persistentConnection = false
-      ..statusCode = target == HostEndpoint.missing ? HttpStatus.notFound : HttpStatus.ok
-      ..headers.contentType = ContentType.text
-      ..write('Ghost Messaging relay, hosted from an app\n');
+      ..statusCode = reply.code!;
+    if (reply.body case final body?) {
+      r.response
+        ..headers.contentType = ContentType.text
+        ..write(body);
+    }
     await r.response.close();
   }
 
@@ -945,7 +953,9 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
     final p2p = _direct, hub = _hub;
     if (p2p == null) return;
     final want = hub != null && _directWanted(p2p);
-    if (want && !_channelOpen) {
+    HostChannel next() => hostingChannel(wanted: want, open: _channelOpen, on: p2p.on, upping: _upping);
+    var step = next();
+    if (step == HostChannel.open) {
       _channelOpen = true;
       p2p.busy(true);
       try {
@@ -958,12 +968,14 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
         }, onError: (Object _) {});
       } catch (_) {}
       unawaited(p2p.up().then((_) => _directChanged(), onError: (Object _) {}));
-    } else if (!want && _channelOpen) {
+      // Opening the stream may have brought its node up synchronously.
+      step = next();
+    } else if (step == HostChannel.close) {
       unawaited(_closeDirect(keepListening: true));
     }
     // Its route came on after the channel was opened (Direct switched on, its route started a moment later): the node
     // is brought up now, once at a time.
-    if (want && _channelOpen && p2p.on && !_upping) {
+    if (step == HostChannel.checkNode) {
       var down = false;
       try {
         down = p2p.node.state.value == P2pState.off;
@@ -988,7 +1000,10 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
 
   String? _circleTarget(String room, String target) {
     final node = _directNode;
-    final enabled = _channelOpen && _hub != null && _direct?.on == true && _direct?.helpersOnly == false && limits?.directWhenDown == true;
+    final enabled = hostingCanForward(
+      open: _channelOpen, running: _hub != null, on: _direct?.on == true,
+      helpersOnly: _direct?.helpersOnly ?? true, directWhenDown: limits?.directWhenDown == true,
+    );
     if (!enabled || node == null) return null;
     for (final c in Circles.instance.all) {
       if (roomHashOf(c.room) != room) continue;
@@ -1007,7 +1022,7 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
     _bridges.add(bridge);
     unawaited(bridge.run(_circleTarget, (node) {
       final helper = p2p.helpers.firstOrNull;
-      return p2p.node.open(node, P2pChannel.hub, hint: helper == null ? null : Whereabouts(helper: helper), timeout: const Duration(seconds: 10));
+      return p2p.node.open(node, P2pChannel.hub, hint: helper == null ? null : Whereabouts(helper: helper), timeout: Duration(milliseconds: _timings.dial));
     }).whenComplete(() => _bridges.remove(bridge)));
   }
 
@@ -1070,8 +1085,7 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
     _look?.cancel();
     _look = _timer(lookEvery, () {
       _look = null;
-      final look = hostingInspect(tick: _looks, running: _hub != null, direct: _direct != null, handover: handover != null,
-        every: lookEvery.inSeconds, addresses: addressesEvery.inSeconds);
+      final look = hostingInspect(tick: _looks, running: _hub != null, direct: _direct != null, handover: handover != null);
       if (look == null) return;
       _looks = look.tick;
       if (look.addresses) unawaited(_lookAtAddresses());
@@ -1087,7 +1101,7 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
 
   /// How often its addresses on the network are looked at again while it runs: a computer moved to another network is
   /// shown, and reached, at its address there.
-  static const addressesEvery = Duration(seconds: 30);
+  static final addressesEvery = Duration(milliseconds: _timings.addresses);
 
   Future<void> _lookAtAddresses() async {
     final hub = _hub, server = _server;
@@ -1629,12 +1643,12 @@ class _MeteredVia implements ChunkSocket {
   void add(Object data) {
     if (!isOpen) return;
     final size = _bytes(data);
-    final next = hostingEnqueue(waiting: _waiting, size: size, limit: RelayHost.viaQueue);
-    if (next == null) {
-      close(1008, 'backlog').ignore();
+    final next = hostingViaWrite(_waiting, size);
+    if (next.waiting == null) {
+      close(next.code, next.reason).ignore();
       return;
     }
-    _waiting = next;
+    _waiting = next.waiting!;
     _queue.add((data, size));
     if (_timer == null) _send();
   }
