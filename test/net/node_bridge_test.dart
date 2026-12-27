@@ -79,6 +79,34 @@ void main() {
       store.close();
     });
 
+    test('a block named for an account or a space leaves neither in the names of the browser\'s records', () async {
+      final memory = MemoryBrowserProfile().store;
+      const space = 'space/5f1c2a/heads', mine = 'assistant/0xabc/claude/rows-0';
+      await WebStandaloneStore(memory).writeBlock(space, Uint8List.fromList([1, 2]));
+      await WebStandaloneStore(memory).writeBlock(mine, Uint8List.fromList([3]));
+      await WebStandaloneStore(memory).writeBlock('heads', Uint8List.fromList([4]));
+      expect(memory.sealed.keys.where((k) => k.contains('5f1c2a') || k.contains('0xabc') || k.contains('/')), isEmpty);
+      expect(await WebStandaloneStore(memory).readBlocks(old: false), {space: [1, 2], mine: [3], 'heads': [4]});
+      await WebStandaloneStore(memory).writeBlock(space, Uint8List.fromList([5]));
+      await WebStandaloneStore(memory).writeBlock(mine, null);
+      expect(await WebStandaloneStore(memory).readBlocks(old: false), {space: [5], 'heads': [4]});
+      expect(memory.sealed.keys.where((k) => k.startsWith('chats:')), hasLength(2));
+    });
+
+    test('blocks kept by their own names are moved, and those whose key is gone are found again', () async {
+      final memory = MemoryBrowserProfile().store;
+      const space = 'space/5f1c2a/heads', other = 'space/77/heads';
+      await memory.writeBytes('chats:$space', Uint8List.fromList([1]));
+      await memory.writeBytes('chats:$other', Uint8List.fromList([2]));
+      await WebStandaloneStore(memory).writeBlock(other, Uint8List.fromList([3]));
+      expect(await WebStandaloneStore(memory).readBlocks(old: false), {space: [1], other: [3]});
+      expect(memory.sealed.keys.where((k) => k.contains('/')), isEmpty);
+      await memory.delete(WebStandaloneStore.namesName);
+      expect(await WebStandaloneStore(memory).readBlocks(old: false), {space: [1], other: [3]});
+      expect(await WebStandaloneStore(memory).readBlocks(old: false), {space: [1], other: [3]});
+      expect(memory.sealed.keys.where((k) => k.startsWith('chats:')), hasLength(2));
+    });
+
     test('browser and tunnel state names stay distinct', () {
       expect(browserNameOf('EdgA/ Android Chrome/ Safari/'), 'Browser · Edge · Android');
       expect(VpnTunnelState.of('connecting'), VpnTunnelState.connecting);

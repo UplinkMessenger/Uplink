@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:uplink_core/uplink_core.dart' as core;
@@ -89,18 +90,55 @@ class WebStandaloneStore implements StandaloneStore {
   Future<Map<String, Uint8List>> readBlocks({required bool old}) async {
     try {
       final records = await store.readAll(_block);
+      final kept = <String, Uint8List>{}, moved = <String>[];
+      for (final MapEntry(key: at, value: bytes) in records.entries) {
+        final said = core.pageBlockName(at, Uint8List.sublistView(bytes, 0, math.min(bytes.length, _nameBytes)));
+        final name = said?.name ?? core.pageBlocks([at], old).names.single;
+        final own = await _at(name) == at;
+        // Two of one name: a page that went before the old one was deleted. The one in its place is the newer.
+        if (own || !kept.containsKey(name)) kept[name] = said == null ? bytes : Uint8List.sublistView(bytes, said.skip);
+        if (!own) moved.add(at);
+      }
+      if (moved.isNotEmpty) {
+        for (final name in kept.keys.where(core.pageBlockQuiet)) {
+          await writeBlock(name, kept[name]);
+        }
+        for (final at in moved) {
+          await store.delete(at);
+        }
+      }
       final blocks = core.pageBlocks(records.keys.toList(), old);
       final before = blocks.history ? await store.readSealed(historyName) : null;
-      return {...Map<String, Uint8List>.fromIterables(blocks.names, records.values), if (before != null) blocks.old: utf8.encode(before)};
+      return {...kept, if (before != null) blocks.old: utf8.encode(before)};
     } on BrowserStoreLost {
       throw StoreLost(_block);
     }
   }
 
+  /// As much of a record as is looked at for its name.
+  static const _nameBytes = 4096;
+
+  /// The key the quiet names are made with, kept sealed as every record is; made the first time one is needed.
+  static const namesName = 'names';
+  Future<Uint8List>? _names;
+  Future<Uint8List> _namesKey() async {
+    if (await store.readSealed(namesName) case final kept?) return base64Decode(kept);
+    final key = core.randomBytes(32);
+    await store.writeSealed(namesName, base64Encode(key));
+    return key;
+  }
+
+  Future<core.PageBlockPlace> _place(String name) async => core.pageBlockPlace(name, await (_names ??= _namesKey()));
+
+  /// What the block [name] is kept as.
+  Future<String> _at(String name) async => core.pageBlockQuiet(name) ? (await _place(name)).at : core.pageBlock(name);
+
   @override
-  Future<void> writeBlock(String name, Uint8List? bytes) {
-    final at = core.pageBlock(name);
-    return bytes == null ? store.delete(at) : store.writeBytes(at, bytes);
+  Future<void> writeBlock(String name, Uint8List? bytes) async {
+    if (bytes == null) return store.delete(await _at(name));
+    if (!core.pageBlockQuiet(name)) return store.writeBytes(core.pageBlock(name), bytes);
+    final place = await _place(name);
+    return store.writeBytes(place.at, (BytesBuilder(copy: false)..add(place.head)..add(bytes)).takeBytes());
   }
 
   /// Opened and makes no sense: what else this store holds can't be trusted either.
