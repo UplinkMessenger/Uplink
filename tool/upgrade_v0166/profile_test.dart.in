@@ -1,0 +1,66 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/desktop/store.dart';
+import 'package:ghost_messaging/standalone/standalone.dart';
+import 'package:ghost_messaging/standalone/store_files.dart';
+
+// A released standalone profile holds these stores together. Keep the
+// individual writers' files as well to exercise the desktop and OS ports.
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  test('save all of Maya’s choices and secrets with the released conversations', () async {
+    for (final channel in ['ghost_desktop/system', 'ghost_messaging/sms']) {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(MethodChannel(channel), (_) async => null);
+    }
+    const root = 'test/upgrade_v0166/recording';
+    Directory dir(String path) => Directory('$root/$path');
+    String text(String path) => File('$root/$path').readAsStringSync();
+    Map<String, dynamic> json(String path) => jsonDecode(text(path)) as Map<String, dynamic>;
+    final calls = StandaloneCalls(dir('messages/maya'), keychain: false);
+    addTearDown(calls.close);
+    await calls.load();
+    final identity = (await calls.invokeMethod<Map>('netIdentity'))!['id'];
+    expect(identity, json('identity/expected.json')['identity']);
+    expect(identity, json('content/expected.json')['owner']);
+    final device = StandaloneFiles(dir('identity/device'), keychain: false);
+    addTearDown(device.close);
+    final names = jsonDecode(text('identity/device/secret-names.json')) as List;
+    final secrets = <String, String>{
+      for (final name in names.cast<String>()) name: ?await device.readSecret(name),
+      'circle_keys': text('content/circle-keys.json'),
+      ...json('settings/secrets.json').cast<String, String>(),
+    };
+    expect(secrets.keys, containsAll(['account_words', 'wallet', 'circle_keys', 'helper_seal_slack']));
+    for (final e in secrets.entries) {
+      await calls.invokeMethod<void>('secretKeep', {'name': e.key, 'value': e.value});
+    }
+    final install = DeskStore(dir('identity/preferences'), keychain: false);
+    final settings = DeskStore(dir('settings'), keychain: false);
+    final choices = {...await settings.prefs(), ...json('content/choices.json').cast<String, String>(), ...await install.prefs()};
+    for (final e in choices.entries) {
+      await calls.invokeMethod<void>('setPref', {'key': e.key, 'value': e.value});
+    }
+    await calls.flushed();
+    // This load is also a released app restart. For a read thread with
+    // no rows and no earlier mark, it fills readAt from the creation time.
+    final seen = json('messages/observed.json');
+    seen['marks'] = calls.chats.readMarks();
+    for (final thread in seen['threads'] as List) {
+      thread['readAt'] = calls.chats.threads[thread['id']]!.readAt;
+    }
+    File('$root/messages/observed.json').writeAsStringSync(jsonEncode(seen), flush: true);
+    final prefs = (await calls.invokeMethod<Map>('prefs'))!.cast<String, String>();
+    String digest(String value) => sha256.convert(utf8.encode(value)).toString();
+    File('$root/messages/profile.json').writeAsStringSync(
+      jsonEncode({
+        'choices': {for (final e in prefs.entries) e.key: digest(e.value)},
+        'secrets': {for (final e in secrets.entries) e.key: digest(e.value)},
+      }),
+      flush: true,
+    );
+  });
+}

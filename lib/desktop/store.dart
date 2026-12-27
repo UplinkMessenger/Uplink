@@ -112,8 +112,19 @@ class DeskStore implements LinkStore {
       written[name] = (times: (had?.times ?? 0) + 1, bytes: (had?.bytes ?? 0) + bytes.length);
       return true;
     }());
-    final tmp = File('${target.path}.$pid.${_writes++}.tmp');
-    await tmp.create(exclusive: true);
+    // A process can die after creating the temporary file. A later
+    // process with the same pid starts counting at zero again. Leave
+    // any such file alone and reserve a fresh name for this checkpoint.
+    File tmp;
+    while (true) {
+      tmp = File('${target.path}.$pid.${_writes++}.tmp');
+      try {
+        await tmp.create(exclusive: true);
+        break;
+      } on PathExistsException {
+        if (await FileSystemEntity.type(tmp.path, followLinks: false) != FileSystemEntityType.file) rethrow;
+      }
+    }
     try {
       await tmp.writeAsBytes(bytes, flush: true);
       await tmp.rename(target.path);

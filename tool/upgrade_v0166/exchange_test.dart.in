@@ -1,0 +1,31 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+
+import 'exchange.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  const receive = String.fromEnvironment('UPLINK_0166_STAGE') == 'receive';
+  test(receive ? 'read the phone reply on the released desktop' : 'send from the released desktop', () async {
+    final dir = Directory(receive ? reply : '$recorded/exchange')..createSync(recursive: true);
+    await connect(dir, 'a' * 16, (me) async {
+      if (receive) {
+        await readAccount(me, replied: true);
+        expect((await me.portableRead(0)).value, first);
+        return;
+      }
+      expect(await me.kept(strict: true), isNull);
+      await me.keep(first);
+      expect(await me.curlKept(strict: true), isNull);
+      await me.curlKeep({
+        'v': 1,
+        'entries': {'slack': desktop.toJson(from: 'Maya desktop')},
+      }, fromRead: true);
+      final before = await me.portableRead(0);
+      expect(before.revision, '0');
+      await me.portableWrite(0, before.revision, first);
+    });
+    expect(File('${dir.path}/sync.log').lengthSync(), greaterThan(0));
+  });
+}

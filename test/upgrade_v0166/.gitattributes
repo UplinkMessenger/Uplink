@@ -1,0 +1,2 @@
+# Keep the exact bytes written by the old stores on every platform.
+recording/** -text
