@@ -157,8 +157,64 @@ class ChatTopics extends ChangeNotifier {
   /// any events before the next opening. A new prompt in an assistant chat
   /// starts its own turn, even when the exchange is only two messages long.
   static List<ChatSection> sectionsOf(List<RailMark> marks, {bool turns = false, Set<String> bookmarks = const {}, Map<Object, List<Object>> collapsed = const {}}) {
+    final all = marks.reversed.toList();
+    var spoken = 0;
+    for (final m in all) {
+      if (!m.quiet) spoken++;
+    }
+    // What each message says was found out when it came: it goes through the whole chat at each one that comes or is edited.
+    final fresh = <String>{}, unread = <String>{};
+    final read = <int>{};
+    var left = spoken;
+    for (final (i, m) in all.indexed) {
+      if (m.quiet) continue;
+      final recent = left-- <= _read;
+      if (!m.summarize) continue;
+      if (!turns && !_asks.containsKey(m.text)) fresh.add(m.text);
+      if (recent) {
+        read.add(i);
+        if (!_subjects.containsKey(m.text)) unread.add(m.text);
+      }
+    }
+    if (_asks.length + fresh.length > 8000 + spoken) {
+      _asks.clear();
+      fresh.addAll([if (!turns) for (final m in all) if (!m.quiet && m.summarize) m.text]);
+    }
+    if (_subjects.length + unread.length > 5 * _read) {
+      _subjects.clear();
+      unread.addAll([for (final i in read) all[i].text]);
+    }
+    if (fresh.isNotEmpty) {
+      final texts = fresh.toList();
+      debugQuestionPasses += texts.length;
+      _asks.addAll(Map.fromIterables(texts, core.recapAsks(texts)));
+    }
+    if (unread.isNotEmpty) {
+      final texts = unread.toList();
+      debugWordPasses += texts.length;
+      _subjects.addAll(Map.fromIterables(texts, core.recapSubjects(texts)));
+    }
+    final named = bookmarks.isNotEmpty || collapsed.isNotEmpty;
+    // Messages of one day stand together: the calendar is asked once for each.
+    var from = 0, to = 0, day = 0;
+    int dayOf(int at) {
+      if (at < from || at >= to) {
+        final d = DateTime.fromMillisecondsSinceEpoch(at);
+        from = DateTime(d.year, d.month, d.day).millisecondsSinceEpoch;
+        to = DateTime(d.year, d.month, d.day + 1).millisecondsSinceEpoch;
+        day = d.year * 10000 + d.month * 100 + d.day;
+      }
+      return day;
+    }
+
     final ranges = core.recapRanges(
-      marks: marks.reversed.map(_mark).toList(),
+      marks: [
+        for (final (i, m) in all.indexed)
+          (
+            id: named ? _id(m.identity) : '', at: m.at, day: dayOf(m.at), who: m.who, mine: m.mine, event: m.quiet,
+            asks: !turns && !m.quiet && m.summarize && _asks[m.text]!, words: read.contains(i) ? _subjects[m.text]! : const [],
+          ),
+      ],
       turns: turns,
       bookmarks: bookmarks.toList(),
       folds: [for (final group in collapsed.values) group.map(_id).toList()],
@@ -167,6 +223,11 @@ class ChatTopics extends ChangeNotifier {
       ChatSection(oldest: marks.length - 1 - r.first, newest: marks.length - r.end, count: r.count, group: r.group),
     ];
   }
+
+  // By a message's text: whether it ends on a question, and what it is about.
+  static final _asks = <String, bool>{};
+  static final _subjects = <String, List<String>>{};
+  static final int _read = core.recapRead();
 
   @visibleForTesting
   static int debugWordPasses = 0, debugQuestionPasses = 0;
