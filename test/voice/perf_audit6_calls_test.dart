@@ -330,7 +330,7 @@ Future<({HangoutRoom room, List<HangoutRoom> here, List<HangoutRoom> elsewhere, 
       await Future<void>.delayed(const Duration(milliseconds: 2));
     }
     await Future<void>.delayed(const Duration(milliseconds: 400));
-    bool all(HangoutRoom r) => !r.receivingHistory && {for (final m in r.messages) m.from}.length >= keys.length;
+    bool all(HangoutRoom r) => {for (final m in r.messages) m.from}.length >= keys.length;
     for (var i = 0; i < 400 && !(all(room) && all(other)); i++) {
       await Future<void>.delayed(const Duration(milliseconds: 25));
     }
@@ -346,6 +346,13 @@ Future<({HangoutRoom room, List<HangoutRoom> here, List<HangoutRoom> elsewhere, 
   // The circle's third space is read from what is kept.
   await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 60)));
   await settle(tester);
+  await settle(tester);
+  // A space waits a little for what a relay still has of it, by the test's clock, and says once that it has it all.
+  for (var i = 0; i < 100 && (room.receivingHistory || other.receivingHistory); i++) {
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+  expect((room.receivingHistory, other.receivingHistory), (false, false));
   await settle(tester);
   expect(find.byType(SpaceCallPage), findsOneWidget);
   expect(find.byType(HangoutChat), findsOneWidget, reason: 'the space\'s chat, under its call');
