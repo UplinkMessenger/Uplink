@@ -158,7 +158,7 @@ class TopicSuggestions extends ChangeNotifier with WidgetsBindingObserver {
     if (wake.tell) _tell();
     if (wake.texts) _invalidate('text', revisit: true);
     if (wake.revisit) {
-      _groups.forEach(_told);
+      _sources.plan.groups.forEach(_told);
       if (core.topicScanPending(_state)) _schedule();
     }
     if (wake.cancel) {
@@ -201,15 +201,16 @@ class TopicSuggestions extends ChangeNotifier with WidgetsBindingObserver {
     if (_scanHandle == null) return;
     _texts = Sms.instance.changes.stream.listen((thread) => _invalidate('text', thread: thread));
     _listen(Sms.instance.deletions, () => _invalidate('text'));
-    for (final network in _networks) {
+    final sources = _sources;
+    for (final network in sources.networks) {
       _listen(network, () => _told(network.id));
     }
-    _listen(Voice.instance, () => const ['space', 'call'].forEach(_told));
+    _listen(Voice.instance, () => sources.plan.voice.forEach(_told));
     _listen(CallRecorder.instance, () => _invalidate('call'));
     _listen(CallScribe.instance, () => _invalidate('call'));
     // What a network's messages ask before they are shown is none of these three.
-    _listen(Circles.instance, () => const ['space', 'call'].forEach(_invalidate));
-    void people() => const ['space', 'call', 'text'].forEach(_invalidate);
+    _listen(Circles.instance, () => sources.plan.voice.forEach(_invalidate));
+    void people() => sources.plan.people.forEach(_invalidate);
     _listen(Snoozed.instance, people);
     List<Object> friends() => [for (final b in Buddies.instance.all) (b.id, b.state, b.username)];
     var known = friends();
@@ -222,8 +223,11 @@ class TopicSuggestions extends ChangeNotifier with WidgetsBindingObserver {
     refresh();
   }
 
-  Iterable<InboxNetwork> get _networks => Inbox.instance.networks.where((n) => n is! MergedChats);
-  Iterable<String> get _groups => _networks.map((n) => n.id).followedBy(const ['space', 'call', 'text']);
+  ({List<InboxNetwork> networks, core.TopicSources plan}) get _sources {
+    final networks = Inbox.instance.networks;
+    final plan = core.topicScanSources([for (final n in networks) (id: n.id, composite: n is MergedChats)]);
+    return (networks: [for (final i in plan.linked) networks[i]], plan: plan);
+  }
 
   void refresh() => _invalidate('*');
 
@@ -315,10 +319,11 @@ class TopicSuggestions extends ChangeNotifier with WidgetsBindingObserver {
       final rows = await store.resolveAll(handle.refs.map(TopicRef.fromCore).toList());
       if (!_current(handle) || !store.active) return;
       _examples = [for (final row in rows.values) if (row != null) (source: row.ref.value, words: row.words)];
-      final networks = {for (final n in _networks) n.id: n};
+      final sources = _sources;
+      final networks = {for (final n in sources.networks) n.id: n};
       final plan = core.topicScanPlan(
         pass: (state: _state, providers: remaining, threads: threads), scan: handle, rows: _examples,
-        asked: handle.providers.map(_group).toList(), providers: [...networks.keys, 'space', 'call', 'text'],
+        asked: handle.providers.map(_group).toList(), providers: sources.plan.order,
       );
       _state = plan.state;
       remaining = plan.providers.toList();
@@ -392,7 +397,7 @@ class TopicSuggestions extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   List<T> _recent<T>(List<T> messages, String Function(T) id, List<String>? previous) {
-    final page = messages.reversed.take(recent).toList();
+    final page = [for (final i in core.topicScanWindow(core.TopicWindowKind.messages, messages.length)) messages[i]];
     final indices = core.topicScanPositions(page.map(id).toList(), previous);
     return [for (final i in indices) page[i]];
   }
@@ -461,7 +466,8 @@ class TopicSuggestions extends ChangeNotifier with WidgetsBindingObserver {
     if (!TopicSource.readable(c)) return;
     final messages = await Sms.instance.messages(c.id, limit: recent, localOnly: true);
     if (!_current(handle)) return;
-    _page(handle, 'text', '${c.id}', messages.take(recent).toList(), (m) => (
+    final page = [for (final i in core.topicScanWindow(core.TopicWindowKind.texts, messages.length)) messages[i]];
+    _page(handle, 'text', '${c.id}', page, (m) => (
       message: m.key, at: m.date.millisecondsSinceEpoch, words: ChatNotice.words(sentWith(m.body).text),
     ), (m) => TopicSource.text(c, m));
     await Future<void>.delayed(Duration.zero);

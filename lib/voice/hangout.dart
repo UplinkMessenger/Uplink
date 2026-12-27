@@ -1179,8 +1179,10 @@ class HangoutRoom extends ChangeNotifier {
           if (reply != null) unawaited(_signal(reply));
         }));
       case core.SpaceSignal.revoked:
-        final revoked = [for (final raw in plan.revoked) ?AgentRevocation.fromJson(jsonDecode(raw))];
-        final accepted = revoked.where((it) => plan.principal == null || it.principalId == plan.principal);
+        final accepted = [
+          for (final item in plan.revoked)
+            AgentRevocation(agentId: item.agent, principalId: item.person, principalKey: item.key, at: item.at, sig: item.signature),
+        ];
         unawaited(Future.wait(accepted.map(AgentsManager.instance.hearRevocation)).then((news) {
           if (!_isOver && news.contains(true)) notifyListeners();
         }));

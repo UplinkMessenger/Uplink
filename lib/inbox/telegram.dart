@@ -471,7 +471,10 @@ class Telegram extends LinkedAccount with LinkedPeople {
   String get someone => 'Someone';
 
   @override
-  InboxContact? directContact(InboxChat chat) => chat.group ? null : super.directContact(chat);
+  InboxContact? directContact(InboxChat chat) => switch (rows[chat.id]?.who) {
+    final user? => directContactFor(chat, user),
+    null => null,
+  };
 
   @override
   bool get hasProfiles => true;

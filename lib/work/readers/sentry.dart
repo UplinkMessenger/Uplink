@@ -17,10 +17,6 @@ class SentryReader extends WorkReader {
   @override
   WorkService get service => WorkService.sentry;
   @override
-  String get tokenPage => 'https://sentry.io/settings/account/api/auth-tokens/';
-  @override
-  String get tokenStart => 'sntryu_…';
-  @override
   String get tokenHelp => 'Make a personal token that may read your organization and read and write issues and events. Without write, issues can be read here and not resolved.'.t;
 
   @override

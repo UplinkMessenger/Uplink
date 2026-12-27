@@ -11,7 +11,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:uplink_core/uplink_core.dart' show RelayAt, Turns, Core, CirclePlace, circleMapGrants, circleMapSighting, circleMapInterval;
+import 'package:uplink_core/uplink_core.dart' show RelayAt, Turns, Core, CirclePlace, circleMapGrants, circleMapSighting, circleMapInterval, pageKeep;
 
 import '../circles/circles.dart';
 import '../app_core.dart';
@@ -76,11 +76,9 @@ class CircleRelayPlaces extends ChangeNotifier {
 
   /// Those that said where they are, as last heard; one that stopped answering keeps its place, said down.
   List<CircleRelayPlace> get placed {
-    final now = {for (final r in _relays()) r.name};
-    return [
-      for (final p in _placed.values)
-        if (now.contains(p.name)) p,
-    ];
+    final places = _placed.values.toList();
+    final show = pageKeep(_placed.keys.toList(), [for (final r in _relays()) r.name]);
+    return [for (final i in show) places[i]];
   }
 
   /// Greets each relay once: its place and ping kept, where it says one.

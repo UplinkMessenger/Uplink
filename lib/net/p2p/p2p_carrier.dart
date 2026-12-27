@@ -60,10 +60,15 @@ class P2pCarrier implements Carrier, LiveLinks, CoreCarrier, DirectPaths {
 
   @override
   bool reaches(Peer peer) => _wanted && p2p.reaches(peer.id);
+  bool _linked(String? id) => rust.directLinked(
+    accounts: [for (final link in p2p.links) link.account],
+    me: p2p.me,
+    peer: id,
+  );
   @override
-  bool linked(Peer peer) => p2p.links.any((l) => l.account == peer.id);
+  bool linked(Peer peer) => _linked(peer.id);
   @override
-  bool get linkedToSomeone => p2p.links.any((l) => l.account != p2p.me);
+  bool get linkedToSomeone => _linked(null);
   int get lines => p2p.streams.length;
   @override
   List<({String account, String nodeId, P2pPathKind kind})> get links => [

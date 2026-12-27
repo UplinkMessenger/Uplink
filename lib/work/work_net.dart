@@ -118,7 +118,7 @@ class WorkAsk {
 
   Future<String> _request(String method, String path, Map<String, String>? query, String? text) async {
     final url = Uri.https(host, path, query);
-    final out = {...headers, 'Accept': _network.accept, if (text != null) 'Content-Type': _network.accept};
+    final out = {...headers, for (final field in core.workHeaders(text != null)) field.name: field.value};
     for (var tried = 0;; tried++) {
       final WorkAnswer r;
       try {
@@ -220,6 +220,14 @@ DateTime? workTime(core.WorkMoment? value) {
   if (value.millis case final n?) return DateTime.fromMillisecondsSinceEpoch(n);
   return DateTime.tryParse(value.text)?.toLocal();
 }
+
+/// Times come from the device's local calendar. The core decides if there is an elapsed interval.
+String workElapsedWords(DateTime? from, DateTime? to, {required bool finished}) => switch (core.workElapsed(
+  start: from?.microsecondsSinceEpoch, end: to?.microsecondsSinceEpoch, finished: finished,
+)) {
+  final elapsed? => workSpan(Duration(microseconds: elapsed)),
+  _ => '',
+};
 
 /// How long something took, in the two largest parts: "41 s", "6 min", "1 h 5 min".
 String workSpan(Duration d) {

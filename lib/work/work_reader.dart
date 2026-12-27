@@ -30,16 +30,21 @@ class WorkAccount {
   /// Sentry's region, Vercel's team id.
   final Map<String, String> places;
 
-  String get key => '${service.name}:$id';
+  String get key => core.workAccountKey(service.name, id);
 
-  Map<String, Object?> toJson() => {
-        'service': service.name, 'id': id, 'name': name, 'token': token,
-        if (who.isNotEmpty) 'who': who, if (whoId.isNotEmpty) 'whoId': whoId, if (places.isNotEmpty) 'places': places,
-      };
+  Map<String, Object?> toJson() => jsonDecode(encode()) as Map<String, Object?>;
+
+  String encode() => core.workKeepAccount((
+    service: service.name, id: id, name: name, token: token, who: who, whoId: whoId, places: jsonEncode(places),
+  ));
 
   static WorkAccount? of(Object? v) {
-    final body = core.workAccount(jsonEncode(v));
-    return body == null ? null : WorkAccount.fromVault(jsonDecode(body) as Map);
+    try {
+      final body = core.workAccount(jsonEncode(v));
+      return body == null ? null : WorkAccount.fromVault(jsonDecode(body) as Map);
+    } on JsonUnsupportedObjectError {
+      return null;
+    }
   }
 
   factory WorkAccount.fromVault(Map v) => WorkAccount(
@@ -58,8 +63,8 @@ abstract class WorkReader {
   WorkService get service;
 
   /// Where a token is made, and how it begins.
-  String get tokenPage;
-  String get tokenStart;
+  String get tokenPage => core.workSetupLink(service.name)!.page;
+  String get tokenStart => core.workSetupLink(service.name)!.example;
 
   /// What to choose there, in a line or two.
   String get tokenHelp;
@@ -72,7 +77,7 @@ abstract class WorkReader {
     if (endpoint == null) throw const WorkError(WorkTrouble.hidden);
     return WorkAsk(send, endpoint.host, {
       endpoint.header: '${endpoint.prefix}$token',
-      'Notion-Version': ?endpoint.version,
+      if (endpoint.version case final version?) version.name: version.value,
     });
   }
 

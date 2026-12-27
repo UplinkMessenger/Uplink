@@ -18,10 +18,6 @@ class ExpoReader extends WorkReader {
   @override
   WorkService get service => WorkService.expo;
   @override
-  String get tokenPage => 'https://expo.dev/settings/access-tokens';
-  @override
-  String get tokenStart => '';
-  @override
   String get tokenHelp => 'Make a personal access token. It opens the projects of every account you are in.'.t;
 
   @override
@@ -37,18 +33,18 @@ class ExpoReader extends WorkReader {
   static WorkItem _build(WorkLink link, core.WorkExpoCard card, DateTime? to, DateTime? made, DateTime? from) {
     final state = card.status, version = card.version, platform = card.platform;
     final profile = card.profile, install = state.install, by = card.actor;
-    final took = from != null && to != null && to.isAfter(from) ? workSpan(to.difference(from)) : '';
+    final took = workElapsedWords(from, to, finished: card.finished);
     return WorkItem(
       link: link,
       title: version.isEmpty ? '{platform} build'.tf({'platform': platform}) : '{platform} build {version}'.tf({'platform': platform, 'version': version}),
       where: card.app,
       note: [
         if (profile.isNotEmpty) profile,
-        if (card.finished && took.isNotEmpty) 'built in {time}'.tf({'time': took}) else if (card.queue case final n?) '{n} in line'.tf({'n': n}) else if (card.error.isNotEmpty) card.error,
+        if (took.isNotEmpty) 'built in {time}'.tf({'time': took}) else if (card.queue case final n?) '{n} in line'.tf({'n': n}) else if (card.error.isNotEmpty) card.error,
       ].join(', '),
       words: card.words,
       state: WorkState(state.name, WorkTone.values.byName(state.tone)),
-      facts: [if (profile.isNotEmpty) profile, if (took.isNotEmpty && card.finished) 'Built in {time}'.tf({'time': took})],
+      facts: [if (profile.isNotEmpty) profile, if (took.isNotEmpty) 'Built in {time}'.tf({'time': took})],
       owner: by.isEmpty ? null : WorkPerson(by),
       at: to ?? made,
       moving: state.moving,

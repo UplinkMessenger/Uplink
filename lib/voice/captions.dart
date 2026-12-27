@@ -58,15 +58,12 @@ class CallCaptions extends ChangeNotifier {
   core.CaptionBook _book = (next: 0, lines: const [], translate: null);
 
   CaptionLine _line(core.CaptionWords line) => CaptionLine(
-    from: line.who, words: line.words, done: line.done, at: DateTime.fromMillisecondsSinceEpoch(line.at), shown: line.shown,
+    from: line.who, words: line.words, done: line.done, at: DateTime.fromMicrosecondsSinceEpoch(line.atUs), shown: line.shown,
   );
 
-  List<CaptionLine> get lines => _book.lines.where((line) => line.done).map(_line).toList();
+  List<CaptionLine> get lines => core.captionShown(_book, null).map(_line).toList();
 
-  List<CaptionLine> get shown {
-    final ids = core.captionShown(_book, DateTime.now().millisecondsSinceEpoch);
-    return [for (final line in _book.lines) if (ids.contains(line.id)) _line(line)];
-  }
+  List<CaptionLine> get shown => core.captionShown(_book, DateTime.now().microsecondsSinceEpoch).map(_line).toList();
 
   /// Follows the call [Voice] is in: writes this device's voice out while anyone wants captions.
   void follow() {
@@ -86,7 +83,7 @@ class CallCaptions extends ChangeNotifier {
   /// (deafened counts as muted). Runs on every change of the session.
   void _check() {
     final s = _session;
-    final want = s != null && s.joined && s.anyoneWantsCaptions && supported;
+    final want = s != null && core.captionRecognize(joined: s.joined, requested: s.anyoneWantsCaptions, supported: supported);
     if (want != _writing) {
       _writing = want;
       if (want) {
@@ -103,7 +100,7 @@ class CallCaptions extends ChangeNotifier {
   /// muted or deafened.
   void _ownHeard(String words, bool done) {
     final s = _session;
-    if (s == null || words.trim().isEmpty || s.roomMicOff) return;
+    if (s == null || !core.captionAudible(s.roomMicOff, words)) return;
     s.sayCaption(words, done: done);
     _put('me', words, done, mine: true);
   }
@@ -113,7 +110,7 @@ class CallCaptions extends ChangeNotifier {
   /// Takes a line from [from]: an unfinished one replaces that person's line in progress; a finished one joins
   /// [lines] (the newest 20 are kept) and, where it is someone else's, is translated in place once [translate] answers.
   void _put(String from, String words, bool done, {bool mine = false}) {
-    _book = core.captionPut(book: _book, who: from, words: words, done: done, mine: mine, now: DateTime.now().millisecondsSinceEpoch);
+    _book = core.captionPut(book: _book, who: from, words: words, done: done, mine: mine, nowUs: DateTime.now().microsecondsSinceEpoch);
     final id = _book.translate, translator = translate;
     if (id != null && translator != null) {
       unawaited(translator(words).then((to) {

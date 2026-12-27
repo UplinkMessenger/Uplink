@@ -2,6 +2,20 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
 
 void main() {
+  test('a topic listens to the original inboxes and scans each partition once in the released order', () {
+    final sources = core.topicScanSources([
+      (id: 'joined', composite: true),
+      (id: 'two', composite: false),
+      (id: 'one', composite: false),
+      (id: 'two', composite: false),
+    ]);
+    expect(sources.linked, [1, 2, 3]);
+    expect(sources.groups, ['two', 'one', 'two', 'space', 'call', 'text']);
+    expect(sources.order, ['two', 'one', 'space', 'call', 'text']);
+    expect(sources.voice, ['space', 'call']);
+    expect(sources.people, ['space', 'call', 'text']);
+  });
+
   test('scan paging preserves order, caps work and stops on repeated offsets', () {
     expect(core.topicScanPositions(['c', 'b', 'a'], ['a', 'c']), [0, 2]);
     expect(core.topicScanPositions(['c', 'b', 'a'], null), [0, 1, 2]);

@@ -43,11 +43,7 @@ final List<OfficialRelay> officialRelays = [for (final it in relaysOfficial()) O
 
 /// The flag of the country whose two-letter ISO code is [iso] ("FR" → 🇫🇷), as its two regional indicator letters; empty
 /// where [iso] isn't two letters.
-String countryFlag(String iso) {
-  final up = iso.toUpperCase();
-  if (!RegExp(r'^[A-Z]{2}$').hasMatch(up)) return '';
-  return String.fromCharCodes([for (final c in up.codeUnits) 0x1F1E6 + c - 0x41]);
-}
+String countryFlag(String iso) => relayFlag(iso);
 
 /// The official relay whose code is [code], or null.
 OfficialRelay? officialRelayByCode(String code) => _byCode[code];

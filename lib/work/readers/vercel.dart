@@ -17,29 +17,25 @@ class VercelReader extends WorkReader {
   @override
   WorkService get service => WorkService.vercel;
   @override
-  String get tokenPage => 'https://vercel.com/account/tokens';
-  @override
-  String get tokenStart => 'vcp_…';
-  @override
   String get tokenHelp => 'Make a token for your account or for one team. It opens the deployments that it covers.'.t;
 
   @override
   WorkItem show(WorkAccount account, WorkLink link, core.WorkPlan card) {
     final deploy = card.deployment!;
     final from = workTime(card.started), to = workTime(card.at);
-    final took = from != null && to != null && to.isAfter(from) ? workSpan(to.difference(from)) : '';
+    final took = workElapsedWords(from, to, finished: deploy.finished);
     final state = deploy.status, live = deploy.live, branch = deploy.branch, by = deploy.user, url = deploy.url;
     return WorkItem(
       link: link,
       title: deploy.title,
       where: live ? 'Production'.t : 'Preview'.t,
-      note: [if (branch.isNotEmpty) branch, if (state.name == 'Ready' && took.isNotEmpty) 'built in {time}'.tf({'time': took}) else if (deploy.error.isNotEmpty) deploy.error].join(', '),
+      note: [if (branch.isNotEmpty) branch, if (took.isNotEmpty) 'built in {time}'.tf({'time': took}) else if (deploy.error.isNotEmpty) deploy.error].join(', '),
       words: deploy.words,
       state: state.name.isEmpty ? null : WorkState(state.name, WorkTone.values.byName(state.tone)),
       facts: [
         live ? 'Production'.t : 'Preview'.t,
         if (branch.isNotEmpty) branch,
-        if (state.name == 'Ready' && took.isNotEmpty) 'Built in {time}'.tf({'time': took}),
+        if (took.isNotEmpty) 'Built in {time}'.tf({'time': took}),
       ],
       owner: by.isEmpty ? null : WorkPerson(by),
       at: to ?? workTime(card.made),

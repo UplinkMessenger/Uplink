@@ -3,7 +3,8 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:uplink_core/uplink_core.dart' show linkedListIndices, linkedBlockWrites, inboxListKey, LinkedGroupChange, linkedNoChange, linkedPersonal, linkedLocalDirectory, LocalConversation, linkedContactAllowed, linkedExistingDirect,
-    linkedWantsHelper, linkedEnabled, linkedCanConnect, linkedSwitch, HelpAnswer, signInAnswer, LinkedBlocks, linkedExcluded, linkedList, linkedListSet, linkedBlockedPeople, linkedKeepBlock, linkedTakeBlocks, linkedAcceptsLookup, linkedDirectory, linkedUnreadCount;
+    linkedWantsHelper, linkedEnabled, linkedCanConnect, linkedSwitch, HelpAnswer, signInAnswer, LinkedBlocks, linkedExcluded, linkedList, linkedListSet, linkedBlockedPeople, linkedKeepBlock, linkedTakeBlocks, linkedAcceptsLookup, linkedDirectory, linkedUnreadCount,
+    linkedDisappearingTimers, linkedPresenceAge, linkedDirectoryHidden, linkedDirectoryMatches, linkedQueryAllowed, linkedIsPinned;
 
 import '../app_state.dart';
 import '../chat/kept_lists.dart';
@@ -190,7 +191,17 @@ class GroupChange {
 }
 
 /// The timers disappearing messages offer, as Signal's and Telegram's apps do: seconds and their words.
-const disappearingTimers = <(int, String)>[(0, 'Off'), (30, '30 seconds'), (300, '5 minutes'), (3600, '1 hour'), (28800, '8 hours'), (86400, '1 day'), (604800, '1 week'), (2419200, '4 weeks')];
+final disappearingTimers = List<(int, String)>.unmodifiable([
+  for (final timer in linkedDisappearingTimers())
+    (timer.seconds, switch (timer.unit) {
+      .off => 'Off',
+      .seconds => '${timer.count} seconds',
+      .minutes => '${timer.count} minutes',
+      .hours => timer.count == 1 ? '1 hour' : '${timer.count} hours',
+      .days => timer.count == 1 ? '1 day' : '${timer.count} days',
+      .weeks => timer.count == 1 ? '1 week' : '${timer.count} weeks',
+    }),
+]);
 
 /// Whether someone is on a network now, or when they last were. Telegram says so; Signal keeps no such thing.
 @immutable
@@ -213,19 +224,23 @@ class InboxPresence {
 
   /// "online", "last seen 5 min ago", "last seen recently"; null where nothing is known.
   String? words({DateTime? now}) {
-    if (busy) return 'busy';
-    if (online) return 'online';
-    if (away) return 'away';
     final seen = lastSeen;
-    if (seen != null) {
-      final ago = (now ?? DateTime.now()).difference(seen);
-      if (ago.inMinutes < 1) return 'last seen just now';
-      if (ago.inMinutes < 60) return 'last seen ${ago.inMinutes} min ago';
-      if (ago.inHours < 24) return 'last seen ${ago.inHours} h ago';
-      if (ago.inDays < 7) return 'last seen ${ago.inDays} d ago';
-      return 'last seen a long time ago';
-    }
-    return rough == null ? null : 'last seen $rough';
+    final age = linkedPresenceAge(
+      busy: busy, online: online, away: away, rough: rough != null,
+      elapsed: seen == null ? null : (now ?? DateTime.now()).difference(seen).inMicroseconds,
+    );
+    if (age == null) return null;
+    return switch (age.status) {
+      .busy => 'busy',
+      .online => 'online',
+      .away => 'away',
+      .justNow => 'last seen just now',
+      .minutes => 'last seen ${age.count} min ago',
+      .hours => 'last seen ${age.count} h ago',
+      .days => 'last seen ${age.count} d ago',
+      .longAgo => 'last seen a long time ago',
+      .rough => 'last seen $rough',
+    };
   }
 }
 
@@ -527,7 +542,7 @@ abstract class InboxNetwork extends ChangeNotifier {
   /// People we can message. Keep this separate from [contacts], which also
   /// determines whether an incoming message is from a stranger.
   List<InboxContact> get directory {
-    if (state != InboxState.ready) return const [];
+    if (!linkedQueryAllowed(state, true)) return const [];
     final saved = contacts, rows = chats;
     final direct = [for (final c in rows) directContact(c)];
     final order = linkedLocalDirectory(
@@ -546,7 +561,8 @@ abstract class InboxNetwork extends ChangeNotifier {
   bool mayOpenContact(InboxContact c) =>
       linkedContactAllowed(view: state, network: id, source: c.network, hidden: hiddenFromDirectory.contains(c.id));
 
-  Set<String> get hiddenFromDirectory => {...localList('deleted'), ...localList('blocked'), ...heldIds};
+  Set<String> get hiddenFromDirectory =>
+      linkedDirectoryHidden(deleted: _raw('deleted'), blocked: _raw('blocked'), held: heldIds.toList()).toSet();
 
   /// For networks without an address book, a direct chat is itself the route.
   InboxContact? directContact(InboxChat chat) => InboxContact(network: id, id: chat.id, name: chat.title, avatar: chat.avatar);
@@ -563,7 +579,11 @@ abstract class InboxNetwork extends ChangeNotifier {
   /// The people here that [query] finds, to start a chat with (GMFB-61, Matt, Android 0.12.25: "I'd like to be able to
   /// lookup contacts from connected platforms to start new chats for example slack or telegram"): those of
   /// [directory] whose name, handle or number has it. A network whose service can be asked for more asks it too.
-  Future<List<InboxContact>> findPeople(String query) async => [for (final c in directory) if (contactAnswers(c, query)) c];
+  Future<List<InboxContact>> findPeople(String query) async {
+    final all = directory;
+    final matches = linkedDirectoryMatches([for (final c in all) (name: c.name, handle: c.handle, number: c.number)], query);
+    return [for (final index in matches) all[index]];
+  }
 
   /// A separate, explicit action. Unlike [findPeople], this can disclose the
   /// search string to the service. Never call this while typing.
@@ -623,7 +643,7 @@ abstract class InboxNetwork extends ChangeNotifier {
   }
 
   /// Whether [chat] is pinned, by the network or in Uplink's list.
-  bool isPinned(InboxChat chat) => chat.pinned || localList('pinned').contains(chat.id);
+  bool isPinned(InboxChat chat) => linkedIsPinned(chat.pinned, localList('pinned').contains(chat.id));
 
   /// Whether [message] can be deleted for everyone in the chat, not only for this account.
   bool canDeleteForEveryone(String chatId, InboxMessage message) => false;

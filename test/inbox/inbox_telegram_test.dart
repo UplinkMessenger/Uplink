@@ -621,6 +621,33 @@ void main() {
     await Future.wait([a.close(), b.close()]);
   }, skip: Platform.isMacOS && lib.existsSync() ? false : 'TDLib is not built on this computer (sh tool/build/build-tdlib.sh mac)');
 
+  test('a Telegram direct contact uses the private user named by the chat', () async {
+    final td = FakeTd(), tg = await signedInTo(td);
+    td.say({
+      '@type': 'updateUser',
+      'user': {
+        'id': 42, 'first_name': 'Jo', 'phone_number': '15550102',
+        'usernames': {'active_usernames': ['jo']},
+        'type': {'@type': 'userTypeRegular'},
+      },
+    });
+    for (final (id, kind, who) in [(60, 'chatTypePrivate', 42), (61, 'chatTypeSecret', 42), (62, 'chatTypePrivate', 1), (63, 'chatTypeBasicGroup', 42)]) {
+      td.say({
+        '@type': 'updateNewChat',
+        'chat': {
+          'id': id, 'title': 'Chat', 'type': {'@type': kind, 'user_id': who},
+          'positions': [{'list': {'@type': 'chatListMain'}, 'order': '$id'}],
+        },
+      });
+    }
+    await settle();
+    final person = tg.directContact(tg.chatById('60')!)!;
+    expect((person.id, person.handle, person.number), ('42', '@jo', '+15550102'));
+    for (final id in ['61', '62', '63']) {
+      expect(tg.directContact(tg.chatById(id)!), isNull);
+    }
+  });
+
   test('explicit public search returns people outside Telegram contacts and excludes bots, self and groups', () async {
     final td = FakeTd();
     td.answer = (r) => switch (r['@type']) {

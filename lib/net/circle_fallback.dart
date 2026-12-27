@@ -86,11 +86,13 @@ mixin FallbackHost implements Host {
   @override
   void circleHop(CircleHop? hop) => _hop = hop;
 
-  /// Dials [url] over another of the circle's relays, where that is the way there; null where it is not.
-  Future<HubLink>? dialCircle(String url) => switch (circleHopFor(_hop, url)) {
-        final hop? => _dialOver(hop),
+  /// A dialer for the active circle hop. No connection until the core selects it.
+  Future<HubLink> Function()? circleDialer(String url) => switch (circleHopFor(_hop, url)) {
+        final hop? => () => _dialOver(hop),
         null => null,
       };
+
+  Future<HubLink>? dialCircle(String url) => circleDialer(url)?.call();
 
   Future<HubLink> _dialOver(CircleHop hop) async {
     final direct = network.p2p, circle = Circles.instance.bySeed(hop.circle);

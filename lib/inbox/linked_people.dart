@@ -13,7 +13,7 @@ mixin LinkedPeople on LinkedAccount {
   String get someone => 'Someone on $name';
 
   @override
-  bool hasContact(String chatId) => chatId != myServiceId && (people[chatId]?.contact ?? false);
+  bool hasContact(String chatId) => linkedHasContact(id: chatId, me: myServiceId, contact: people[chatId]?.contact ?? false);
 
   @override
   List<InboxContact> get contacts {
@@ -39,19 +39,22 @@ mixin LinkedPeople on LinkedAccount {
   );
 
   @override
-  InboxContact? directContact(InboxChat chat) {
-    if (chat.id == myServiceId) return null;
-    final it = people[chat.id];
-    return InboxContact(network: id, id: chat.id, name: chat.title, avatar: chat.avatar, number: orNull(it?.phone ?? ''), handle: orNull(it?.handle ?? ''));
+  InboxContact? directContact(InboxChat chat) => directContactFor(chat, chat.id);
+
+  /// Some services name the person separately from the chat.
+  InboxContact? directContactFor(InboxChat chat, String who) {
+    if (!linkedOtherPerson(who, myServiceId)) return null;
+    final it = people[who];
+    return InboxContact(network: id, id: who, name: chat.title, avatar: chat.avatar, number: orNull(it?.phone ?? ''), handle: orNull(it?.handle ?? ''));
   }
 
   @override
   Future<List<InboxContact>> lookupPeople(String query, {String? scope}) async {
-    if (state != .ready || !acceptsLookup(query)) return const [];
-    final me = myServiceId, hidden = hiddenFromDirectory;
+    if (!linkedQueryAllowed(state, acceptsLookup(query))) return const [];
+    final me = myServiceId;
     final end = went(await does((core, on, number) => core.linkedLookUp(network: on, number: number, query: query)), gone: 'Nobody was found.');
     final visible = linkedLookupReply((
-      view: state, before: me, current: myServiceId, hidden: hidden.toList(), people: [for (final p in end.people) p.id],
+      view: state, before: me, current: myServiceId, hidden: hiddenFromDirectory.toList(), people: [for (final p in end.people) p.id],
     ));
     return [for (final i in visible) _lookupContact(end.people[i])];
   }
@@ -111,7 +114,7 @@ mixin LinkedPeople on LinkedAccount {
 
   @override
   Future<void> refreshBlocked() async {
-      if (!canBlock || state != .ready) return;
+      if (!linkedQueryAllowed(state, canBlock)) return;
       final end = await does((core, on, number) => core.linkedBlocked(on, number));
       if (end.refusal != null) return;
       // Where there are more than were given, those that are missing may still be blocked.
@@ -132,7 +135,7 @@ mixin LinkedPeople on LinkedAccount {
   /// Changes a group at the network, so that everyone in it sees it. Gives none where this account is no longer in it.
   @override
   Future<GroupDetails?> changeGroup(String chatId, GroupChange change) async {
-      if (state != .ready) throw StateError(notThere);
+      if (!linkedQueryAllowed(state, true)) throw StateError(notThere);
       if (change.isEmpty) return groupDetails(chatId);
       final end = went(await does((core, on, number) => core.linkedChangeGroup(network: on, number: number, chat: chatId, change: change.value)));
       return _detailsOf(end.group);

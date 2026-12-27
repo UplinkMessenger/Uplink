@@ -23,7 +23,7 @@ enum WorkService {
   /// Its name, the same in every language.
   final String label;
 
-  static WorkService? named(String name) => values.where((s) => s.name == name).firstOrNull;
+  static WorkService? named(String name) => core.workKnownService(name) ? values.byName(name) : null;
 }
 
 /// What a link names.
@@ -67,7 +67,7 @@ class WorkLink {
   final String key;
 
   /// The same thing, opening [url] instead: the address the app itself gives for it, where that is one of its own.
-  WorkLink opening(String url) => parse(url)?.service == service ? WorkLink.fromCore(_link, opening: url) : this;
+  WorkLink opening(String url) => core.workOpening(service.name, url) ? WorkLink.fromCore(_link, opening: url) : this;
 
   /// The GitHub link it is, for the reader that plugin keeps (lib/github/github.dart).
   GitHubLink? get github => service == WorkService.github ? GitHubLink.parse(url) : null;

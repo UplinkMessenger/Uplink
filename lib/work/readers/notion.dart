@@ -20,10 +20,6 @@ class NotionReader extends WorkReader {
   @override
   WorkService get service => WorkService.notion;
   @override
-  String get tokenPage => 'https://www.notion.so/developers/tokens';
-  @override
-  String get tokenStart => 'ntn_…';
-  @override
   String get tokenHelp => 'Make a token for one workspace with the Notion API turned on. It opens what you can open there. Add another for each workspace.'.t;
 
   /// Notion's own names for its colours, as marks.

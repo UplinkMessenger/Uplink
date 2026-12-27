@@ -30,6 +30,11 @@ import '../support/direct_world.dart' show PlainCarrier;
 /// Every piece of text drawn in the row keyed [key].
 List<String> _words(WidgetTester tester, String key) => [for (final t in tester.widgetList<Text>(find.descendant(of: find.byKey(ValueKey(key)), matching: find.byType(Text)))) ?t.data];
 
+class _Unreadable extends MemoryFsStore {
+  @override
+  Future<String?> read(String name) async => throw const FileSystemException('cannot read');
+}
+
 class _Book implements PeerBook {
   _Book(this.peers);
   final Map<String, Peer> peers;
@@ -144,6 +149,21 @@ void main() {
         },
       });
       expect((await _Routes(store: store, me: me.id, now: () => now).read()).keys, [sam.id]);
+    });
+
+    test('an unreadable route history still keeps later changes and a wipe survives the next flush', () async {
+      final store = _Unreadable();
+      final kept = _Routes(store: store, me: me.id, now: () => now);
+      expect(await kept.read(), isEmpty);
+      kept.changed(() => {sam.id: RouteUse(sentBy: 'hub', sentAt: now)});
+      await kept.flush();
+      final saved = jsonDecode(store.kept[RoutesKept.name]!) as Map;
+      expect(saved['u'][sam.id][0], 'hub');
+      await kept.wipe();
+      kept.changed(() => {sam.id: RouteUse(sentBy: 'lan', sentAt: now)});
+      await kept.flush();
+      expect(store.kept[RoutesKept.name], '');
+      expect(store.writes, 2);
     });
 
     test('signing out deletes it, and nothing is written after', () async {

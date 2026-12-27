@@ -23,7 +23,6 @@
 library;
 
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 import 'recording_controls.dart';
 import '../analytics/analytics.dart';
@@ -306,17 +305,43 @@ class CallRecorder extends ChangeNotifier implements RecordingDesk {
     if (_read) return;
     _read = true;
     try {
-      final list = jsonDecode(_index.readAsStringSync()) as List;
+      final list = core.recordingReadIndex(_index.readAsStringSync());
+      if (list == null) return;
       _kept
         ..clear()
-        ..addAll([for (final j in list) ?Recording.fromJson(j)].where((r) => File(r.path).existsSync()));
+        ..addAll([
+          for (final r in list)
+            if (File(r.path).existsSync())
+              Recording(
+                id: r.id, path: r.path, space: r.space, at: DateTime.fromMillisecondsSinceEpoch(r.at),
+                seconds: r.seconds, people: r.people, by: r.by, seed: r.seed, markers: r.markers,
+                mixedFrom: r.mixedFrom, video: r.video,
+              ),
+        ]);
     } catch (_) {}
   }
 
-  void _writeKept() {
+  static core.RecordingEntry _entry(Recording r) => (
+    id: r.id, path: r.path, space: r.space, at: r.at.millisecondsSinceEpoch, seconds: r.seconds,
+    people: r.people, by: r.by, seed: r.seed, markers: r.markers, mixedFrom: r.mixedFrom, video: r.video,
+  );
+
+  String _updateKept({Recording? add, String? remove}) {
+    _readKept();
+    final plan = core.recordingIndex(
+      current: [for (final r in _kept) _entry(r)], add: add == null ? null : _entry(add), remove: remove,
+    );
+    final handles = [..._kept, ?add];
+    _kept
+      ..clear()
+      ..addAll([for (final i in plan.order) handles[i]]);
+    return plan.body;
+  }
+
+  void _writeKept(String body) {
     try {
       folder().createSync(recursive: true);
-      _index.writeAsStringSync(jsonEncode([for (final r in _kept) r.toJson()]));
+      _index.writeAsStringSync(body);
     } catch (_) {}
   }
 
@@ -328,8 +353,7 @@ class CallRecorder extends ChangeNotifier implements RecordingDesk {
         _discard(Directory('${root.path}/${r.id}.parts'));
       }
     }
-    _readKept();
-    _kept.removeWhere((k) => k.id == r.id);
+    final body = _updateKept(remove: r.id);
     try {
       File(r.path).deleteSync();
     } catch (_) {}
@@ -337,7 +361,7 @@ class CallRecorder extends ChangeNotifier implements RecordingDesk {
     try {
       Directory('${folder().path}/opened/${r.id}').deleteSync(recursive: true);
     } catch (_) {}
-    _writeKept();
+    _writeKept(body);
     notifyListeners();
   }
 
@@ -632,9 +656,7 @@ class CallRecorder extends ChangeNotifier implements RecordingDesk {
       seconds = plan.seconds;
       voices = keys.length;
       final r = Recording(id: t.id, path: out, space: t.space, at: t.started, seconds: seconds, people: names.skip(1).toList(), by: t.names['me']!, seed: t.seed, markers: List.of(t.markers), video: pictured);
-      _readKept();
-      _kept.insert(0, r);
-      _writeKept();
+      _writeKept(_updateKept(add: r));
       // Into its circle's Files space, in the folder the circle chose (lib/plugins/record_call.dart).
       try {
         savedTo = RecordCallPlugin.saveInCircle(r, t.approved);
@@ -694,9 +716,7 @@ class CallRecorder extends ChangeNotifier implements RecordingDesk {
 
   /// Keeps [r] in the list of recordings on this device, the newest first (a recording mixed again in the mixer).
   void keep(Recording r) {
-    _readKept();
-    _kept.insert(0, r);
-    _writeKept();
+    _writeKept(_updateKept(add: r));
     notifyListeners();
   }
 

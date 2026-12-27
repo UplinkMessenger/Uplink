@@ -16,10 +16,6 @@ class LinearReader extends WorkReader {
   @override
   WorkService get service => WorkService.linear;
   @override
-  String get tokenPage => 'https://linear.app/settings/account/security';
-  @override
-  String get tokenStart => 'lin_api_…';
-  @override
   String get tokenHelp => 'Make a personal API key. Each key opens one workspace, so add another for each.'.t;
 
   static WorkState _priority(core.WorkChoice p) => WorkState(p.name, WorkTone.values.byName(p.tone));

@@ -120,7 +120,7 @@ class Work extends ChangeNotifier {
   bool get loaded => _loaded;
 
   List<WorkAccount> get accounts => List.unmodifiable(_accounts);
-  List<WorkAccount> of(WorkService service) => [for (final a in _accounts) if (a.service == service) a];
+  List<WorkAccount> of(WorkService service) => [for (final i in core.workServiceAccounts([for (final a in _accounts) a.service.name], service.name)) _accounts[i]];
   bool expired(WorkAccount a) => _expired.contains(a.key);
 
   @override
@@ -197,8 +197,8 @@ class Work extends ChangeNotifier {
     if (_closed || !current()) throw const WorkError(WorkTrouble.cancelled);
     final finished = Completer<void>();
     _saving = finished.future;
-    final add = remove ? null : jsonEncode(account.toJson());
     try {
+      final add = remove ? null : account.encode();
       final next = await _core!.workPrepare(seat: _seat, key: account.key, add: add);
       if (next == null) throw const WorkError(WorkTrouble.storage);
       if (_closed || !current()) throw const WorkError(WorkTrouble.cancelled);
@@ -220,8 +220,8 @@ class Work extends ChangeNotifier {
   /// Adds the account [token] is of, or gives an account that is here already its new token.
   Future<WorkAccount> connect(WorkService service, String token, {required bool Function() current}) async {
     final reader = workReader(service);
-    final value = token.trim();
-    if (reader == null || !reader.looksLikeToken(value)) throw const WorkError(WorkTrouble.signedOut);
+    final value = core.workConnectValue(service.name, token);
+    if (reader == null || value == null) throw const WorkError(WorkTrouble.signedOut);
     final account = await reader.who(reader.ask(_send, value), value);
     await _save(account, remove: false, current: current);
     return account;

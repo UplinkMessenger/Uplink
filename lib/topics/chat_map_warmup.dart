@@ -186,7 +186,7 @@ class ChatMapWarmup {
 
   /// The newest messages of a space as they are now, and whose they are read as.
   static int _spaceStamp(String? me, List<HangoutMessage> messages) =>
-      Object.hash(me, messages.length, Object.hashAll(messages.reversed.take(ChatTopics.reach)));
+      Object.hash(me, messages.length, Object.hashAll([for (final i in core.topicScanWindow(core.TopicWindowKind.chatMap, messages.length)) messages[i]]));
 
   void _collect() {
     if (!_enabled || !ChatTopics.on) return;
@@ -343,7 +343,7 @@ class ChatMapWarmup {
     final chat = ChatMapData.inboxKey(n.id, c.id);
     final threads = InboxThreads.of(all);
     List<RailMark> marks(List<InboxMessage> messages) =>
-        [for (final m in messages.reversed.take(ChatTopics.reach)) ChatMapData.inbox(m, n, c.title)];
+        [for (final i in core.topicScanWindow(core.TopicWindowKind.chatMap, messages.length)) ChatMapData.inbox(messages[i], n, c.title)];
     _prepare(chat, marks(threads.timeline), allowed, turns: n is ClaudeNetwork);
     final roots = core.mapWarmRoots([
       for (final root in threads.roots)

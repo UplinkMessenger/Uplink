@@ -29,14 +29,16 @@ class AddedRelays extends RelaysShown {
 
   @override
   void heard(RelaysNow now) {
-    urls = now.added ?? urls;
-    var changed = now.added != null;
-    for (final it in now.relays.where((it) => urls.contains(it.hub))) {
-      it.known ? _status[it.hub] = RelayStatus.of(it) : _status.remove(it.hub);
-      changed = true;
+    final plan = relayAddedUpdates(previous: urls, held: _status.keys.toList(), now: now);
+    urls = plan.urls;
+    for (final update in plan.changes) {
+      if (update.row case final i?) {
+        _status[update.hub] = RelayStatus.of(now.relays[i]);
+      } else {
+        _status.remove(update.hub);
+      }
     }
-    _status.removeWhere((url, _) => !urls.contains(url));
-    if (changed) notifyListeners();
+    if (plan.changed) notifyListeners();
   }
 
   /// How [url] answered last; null before it was asked.
@@ -44,8 +46,8 @@ class AddedRelays extends RelaysShown {
 
   /// The relays added that said where they are, for the relay map, oldest first.
   List<({String url, RelayAt place})> get placed => [
-        for (final u in urls)
-          if (_status[u]?.place case final p?) (url: u, place: p),
+        for (final i in windowIndexes([for (final u in urls) _status[u]?.place != null]))
+          (url: urls[i], place: _status[urls[i]]!.place!),
       ];
 
   /// As if [url] had answered with [status]: a test's or a picture's.
@@ -65,8 +67,12 @@ class AddedRelays extends RelaysShown {
   /// The host an added relay is shown by: `relay.example.com`, with its port where that isn't the scheme's own.
   static String hostOf(String url) {
     final u = Uri.tryParse(url);
-    if (u == null || u.host.isEmpty) return url;
-    return u.hasPort && u.port != (u.scheme == 'ws' ? 80 : 443) ? '${u.host}:${u.port}' : u.host;
+    return relayHostLabel(
+      url: url,
+      scheme: u?.scheme ?? '',
+      host: u?.host ?? '',
+      port: u != null && u.hasPort ? u.port : null,
+    );
   }
 }
 

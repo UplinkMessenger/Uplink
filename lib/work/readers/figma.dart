@@ -17,10 +17,6 @@ class FigmaReader extends WorkReader {
   @override
   WorkService get service => WorkService.figma;
   @override
-  String get tokenPage => 'https://www.figma.com/settings';
-  @override
-  String get tokenStart => 'figd_…';
-  @override
   String get tokenHelp => 'In Settings, open Security and make a personal access token that may read the current user, file content and file metadata.'.t;
 
   @override

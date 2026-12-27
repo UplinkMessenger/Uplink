@@ -6,6 +6,7 @@
 library;
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../art/app_icon.dart';
 import 'work_link.dart';
@@ -191,7 +192,7 @@ class WorkItem {
   final bool? _needs;
 
   /// Something is wrong with it and nobody has it.
-  bool get needs => _needs ?? (state?.tone == WorkTone.bad && owner == null);
+  bool get needs => core.workNeeds(explicit: _needs, tone: state?.tone.name, owned: owner != null);
 
   /// It is under way (a build, a deploy), so it is worth asking after again soon.
   final bool moving;

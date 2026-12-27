@@ -203,6 +203,29 @@ void main() {
     expect(none.state, InboxState.unavailable);
   });
 
+  test('the current held list filters a pending directory lookup', () async {
+    final dir = Directory.systemTemp.createTempSync('signal-lookup');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final helper = FakeHelper()..linked = true;
+    final account = Signal(link: () async => helper.lines, folder: dir.path);
+    addTearDown(account.dispose);
+    final before = InboxNetwork.holding;
+    addTearDown(() => InboxNetwork.holding = before);
+    var held = false;
+    InboxNetwork.holding = (_) => held ? {'aci-new'} : const {};
+    helper.answer = (request) {
+      if (request['op'] != 'lookup') return null;
+      // Change while the request is outstanding, first hiding and then releasing the result.
+      held = !held;
+      return [{'id': 'aci-new', 'handle': 'nia.12'}];
+    };
+    await account.start(AppState());
+    await settle();
+    expect(account.state, InboxState.ready);
+    expect(await account.lookupPeople('@nia.12'), isEmpty);
+    expect((await account.lookupPeople('@nia.12')).single.id, 'aci-new');
+  });
+
   test('Signal\'s contacts once linked, without the person themself; a chat with one is named by their ACI', () async {
     final dir = Directory.systemTemp.createTempSync('signal-contacts');
     addTearDown(() => dir.deleteSync(recursive: true));

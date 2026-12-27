@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../platform_info.dart';
 import 'music_sink.dart';
@@ -51,20 +52,12 @@ class NativeWhisperAudio implements WhisperAudio {
   Future<bool> play(Uint8List pcm, double volume) async {
     // The independent sink expects interleaved 48 kHz stereo. The wire
     // format is 16 kHz mono, signed little-endian 16-bit samples.
-    final out = Uint8List(pcm.length * 6);
-    var at = 0;
-    for (var i = 0; i < pcm.length; i += 2) {
-      for (var j = 0; j < 6; j++) {
-        out[at++] = pcm[i];
-        out[at++] = pcm[i + 1];
-      }
-    }
-    // Queue both platform messages before yielding. A late write must
-    // never land on the next person's player after a close/open.
+    final out = core.whisperSamples(pcm);
+    if (out == null) return false;
     final gain = _player.set(volume: volume, silent: false);
     final now = await _player.write(out);
     await gain;
-    return now != null && now.waiting <= 48000 ~/ 3;
+    return core.whisperPrompt(now?.waiting);
   }
 
   @override

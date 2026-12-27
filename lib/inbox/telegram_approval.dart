@@ -191,9 +191,11 @@ class AppTelegramApprovalPort implements TelegramApprovalPort {
   /// phone across their link instead (Telegram.answerComputer).
   @override
   Future<bool> send(Map<String, Object?> body) async {
-    if (!Sms.ownNetwork) return false;
+    final route = core.helpRoute(Sms.ownNetwork, false);
+    if (route == null) return false;
     try {
-      return (await Net.instance.sendMine(Envelope(kind: TelegramApproval.kind, body: body, ack: false), room: 'live', relay: false)).sent;
+      final request = Envelope(kind: route.kind, body: body, ack: route.ack);
+      return (await Net.instance.sendMine(request, room: route.room, relay: route.relay)).sent;
     } catch (_) {
       return false;
     }

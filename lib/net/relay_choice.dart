@@ -12,24 +12,29 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:uplink_core/uplink_core.dart';
 
 import '../app_core.dart';
-import '../relay_host/address.dart';
+import '../relay_host/address.dart' show wrongRelayWords;
 import 'hub_carrier.dart' show HubRelay;
 import 'hub_link.dart';
 import 'net.dart';
-import 'official_relays.dart';
 
 /// The relay in use, in a line for Settings › Routes.
 String relayInUseWords(String hubUrl) {
-  if (hubUrl == Net.defaultHub) return 'Uplink\'s relay';
-  // One of Uplink's other official relays (official_relays.dart), by its city.
-  final official = officialRelayAt(hubUrl);
-  if (official != null && !official.home) return 'Uplink\'s relay in ${official.city}';
-  // A relay hosted from an app (lib/relay_host): this one's own, or someone else's reached over Direct.
-  final hosted = GhostRelayAddress.parse(hubUrl);
-  if (hosted != null) return hosted.relay == Net.instance.hostedHere ? 'The relay on this device' : 'A relay in someone\'s app (${hosted.relay.substring(0, 8)}), over Direct';
   final u = Uri.tryParse(hubUrl);
-  final host = u == null ? hubUrl : '${u.host}${u.hasPort ? ':${u.port}' : ''}';
-  return relayIsHome(hubUrl) ? 'Uplink\'s relay ($host)' : 'Your own relay: $host';
+  final shown = relayUseLabel(
+    url: hubUrl,
+    defaultHub: Net.defaultHub,
+    here: Net.instance.hostedHere,
+    host: u?.host,
+    port: u != null && u.hasPort ? u.port : null,
+  );
+  return switch (shown.kind) {
+    RelayLabelKind.defaultHub => 'Uplink\'s relay',
+    RelayLabelKind.city => 'Uplink\'s relay in ${shown.value}',
+    RelayLabelKind.hostedHere => 'The relay on this device',
+    RelayLabelKind.hostedAway => 'A relay in someone\'s app (${shown.value}), over Direct',
+    RelayLabelKind.home => 'Uplink\'s relay (${shown.value})',
+    RelayLabelKind.custom => 'Your own relay: ${shown.value}',
+  };
 }
 
 /// What came of asking an address whether it is an Uplink relay.
@@ -82,14 +87,8 @@ Future<RelayCheck> checkRelay(String url, {Duration? timeout, HubDial? connect})
 /// for that.
 String notRelayWords(RelayWhy why, String? said) => switch (why) {
       RelayWhy.unreached when (said ?? '').isEmpty => 'Nothing answered there in time.',
-      RelayWhy.unreached => 'Couldn\'t connect: ${_short(said!)}',
+      RelayWhy.unreached => 'Couldn\'t connect: ${relayFailureLine(said!)}',
       RelayWhy.full => doorFullWords,
       RelayWhy.wrongRelay => wrongRelayWords,
       _ => 'A server answered there, but not as an Uplink relay.',
     };
-
-/// Its first line, 120 characters at most.
-String _short(String why) {
-  final line = why.split('\n').first.trim();
-  return line.length > 120 ? '${line.substring(0, 120)}…' : line;
-}

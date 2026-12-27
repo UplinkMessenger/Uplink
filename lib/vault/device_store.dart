@@ -54,7 +54,9 @@ class DeviceStore implements VaultStore {
     if (record == null) {
       if (!core.vaultFresh([
         for (final slot in _files.slots) await File('${root.path}/$slot').exists(),
-      ])) denied();
+      ])) {
+        denied();
+      }
       return (record: null, file: null);
     }
     final file = _file(core.vaultSlot(record) ?? denied());

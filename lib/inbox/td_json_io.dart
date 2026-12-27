@@ -56,17 +56,14 @@ class TdJson implements HelperLink {
   /// or [fetched], the path of one a computer fetched (lib/inbox/helper_store.dart).
   static DynamicLibrary? open({String? fetched}) {
     if (_opened != null) return _opened;
-    final tries = <String>[
-      ?fetched,
-      if (PlatformInfo.isAndroid && !kReleaseMode) 'libtdjson.so',
-      if (PlatformInfo.isMacOS && !kReleaseMode) ...[
-        '${File(PlatformInfo.resolvedExecutable).parent.parent.path}/Frameworks/libtdjson.dylib',
-        // A build run from the checkout (flutter run, flutter test), before the release puts it in the app.
-        // Never looked for by a released app: whatever folder it was started in could hold anything.
-        if (!kReleaseMode) '${Directory.current.path}/build/tdlib/mac/libtdjson.dylib',
-      ],
-    ];
-    for (final path in tries) {
+    final tries = core.tdLibraries(os: PlatformInfo.operatingSystem, release: kReleaseMode, fetched: fetched != null);
+    for (final candidate in tries) {
+      final path = switch (candidate) {
+        .download => fetched!,
+        .android => 'libtdjson.so',
+        .framework => '${File(PlatformInfo.resolvedExecutable).parent.parent.path}/Frameworks/libtdjson.dylib',
+        .checkout => '${Directory.current.path}/build/tdlib/mac/libtdjson.dylib',
+      };
       try {
         _opened = DynamicLibrary.open(path);
         _path = path;
@@ -180,7 +177,7 @@ class _Receiver {
     while (!stopping) {
       // After the closing event, let the owner acknowledge it without
       // leaving the receiver inside another full second of native waiting.
-      final r = receive(justClosed ? .02 : 1.0);
+      final r = receive(justClosed ? _td.afterClose : _td.wait);
       justClosed = false;
       if (r != nullptr) {
         try {
@@ -189,7 +186,7 @@ class _Receiver {
             justClosed = it.closed;
           }
         } catch (_) {}
-        if (!justClosed && ++batch < 64) continue;
+        if (!justClosed && ++batch < _td.batch) continue;
       }
       batch = 0;
       await Future<void>.delayed(Duration.zero);

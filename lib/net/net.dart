@@ -399,8 +399,12 @@ class Net extends ChangeNotifier implements PeerBook {
   /// The pass phrase the hub at [url] is shown, where it asks one: this device's own relay's, or the one given for it.
   String? _passFor(String url) {
     final host = _host;
-    if (host != null && host.isMine(url)) return host.ownPass;
-    return rust.networkPass(_joinPass ?? '', url);
+    final source = rust.networkPassSource(
+      kept: _joinPass ?? '',
+      url: url,
+      mine: host?.isMine(url) ?? false,
+    );
+    return source.local ? host!.ownPass : source.given;
   }
 
   /// A pass phrase given for the relay this app uses (it asked for one, or the one given was wrong): kept, and the
@@ -415,14 +419,20 @@ class Net extends ChangeNotifier implements PeerBook {
   /// while that is the way there (circle_fallback.dart), this device's own in memory, anyone else's over the direct network
   /// by the node its address names.
   Future<HubLink> _dialHosted(String url) {
-    final a = GhostRelayAddress.parse(url);
-    if (a == null) return Future.error(const HubDialRefused('That isn\'t a relay\'s address.'));
-    if (_app case final app?) {
-      if (AppCore.of(app).dialCircle(url) case final way?) return way;
-    }
-    final host = _host;
-    if (host != null && host.relayId == a.relay) return host.dialHere();
-    return dialOverDirect(_p2p, a);
+    final address = GhostRelayAddress.parse(url);
+    final app = _app, host = _host;
+    final circle = app == null ? null : AppCore.of(app).circleDialer(url);
+    final path = rust.networkHostedPath(
+      relay: address?.relay,
+      here: host?.relayId,
+      circle: circle != null,
+    );
+    return switch (path) {
+      rust.HostedPath.invalid => Future<HubLink>.error(const HubDialRefused("That isn't a relay's address.")),
+      rust.HostedPath.circle => circle!(),
+      rust.HostedPath.local => host!.dialHere(),
+      rust.HostedPath.direct => dialOverDirect(_p2p, address!),
+    };
   }
 
   HubCarrier _hubFor(String url, NetSigner signer, AppState app) {
@@ -650,20 +660,21 @@ class Net extends ChangeNotifier implements PeerBook {
     // one to the hub, to forward secrecy and to the circles' keys. It is known by the direct network's node key, which is
     // kept where the install keeps its keys and does not come with a backup, while the node id made from it does.
     final seat = AppCore.of(app).running;
-    final names = rust.CorePart(
-      kept: {for (final name in rust.networkInstallNames()) name: app.choice(name, '')},
-      keep: app.set,
-      begin: (_) {},
-    );
+    final install = {for (final name in rust.networkInstallNames()) name: app.choice(name, '')};
+    final names = rust.CorePart(kept: install, keep: app.set, begin: (_) {});
+    late final rust.DeviceName identity;
     seat.add(names);
-    String? key;
-    if (app.choice(P2p.idName, '').isNotEmpty) {
-      try {
-        key = await Sms.instance.secretRead(P2p.keyName) ?? '';
-      } catch (_) {}
+    try {
+      String? key;
+      if (rust.networkCheckNode(install['hub_device']!, install[P2p.idName]!)) {
+        try {
+          key = await Sms.instance.secretRead(P2p.keyName) ?? '';
+        } catch (_) {}
+      }
+      identity = await seat.networkDevice(key);
+    } finally {
+      seat.remove(names);
     }
-    final identity = await seat.networkDevice(key);
-    seat.remove(names);
     final device = identity.device;
     HubCarrier.device = device;
     _device = device;
@@ -1353,10 +1364,13 @@ class Net extends ChangeNotifier implements PeerBook {
   Future<void> loraPlugged() async {
     final board = _board;
     if (board == null) return;
+    if (rust.networkRadioEnable(loraBoard, board.off.contains(LoraCarrier.routeId))) {
+      await setRoute(LoraCarrier.routeId, true);
+      if (!identical(board, _board)) return;
+    }
     final c = lora;
     final action = radioPlug(kept: loraBoard, hasRoute: c != null, up: c?.state.value == CarrierState.up);
     if (action == RadioPlug.ignore) return;
-    if (board.off.contains(LoraCarrier.routeId)) await setRoute(LoraCarrier.routeId, true);
     if (action == RadioPlug.attach) await setLoraBoard(LoraCarrier.usb);
     if (action == RadioPlug.start) await c?.start();
     _note('A LoRa board was plugged in', via: LoraCarrier.routeId);

@@ -44,7 +44,9 @@ Future<void> openVault(
     chat: chat != null,
     friend: friend != null,
     card: card != null,
-  )) return;
+  )) {
+    return;
+  }
   final app = AppState.of(context);
   final plugin = vaultPlugin(app);
   if (plugin == null) {
@@ -346,7 +348,9 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
       needsPin: _needsPin,
       busy: _busy,
       granted: widget.grant(),
-    )) return;
+    )) {
+      return;
+    }
     await push<void>(
       context,
       (_) => PinSetScreen(lock: _lock, mode: PinSetMode.set),

@@ -174,9 +174,11 @@ class AppCodeOnComputerPort implements CodeOnComputerPort {
   /// Only where this install runs the account's own network: a computer that follows its phone has none.
   @override
   Future<bool> send(Map<String, Object?> body) async {
-    if (!Sms.ownNetwork) return false;
+    final route = core.helpRoute(Sms.ownNetwork, true);
+    if (route == null) return false;
     try {
-      return (await Net.instance.sendMine(Envelope(kind: CodeOnComputer.kind, body: body, ack: false), room: 'live', relay: false)).sent;
+      final request = Envelope(kind: route.kind, body: body, ack: route.ack);
+      return (await Net.instance.sendMine(request, room: route.room, relay: route.relay)).sent;
     } catch (_) {
       return false;
     }

@@ -47,6 +47,20 @@ class _Net extends InboxNetwork {
 }
 
 void main() {
+  test('phone presence ages and disappearing choices keep the released boundaries', () {
+    final now = DateTime.utc(2026, 11, 17);
+    String? label(int micros) => InboxPresence(network: 'phone', lastSeen: now.subtract(Duration(microseconds: micros))).words(now: now);
+    expect(label(59999999), 'last seen just now');
+    expect(label(60000000), 'last seen 1 min ago');
+    expect(label(86399999999), 'last seen 23 h ago');
+    expect(label(86400000000), 'last seen 1 d ago');
+    expect(label(604800000000), 'last seen a long time ago');
+    expect(disappearingTimers, [
+      (0, 'Off'), (30, '30 seconds'), (300, '5 minutes'), (3600, '1 hour'),
+      (28800, '8 hours'), (86400, '1 day'), (604800, '1 week'), (2419200, '4 weeks'),
+    ]);
+  });
+
   test('Telegram\'s statuses: online until it lapses, last seen when, or only roughly', () async {
     final lib = FakeTd(), tg = await signedInTo(lib), now = DateTime.now();
     int at(Duration from) => now.add(from).millisecondsSinceEpoch ~/ 1000;

@@ -649,7 +649,7 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
 
   @override
   List<InboxContact> get directory {
-    if (state != .ready) return const [];
+    if (!linkedQueryAllowed(state, there != null)) return const [];
     return linkedHelperContacts([
       for (final r in rosterDirects(_book))
         if (r.chat != null ? chatById(r.chat!) : null case final c?)
@@ -677,7 +677,7 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
 
   @override
   Future<List<InboxContact>> lookupPeople(String query, {String? scope}) async {
-    if (state != InboxState.ready) return const [];
+    if (!linkedQueryAllowed(state, there != null)) return const [];
     DirectoryQuery? request() => rosterLookup(network: there!, query: query, scope: scope, synced: lookupScopes.keys.toList());
     final plan = request(), session = _session;
     if (plan == null) return const [];
@@ -688,7 +688,7 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
 
   @override
   Future<List<InboxContact>> findPeople(String query) async {
-    if (state != InboxState.ready) return const [];
+    if (!linkedQueryAllowed(state, there != null)) return const [];
     final requests = rosterQueries(network: there!, teams: [for (final w in workspaces) w.id], query: query);
     if (requests.isEmpty) return super.findPeople(query);
     final session = _session;

@@ -306,10 +306,8 @@ class DiscordVoiceRoute implements VoiceRoute, SessionRoute {
 
   @override
   Future<List<String>> join(String room, String token) async {
-    final r = await link.askVoice('voice_join', {
-      'team': guild,
-      'channel': channelId,
-    });
+    final join = core.discordJoin(guild, channelId);
+    final r = await link.askVoice(join.op, _arguments(join));
     await _step('joined', payload: r);
     return people.keys.toList();
   }
