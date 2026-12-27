@@ -104,8 +104,7 @@ class UploadQueue {
       final item = _items[row.handle];
       if (item == null || item._cancel) continue;
       final update = core.filesUploadChange(
-        previous: (handle: row.handle, state: core.UploadState.values[item.state.index], retryable: item.retryable,
-          error: item.error, done: item.done, tries: item.tries, blob: item.blob),
+        previous: item._view,
         row: row,
         keys: (store._spaces[item.space.seed]?.waitingForKey ?? false) ? 'Waiting for keys…' : null,
       );

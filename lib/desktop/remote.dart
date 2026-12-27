@@ -191,22 +191,26 @@ class LinkCalls implements SmsCalls, CapableCalls {
     final plan = await link.running.pairRead(thread: thread, limit: limit ?? 0, local: false);
     if (plan.limit == 0 || gen != _cacheGen) return;
 
-    Future<core.PairArrival?> fetch(int limit, bool window) async {
-      final items = await link.request('messages', {'thread': thread, 'limit': limit}) as List;
-      if (gen != _cacheGen) return null;
-      return link.running.pairArrival(thread: thread, items: jsonEncode(items), want: plan.want, window: window, revision: plan.revision);
-    }
-
-    core.PairArrival? result;
+    core.PairFetched result;
     try {
-      result = await fetch(plan.limit, plan.window);
-      if (result?.retry == true && gen == _cacheGen) result = await fetch(plan.want, false);
+      var count = plan.limit;
+      var retried = false;
+      while (true) {
+        final items = await link.request('messages', {'thread': thread, 'limit': count}) as List;
+        if (gen != _cacheGen) return;
+        result = await link.running.pairFetched(thread: thread, read: plan, items: jsonEncode(items), retried: retried, quiet: quiet);
+        if (gen != _cacheGen) return;
+        final retry = result.retryLimit;
+        if (retry == null) break;
+        count = retry;
+        retried = true;
+      }
     } on LinkDown {
       return;
     } on PhoneError {
       return;
     }
-    if (gen != _cacheGen || result == null || result.retry) return;
+    if (!result.accepted) return;
     _resident.add(thread);
     final record = result.record;
     if (record == null) return;
@@ -214,7 +218,7 @@ class LinkCalls implements SmsCalls, CapableCalls {
     unawaited(cache.saveRecord(thread, record, onSaved: () async {
       if (gen == _cacheGen && await link.running.pairSaved(thread, revision)) await _trim();
     }));
-    if (!quiet) Sms.instance.changes.add(thread);
+    if (result.notify) Sms.instance.changes.add(thread);
   }
 
   Future<bool> _recall(int thread) async {
@@ -277,11 +281,12 @@ class LinkCalls implements SmsCalls, CapableCalls {
     unawaited(_fetchAhead());
   }
 
-  Future<void> _heard(int thread, Map c) async {
+  Future<void> _heard(int thread, Map? c) async {
     await _texts;
-    final action = await link.running.pairChanged(thread, jsonEncode(c));
+    final action = await link.running.pairChanged(thread, c == null ? null : jsonEncode(c));
+    if (action == 'gone') _dropThread(thread);
     if (action == 'read') DeskNotices.instance?.read(thread);
-    if (action != 'notify') return;
+    if (action != 'notify' || c == null) return;
     // And said by the Mac's own notifications, where the app is not in front (lib/desktop/notices.dart): who wrote,
     // and the conversation's newest line. Until 2026-12-07 the sound and the dock's number were all there was.
     try {
@@ -300,12 +305,7 @@ class LinkCalls implements SmsCalls, CapableCalls {
     try {
       final c = await link.request('conversation', {'thread': thread});
       if (gen != _cacheGen) return;
-      if (c is Map) {
-        await _heard(thread, c);
-      } else if ((await link.running.pairIndex()).loaded) {
-        await link.running.pairChanged(thread, null);
-        _dropThread(thread);
-      }
+      await _heard(thread, c is Map ? c : null);
       _saveListSoon();
     } on LinkDown {
       return;
@@ -394,13 +394,20 @@ class LinkCalls implements SmsCalls, CapableCalls {
     if (link.online) unawaited(_askCaps());
     if (!deferMirror) await _texts;
     _connected = link.connected.stream.listen((_) async {
-      await _askCaps();
-      await _flush();
-      await _flushRead();
-      // Whatever changed while the phone was away is read again: nothing kept is taken for current. The screens
-      // read what is kept, and what is new comes in behind them.
-      await link.running.pairStale(null);
-      Sms.instance.changes.add(-1);
+      for (final step in core.pairReconnect()) {
+        switch (step) {
+          case core.PairReconnect.capabilities:
+            await _askCaps();
+          case core.PairReconnect.sends:
+            await _flush();
+          case core.PairReconnect.reads:
+            await _flushRead();
+          case core.PairReconnect.invalidate:
+            await link.running.pairStale(null);
+          case core.PairReconnect.notify:
+            Sms.instance.changes.add(-1);
+        }
+      }
     });
   }
 
@@ -456,6 +463,8 @@ class LinkCalls implements SmsCalls, CapableCalls {
     switch (route) {
       case core.GmRoute.phone:
         return _phoneCall(method, a);
+      case core.GmRoute.phonePictures:
+        return _sendPictures(a);
       case core.GmRoute.groupFiles:
         throw const PhoneError('Send group attachments from your phone.');
       case core.GmRoute.desktopGroup:
@@ -533,30 +542,22 @@ class LinkCalls implements SmsCalls, CapableCalls {
         }
         final rows = jsonDecode(await link.running.pairVisible(plan.archived, plan.offset)) as List;
         return plan.paged ? {'items': rows, 'next': null} : rows;
-      case 'conversation':
-        final thread = (a['thread'] as num).toInt();
+      case 'conversation' || 'archivedCount' || 'people':
         await _recallList();
-        // Its line in the list is kept current by what the phone says changed (_readOne).
-        final kept = await _cached(thread);
-        if (kept != null || a['localOnly'] == true) return kept;
+        await _texts;
+        final lookup = await link.running.pairLookup(
+          method: method, thread: (a['thread'] as num?)?.toInt(), local: a['localOnly'] == true,
+        );
+        if (lookup.answer case final answer?) return jsonDecode(answer);
         try {
-          final c = await link.request('conversation', a);
-          if (c is Map) {
-            await _remember([c]);
+          final response = await link.request(method, lookup.noArgs ? null : a);
+          if (lookup.remember && response is Map) {
+            await _remember([response]);
             _saveListSoon();
           }
-          return c;
+          return response;
         } on LinkDown {
-          return null;
-        }
-      case 'archivedCount':
-        await _recallList();
-        final index = await link.running.pairIndex();
-        if (index.loaded) return index.archived;
-        try {
-          return await link.request('archivedCount');
-        } on LinkDown {
-          return 0;
+          return jsonDecode(lookup.offline);
         }
       case 'messages':
         final thread = (a['thread'] as num).toInt();
@@ -580,17 +581,8 @@ class LinkCalls implements SmsCalls, CapableCalls {
           }
           _trimMessages();
         }
-      case 'people':
-        await _recallList();
-        final people = (await _cached((a['thread'] as num).toInt()))?['people'];
-        if (people != null) return people;
-        try {
-          return await link.request('people', a);
-        } on LinkDown {
-          return const [];
-        }
       case 'send':
-        return ((a['attachments'] as List?)?.isNotEmpty ?? false) ? _sendPictures(a) : _send(a);
+        return _send(a);
 
       // --- what the message field has: the Mac chooses, records and holds; the phone sends. What is sent is
       // handed over in pieces first ([_handOver]).
@@ -608,7 +600,8 @@ class LinkCalls implements SmsCalls, CapableCalls {
         return null;
       case 'sendSticker':
         final sticker = a['picture'] as Uint8List;
-        final sent = (await link.request('sendSticker', {'key': _name(), 'addresses': a['addresses'], 'name': a['name'], 'upload': await _handOver(sticker)})) as Map;
+        final request = _submission('sendSticker', _name(), a, upload: await _handOver(sticker));
+        final sent = await link.request('sendSticker', request) as Map;
         return _went(sent);
       case 'voiceStart':
         // For a text, how long one may run is the phone's carrier's to say, and the recorder stops itself there; for a
@@ -625,7 +618,8 @@ class LinkCalls implements SmsCalls, CapableCalls {
         return DeskVoice.finish();
       case 'voiceSend':
         final sound = await DeskVoice.stopBytes();
-        final sent = (await link.request('sendVoice', {'key': _name(), 'addresses': a['addresses'], 'name': 'voice.m4a', 'upload': await _handOver(sound)})) as Map;
+        final request = _submission('sendVoice', _name(), a, upload: await _handOver(sound));
+        final sent = await link.request('sendVoice', request) as Map;
         return {'thread': _went(sent), 'millis': 0};
       case 'voicePlay':
         final part = (a['part'] as num).toInt();
@@ -650,20 +644,12 @@ class LinkCalls implements SmsCalls, CapableCalls {
         await _texts;
         final mark = await link.running.pairMarkHere(thread);
         if (mark.changed) _saveListSoon();
-        try {
-          await link.request('markRead', {'thread': thread});
-          _saveReadWaiting(await link.running.pairReceipted(thread));
-        } on LinkDown {
-          _saveReadWaiting(mark.record);
-        }
+        await _initial(method, {'thread': thread}, mark: mark);
         if (mark.changed) Sms.instance.changes.add(-1);
         return null;
       case 'contact':
-        try {
-          return await link.request('contact', a);
-        } on LinkDown {
-          return {'address': a['address']};
-        }
+      case 'e2e':
+        return _initial(method, a);
       case 'photo':
         // A picture chosen on this Mac for a message not yet sent (its path, where the phone's is an address of
         // Android's): drawn from where it is. With `head`, no more than that many of its first bytes (Sms.partToDraw).
@@ -679,7 +665,7 @@ class LinkCalls implements SmsCalls, CapableCalls {
           }
         }
         try {
-          final data = await link.request('photo', a);
+          final data = await _initial(method, a);
           return data is String ? base64.decode(data) : null;
         } catch (_) {
           return null;
@@ -702,27 +688,13 @@ class LinkCalls implements SmsCalls, CapableCalls {
         if (bytes == null) return null;
         return videoCopy(id, bytes, '${a['ending'] ?? 'mp4'}');
       case 'draft':
-        final thread = (a['thread'] as num).toInt();
-        try {
-          return await link.request('draft', a);
-        } on LinkDown {
-          await _texts;
-          return link.running.pairDraft(thread, null);
-        }
+        return _initial(method, a, draft: (a['thread'] as num).toInt());
       case 'setDraft':
         final thread = (a['thread'] as num).toInt();
         await _texts;
         await link.running.pairDraft(thread, '${a['text'] ?? ''}');
-        try {
-          await link.request('setDraft', a);
-        } catch (_) {}
+        await _initial(method, a);
         return null;
-      case 'e2e':
-        try {
-          return await link.request('e2e', a);
-        } catch (_) {
-          return {'address': a['address'], 'state': 'none'};
-        }
 
       // --- the Mac's own -----------------------------------------------------------------------------------------------
       case 'openLink':
@@ -804,25 +776,27 @@ class LinkCalls implements SmsCalls, CapableCalls {
     unawaited(store.savePrefs(_prefs).catchError((_) {}));
   }
 
-  Future<void> _flushRead() async {
-    await _texts;
-    for (final id in await link.running.pairReadDebts()) {
-      try {
-        final c = await link.request('conversation', {'thread': id});
-        if (c is Map && await link.running.pairOweRead(id, jsonEncode(c))) await link.request('markRead', {'thread': id});
-      } on LinkDown {
-        break;
-      } on PhoneError {
-        // The phone can no longer apply this receipt.
-      }
-      _saveReadWaiting(await link.running.pairReceipted(id));
+  Future<core.PairReplayPlan> _replay(Future<void> Function() request) async {
+    try {
+      await request();
+      return core.pairReplay(core.PairReplayStatus.accepted);
+    } on LinkDown {
+      return core.pairReplay(core.PairReplayStatus.offline);
+    } on PhoneError {
+      return core.pairReplay(core.PairReplayStatus.refused);
     }
   }
 
-  Future<Map<String, dynamic>?> _cached(int thread) async {
+  Future<void> _flushRead() async {
     await _texts;
-    final row = await link.running.pairCached(thread);
-    return row == null ? null : jsonDecode(row) as Map<String, dynamic>;
+    for (final id in await link.running.pairReadDebts()) {
+      final replay = await _replay(() async {
+        final c = await link.request('conversation', {'thread': id});
+        if (c is Map && await link.running.pairOweRead(id, jsonEncode(c))) await link.request('markRead', {'thread': id});
+      });
+      if (!replay.advance) break;
+      _saveReadWaiting(await link.running.pairReceipted(id));
+    }
   }
 
   /// The last few videos brought over, so the one a picture was just made of is not fetched again to be played.
@@ -863,12 +837,14 @@ class LinkCalls implements SmsCalls, CapableCalls {
   /// seconds a request is given; and a piece the link drops or is slow with is asked again twice before the picture is
   /// given up.
   Future<Uint8List?> _part(int id) async {
-    while (!core.pairPartFree(_partsGoing)) {
+    while (true) {
+      final slot = core.pairPartSlot(active: _partsGoing, queued: _partsWaiting.length, release: false);
+      _partsGoing = slot.active;
+      if (!slot.wait) break;
       final turn = Completer<void>();
       _partsWaiting.add(turn);
       await turn.future;
     }
-    _partsGoing++;
     try {
       final whole = BytesBuilder(copy: false);
       // Establish the length first. Use at most two outstanding reads
@@ -882,10 +858,8 @@ class LinkCalls implements SmsCalls, CapableCalls {
             if (got is! Map) return null;
             final piece = await core.pairPartBytes((got['total'] as num).toInt(), got['data'] as String);
             if (piece != null) return piece;
-          } on LinkDown {
-            return null;
-          } catch (_) {
-            // The core bounds attempts for a failed or malformed part.
+          } catch (error) {
+            if (!core.pairPartAgain(attempt, error is LinkDown)) return null;
           }
         }
       }
@@ -918,8 +892,9 @@ class LinkCalls implements SmsCalls, CapableCalls {
   }
 
   void _releasePart() {
-    _partsGoing--;
-    if (_partsWaiting.isNotEmpty) _partsWaiting.removeAt(0).complete();
+    final slot = core.pairPartSlot(active: _partsGoing, queued: _partsWaiting.length, release: true);
+    _partsGoing = slot.active;
+    if (slot.wake case final index?) _partsWaiting.removeAt(index).complete();
   }
 
   /// Maximum outstanding piece requests across all pictures.
@@ -978,10 +953,16 @@ class LinkCalls implements SmsCalls, CapableCalls {
   /// What a picture's file is, by its name's ending; null for what is not one the phone can make ready.
   static String? pictureType(String name) => core.pairPicture(name);
 
+  Map<String, dynamic> _submission(String method, String key, Map<String, dynamic> a, {String? upload, List<core.PairSentFile> files = const []}) {
+    final fields = jsonEncode({'addresses': a['addresses'], 'body': a['body'], 'thread': a['thread'], 'name': a['name']});
+    final request = core.pairSubmission(method: method, key: key, fields: fields, upload: upload, files: files);
+    return jsonDecode(request!) as Map<String, dynamic>;
+  }
+
   /// Pictures chosen on the Mac ([a]'s `attachments` are their paths), handed to the phone and sent as it sends its
   /// own: made to fit the carrier there, with the words beside them.
   Future<int> _sendPictures(Map<String, dynamic> a) async {
-    final files = <Map<String, String>>[];
+    final files = <core.PairSentFile>[];
     for (final path in (a['attachments'] as List)) {
       final picture = core.pairPictureFile('$path');
       final name = picture.name, type = picture.mime;
@@ -992,30 +973,51 @@ class LinkCalls implements SmsCalls, CapableCalls {
       } catch (_) {
         throw PhoneError('$name couldn\'t be read.');
       }
-      files.add({'upload': await _handOver(bytes), 'name': name, 'type': type});
+      files.add((upload: await _handOver(bytes), name: name, mime: type));
     }
-    final sent = (await link.request('sendPictures', {'key': _name(), 'addresses': a['addresses'], 'body': '${a['body'] ?? ''}', 'files': files})) as Map;
+    final sent = await link.request('sendPictures', _submission('sendPictures', _name(), a, files: files)) as Map;
     return _went(sent);
   }
 
   /// Sends a text through the phone; answers the conversation it went into. With the phone away it is kept among
   /// those waiting, where the conversation is one already known.
   Future<int> _send(Map<String, dynamic> a) async {
-    final addresses = [for (final x in (a['addresses'] as List? ?? const [])) '$x'];
-    final body = '${a['body'] ?? ''}';
-    final key = _name();
+    final response = await _initial('send', _submission('send', _name(), a)) as Map;
+    return (response['thread'] as num).toInt();
+  }
+
+  /// The original call and a replay have different failure semantics.
+  /// The host keeps transport errors intact when the core requests propagation.
+  Future<dynamic> _initial(String method, Map<String, dynamic> args, {core.PairReadMark? mark, int? draft}) async {
     try {
-      final r = (await link.request('send', {'key': key, 'addresses': addresses, 'body': body, 'thread': ?a['thread']})) as Map;
-      return (r['thread'] as num).toInt();
-    } on LinkDown {
-      // The phone could not be reached (or went before it answered): the text waits here, under the same name, so
-      // the phone sends it once however many times it is asked.
-      await _texts;
-      final thread = await link.running.pairQueue(key: key, addresses: addresses, body: body);
-      if (thread == null) throw const LinkDown('Your phone isn\'t reachable, and this would start a new conversation. Try again when it is back.');
-      _waiting = await link.running.pairWaitCount();
-      Sms.instance.changes.add(thread);
-      return thread;
+      final response = await link.request(method, args);
+      if (mark != null) _saveReadWaiting(await link.running.pairReceipted(args['thread'] as int));
+      return response;
+    } catch (error) {
+      final plan = core.pairInitialError(method, error is LinkDown);
+      switch (plan.action) {
+        case core.PairInitialAction.propagate:
+          rethrow;
+        case core.PairInitialAction.keepRead:
+          _saveReadWaiting(mark!.record);
+          return null;
+        case core.PairInitialAction.localDraft:
+          await _texts;
+          return link.running.pairDraft(draft!, null);
+        case core.PairInitialAction.address:
+          return {'address': args['address'], 'state': ?plan.state};
+        case core.PairInitialAction.empty:
+          return null;
+        case core.PairInitialAction.queue:
+          await _texts;
+          final thread = await link.running.pairQueue(
+            key: args['key'] as String, addresses: (args['addresses'] as List).cast<String>(), body: args['body'] as String,
+          );
+          if (thread == null) throw const LinkDown("Your phone isn't reachable, and this would start a new conversation. Try again when it is back.");
+          _waiting = await link.running.pairWaitCount();
+          Sms.instance.changes.add(thread);
+          return {'thread': thread};
+      }
     }
   }
 
@@ -1029,15 +1031,9 @@ class LinkCalls implements SmsCalls, CapableCalls {
       while (item != null) {
         final send = jsonDecode(item) as Map<String, dynamic>;
         final key = send['key'] as String, thread = send['thread'] as int;
-        var failed = false;
-        try {
-          await link.request('send', send);
-        } on LinkDown {
-          return;
-        } on PhoneError {
-          failed = true;
-        }
-        item = await link.running.pairFlush(key, failed);
+        final replay = await _replay(() => link.request('send', send));
+        if (!replay.advance) return;
+        item = await link.running.pairFlush(key, replay.failed);
         _waiting = await link.running.pairWaitCount();
         Sms.instance.changes.add(thread);
       }

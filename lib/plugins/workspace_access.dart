@@ -99,12 +99,12 @@ class WorkspaceGrant {
     bool Function() apply, {
     DateTime? now,
   }) {
-    final permitted = core.workspacePermit(
+    final permitted = core.workspacePermit((
       plugin: plugin, address: target._address, effect: core.WorkspaceEffect.values.byName(effect.name),
       issued: _issued.millisecondsSinceEpoch, caller: caller, destination: destination._address,
       operation: core.WorkspaceEffect.values.byName(operation.name), now: (now ?? DateTime.now()).millisecondsSinceEpoch,
       active: !_spent && active(),
-    );
+    ));
     if (!permitted) return WorkspaceResult.denied;
     final result = target.check(n, effect, now: now);
     if (result != WorkspaceResult.completed) return result;
@@ -155,13 +155,13 @@ class WorkspaceVault {
     WorkspaceRef? address, String? label, bool follow = false, bool allowed = false,
     SelectedChange? change, Object? revision,
   }) {
-    final next = core.workspaceProjection(
+    final next = core.workspaceProjection((
       provider: _provider ?? '', saved: _saved, now: _now().millisecondsSinceEpoch, update: update,
       plugin: plugin, account: account, team: team, chat: chat, message: message, handle: handle,
       address: address?._address, label: label, follow: follow, allowed: allowed,
       change: change == null ? null : core.WorkspaceChange.values.byName(change.name),
       revision: revision == null ? null : jsonEncode(revision),
-    );
+    ));
     final effect = core.pluginWorkspaceEffect(update, _saved != next.kept);
     _saved = next.kept;
     if (effect.replace) {

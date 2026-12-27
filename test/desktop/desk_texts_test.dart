@@ -28,6 +28,10 @@ class _Phone implements SmsCalls, CapableCalls {
           'next': null,
         },
       'archivedCount' => 2,
+      'e2eList' => [
+          {'address': '+15550100'},
+          {'address': '@phoneOnly'},
+        ],
       'messages' => [
           {'id': 70, 'body': 'See you at six'},
         ],
@@ -114,6 +118,26 @@ void main() {
     final status = await calls.invokeMethod<Map>('status');
     expect(status?['sms'], isTrue);
     expect(calls.caps, contains('sendPictures'));
+  });
+
+  test('the phone contributes number records and cannot deliver username messages', () async {
+    expect(await calls.invokeMethod<List>('netSmsDrain'), isEmpty);
+    expect(phone.asked, isEmpty);
+    final peers = await calls.invokeMethod<List>('e2eList');
+    final addresses = peers!.map((e) => (e as Map)['address']);
+    expect(addresses, contains('+15550100'));
+    expect(addresses, isNot(contains('@phoneOnly')));
+    expect(phone.asked, ['e2eList']);
+  });
+
+  test('an offline page keeps local conversations only on the first page', () async {
+    final away = DeskTexts(own, _Away());
+    own.chats.textIn('@ann', 'Coming tonight?', 2);
+    final first = await away.invokeMethod<Map>('conversationsPage');
+    expect((first!['items'] as List).map(_who), ['@ann']);
+    expect(first['next'], isNull);
+    final rest = await away.invokeMethod<Map>('conversationsPage', {'offset': 2});
+    expect(rest, {'items': [], 'next': null});
   });
 
   test('a list goes on without the texts where the phone can\'t be reached', () async {

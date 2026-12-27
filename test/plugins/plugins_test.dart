@@ -282,6 +282,21 @@ void main() {
       expect(tags.of(1).detail('ticket'), '5522');
     });
 
+    test('new threads do not shift comparisons and a changed duplicate stays queued', () {
+      final plugin = TicketsPlugin();
+      final tags = TagStore(PluginRegistry([plugin]))..bind(MemoryStore());
+      addTearDown(tags.dispose);
+      tags.take([_c(1, 'ticket 11'), _c(2, 'ticket 22')]);
+      tags.take([
+        _c(3, 'ticket 33'), _c(1, 'ticket 11', unread: true),
+        _c(2, 'ticket 99'), _c(4, 'ticket 44'), _c(2, 'ticket 22', unread: true),
+      ]);
+      expect(plugin.asked, 5);
+      expect(tags.facts(1)!.unread, isTrue);
+      expect(tags.facts(2)!.unread, isTrue);
+      expect([for (final id in [1, 2, 3, 4]) tags.of(id).detail('ticket')], ['11', '22', '33', '44']);
+    });
+
     test('the first lot is classified at once and the rest between frames, with a word when that changes something', () async {
       final plugin = TicketsPlugin();
       final tags = TagStore(PluginRegistry([plugin]), atOnce: 4, slice: Duration.zero)..bind(MemoryStore());

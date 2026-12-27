@@ -3,8 +3,7 @@ part of 'tldr_dashboard.dart';
 /// Reuse the local summaries engine. Messages are numbered in chronological
 /// order, and the only output we use is indices into that exact input.
 class _Decisions extends StatefulWidget {
-  const _Decisions(this.app, this.items, this.options, this.enabled);
-  final AppState app;
+  const _Decisions(this.items, this.options, this.enabled);
   final List<DashboardMessage> items;
   final TldrOptions options;
   final bool enabled;
@@ -52,14 +51,14 @@ class _DecisionsState extends State<_Decisions> {
     final sync = SummarySync.instance;
     const kind = SummaryKind.actions;
     if (sync.byKey(kind, id) != null || await local.status() != 'available' || !wanted()) return;
-    final cache = TldrCache(widget.app, 'decisions:$id', id);
-    var picked = cache.read();
+    // The cache keeps decision indices under their own summary kind.
+    var picked = sync.cached(kind, id);
     if (picked == null) {
       picked = await local.summarize(text, kind: kind, task: ProfileTask.dashboard, wanted: wanted);
       if (!wanted() || picked == null || sync.byKey(kind, id) != null) return;
       // Only persist and share indices, never free-form output from a model.
       if (!core.panelIndices(picked)) return;
-      cache.save(picked);
+      sync.save(kind, id, picked);
     } else {
       ProfileSession.cacheHit();
     }

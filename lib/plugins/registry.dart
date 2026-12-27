@@ -191,6 +191,11 @@ class _Entry {
   final List<SlotFill> slots;
   final List<IncomingRule> incoming;
   final List<PluginSetting> settings;
+  late final bool configurable = core.pluginConfigurable(
+    keyed: [for (final setting in settings) setting.key != null],
+    widgets: [for (final fill in slots) if (fill is WidgetFill<SettingsPlace>) fill.slot.name],
+    slot: Slots.settings.name,
+  );
   final List<TextRule> text;
 }
 
@@ -388,24 +393,26 @@ class PluginRegistry with ChangeNotifier {
   /// Switches [plugin] on or off: its choice in [store], or its own switch where it keeps one ([OwnSwitch]).
   void setOn(GhostPlugin plugin, PluginStore store, bool on) {
     final access = _access(plugin, store);
-    final write = on ? access.enable : access.disable;
-    if (write == core.PluginWrite.refuse) return;
-    if (!on) {
-      _invalidate(plugin);
-      if (access.leaveGithub && store is AppStore) unawaited(GitHub.leave(store.app.choice('acct_address', '')));
+    for (final task in core.pluginToggle(access, on)) {
+      switch (task) {
+        case core.PluginToggle.invalidate:
+          _invalidate(plugin);
+        case core.PluginToggle.leave:
+          if (store is AppStore) unawaited(GitHub.leave(store.app.choice('acct_address', '')));
+        case core.PluginToggle.switched:
+          Analytics.instance.capture(UsageEvent.pluginToggled, {'plugin': plugin.id, 'on': on});
+          try {
+            switched?.call(plugin, on);
+          } catch (_) {}
+        case core.PluginToggle.network:
+          unawaited((plugin as OwnSwitch).turn(on));
+        case core.PluginToggle.on:
+        case core.PluginToggle.off:
+          store.write(access.key, task.name);
+        case core.PluginToggle.notify:
+          notifyListeners();
+      }
     }
-    Analytics.instance.capture(UsageEvent.pluginToggled, {'plugin': plugin.id, 'on': on});
-    try {
-      switched?.call(plugin, on);
-    } catch (_) {}
-    if (write == core.PluginWrite.network) {
-      // Its own switch, which says so itself once it has moved (Inbox.notifyChange).
-      unawaited((plugin as OwnSwitch).turn(on));
-      return;
-    }
-    store.write(access.key, on ? 'on' : 'off');
-    // Stop a live broadcast immediately, even with a non-listening store.
-    if (access.notifyCalls) notifyListeners();
   }
 
   /// Whether [plugin] is on where [circleOn] says what a circle has said of it: in a circle's space a plugin a circle
@@ -464,7 +471,7 @@ class PluginRegistry with ChangeNotifier {
 
   /// Whether there is anything to set of [plugin]: a switch, a choice or words of its own, or something it puts in
   /// [Slots.settings]. One whose rows only explain ([PluginSetting.note]) has nothing to set.
-  bool hasSettings(GhostPlugin plugin) => _entries.any((e) => identical(e.plugin, plugin) && (e.settings.any((s) => s.key != null) || e.slots.any((f) => f is WidgetFill<SettingsPlace> && f.slot.name == Slots.settings.name)));
+  bool hasSettings(GhostPlugin plugin) => _entries.any((e) => identical(e.plugin, plugin) && e.configurable);
 
   Iterable<_Entry> _on(PluginStore store) => _entries.where((e) => isOn(e.plugin, store));
 

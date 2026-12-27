@@ -68,7 +68,7 @@ class Transfers extends ChangeNotifier {
     app.addListener(_clean);
     Net.instance.addListener(_clean);
     Account.instance.addListener(_clean);
-    _timer = Timer.periodic(const Duration(seconds: 5), (_) => _clean());
+    _timer = Timer.periodic(Duration(milliseconds: core.dropSweepMillis()), (_) => _clean());
   }
   static Transfers? _live;
   static Transfers? get live => _live;
@@ -87,14 +87,33 @@ class Transfers extends ChangeNotifier {
   final _grants = <(String, bool), Permit>{};
   void _arrivals(bool pin, List<core.DropItem> items) {
     if (!identical(_live, this)) return;
-    final old = _items.where((p) => p.location == pin).toList();
-    _items.removeWhere((p) => p.location == pin);
-    for (final item in items) {
-      final permit = _grants[(item.peer, pin)];
-      if (permit == null || !permit()) continue;
-      final i = old.indexWhere((p) => p.item == item);
-      _items.add(i < 0 ? Parcel(item.peer, jsonDecode(item.body) as Json, pin, permit, item: item) : old.removeAt(i));
+    // Tokens are local to this update. No text or coordinates make a second
+    // trip through the bridge just to match existing callbacks.
+    final tokens = <core.DropItem, int>{};
+    int? token(core.DropItem? item) =>
+        item == null ? null : tokens.putIfAbsent(item, () => tokens.length);
+    final grants = [for (final item in items) _grants[(item.peer, pin)]];
+    final rows = core.dropMerge(
+      location: pin,
+      previous: [for (final p in _items) (location: p.location, token: token(p.item))],
+      incoming: [
+        for (final (i, item) in items.indexed)
+          (grants[i]?.call() ?? false) ? token(item) : null,
+      ],
+    );
+    final updated = <Parcel>[];
+    for (final row in rows) {
+      if (row.previous case final index?) {
+        updated.add(_items[index]);
+      } else {
+        final i = row.incoming!;
+        final item = items[i];
+        updated.add(Parcel(item.peer, jsonDecode(item.body) as Json, pin, grants[i]!, item: item));
+      }
     }
+    _items
+      ..clear()
+      ..addAll(updated);
     notifyListeners();
   }
 
@@ -157,7 +176,9 @@ class Transfers extends ChangeNotifier {
         identical(plugin, transferPlugin(app, location: pin));
   }
 
-  bool allowed(String peer, bool pin) => core.dropAllowed(
+  bool allowed(String peer, bool pin) => _transport(peer, pin) != null;
+
+  core.DropTransport? _transport(String peer, bool pin) => core.dropTransport(
     own: peer == me,
     location: pin,
     signedIn: Account.instance.signedIn,
@@ -178,18 +199,12 @@ class Transfers extends ChangeNotifier {
       location: pin,
       permit: permit,
       send: (peer, packet) async {
-        if (!permit() || !allowed(peer, pin)) return false;
-        final e = Envelope(
-          kind: core.dropKind(pin),
-          body: packet,
-          ack: false,
-        );
-        if (peer == me) {
-          return (await Net.instance.sendMine(
-            e,
-            hubOnly: true,
-            // Require a hub-vouched sender on every account packet.
-          )).sent;
+        if (!permit()) return false;
+        final route = _transport(peer, pin);
+        if (route == null) return false;
+        final e = Envelope(kind: route.kind, body: packet, ack: route.ack);
+        if (route.hubOnly) {
+          return (await Net.instance.sendMine(e, hubOnly: route.hubOnly)).sent;
         }
         final target = Net.instance.byId(peer);
         if (target == null || target.key == null) return false;
@@ -258,10 +273,17 @@ class Transfers extends ChangeNotifier {
     for (final w in _wires.values) {
       w.prune();
     }
-    _grants.removeWhere((key, permit) => !permit());
+    final grants = _grants.entries.toList(growable: false);
+    final review = core.dropReview([
+      for (final entry in grants)
+        (peer: entry.key.$1, location: entry.key.$2, allowed: entry.value()),
+    ]);
+    for (final i in review.remove) {
+      _grants.remove(grants[i].key);
+    }
     unawaited(_core.dropClean(
-      peers: [for (final k in _grants.keys) if (!k.$2) k.$1],
-      pins: [for (final k in _grants.keys) if (k.$2) k.$1],
+      peers: review.peers,
+      pins: review.pins,
       locked: AppLock.instance.locked,
     ));
     final before = _items.length;

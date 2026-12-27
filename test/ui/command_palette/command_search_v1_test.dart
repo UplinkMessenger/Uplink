@@ -21,6 +21,12 @@ void main() {
     }
   });
 
+  test('fold keeps isolated surrogates between valid pairs and folds each surrounding span', () {
+    const input = 'A\ud800B🚀\udfff\ud800’’\udfffZ';
+    expect(fold(input).codeUnits, "a\ud800b🚀\udfff\ud800''\udfffz".codeUnits);
+    expect(fold('A\u{10400}B'), 'a\u{10428}b');
+  });
+
   testWidgets('a source edit during typing refreshes the latest query, then deletion removes the match', (t) async {
     InboxMessage message(String body) => InboxMessage(id: '7', text: body, date: DateTime.utc(2026), mine: false);
     final history = [message('Original')];

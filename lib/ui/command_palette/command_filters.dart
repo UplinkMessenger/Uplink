@@ -144,16 +144,17 @@ extension _QuickControls on _CommandPreviewState {
   List<_Hit> _local() {
     if (_panel != null) {
       final needle = fold(_text.text.trim());
-      if (_panel == _Panel.save || needle.isEmpty) return _panelRows().take(CommandPalette.peopleMost).toList();
-      return select(_panelRows(), Matching.phrase, needle,
+      final menu = core.paletteMenu(panel: _panel!.name, readable: _library.readable, typed: needle.isNotEmpty);
+      final options = _panelRows(menu);
+      if (menu.unfiltered) return options.take(CommandPalette.peopleMost).toList();
+      return select(options, Matching.phrase, needle,
           (h) => foundBy(h._search, group: h.id == 'quick:create-tag' ? 1 : 0), limit: CommandPalette.peopleMost).items;
     }
     if (_home) return _index.home(_extra());
     final rows = _scope?.local ?? _index.rows(_kind, _extra());
-    final matches = core.paletteMatches(_kind, [for (final h in rows) h.kind]);
-    final found = select([for (final i in matches) rows[i]], Matching.ranked, fold(_plain.trim()), (h) => h.fields, limit: CommandPalette.peopleMost);
+    final found = core.paletteRanked(rows: [for (final row in rows) row.fields], kind: _kind, query: fold(_plain.trim()));
     _total = found.total;
-    return found.items;
+    return [for (final i in found.places) rows[i]];
   }
 
   core.PaletteControls get _controls => core.paletteControls(
@@ -363,8 +364,8 @@ extension _QuickControls on _CommandPreviewState {
     _field.requestFocus();
   }
 
-  Iterable<_Hit> _panelRows() sync* {
-    if (!_library.readable && _panel != _Panel.filters) {
+  Iterable<_Hit> _panelRows(core.PaletteMenu menu) sync* {
+    if (menu.blocked) {
       yield _action('unavailable', 'Saved searches could not be read'.t, Lucide.circleAlert, _backPanel);
       return;
     }
@@ -379,45 +380,32 @@ extension _QuickControls on _CommandPreviewState {
         yield _action('save-only', 'Save search'.t, Lucide.bookmark, () => _saveSearch(false), detail: description);
         yield _action('automate', 'Save and automate'.t, Lucide.workflow, () => _saveSearch(true), detail: description);
       case _Panel.saved:
-        if (_library.canUndo) {
-          yield _action('undo', 'Undo last run'.t, Lucide.undo2, () => running.searchUndo().ignore());
-        }
-        for (final (i, search) in _library.searches.indexed) {
-          yield _action('load:$i', search.name, Lucide.bookmark, () => _restore(search), detail: _summary(search));
-          yield _action(
-            'manage:$i',
-            "${'Manage'.t} · ${search.name}",
-            Lucide.workflow,
-            () => _manage(search),
-            detail: search.effect == null ? 'Automate or delete'.t : _effectLabel(search.effect),
-          );
-        }
-        if (_library.reminders > 0) {
-          yield _action(
-            'reminders',
-            'Reminders'.t,
-            Lucide.bell,
-            () => _showCollection(core.SearchEffect.remind),
-            badge: _library.reminders.toString(),
-          );
-        }
-        if (_library.digest > 0) {
-          yield _action(
-            'digest',
-            'TL;DR'.t,
-            Lucide.bookOpen,
-            () => _showCollection(core.SearchEffect.digest),
-            badge: _library.digest.toString(),
-          );
-        }
-        if (_library.searches.isEmpty && _library.digest == 0 && _library.reminders == 0) {
-          yield _action(
-            'empty',
-            'No saved searches yet'.t,
-            Lucide.bookmark,
-            _backPanel,
-            detail: 'Choose filters or type a search, then select Save search.'.t,
-          );
+        final library = _library;
+        final items = core.paletteSavedItems(
+          undo: library.canUndo, count: library.searches.length, reminders: library.reminders, digest: library.digest,
+        );
+        for (final item in items) {
+          final i = item.index;
+          switch (item.action) {
+            case core.PaletteSavedAction.undo:
+              yield _action('undo', 'Undo last run'.t, Lucide.undo2, () => running.searchUndo().ignore());
+            case core.PaletteSavedAction.load:
+              final search = library.searches[i];
+              yield _action('load:$i', search.name, Lucide.bookmark, () => _restore(search), detail: _summary(search));
+            case core.PaletteSavedAction.manage:
+              final search = library.searches[i];
+              yield _action('manage:$i', "${'Manage'.t} · ${search.name}", Lucide.workflow, () => _manage(search),
+                  detail: search.effect == null ? 'Automate or delete'.t : _effectLabel(search.effect));
+            case core.PaletteSavedAction.reminders:
+              yield _action('reminders', 'Reminders'.t, Lucide.bell, () => _showCollection(core.SearchEffect.remind),
+                  badge: library.reminders.toString());
+            case core.PaletteSavedAction.digest:
+              yield _action('digest', 'TL;DR'.t, Lucide.bookOpen, () => _showCollection(core.SearchEffect.digest),
+                  badge: library.digest.toString());
+            case core.PaletteSavedAction.empty:
+              yield _action('empty', 'No saved searches yet'.t, Lucide.bookmark, _backPanel,
+                  detail: 'Choose filters or type a search, then select Save search.'.t);
+          }
         }
       case _Panel.tags:
         final it = _tagging!.found!;

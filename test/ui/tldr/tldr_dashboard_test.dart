@@ -17,6 +17,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/ai/qwen.dart';
 import 'package:ghost_messaging/ai/summary_pacer.dart';
 import 'package:ghost_messaging/ai/summary_sync.dart';
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
@@ -334,7 +335,10 @@ void main() {
   // Reopening a dashboard reads the account database after the old feed
   // has been torn down. The dashboard itself no longer owns a preference cache.
   Future<SummarySync> openRecaps(WidgetTester tester, AppState app) async {
-    final storage = (await tester.runAsync(summaryStorage))!;
+    // File creation needs real I/O. Keep the core's clock and alarms on
+    // the same timeline as the dashboard, including rests between jobs.
+    final host = AppCore(now: tester.binding.clock.now, timer: AppCore.timersOf(Zone.current));
+    final storage = (await tester.runAsync(() => summaryStorage(host: host)))!;
     final sync = SummarySync(desktop: true, account: () => 'local', send: (_) async => false, host: storage);
     SummarySync.debugInstance = sync;
     addTearDown(() {
@@ -773,6 +777,9 @@ void main() {
     Future<void> show() async {
       await pumpScreen(tester, sheet, const TldrDashboard(), app, size: const Size(1260, 870), platform: 'desktop');
       await settle(tester);
+      await sync.settled;
+      await _advanceSummary(tester);
+      await sync.settled;
       await settle(tester);
     }
     await show();

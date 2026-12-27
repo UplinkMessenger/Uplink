@@ -23,36 +23,36 @@ class KeptLog {
     return core.filesLoad(whole: file.readAsStringSync(), tail: tail, room: room, owner: owner, id: rules.ownerId, roster: rules.encoded);
   }
 
-  int _mark = 0;
+  core.FileJournal? _journal;
   String? _whole;
   final _lines = StringBuffer();
-  bool _repair = false;
+
+  core.FileJournal _step(core.FileJournalEvent event, [core.FileBatch? batch]) =>
+      _journal = core.filesJournal(previous: _journal, event: event, batch: batch);
 
   void add(core.FileWrite write) {
-    _mark = write.mark;
-    if (write.whole != null) {
+    final step = _step(core.FileJournalEvent.add, (mark: write.mark, whole: write.whole != null, tail: write.tail.isNotEmpty));
+    if (step.reset) {
       _whole = write.whole;
       _lines.clear();
-      _repair = false;
     }
     _lines.write(write.tail);
   }
 
   Map<String, Object?> take(String Function() held) {
-    final whole = _repair ? core.filesRepair(held(), _mark)! : _whole;
-    final data = {'n': _mark, 'whole': whole, 'tail': _repair ? '' : _lines.toString()};
+    final step = _step(core.FileJournalEvent.flush);
+    final whole = step.rebuild ? core.filesRepair(held(), step.mark)! : _whole;
+    final data = {'n': step.mark, 'whole': whole, 'tail': step.rebuild ? '' : _lines.toString()};
     _whole = null;
     _lines.clear();
-    _repair = false;
     return data;
   }
 
-  /// A line cannot stand on its own. Recover with the full log after a failed append.
+  /// Only the mark and shape of a completed write need to cross back.
   bool done(Object? data, int? written) {
     final write = data as Map;
-    if (written != null || write['n'] != _mark) return false;
-    _repair = true;
-    return write['whole'] == null || (write['tail'] as String).isNotEmpty;
+    final event = written == null ? core.FileJournalEvent.failed : core.FileJournalEvent.saved;
+    return _step(event, (mark: write['n'] as int, whole: write['whole'] != null, tail: (write['tail'] as String).isNotEmpty)).retry;
   }
 
   static int put(String path, Object? data) {

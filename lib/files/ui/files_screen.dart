@@ -137,9 +137,13 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
   /// store only (a test's shows none), and never a chat's files.
   FolderSync? _folderSync(bool canUpload) {
     if (widget.page.sync case final sync?) return sync;
-    if (_mine || widget.page.store != null || !FolderSync.here || _c.kind != SpaceKind.files) return null;
+    core.FileSyncOption check([bool? chosen]) => core.filesSyncOption(
+      mine: _mine, custom: widget.page.store != null, supported: FolderSync.here,
+      kind: _c.kind.wire, allowed: canUpload, chosen: chosen,
+    );
+    if (check() != core.FileSyncOption.inspect) return null;
     final sync = FolderSync.forSpace(_c)..load();
-    return canUpload || sync.root != null ? sync : null;
+    return check(sync.root != null) == core.FileSyncOption.offer ? sync : null;
   }
 
   @override
@@ -203,17 +207,8 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
 
   // Keep the old grid preference. 'list' and first-time visits start in the column browser.
   _FilesView _localView = _FilesView.columns;
-  _FilesView _view(AppState? app) => switch (app?.choice('files_view', _localView.name)) {
-        'grid' => _FilesView.grid,
-        'activity' => _FilesView.activity,
-        null => _localView,
-        _ => _FilesView.columns,
-      };
-
   String? _selectedId;
   void _selectFile(SpaceFile file) => setState(() => _selectedId = file.id);
-
-  FilesSort _sort(AppState? app) => FilesSort.of(app?.choice('files_sort', 'newest'));
 
   bool _picking = false;
 
@@ -235,13 +230,20 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
     final allowed = source.uploadPermission(_c);
     bool current() {
       if (!mounted) return false;
-      if (!identical(source, _store) || !allowed()) {
-        toast(context, 'You can no longer add files to ${_c.name}.', tone: GlacierToastTone.danger);
-        return false;
+      final permitted = identical(source, _store) && allowed();
+      switch (core.filesPickResult(
+        chosen: folder, current: _folder, allowed: permitted,
+        present: permitted && folder != null && source.of(_c).hasFolder(folder),
+      )) {
+        case core.FilePickResult.denied:
+          toast(context, 'You can no longer add files to ${_c.name}.', tone: GlacierToastTone.danger);
+          return false;
+        case core.FilePickResult.changed:
+          toast(context, 'Upload cancelled because the folder changed.');
+          return false;
+        case core.FilePickResult.send:
+          return true;
       }
-      if (_folder == folder && (folder == null || _store.of(_c).hasFolder(folder))) return true;
-      toast(context, 'Upload cancelled because the folder changed.');
-      return false;
     }
 
     _picking = true;
@@ -268,8 +270,10 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
   // Only temporary copies made by the app belong to this picker. Never
   // remove an original from a desktop selection or drop.
   void _discardCopies(List<PickedFile> files) {
-    for (final file in files) {
-      if (file.owned) File(file.path).delete().ignore();
+    for (final group in core.filesPickGroups([for (final file in files) file.owned], true)) {
+      for (final i in group.indices) {
+        File(files[i].path).delete().ignore();
+      }
     }
   }
 
@@ -281,9 +285,8 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
       _discardCopies(picked);
       return;
     }
-    for (final owned in [true, false]) {
-      final paths = [for (final p in picked) if (p.owned == owned) p.path];
-      if (paths.isNotEmpty) _store.upload(_c, paths, folder: _folder, owned: owned);
+    for (final group in core.filesPickGroups([for (final file in picked) file.owned], false)) {
+      _store.upload(_c, [for (final i in group.indices) picked[i].path], folder: _folder, owned: group.owned);
     }
   }
 
@@ -312,7 +315,7 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
   /// A new folder in [parent] (the one shown where none is given), opened once it is made.
   void _newFolder([String? parent]) {
     final into = parent ?? _folder;
-    if (SpaceFile.folderNames(into).length >= SpaceFile.maxDepth) {
+    if (!core.filesCanNest(into)) {
       toast(context, 'Folders go at most ${SpaceFile.maxDepth} deep.');
       return;
     }
@@ -403,7 +406,7 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
     final space = _store.of(_c);
     final name = SpaceFile.folderName(path);
     final parent = SpaceFile.folderParent(path);
-    final inside = space.filesUnder(path).toList();
+    final (inside, below) = space.countsUnder(path);
     Future<void> remove({bool deleteFiles = false}) async {
       final ok = await _store.removeFolder(_c, path, deleteFiles: deleteFiles);
       if (!mounted) return;
@@ -411,7 +414,7 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
       if (_folder != null && SpaceFile.inFolder(_folder, path)) _go(parent);
     }
 
-    if (inside.isEmpty && space.foldersUnder(path).isEmpty) {
+    if (inside == 0 && below == 0) {
       showChoices(context, title: 'Delete the folder $name? It holds nothing.', choices: [Choice('Delete folder', Lucide.trash2, () => remove(), danger: true)]);
       return;
     }
@@ -424,17 +427,13 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
         if (mayAll) Choice('Delete the folder, keep what\'s in it', Lucide.folderInput, () => remove(), hint: 'It all moves up to $up'),
         if (mayAll)
           Choice('Delete it and everything in it', Lucide.trash2, () {
-            showChoices(context, title: 'Delete $name and ${inside.length} ${inside.length == 1 ? 'file' : 'files'} in it? ${_mine ? 'They go from every device of your account.' : 'They go for everyone in the space.'}', choices: [
+            showChoices(context, title: 'Delete $name and $inside ${inside == 1 ? 'file' : 'files'} in it? ${_mine ? 'They go from every device of your account.' : 'They go for everyone in the space.'}', choices: [
               Choice('Delete everything', Lucide.trash2, () => remove(deleteFiles: true), danger: true),
             ]);
           }, danger: true),
       ],
     );
   }
-
-  /// What is in the space isn't known yet: it is being read for the first time, or the relay isn't reached (it is asked
-  /// again by itself as it comes). It said "No files yet" then, which nobody knew.
-  static bool _unread(FilesSpace space) => !space.ready && space.files.isEmpty && (space.loading || (space.error?.offline ?? false));
 
   @override
   Widget build(BuildContext context) {
@@ -454,8 +453,13 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
         final room = heldSpace;
         final space = _store.of(_c);
         final count = space.files.length;
-        final line = count == 0 && _unread(space) ? null : count == 0 ? 'No files yet' : '$count ${count == 1 ? 'file' : 'files'}';
-        final view = _view(app);
+        final pane = core.filesPane((
+          preference: app?.choice('files_view', _localView.name), local: _localView.name,
+          sort: app?.choice('files_sort', 'newest') ?? 'newest', query: _query,
+          ready: space.ready, empty: count == 0, loading: space.loading, offline: space.error?.offline ?? false,
+        ));
+        final line = pane.unread ? null : count == 0 ? 'No files yet' : '$count ${count == 1 ? 'file' : 'files'}';
+        final view = _FilesView.values.byName(pane.view);
         final search = t.attrs['platform'] == 'desktop' && !isBevelChrome(t) ? FilesHost.maybeOf(context)?.search : null;
         final headerSearch = (search != null || box.maxWidth >= 700) && !isBevelChrome(t) && (count > 0 || space.hasFolders || _query.isNotEmpty);
         final actions = [
@@ -521,7 +525,7 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
               _chat
                   ? (room == null ? const SkeletonChat.lines() : HangoutChat(room: room))
                   : Stack(children: [
-                      _body(context, t, app, space, view, box.maxWidth, headerSearch),
+                      _body(context, t, app, space, view, pane, box.maxWidth, headerSearch),
                       if (_over.value) const Positioned.fill(child: _DropHint()),
                     ]),
             ),
@@ -538,13 +542,16 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
   late List<String> _neighbors;
   List<_UploadGroup> _activity = const [];
 
-  Widget _body(BuildContext context, Tokens t, AppState? app, FilesSpace space, _FilesView view, double width, bool headerSearch) {
+  Widget _body(BuildContext context, Tokens t, AppState? app, FilesSpace space, _FilesView view, core.FilesPane pane, double width, bool headerSearch) {
     final d = isBevelChrome(t) ? DialupColors.of(t) : null;
-    final sort = view == _FilesView.activity ? FilesSort.newest : _sort(app);
-    final q = _query.trim().toLowerCase();
+    final sort = FilesSort.values[pane.sort];
+    final q = pane.words;
     final kind = _kind;
     final searching = q.isNotEmpty;
-    final going = [for (final x in _store.transfers) if (x.space.seed == _c.seed && x.up && !x.chat) x];
+    final active = core.filesVisibleUploads(_c.seed, [
+      for (final x in _store.transfers) (seed: x.space.seed, up: x.up, chat: x.chat),
+    ]);
+    final going = [for (final i in active) _store.transfers[i]];
     final parts = _store.unfinished(_c);
     final canFolder = _store.canFolder(_c);
     final allowed = _store.canUpload(_c);
@@ -587,13 +594,13 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
         }
         final canUpload = page.add && allowed;
         _publishSidebar(space, canFolder);
-        final empty = page.empty && !_unread(space);
+        final empty = page.empty && !pane.unread;
         final toolbar = _toolbar(t, app, view, sort, width, headerSearch, empty, canUpload, page.create);
 
         final err = space.error;
         final bottom = MediaQuery.paddingOf(context).bottom + t.space(2);
         Widget content;
-        if (_unread(space)) {
+        if (pane.unread) {
           content = FilesBones(store: _store, grid: view == _FilesView.grid);
         } else if (empty) {
           content = _Empty(canUpload: canUpload, onUpload: _pick, drop: FilePlatform.canDrop, mine: _mine);
@@ -627,7 +634,7 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
             Expanded(child: browser),
           ]));
         }
-        if (!_unread(space)) {
+        if (!pane.unread) {
           content = MenuTarget(
             open: () => showChoices(context, title: here ?? _c.name, choices: [
               if (page.create)
@@ -643,7 +650,7 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
             child: content,
           );
         }
-        content = Arrived(waiting: _unread(space), child: content);
+        content = Arrived(waiting: pane.unread, child: content);
         if (d != null) content = ColoredBox(color: d.paper, child: content);
 
         final quota = space.info;
@@ -1217,7 +1224,7 @@ class _PartRow extends StatelessWidget {
             Text('Unfinished upload', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'medium', color: t.color('app-ink'))),
             Padding(
               padding: const EdgeInsetsDirectional.only(top: 6, bottom: 4, end: 8),
-              child: GlacierProgressBar(value: p.size <= 0 ? 0 : (p.have / p.size * 100).clamp(0, 100).toDouble(), size: GlacierProgressBarSize.sm, ariaLabel: 'How much of it is up'),
+              child: GlacierProgressBar(value: core.filesProgress(done: p.have, size: p.size, state: core.UploadState.running) * 100, size: GlacierProgressBarSize.sm, ariaLabel: 'How much of it is up'),
             ),
             Text(words, maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
           ]),
@@ -1438,7 +1445,7 @@ class _QuotaLine extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final bevel = isBevelChrome(t);
-    final share = (used / quota).clamp(0.0, 1.0);
+    final share = core.filesProgress(done: used, size: quota, state: core.UploadState.running);
     final line = Padding(
       padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(2), t.space(4), bottom + t.space(2)),
       child: Row(children: [

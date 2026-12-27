@@ -6,9 +6,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:uplink_core/uplink_core.dart' show Turns;
 import 'package:ghost_messaging/app_core.dart';
 
-Future<AppCore> summaryStorage() async {
+Future<AppCore> summaryStorage({AppCore? host}) async {
   final root = await Directory.systemTemp.createTemp('uplink_recaps_');
-  final seat = AppCore();
+  final seat = host ?? AppCore();
   addTearDown(() async {
     await seat.end();
     await root.delete(recursive: true);

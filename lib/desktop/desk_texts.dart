@@ -57,53 +57,52 @@ class DeskTexts implements SmsCalls, CapableCalls, OwnNetworkCalls {
   }
 
   Future<Object?> _answer(String method, Map a, Object? arguments) async {
-    switch (method) {
-      // The lists: the phone's texts with the computer's own conversations.
-      case 'conversations':
-        return [...?(await _phoneOr('conversations', arguments, const []) as List?), ...?(await own.invokeMethod<List>('conversations', arguments))];
-      case 'conversationsPage':
-        final page = Map<String, Object?>.from((await _phoneOr('conversationsPage', arguments, const {'items': [], 'next': null}) as Map?) ?? const {});
-        // The computer's own on the first lot: they are few, and the list sorts them in by date.
+    final plan = core.pairDeskPlan(method);
+    if (plan == null) {
+      // Send only the routing fields. In particular an attachment or a secret
+      // stays in the device call, and is never serialized to make this choice.
+      final route = await own.chats.seat.running.pairRoute(method, jsonEncode({
+        for (final key in const ['thread', 'address', 'addresses'])
+          if (a.containsKey(key)) key: a[key],
+      }));
+      return route == 'own' ? own.invokeMethod<Object?>(method, arguments) : _phone(method, arguments);
+    }
+
+    final first = switch (plan.first) {
+      core.PairDeskSource.phone => await _phoneOr(method, arguments, jsonDecode(plan.value)),
+      core.PairDeskSource.own => await own.invokeMethod<Object?>(method, arguments),
+      core.PairDeskSource.skip => null,
+    };
+    switch (plan.finish) {
+      case core.PairDeskFinish.append:
+      case core.PairDeskFinish.appendPeers:
+        final rows = first as List?;
+        final phone = plan.finish == core.PairDeskFinish.appendPeers ? FriendDirectory.phoneRecords(rows) : rows;
+        return [...?phone, ...?(await own.invokeMethod<List>(method, arguments))];
+      case core.PairDeskFinish.page:
+        final page = Map<String, Object?>.from(first as Map);
         if (core.pairOwnPage((a['offset'] as num?)?.toInt())) {
           page['items'] = [...((page['items'] as List?) ?? const []), for (final chat in await own.chats.sorted(archived: a['archived'] == true)) own.chats.conversation(chat)];
         }
         return page;
-      case 'archivedCount':
-        return (((await _phoneOr('archivedCount', arguments, 0)) as num?)?.toInt() ?? 0) + (((await own.invokeMethod('archivedCount', arguments)) as num?)?.toInt() ?? 0);
-      case 'searchContacts':
-        return [...?(await _phoneOr('searchContacts', arguments, const []) as List?), ...?(await own.invokeMethod<List>('searchContacts', arguments))];
-      case 'e2eList':
-        return [...FriendDirectory.phoneRecords(await _phoneOr('e2eList', arguments, const []) as List?), ...?(await own.invokeMethod<List>('e2eList', arguments))];
-      // Several conversations at once: each to the side that keeps it.
-      case 'deleteThreads':
+      case core.PairDeskFinish.count:
+        return (first as num).toInt() + (((await own.invokeMethod(method, arguments)) as num?)?.toInt() ?? 0);
+      case core.PairDeskFinish.divide:
         final ids = [for (final id in (a['threads'] as List? ?? const [])) (id as num).toInt()];
         final local = ids.where(own.chats.ownsThread).toList();
         for (final group in core.pairDeleteGroups(ids, local)) {
-          await (group.own ? own : link).invokeMethod('deleteThreads', {...a, 'threads': group.threads});
+          await (group.own ? own : link).invokeMethod(method, {...a, 'threads': group.threads});
         }
         return null;
-      // The conversation open on the screen: both are told, each for its own.
-      case 'setOpenThread':
-        await own.invokeMethod('setOpenThread', arguments);
-        unawaited(_phoneOr('setOpenThread', arguments, null));
+      case core.PairDeskFinish.alsoPhone:
+        unawaited(_phoneOr(method, arguments, null));
         return null;
-      // Where it stands: the computer's own, with texts, which the phone has.
-      case 'status':
-        final mine = Map<String, Object?>.from((await own.invokeMethod<Map>('status', arguments)) ?? const {});
-        return {...mine, 'phone': true, 'sms': true};
-      // Friends by username still go over the internet, not as texts from the phone.
-      case 'netSmsAvailable':
-        return false;
-      case 'netSmsDrain':
-        return const [];
+      case core.PairDeskFinish.status:
+        final mine = Map<String, Object?>.from((first as Map?) ?? const {});
+        return {...mine, ...(jsonDecode(plan.value) as Map<String, dynamic>)};
+      case core.PairDeskFinish.answer:
+        return jsonDecode(plan.value);
     }
-    // Send only the routing fields. In particular an attachment or a secret
-    // stays in the device call, and is never serialized to make this choice.
-    final route = await own.chats.seat.running.pairRoute(method, jsonEncode({
-      for (final key in const ['thread', 'address', 'addresses'])
-        if (a.containsKey(key)) key: a[key],
-    }));
-    return route == 'own' ? own.invokeMethod<Object?>(method, arguments) : _phone(method, arguments);
   }
 }
 

@@ -64,8 +64,20 @@ class TldrWeek extends ChangeNotifier {
   late DateTime from, until;
   final chats = <WeekChat>[];
   final gaps = <String>{};
-  int checked = 0;
-  bool running = false, collecting = false, stopped = false, unavailable = false;
+  core.RecapScanState _scan = (checked: 0, running: false, collecting: false, stopped: false, unavailable: false);
+  int get checked => _scan.checked;
+  bool get running => _scan.running;
+  bool get collecting => _scan.collecting;
+  bool get stopped => _scan.stopped;
+  bool get unavailable => _scan.unavailable;
+
+  bool _advance(core.RecapScanEvent event) {
+    final next = core.recapScan(_scan, event);
+    if (next == null) return false;
+    _scan = next;
+    return true;
+  }
+
   String current = '', model = '';
   int _generation = 0;
   bool _disposed = false;
@@ -85,8 +97,7 @@ class TldrWeek extends ChangeNotifier {
     chats.clear();
     _identities.clear();
     gaps.clear();
-    running = collecting = false;
-    stopped = true;
+    _advance(core.RecapScanEvent.invalidate);
     current = '';
     Qwen.instance.cancelUnwanted();
     notifyListeners();
@@ -151,35 +162,26 @@ class TldrWeek extends ChangeNotifier {
   }
 
   void stop() {
-    if (!running) return;
+    if (!_advance(core.RecapScanEvent.stop)) return;
     _generation++;
-    stopped = true;
-    running = collecting = false;
     current = '';
     Qwen.instance.cancelUnwanted();
     notifyListeners();
   }
 
   Future<void> scan({bool refresh = false}) async {
-    if (running || _disposed) return;
+    if (_disposed || !_advance(Summaries.chosen(app) ? core.RecapScanEvent.start : core.RecapScanEvent.disabled)) return;
     final run = ++_generation;
     _watch(false);
     _identities.clear();
     chats.clear();
     gaps.clear();
-    checked = 0;
     until = _clock();
     from = until.subtract(Duration(milliseconds: TldrDay._limits.week));
-    stopped = unavailable = false;
     current = '';
     model = '';
-    if (!Summaries.chosen(app)) {
-      unavailable = true;
-      notifyListeners();
-      return;
-    }
-    running = collecting = true;
     notifyListeners();
+    if (!running || run != _generation) return;
     bool active() => _active(run);
     try {
       if (Qwen.deviceRunsIt) await Qwen.instance.look();
@@ -196,7 +198,7 @@ class TldrWeek extends ChangeNotifier {
         (name) {
           if (active()) {
             current = name;
-            checked++;
+            _advance(core.RecapScanEvent.checked);
             notifyListeners();
           }
         },
@@ -212,12 +214,12 @@ class TldrWeek extends ChangeNotifier {
       final order = core.recapWeekOrder([for (final c in chats) c.card.last.microsecondsSinceEpoch]);
       final sorted = [for (final i in order) chats[i]];
       chats..clear()..addAll(sorted);
-      collecting = false;
+      _advance(core.RecapScanEvent.collected);
       current = '';
       if (refresh) Qwen.instance.retrySummaries();
       final available = await LocalAi.instance.status() == 'available';
       if (!active()) return;
-      unavailable = !available;
+      if (!available) _advance(core.RecapScanEvent.offline);
       model = Qwen.instance.usingOllama
           ? 'Qwen 3.5 · 27B · Ollama'
           : Qwen.instance.summaryModel?.label ?? (available ? LocalAi.providerName : 'Desktop summaries'.t);
@@ -282,7 +284,7 @@ class TldrWeek extends ChangeNotifier {
       if (active()) gaps.add(current.isEmpty ? 'Weekly history'.t : current);
     } finally {
       if (!_disposed && run == _generation) {
-        running = collecting = false;
+        _advance(core.RecapScanEvent.finish);
         current = '';
         notifyListeners();
       }

@@ -36,6 +36,12 @@ import '../l10n/words.dart';
 /// (SettingsSources.around).
 List<SettingsSection> pluginsSettings() => PluginRegistry.instance.isEmpty ? const [] : [pluginsSection(), ...pluginPages()];
 
+List<GhostPlugin> _switches(PluginRegistry registry) {
+  final all = registry.plugins;
+  final rows = core.pluginSettingsSwitches([for (final p in all) (area: p.home.area, circleOnly: p.circleOnly)]);
+  return [for (final i in rows) all[i]];
+}
+
 /// Settings › Plugins, for the app's own plugins or, in a test, for [registry]'s: a row at the head of Settings' list
 /// (SettingsSources.around) and in the Settings ring's menu, the Marketplace's ring and list as they were, renamed.
 /// Its [screen] is that list
@@ -52,7 +58,7 @@ SettingsSection pluginsSection([PluginRegistry? registry]) => SettingsSection(
       summary: (m) {
         final r = registry ?? PluginRegistry.instance;
         final store = AppStore(m.app);
-        final on = [for (final p in r.plugins) if (!p.home.inSettings && !p.circleOnly && r.isOn(p, store)) p.name];
+        final on = [for (final p in _switches(r)) if (r.isOn(p, store)) p.name];
         final updates = MarketState.instance.updates.length;
         // Its own words, translated whole (review, 2026-12-04: they stayed English beside a translated "None on").
         return [if (updates > 0) updates == 1 ? '1 update waiting'.t : '{n} updates waiting'.tf({'n': updates}), if (on.isEmpty) 'None on' else ...on].join(' · ');
@@ -175,7 +181,7 @@ List<Widget> pluginsPane(BuildContext context, AppState app, PluginRegistry regi
       description: Text('Extra things the app can do with your messages. Each one works on this ${Sms.remote ? (PlatformInfo.isIOS ? 'iPhone' : 'computer') : 'phone'} alone, and does nothing while it is off.'),
       footer: registry.plugins.any((p) => hasPluginPage(p, registry)) ? const Tr('Each plugin\'s settings are on its page in Plugins.') : null,
       children: [
-        for (final p in registry.plugins.where((p) => !p.home.inSettings && !p.circleOnly))
+        for (final p in _switches(registry))
           SettingRow(
             icon: AppIcon(p.icon, size: 18),
             label: p.name,
@@ -186,7 +192,7 @@ List<Widget> pluginsPane(BuildContext context, AppState app, PluginRegistry regi
     ),
     // A card here for each plugin that is on and has no page of its own.
     for (final p in registry.plugins)
-      if (registry.isOn(p, store) && !hasPluginPage(p, registry)) ..._own(context, p, registry, store, title: p.name),
+      if (_page(p, registry, app).showInline) ..._own(context, p, registry, store, title: p.name),
     // Which are on, synced across the Uplink account's devices (GMFB-9): the app's own plugins', not a test's registry.
     if (identical(registry, PluginRegistry.instance)) pluginSyncSection(context, app),
   ];
@@ -323,7 +329,7 @@ class _WordsField extends StatefulWidget {
 }
 
 class _WordsFieldState extends State<_WordsField> {
-  late final _text = TextEditingController(text: wordsOf(widget.prefs, widget.keyName).join(', '));
+  late final _text = TextEditingController(text: core.pluginWordDisplay(widget.prefs.get(widget.keyName)));
 
   @override
   void dispose() {
@@ -334,9 +340,8 @@ class _WordsFieldState extends State<_WordsField> {
 
   /// Kept a line each, as [wordsOf] reads them; written only where they changed, and once more as the field goes.
   void _save() {
-    final words = [for (final w in _text.text.split(RegExp(r'[\n,]'))) if (w.trim().isNotEmpty) w.trim()];
-    final kept = words.join('\n');
-    if (kept != (widget.prefs.get(widget.keyName) ?? '')) widget.prefs.set(widget.keyName, kept);
+    final kept = core.pluginWordEdit(_text.text, widget.prefs.get(widget.keyName));
+    if (kept != null) widget.prefs.set(widget.keyName, kept);
   }
 
   @override

@@ -25,9 +25,10 @@ class CacheLimits {
 
   final int? limitMiB;
   final int? days;
-  bool get enabled => limitMiB != null || days != null;
-  int? get _bytes => limitMiB == null ? null : limitMiB! << 20;
-  Duration? get _age => days == null ? null : Duration(days: days!);
+  bool get enabled => _schedule(running: true).every != null;
+
+  core.FileCacheSchedule _schedule({required bool running, bool streams = false}) =>
+      core.filesCacheSchedule(limits: _value, running: running, streams: streams);
 
   core.FilesLimits get _value => (mib: limitMiB, days: days);
 }
@@ -117,17 +118,19 @@ class FileCacheManager {
 
   void _schedule() {
     _daily?.cancel();
-    if (_running && _limits?.enabled == true) {
-      _daily = Timer.periodic(const Duration(days: 1), (_) => unawaited(_maintain()));
+    final every = _limits?._schedule(running: _running).every;
+    if (every != null) {
+      _daily = Timer.periodic(Duration(milliseconds: every), (_) => unawaited(_maintain()));
     }
   }
 
   /// Coalesce bursts of transfers and give the caller time to use a newly
   /// returned path. A long transfer or live player stays protected by _busy.
   void added() {
-    if (!_running || _limits?.enabled != true) return;
+    final quiet = _limits?._schedule(running: _running).quiet;
+    if (quiet == null) return;
     _pending?.cancel();
-    _pending = Timer(const Duration(minutes: 1), () {
+    _pending = Timer(Duration(milliseconds: quiet), () {
       _pending = null;
       unawaited(_maintain());
     });
@@ -157,12 +160,13 @@ class FileCacheManager {
     bool streamsOnly = false,
   }) async {
     if (_browser) return const DiskUsage();
+    final policy = limits._schedule(running: _running, streams: streamsOnly);
     final result = await sweepDiskCache(
       _cache(),
       busy: (id) => (automatic && !_running) || _busy(id),
       clear: clear,
-      limitBytes: streamsOnly ? 1 << 30 : limits._bytes,
-      maxAge: streamsOnly ? const Duration(days: 14) : limits._age,
+      limitBytes: policy.bytes,
+      maxAge: policy.age == null ? null : Duration(milliseconds: policy.age!),
       streamsOnly: streamsOnly,
     );
     if (result.removed > 0) _changed();

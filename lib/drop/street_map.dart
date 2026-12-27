@@ -172,35 +172,24 @@ class _StreetMapState extends State<StreetMap> {
   late final provider = NetworkTileProvider(
     httpClient: StreetClient(() => mounted && widget.current()),
   );
-  LatLng? get center => widget.pin == null
+  core.DropPoint? _point(Pin? pin) => pin == null
       ? null
-      : LatLng(widget.pin!.lat.clamp(-85, 85).toDouble(), widget.pin!.lon);
-  double get zoom => widget.pin == null
-      ? 2
-      : widget.pin!.area
-      ? 13
-      : 16;
+      : (lat: pin.lat, lon: pin.lon, area: pin.area);
 
   @override
   void didUpdateWidget(StreetMap oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (center != null && oldWidget.pin?.label != widget.pin?.label) {
+    if (widget.pin != null && oldWidget.pin?.label != widget.pin?.label) {
       final was = oldWidget.pin;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted ||
-            center == null ||
-            widget.pin!.lat.abs() > 85 ||
-            !widget.current()) {
-          return;
-        }
+        if (!mounted) return;
+        final pin = widget.pin;
+        if (pin == null || !widget.current()) return;
+        final view = core.dropStreetView(_point(pin), _point(was));
+        if (!view.allowed) return;
         map.move(
-          center!,
-          was == null ||
-                  was.area != widget.pin?.area ||
-                  (was.lat - widget.pin!.lat).abs() > .2 ||
-                  (was.lon - widget.pin!.lon).abs() > .2
-              ? zoom
-              : map.camera.zoom,
+          LatLng(pin.lat, pin.lon),
+          view.refocus ? view.zoom : map.camera.zoom,
         );
       });
     }
@@ -214,10 +203,12 @@ class _StreetMapState extends State<StreetMap> {
 
   @override
   Widget build(BuildContext context) {
-    if (widget.pin != null && widget.pin!.lat.abs() > 85) {
+    final pin = widget.pin;
+    final view = core.dropStreetView(_point(pin), null);
+    if (!view.allowed) {
       return const Center(child: Text('Street maps stop at 85° latitude.'));
     }
-    final point = center;
+    final point = pin == null ? null : LatLng(pin.lat, pin.lon);
     const ink = Color(0xff14283b);
     return ClipRRect(
       borderRadius: BorderRadius.circular(18),
@@ -228,7 +219,7 @@ class _StreetMapState extends State<StreetMap> {
             mapController: map,
             options: MapOptions(
               initialCenter: point ?? const LatLng(20, 0),
-              initialZoom: zoom,
+              initialZoom: view.zoom,
               minZoom: 2,
               maxZoom: 19,
               interactionOptions: const InteractionOptions(
@@ -237,7 +228,7 @@ class _StreetMapState extends State<StreetMap> {
               onTap: (_, where) {
                 if (widget.current()) {
                   widget.onPick?.call(
-                    Pin(where.latitude, ((where.longitude + 180) % 360) - 180),
+                    Pin(where.latitude, core.dropLongitude(where.longitude)),
                   );
                 }
               },

@@ -44,13 +44,19 @@ bool _requestDrop(BuildContext context, Transfers? host) {
   return true;
 }
 
+List<Parcel> _recent(Transfers host, bool pin, String? peer) {
+  final items = host.inbox(pin).toList();
+  final order = core.dropRecent(peer, [for (final item in items) item.peer]);
+  return [for (final i in order) items[i]];
+}
+
 Future<void> _receive(
   BuildContext context,
   Transfers host,
   Permit permit,
 ) async {
   final me = host.me!;
-  Parcel? latest() => host.inbox(false).where((i) => i.peer == me).firstOrNull;
+  Parcel? latest() => _recent(host, false, me).firstOrNull;
   if (latest() == null) {
     toast(context, 'Requesting text from your other devices…');
     try {
@@ -168,7 +174,14 @@ class _Panel extends State<TransferPanel> with WidgetsBindingObserver {
   bool get pin => widget.pin;
   bool get current => mounted && widget.permit();
   bool get visible => current && ModalRoute.of(context)?.isCurrent != false;
-  late String? peer = widget.friend?.id ?? (pin ? null : host.me);
+  late String? peer = core.dropTarget(
+    fixed: widget.friend?.id,
+    location: pin,
+    account: host.me,
+  );
+  core.DropPicker get picker => core.dropPicker(
+    widget.photoPlatform ?? PlatformInfo.operatingSystem,
+  );
   final text = TextEditingController(), coords = TextEditingController();
   final targets = <String, GlobalKey>{};
   final shown = <Parcel>{};
@@ -242,7 +255,7 @@ class _Panel extends State<TransferPanel> with WidgetsBindingObserver {
         identical(grant, armTimer) &&
         visible &&
         WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
-        clock() < armedUntil;
+        core.dropCurrent(until: armedUntil, now: clock(), arrived: true);
     try {
       if (!safe()) return null;
       final data = await Clipboard.getData(Clipboard.kTextPlain);
@@ -268,29 +281,31 @@ class _Panel extends State<TransferPanel> with WidgetsBindingObserver {
     super.dispose();
   }
 
-  void _discard(Iterable<PickedFile> files) {
-    for (final f in files.where((f) => f.owned)) {
-      unawaited(File(f.path).delete().then<void>((_) {}, onError: (_) {}));
+  void _discard(List<PickedFile> files) {
+    final groups = core.filesPickGroups([for (final f in files) f.owned], true);
+    for (final group in groups) {
+      for (final i in group.indices) {
+        unawaited(File(files[i].path).delete().then<void>((_) {}, onError: (_) {}));
+      }
     }
   }
 
   void _stage(List<PickedFile> files) {
-    if (!current || files.isEmpty) {
-      _discard(files);
-      return;
+    switch (core.dropStage(current, files.length)) {
+      case core.DropStage.discard:
+        _discard(files);
+      case core.DropStage.many:
+        _discard(files);
+        setState(() => status = 'Choose up to five files.');
+      case core.DropStage.review:
+        _discard(picks);
+        setState(() {
+          picks
+            ..clear()
+            ..addAll(files);
+          status = 'Review the files and recipient before sending.';
+        });
     }
-    if (files.length > FileCard.mostFiles) {
-      _discard(files);
-      setState(() => status = 'Choose up to five files.');
-      return;
-    }
-    _discard(picks);
-    setState(() {
-      picks
-        ..clear()
-        ..addAll(files);
-      status = 'Review the files and recipient before sending.';
-    });
   }
 
   Future<void> _choose(String id) async {
@@ -346,39 +361,36 @@ class _Panel extends State<TransferPanel> with WidgetsBindingObserver {
   Future<void> _paste() async {
     final value = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
     if (!current) return;
-    if (value != null && value.isNotEmpty) {
-      if (!validParcel({'text': value}, location: false)) {
+    switch (core.dropPaste(value)) {
+      case core.DropPaste.overflow:
         status = 'Clipboard text exceeds 16 KB.';
-        return;
-      }
-      _discard(picks);
-      picks.clear();
-      text.text = value;
-      return;
-    }
-    final path = await MacPlatform.pasteImage();
-    if (path != null) {
-      _stage([(path: path, owned: false)]);
-    } else {
-      status = 'Copy text, a link or a supported image first.';
+      case core.DropPaste.text:
+        _discard(picks);
+        picks.clear();
+        text.text = value!;
+      case core.DropPaste.picture:
+        final path = await MacPlatform.pasteImage();
+        if (path != null) {
+          _stage([(path: path, owned: false)]);
+        } else {
+          status = 'Copy text, a link or a supported image first.';
+        }
     }
   }
 
   Future<void> _photos() async {
-    final platform = widget.photoPlatform ?? PlatformInfo.operatingSystem;
-    if (platform == 'android') {
+    final picker = this.picker;
+    if (picker.content) {
       final photos = await Sms.instance.pickImages();
-      if (photos.length > FileCard.mostFiles) {
+      if (core.dropStage(true, photos.length) == core.DropStage.many) {
         status = 'Choose up to five files.';
         return;
       }
       _stage(await FilePlatform.keepPicked(photos));
     } else {
       _stage([
-        for (final p in await MacPlatform.pickPictures(
-          most: FileCard.mostFiles,
-        ))
-          (path: p, owned: platform == 'ios'),
+        for (final p in await MacPlatform.pickPictures(most: picker.photos))
+          (path: p, owned: picker.owned),
       ]);
     }
   }
@@ -430,17 +442,25 @@ class _Panel extends State<TransferPanel> with WidgetsBindingObserver {
       return;
     }
     final target = name(id);
-    if (picks.isNotEmpty &&
-        id != host.me &&
-        Buddies.instance.beyond(Buddies.instance.byId(id)!)) {
-      status = 'Files require a friend on a compatible relay.';
-      return;
+    final payload = core.dropPayload(
+      location: pin,
+      files: picks.isNotEmpty,
+      remote: picks.isNotEmpty &&
+          id != host.me &&
+          Buddies.instance.beyond(Buddies.instance.byId(id)!),
+    );
+    final Json? data;
+    switch (payload) {
+      case core.DropPayload.remote:
+        status = 'Files require a friend on a compatible relay.';
+        return;
+      case core.DropPayload.pin:
+        data = preview?.json;
+      case core.DropPayload.files:
+        data = await _files(allowed);
+      case core.DropPayload.text:
+        data = {'text': text.text};
     }
-    final data = pin
-        ? preview?.json
-        : picks.isNotEmpty
-        ? await _files(allowed)
-        : {'text': text.text};
     if (!allowed() || data == null) return;
     if (!validParcel(data, location: pin)) {
       status = 'Enter text or a link up to 16 KB.';
@@ -536,7 +556,7 @@ class _Panel extends State<TransferPanel> with WidgetsBindingObserver {
     spellCheck: false,
     autoCapitalize: TextCapitalization.none,
     disabled: busy,
-    maxLength: controller == coords ? 64 : 16384,
+    maxLength: core.dropInputLimit(controller == coords),
   );
 
   Widget _avatar(String id, Buddy? buddy) {
@@ -592,15 +612,9 @@ class _Panel extends State<TransferPanel> with WidgetsBindingObserver {
     );
   }
 
-  Widget _recipient() {
-    final buddies = Buddies.instance.shownFriends
-        .where(
-          (b) =>
-              b.state == 'yes' &&
-              (widget.friend == null || widget.friend!.id == b.id),
-        )
-        .toList();
-    final mine = !pin && widget.friend == null && Account.instance.signedIn;
+  Widget _recipient(core.DropRecipients targets, List<Buddy> friends) {
+    final mine = targets.mine;
+    final buddies = [for (final i in targets.buddies) friends[i]];
     if (!mine && buddies.isEmpty) {
       return _note('Add a friend by username to share.');
     }
@@ -664,7 +678,7 @@ class _Panel extends State<TransferPanel> with WidgetsBindingObserver {
           // silently stage a partial selection for the user to send.
           () => _run(
             () async =>
-                _stage(await FilePlatform.pick(most: FileCard.mostFiles + 1)),
+                _stage(await FilePlatform.pick(most: picker.files)),
           ),
         ),
     ]),
@@ -799,7 +813,7 @@ class _Panel extends State<TransferPanel> with WidgetsBindingObserver {
                 ? 'Link'
                 : 'Text',
             hint: Text(
-              '${item.from} · ${((item.until - clock()) / 60000).ceil().clamp(1, 15)} min left',
+              '${item.from} · ${core.dropMinutes(item.until, clock())} min left',
             ),
             control: IconTap(
               icon: Lucide.trash,
@@ -899,17 +913,22 @@ class _Panel extends State<TransferPanel> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final label = pin ? 'Share Location' : 'Drop';
-    final recent = host
-        .inbox(pin)
-        .where((i) => widget.friend == null || i.peer == peer)
-        .toList();
+    final recent = _recent(host, pin, widget.friend?.id);
+    late final friends = pin && widget.friend != null
+        ? const <Buddy>[]
+        : Buddies.instance.shownFriends;
+    late final recipients = core.dropRecipients(
+      fixed: widget.friend?.id,
+      location: pin,
+      signedIn: Account.instance.signedIn,
+      friends: [for (final b in friends) (id: b.id, state: b.state)],
+    );
     final recipient = peer == null ? null : name(peer);
     final binding = Keys.instance.of(KeyCommand.receiveDrop)?.label;
     final friend = widget.friend;
     final active =
         widget.permit() &&
         (friend == null || verifiedBuddy(host.app, friend.id));
-    final canSend = recipient != null && (pin ? preview != null : true);
     return GhostPage(
       title: label,
       rule: true,
@@ -956,7 +975,7 @@ class _Panel extends State<TransferPanel> with WidgetsBindingObserver {
                             ],
                           )
                         else
-                          _recipient(),
+                          _recipient(recipients, friends),
                         gap,
                         if (pin) ..._pinControls() else ..._dropControls(),
                         gap,
@@ -971,11 +990,14 @@ class _Panel extends State<TransferPanel> with WidgetsBindingObserver {
                                 ? 'Send ${coarse ? "area" : "pin"} to $recipient'
                                 : 'Send to $recipient',
                             Lucide.send,
-                            canSend &&
-                                    (pin
-                                        ? coords.text == point?.label
-                                        : text.text.isNotEmpty ||
-                                              picks.isNotEmpty)
+                            core.dropSubmit(
+                              chosen: recipient != null,
+                              location: pin,
+                              point: point?.label,
+                              entry: coords.text,
+                              words: text.text.isNotEmpty,
+                              files: picks.isNotEmpty,
+                            )
                                 ? () => _run(_send)
                                 : null,
                             main: true,
@@ -985,9 +1007,7 @@ class _Panel extends State<TransferPanel> with WidgetsBindingObserver {
                           gap,
                           Semantics(liveRegion: true, child: _note(status!)),
                         ],
-                        if (!pin &&
-                            Account.instance.signedIn &&
-                            widget.friend == null) ...[
+                        if (recipients.mine) ...[
                           gap,
                           PaneSection(
                             title: 'Between my devices',

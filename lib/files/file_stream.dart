@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:collection';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -97,8 +96,9 @@ class FileStream implements StreamedMedia {
   int get _chunk => file.chunk;
   late final _shape = core.streamShape(file.size, _chunk)!;
   int get _count => _shape.chunks;
-  String get dataPath => '${cacheDir.path}/${file.id}.stream';
-  String get indexPath => '${cacheDir.path}/${file.id}.chunks';
+  late final _paths = core.filesCachePaths(root: cacheDir.path, id: file.id, name: file.name);
+  String get dataPath => _paths.data;
+  String get indexPath => _paths.index;
 
   final _changes = _Changes();
   @override
@@ -129,7 +129,11 @@ class FileStream implements StreamedMedia {
     _generation++;
     _cancelAll();
     final data = File(dataPath), index = File(indexPath);
-    final present = _whole == null && index.existsSync() && data.existsSync() && index.lengthSync() == _shape.indexSize;
+    final hasData = data.existsSync();
+    final present = core.streamRestore(
+      shape: _shape, index: hasData && index.existsSync() ? index.lengthSync() : null,
+      data: hasData, whole: _whole != null,
+    );
     _begun = running.streamBegin(
       handle: _handle,
       config: (size: file.size, chunk: _chunk, lot: runChunks, ahead: readAhead),
@@ -163,9 +167,9 @@ class FileStream implements StreamedMedia {
   /// Chunks on their way: done once each is on disk.
   final _runs = <int, _InFlightRun>{};
 
-  /// Small bounded in-memory chunk LRU cache (LRU at front, MRU at back) so immediate reads after a fetch avoid
-  /// a redundant locked disk re-read.
-  final LinkedHashMap<int, Uint8List> _ramCache = LinkedHashMap<int, Uint8List>();
+  /// Keep the actual buffers on the host. Only their keys cross the bridge.
+  final _ramCache = <int, Uint8List>{};
+  List<int> _ramOrder = const [];
   int? _cursor;
 
   /// File work one thing at a time: a chunk written, read, or the whole put together.
@@ -228,11 +232,7 @@ class FileStream implements StreamedMedia {
     }
     _data = await data.open(mode: FileMode.append);
     _index = await index.open(mode: FileMode.append);
-    if (await _index!.length() != _shape.indexSize) {
-      await _index!.truncate(0);
-      await _index!.setPosition(0);
-      await _index!.writeFrom(Uint8List(_shape.indexSize)..fillRange(0, _shape.indexSize, 0xff));
-    }
+    await _initializeIndex(_index!);
     // Touched, so the oldest kept streams go first, and others' kept beyond the bound go now.
     try {
       data.setLastModifiedSync(DateTime.now());
@@ -246,6 +246,17 @@ class FileStream implements StreamedMedia {
       return;
     }
     if (_progress!.complete) await _assemble();
+  }
+
+  Future<void> _initializeIndex(RandomAccessFile file, {bool reset = false}) async {
+    final fill = core.streamIndexFill(_shape, reset ? null : await file.length());
+    if (fill == null) return;
+    await file.truncate(0);
+    await file.setPosition(0);
+    for (var i = 0; i < fill.repeat; i++) {
+      await file.writeFrom(fill.block);
+    }
+    if (fill.extra != 0) await file.writeFrom(fill.block, 0, fill.extra);
   }
 
   /// Reads from the finished file at [path] from now on: every chunk is here, chunk i at slot i.
@@ -272,25 +283,29 @@ class FileStream implements StreamedMedia {
 
   // --- bringing chunks down ------------------------------------------------------------------------------------------
 
+  void _clearRam() {
+    _ramOrder = const [];
+    _ramCache.clear();
+  }
+
   Uint8List? _ramGet(int i) {
-    final bytes = _ramCache.remove(i);
-    if (bytes == null) return null;
-    _ramCache[i] = bytes;
-    return bytes;
+    final access = core.streamAccess(_ramOrder, i);
+    _ramOrder = access.order;
+    return access.hit ? _ramCache[i] : null;
   }
 
   void _cacheRun(int first, int last, Uint8List plain, {bool direct = false}) {
     final plan = core.streamCache(
-      held: _ramCache.keys.toList(), cursor: direct ? null : _cursor, first: first, last: last,
+      held: _ramOrder, cursor: direct ? null : _cursor, first: first, last: last,
       size: file.size, chunk: _chunk,
     );
     for (final k in plan.discard) {
       _ramCache.remove(k);
     }
     for (final block in plan.insert) {
-      _ramCache.remove(block.index);
       _ramCache[block.index] = block.direct ? plain : plain.sublist(block.from, block.until);
     }
+    _ramOrder = plan.order;
   }
 
   /// Chunk [i], here: from the RAM cache or disk, or brought down first (with the chunks after it, up to [upTo], in
@@ -555,13 +570,13 @@ class FileStream implements StreamedMedia {
           _deleteQuietly(dataPath);
           _deleteQuietly(indexPath);
           _fail(e is FilesError ? e.message : '$e');
-          _ramCache.clear();
+          _clearRam();
           slots.fillRange(0, slots.length, -1);
           _begin(_seat.running);
           await _resume();
           _data = await File(dataPath).open(mode: FileMode.append);
           _index = await File(indexPath).open(mode: FileMode.append);
-          await _index!.writeFrom(Uint8List(_shape.indexSize)..fillRange(0, _shape.indexSize, 0xff));
+          await _initializeIndex(_index!, reset: true);
           _assembling = null;
           rethrow;
         }
@@ -666,12 +681,13 @@ class FileStream implements StreamedMedia {
       }
       await res.close();
     } catch (e) {
-      if (!started) {
+      final failure = core.streamFailure(started, e is FilesError ? e.message : null);
+      if (failure != null) {
         try {
-          res.statusCode = HttpStatus.badGateway;
-          res.contentLength = -1;
+          res.statusCode = failure.status;
+          res.contentLength = failure.length;
           res.headers.contentType = ContentType.text;
-          res.write(e is FilesError ? e.message : 'unavailable');
+          res.write(failure.message);
           await res.close();
         } catch (_) {}
       } else {
@@ -707,10 +723,10 @@ class FileStream implements StreamedMedia {
       _seat.running.remove(part);
       _part = null;
     }
-    _ramCache.clear();
+    _clearRam();
     // Its files closed once whatever is being written is.
     unawaited(_locked(() async {
-      _ramCache.clear();
+      _clearRam();
       await _data?.close();
       await _index?.close();
       _data = null;

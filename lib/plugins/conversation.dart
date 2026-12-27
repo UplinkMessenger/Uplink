@@ -9,6 +9,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../app_state.dart';
 import '../ai/local_ai.dart' show AiLine;
@@ -19,6 +20,10 @@ import 'list.dart' show PluginEffects, SmsEffects;
 import 'plugin.dart';
 import 'registry.dart';
 import 'replies.dart' show RepliesPlugin, ReplyChips;
+
+List<core.PluginPerson> _people(List<Person> people) => [
+      for (final p in people) (address: p.address, name: p.name, group: p.gmGroup),
+    ];
 
 /// What a plugin's widget in a conversation can do there: write into the composer, and open another conversation.
 class PluginThread extends InheritedWidget {
@@ -52,22 +57,26 @@ class ConversationPlugins {
 
   /// The facts the header's buttons are asked with: the whole conversation's people, and its newest message's words.
   MessageFacts _conversation(Message? newest) {
-    final all = people();
-    if (newest != null) {
-      final facts = SmsFacts.message(newest, thread: thread, people: all);
-      // The conversation's facts, with its newest message's words: everyone in it, not that message's sender alone.
-      return MessageFacts(thread: thread, senders: [for (final p in all) p.address], text: facts.text, contact: all.any((p) => p.name != null && p.name!.isNotEmpty), group: all.length > 1 || gmGroupOf(all) != null, date: facts.date, outgoing: facts.outgoing, encrypted: newest.encrypted, contactByName: true);
-    }
-    // With no newest message whose words they are is not known (outgoing stays null), so no plugin from another
-    // developer sees an empty conversation.
-    return MessageFacts(thread: thread, senders: [for (final p in all) p.address], text: '', contact: all.any((p) => p.name != null && p.name!.isNotEmpty), group: all.length > 1 || gmGroupOf(all) != null, contactByName: true);
+    final audience = core.pluginPeople(_people(people()));
+    return MessageFacts(
+      thread: thread,
+      senders: audience.senders,
+      text: newest?.body ?? '',
+      contact: audience.contact,
+      group: audience.group,
+      date: newest?.date,
+      // Unknown with no newest message, so no outside plugin sees an empty conversation.
+      outgoing: newest?.outgoing,
+      encrypted: newest?.encrypted ?? false,
+      contactByName: true,
+    );
   }
 
   /// What the classifiers said of each message, by its key ('header:' and the newest's key for the header's facts),
   /// with the switches and the words they said it of: a build asks each bubble's menu and what goes under it, and
   /// without this every bubble was classified again on every build, sixteen packs' phrases each (A.10.9).
   final _tagged = <String, (String, TagSet)>{};
-  static const _kept = 500;
+  static final _kept = core.pluginTagLimit();
 
   /// [PluginRegistry.switches], worked out once for all that ask in one turn: every message near the screen does at
   /// each build, and it goes through every plugin there is. Let go as the turn ends, since a plugin with a switch of
@@ -142,7 +151,9 @@ class ConversationPlugins {
   /// words as its bubble shows them (without "(sent with Slam)"). Null where its words are not anyone's to change:
   /// the person's own, one still going or drawn before the phone has it, a notice, one that could not be opened.
   MessageFacts? words(Message m, String text) {
-    if (m.outgoing || m.notice != null || m.kind == 'pending' || m.state == 'sending' || m.state == 'waiting' || text.trim().isEmpty) return null;
+    if (!core.pluginThreadWords(outgoing: m.outgoing, notice: m.notice != null, kind: m.kind, state: m.state, text: text)) {
+      return null;
+    }
     return SmsFacts.message(m, thread: thread, people: people()).withText(text);
   }
 
@@ -159,15 +170,16 @@ class ConversationPlugins {
   List<Widget> aboveComposer(BuildContext context, {String text = '', String? lastIn, String? lastOut, String title = '', int count = 0, Iterable<Message> newestFirst = const []}) {
     final store = AppStore(AppState.of(context));
     final all = people();
+    final audience = core.pluginPeople(_people(all));
     final place = ComposerPlace(
       thread: thread,
-      senders: [for (final p in all) p.address],
+      senders: audience.senders,
       text: text,
       lastIn: lastIn,
       lastOut: lastOut,
       title: title,
-      contact: all.any((p) => p.name != null && p.name!.isNotEmpty),
-      group: all.length > 1 || gmGroupOf(all) != null,
+      contact: audience.contact,
+      group: audience.group,
       count: count,
       recent: recentLines(newestFirst, all),
     );
@@ -190,20 +202,22 @@ class ConversationPlugins {
 /// The newest dozen of [newestFirst] that have words, oldest first, as the device's model reads them: whose each is
 /// by [people]'s names.
 List<AiLine> recentLines(Iterable<Message> newestFirst, List<Person> people) {
-  String who(String address) {
-    for (final p in people) {
-      if (p.address == address && (p.name ?? '').trim().isNotEmpty) return p.name!.trim();
-    }
-    return people.length == 1 && (people.first.name ?? '').trim().isNotEmpty ? people.first.name!.trim() : address;
-  }
-
   final out = <AiLine>[];
-  for (final m in newestFirst) {
-    if (out.length == 12) break;
-    if (m.notice != null || m.body.trim().isEmpty) continue;
-    out.add((mine: m.outgoing, who: m.outgoing ? '' : who(m.address), text: m.body.trim(), at: m.date.millisecondsSinceEpoch));
+  final source = newestFirst.iterator;
+  final members = _people(people);
+  var more = core.pluginReplyLimit();
+  while (more > 0) {
+    final messages = <core.PluginReplyMessage>[];
+    while (messages.length < more && source.moveNext()) {
+      final m = source.current;
+      messages.add((mine: m.outgoing, notice: m.notice != null, address: m.address, body: m.body, at: m.date.millisecondsSinceEpoch));
+    }
+    if (messages.isEmpty) break;
+    final batch = core.pluginReplyWindow(people: members, messages: messages, have: out.length);
+    out.insertAll(0, batch.lines);
+    more = batch.more;
   }
-  return out.reversed.toList();
+  return out;
 }
 
 /// A conversation's side of the contract, for one plugin's action.

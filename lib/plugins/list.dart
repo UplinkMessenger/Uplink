@@ -132,7 +132,7 @@ class ListPlugins {
   void take(Iterable<Conversation> fresh) {
     // A computer can't ask its phone whether it may read its contacts: a name on any conversation from it says so
     // (SmsFacts.contactsReadable). Until then a plugin from another developer sees nothing here.
-    if (Sms.remote && !SmsFacts.contactsReadable && fresh.any((c) => c.people.any((p) => (p.name ?? '').isNotEmpty))) SmsFacts.contactsReadable = true;
+    SmsFacts.heardContacts(fresh);
     if (!registry.isEmpty) tags.take(fresh);
   }
 
@@ -236,13 +236,15 @@ class ListPlugins {
     _settle(listed);
     final linked = <core.PluginTally>[];
     final switches = registry.switches(store);
+    final marks = core.pluginLinkedMarks(switches, [
+      for (final c in chats) (key: c.key, text: c.facts.text, previous: _chatTags[c.key]?.$1),
+    ]);
     _chatFacts.clear();
-    for (final c in chats) {
+    for (final (i, c) in chats.indexed) {
       _chatFacts[c.facts.thread] = c.facts;
-      final seen = '$switches\u0000${c.facts.text}';
-      final had = _chatTags[c.key];
-      final tagged = had != null && had.$1 == seen ? had.$2 : registry.classify(c.facts, store);
-      _chatTags[c.key] = (seen, tagged);
+      final mark = marks[i];
+      final tagged = mark == null ? _chatTags[c.key]!.$2 : registry.classify(c.facts, store);
+      if (mark != null) _chatTags[c.key] = (mark, tagged);
       // Provider warnings and a user's Not spam choice affect the filter,
       // its unread count and navigation together, even without any SMS.
       final s = registry.sectionOf(c.facts, tagged, store, among: sections);
@@ -265,7 +267,7 @@ class ListPlugins {
   PluginSection? sectionOfChat(String key) => _chatAt[key];
 
   core.PluginColumn _column(PluginSection s) => (
-    id: s.id, filter: s.section.filter, shown: s.section.filter ? shown(s) : !s.section.leavesMain,
+    id: s.id, filter: s.section.filter, shown: s.section.filter ? shown(s) : _filter(s).tabShown,
     hidden: s.section.hidden, always: s.section.alwaysNow,
   );
 
@@ -280,19 +282,29 @@ class ListPlugins {
 
   static const hiddenView = '*hidden';
 
+  // Section metadata is immutable and queried for each classified row.
+  static final _filters = Expando<core.PluginFilterChoice>();
+  static core.PluginFilterChoice _filter(PluginSection kind) => _filters[kind.section] ??= core.pluginFilter(
+    id: kind.id, hidden: kind.section.hidden, leaves: kind.section.leavesMain,
+  );
+  static final _others = core.pluginFilter(id: null, hidden: false, leaves: false);
+
   /// The filter: which kinds Messages shows. Set by the list from the person's choices ([kindShown]).
-  bool Function(PluginSection kind) shown = (k) => !k.section.hidden;
+  bool Function(PluginSection kind) shown = (k) => _filter(k).fallback;
 
   /// Whether the person shows [kind] in Messages: their choice, else the kind's own default.
-  static bool kindShown(AppState app, PluginSection kind) => app.flag('filter_${kind.id}', fallback: !kind.section.hidden);
+  static bool kindShown(AppState app, PluginSection kind) {
+    final filter = _filter(kind);
+    return app.flag(filter.key, fallback: filter.fallback);
+  }
 
   /// Whether Messages shows the conversations no kind has (personal texts and the rest): the filter's "Personal &
   /// other" row.
-  bool Function() othersShown = () => true;
+  bool Function() othersShown = () => _others.fallback;
 
   /// The person's choice for [othersShown]: shown until they untick it.
-  static bool othersShownFor(AppState app) => app.flag(othersKey, fallback: true);
-  static const othersKey = 'filter_other';
+  static bool othersShownFor(AppState app) => app.flag(othersKey, fallback: _others.fallback);
+  static String get othersKey => _others.key;
 
   int get othersCount => _sorted.others;
 
@@ -302,7 +314,10 @@ class ListPlugins {
   );
 
   List<Conversation> pick(List<Conversation> all, String? section, {required bool searching}) {
-    if (_sorted.at.isEmpty && kinds.isEmpty) return section == null ? all : const [];
+    if (_sorted.at.isEmpty) {
+      final plain = core.pluginUnclassified(kinds.isNotEmpty, section);
+      if (plain != null) return plain ? all : const [];
+    }
     final indices = core.pluginPick(
       columns: _sorted.sections.map(_column).toList(),
       rows: [for (final c in all) (thread: c.id, section: _sorted.at[c.id]?.id)],
@@ -438,15 +453,22 @@ class ListPlugins {
 
   Future<void> _queue = Future<void>.value();
 
+  // Classification can deliver thousands of rows at once. These routes depend
+  // on three flags only, so reuse the answer even when the registry changes.
+  static final _routes = <(bool, bool, bool), core.PluginDelivery>{};
+  static core.PluginDelivery _delivery(bool remote, {bool unread = false, bool muted = false}) =>
+      _routes[(remote, unread, muted)] ??= core.pluginDelivery(remote: remote, unread: unread, muted: muted);
+
   /// A conversation has been classified. Where it is unread, its newest message has just come (or came while the app
   /// was closed): the plugins' rules are asked what to do with it. On a computer the phone runs them; it is still asked
   /// whether a code waits there before a plugin from another developer sorts the conversation (review, 2026-11-20: a
   /// computer sorted a code's conversation into a pack's tab by the words that came after it, the phone not).
   void _arrived(MessageFacts facts, TagSet tags) {
     final store = _store;
-    if (!facts.unread || store == null) return;
     final remote = Sms.remote;
-    final asked = remote ? const <BoundIncoming>[] : registry.incoming(facts, tags, store);
+    final route = _delivery(remote, unread: facts.unread);
+    if (!route.consider || store == null) return;
+    final asked = route.ask ? registry.incoming(facts, tags, store) : const <BoundIncoming>[];
     // Where a plugin from another developer would sort it or act on it, the phone is asked first whether a code waits
     // unread under these words, which they never show it.
     final section = registry.sectionOf(facts, tags, store);
@@ -487,75 +509,66 @@ class ListPlugins {
   /// developer is held to more than a built-in is, as said at each step.
   Future<void> _apply(MessageFacts facts, TagSet tags, List<BoundIncoming> asked, PluginStore store) async {
     if (_gone) return;
-    var reread = false;
-    // The conversation's unread texts, asked of the phone once, and only for a plugin from another developer's mark
-    // read or silence; null where they couldn't be read, or there may be more.
+    core.PluginIncomingTask? task;
     List<String>? unread;
-    var unreadAsked = false;
     for (final b in asked) {
       final action = b.action;
-      String step(bool? checked) => core.pluginIncomingStep(
-        action: _action(action),
-        builtin: b.plugin.source == PluginSource.builtIn, waiting: _codes[facts.thread]?.waiting ?? false,
-        checked: checked, already: facts.muted, raw: store.read(mutedKey) ?? '', thread: facts.thread,
-      );
-      var next = step(null);
-      if (next == 'inspect') {
-        if (!unreadAsked) {
-          unreadAsked = true;
-          try {
-            unread = await effects.unreadIncoming(facts.thread);
-          } catch (_) {
-            unread = null;
-          }
-          if (_gone) return;
+      var attempts = const <core.PluginRequested>[];
+      while (true) {
+        final next = task = core.pluginIncomingTask(
+          previous: task, count: unread?.length, attempts: attempts,
+          effect: (
+            action: _action(action), builtin: b.plugin.source == PluginSource.builtIn,
+            waiting: _codes[facts.thread]?.waiting ?? false, already: facts.muted,
+            raw: store.read(mutedKey) ?? '', thread: facts.thread,
+          ),
+        );
+        switch (next.step) {
+          case core.PluginIncomingOp.fetch:
+            try {
+              unread = await effects.unreadIncoming(facts.thread);
+            } catch (_) {
+              unread = null;
+            }
+            if (_gone) return;
+            continue;
+          case core.PluginIncomingOp.check:
+            final each = facts.withText(unread![next.index]);
+            final actions = registry.incoming(each, registry.classify(each, store), store);
+            attempts = [
+              for (final x in actions) (same: identical(x.plugin, b.plugin), action: _action(x.action)),
+            ];
+            continue;
+          case core.PluginIncomingOp.read:
+            await effects.markRead(facts.thread);
+          case core.PluginIncomingOp.cancel:
+            await effects.cancelNotification(facts.thread);
+          case core.PluginIncomingOp.mute:
+            await effects.mute(facts.thread, true);
+            final section = registry.sectionOf(facts, tags, store)?.id ?? Filing.main;
+            store.write(mutedKey, core.pluginMuted(store.read(mutedKey) ?? '', (thread: facts.thread, plugin: b.plugin.id, section: section)));
+          case core.PluginIncomingOp.move:
+            if (action case MoveToSection(:final section)) registry.move(facts, tags, section, store);
+          case core.PluginIncomingOp.skip:
+            break;
         }
-        next = step(unread != null && _allItsOwn(facts, unread, b, store));
-      }
-      switch (next) {
-        case 'read':
-          await effects.markRead(facts.thread);
-          reread = true;
-        case 'cancel':
-          await effects.cancelNotification(facts.thread);
-        case 'mute':
-          await effects.mute(facts.thread, true);
-          final section = registry.sectionOf(facts, tags, store)?.id ?? Filing.main;
-          store.write(mutedKey, core.pluginMuted(store.read(mutedKey) ?? '', (thread: facts.thread, plugin: b.plugin.id, section: section)));
-          reread = true;
-        case 'move':
-          if (action case MoveToSection(:final section)) registry.move(facts, tags, section, store);
+        break;
       }
     }
-    if (reread && !_gone) await refresh();
+    if (task?.refresh == true && !_gone) await refresh();
   }
 
   static String _action(IncomingAction action) => action is MarkRead ? 'read' : action is MuteNotification ? 'mute' : 'move';
-
-  /// Whether [b]'s plugin would ask [b]'s action for each of [unread] as it came, each judged as [facts]' newest words
-  /// were: then marking the conversation read, or taking its notification away, does to each text what it was agreed
-  /// to do as that text came ("Can mark Receipts texts as read as they come"), and to nothing else.
-  bool _allItsOwn(MessageFacts facts, List<String> unread, BoundIncoming b, PluginStore store) {
-    for (final words in unread) {
-      final each = facts.withText(words);
-      final asked = registry.incoming(each, registry.classify(each, store), store);
-      final requested = core.pluginRequested(_action(b.action), [
-        for (final x in asked) (same: identical(x.plugin, b.plugin), action: _action(x.action)),
-      ]);
-      if (!requested) return false;
-    }
-    return true;
-  }
 
   /// The conversations a plugin muted, each with the plugin's id and the section it was in then; kept in one choice
   /// as `thread:plugin:section`, commas between.
   void _settle(List<core.PluginThread> listed) {
     final store = _store;
-    if (store == null || Sms.remote) return;
+    if (store == null) return;
     final raw = store.read(mutedKey);
-    if (raw == null || raw.isEmpty) return;
+    if (!_delivery(Sms.remote, muted: raw?.isNotEmpty ?? false).settle) return;
     final undo = core.pluginToUnmute(
-      raw: raw, listed: listed,
+      raw: raw!, listed: listed,
       enabled: [for (final p in registry.plugins) if (registry.isOn(p, store)) p.id],
     );
     if (undo.isEmpty) return;
@@ -610,7 +623,7 @@ class _Host implements PluginHost {
     // A chat on another network.
     final chat = list._chatFacts[thread];
     if (chat == null) return;
-    final key = list._chatAt.keys.firstWhere((k) => ListPlugins.chatThread(k) == thread, orElse: () => '');
+    final key = core.pluginChatKey(list._chatAt.keys.toList(), thread);
     final tags = list._chatTags[key]?.$2 ?? TagSet.none;
     list.registry.move(chat, tags, section, list._store!);
   }

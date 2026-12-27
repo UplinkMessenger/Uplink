@@ -99,7 +99,10 @@ class InstalledPack {
   /// Who made it: its pack's developer, else as listing.json kept it at install or its file says where it no longer
   /// parses here; null where nothing here says. An update by anyone else, or by someone unknown, is refused
   /// (developer_changed) and offered as a new plugin instead (review, 2026-11-20).
-  String? get developer => pack?.developer ?? _developer ?? (listing['developer'] is String ? listing['developer'] as String : null);
+  String? get developer {
+    final listed = listing['developer'];
+    return core.pluginDeveloper(parsed: pack?.developer, installed: _developer, listed: listed is String ? listed : null);
+  }
   final String? _developer;
 }
 
@@ -144,10 +147,10 @@ class DevPack {
 
   /// What the person agrees to for [pack], a line each as text: its privacy card's lines, then what it adds, as they
   /// read on [here] (this device where null; the review screen asks for a phone's, where a pack does the most).
-  static List<String> consentLines(PluginPack pack, {String? here}) => [
-    for (final r in packReaches(pack, here: here)) r.hint == null ? r.label : '${r.label}: ${r.hint}',
-    ...packAdds(pack, here: here),
-  ];
+  static List<String> consentLines(PluginPack pack, {String? here}) => core.pluginDisclosed(
+    [for (final r in packReaches(pack, here: here)) (label: r.label, hint: r.hint)],
+    packAdds(pack, here: here),
+  );
 }
 
 /// What installing, loading or removing a pack came to.
@@ -228,7 +231,7 @@ class InstalledPlugins extends ChangeNotifier {
 
   // Keep P-256 encryption recipients for abuse reports separate from wallets.
   final TeamRoster team;
-  List<String> get trustedReviewers => [...reviewKeys, ...team.admins];
+  List<String> get trustedReviewers => core.pluginReviewers(reviewKeys, team.admins);
 
   // Reopening a running registry replays the roster used for those copies.
   // New installs and marketplace requests still use the live roster.
@@ -237,12 +240,17 @@ class InstalledPlugins extends ChangeNotifier {
   /// Pinned keys retired by a verified PackRetirement.
   Set<String> get retiredKeys => _retired;
 
+  late final _available = core.pluginAvailability(
+    ios: PlatformInfo.isIOS, appStore: packAppStoreBuild, browser: PlatformInfo.isWeb,
+    store: _storeAllowed, drafts: _devAllowed,
+  );
+
   /// No store packs at all on an iPhone, whose App Store reads a storefront of other developers' features against its
   /// rules.
-  bool get storeAllowed => _storeAllowed ?? !PlatformInfo.isIOS;
+  bool get storeAllowed => _available.store;
 
   /// No plugins in development in an App Store build.
-  bool get devAllowed => _devAllowed ?? !packAppStoreBuild;
+  bool get devAllowed => _available.drafts;
 
   /// What the shell toasts: a pack withdrawn, paused, or loaded from the API.
   Stream<PackNotice> get notices => _notices.stream;
@@ -555,7 +563,7 @@ class InstalledPlugins extends ChangeNotifier {
       phone: packHere() == 'phone',
       store: storeAllowed,
       drafts: devAllowed,
-      services: !PlatformInfo.isWeb && !packAppStoreBuild,
+      services: _available.services,
       developer: _devOn,
       keys: reviewKeys,
       team: _checkedTeam,
@@ -749,10 +757,12 @@ class InstalledPlugins extends ChangeNotifier {
   }
 
   void _trouble(PackPlugin plugin, String what) {
-    if (what != 'paused' || _gone) return;
+    if (_gone) return;
     final id = plugin.pack.id;
-    if (plugin != _store[id]?.plugin && plugin != _dev[id]?.plugin) return;
-    if (_dev[id] case final d?) _diagnostic(d, 'Paused: it was slowing the app down', forced: true);
+    final draft = _dev[id];
+    final plan = core.pluginPause(what: what, stored: plugin == _store[id]?.plugin, draft: plugin == draft?.plugin, haveDraft: draft != null);
+    if (!plan.pause) return;
+    if (plan.record) _diagnostic(draft!, 'Paused: it was slowing the app down', forced: true);
     unawaited(running.packPause(id, true));
   }
 

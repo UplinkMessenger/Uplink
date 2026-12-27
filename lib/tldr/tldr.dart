@@ -353,7 +353,7 @@ class TldrDay extends ChangeNotifier {
   bool shown(TldrSource source) => !_hidden.contains(source.id);
   bool includes(ScheduledMessage message) {
     final source = _sources[message.conversation];
-    return scope == null || (source != null && shown(source));
+    return core.recapIncludeSchedule(_access.home, source == null ? null : shown(source));
   }
 
   void setSources(Map<String, bool> changes) {
@@ -470,32 +470,42 @@ class TldrDay extends ChangeNotifier {
 
   Iterable<TldrCard> _destinationsForWidgets() sync* {
     yield* cards;
-    final seen = cards.map((c) => c.key).toSet();
-    final from = _clock().subtract(span);
-    if (_access.networks) {
-      for (final c in _netCards(from, destinations: true)) {
-        if (seen.add(c.key)) yield c;
-      }
+    final keys = cards.map((c) => c.key).toList();
+    final linked = _access.networks
+        ? _netCards(_clock().subtract(span), destinations: true).toList()
+        : const <TldrCard>[];
+    final rooms = _access.spaces
+        ? _roomSources(scope?.circle?.channels ?? Voice.instance.channels, scope?.id, seen: keys.toSet()).toList()
+        : const <VoiceChannel>[];
+    final circles = _access.home ? Circles.instance.all : const <Circle>[];
+    final saved = _access.home ? _savedThreads.values.toList() : const <Conversation>[];
+    final plan = core.recapDestinations((
+      home: _access.home,
+      cards: keys,
+      linked: [for (final c in linked) c.key],
+      spaces: [for (final v in rooms) 'space:${v.seed}'],
+      circles: [for (final c in circles) (key: 'circle:${c.seed}', rooms: c.channels.map(RecapAccess.spaceState).toList())],
+      texts: [for (final c in saved) (key: 'text:${c.id}', state: RecapAccess.textState(c))],
+    ));
+    for (final i in plan.linked) {
+      yield linked[i];
     }
-    if (_access.spaces) {
-      for (final v in _roomSources(scope?.circle?.channels ?? Voice.instance.channels, scope?.id, seen: seen)) {
-        yield TldrCard(
-          key: 'space:${v.seed}',
-          kind: TldrKind.chat,
-          title: v.name,
-          lines: const [],
-          count: 0,
-          last: DateTime.fromMillisecondsSinceEpoch(0),
-          opens: v,
-          people: [Person(address: 'space:${v.seed}', name: v.name)],
-        );
-      }
+    for (final i in plan.spaces) {
+      final v = rooms[i];
+      yield TldrCard(
+        key: 'space:${v.seed}',
+        kind: TldrKind.chat,
+        title: v.name,
+        lines: const [],
+        count: 0,
+        last: DateTime.fromMillisecondsSinceEpoch(0),
+        opens: v,
+        people: [Person(address: 'space:${v.seed}', name: v.name)],
+      );
     }
-    if (scope != null) return;
-    for (final circle in Circles.instance.all) {
-      if (!seen.add('circle:${circle.seed}')) continue;
-      final target = circle.channels.where(_allowedSpace).firstOrNull;
-      if (target == null) continue;
+    for (final choice in plan.circles) {
+      final circle = circles[choice.circle];
+      final target = circle.channels[choice.room];
       yield TldrCard(
         key: 'circle:${circle.seed}',
         kind: TldrKind.circle,
@@ -507,8 +517,8 @@ class TldrDay extends ChangeNotifier {
         circle: circle,
       );
     }
-    for (final c in _savedThreads.values) {
-      if (seen.contains('text:${c.id}') || !_visible(c)) continue;
+    for (final i in plan.texts) {
+      final c = saved[i];
       yield TldrCard(
         key: 'text:${c.id}',
         kind: c.group ? TldrKind.chat : TldrKind.dm,
@@ -1037,7 +1047,7 @@ class TldrDay extends ChangeNotifier {
     for (final row in plan) {
       final v = rooms[row.index];
       if (row.list) _sources['space:${v.seed}'] = (id: v.room, name: v.name, dm: false);
-      if (row.read && (seen?.add('space:${v.seed}') ?? true)) yield v;
+      if (row.read) yield v;
     }
   }
 
@@ -1418,7 +1428,7 @@ class TldrDay extends ChangeNotifier {
   }
 
   /// Replies are suggested where someone else wrote last, in a conversation the person can write in from the card.
-  static bool _wantsReplies(TldrCard c) => c.replyLines.isNotEmpty && !c.replyLines.last.mine;
+  static bool _wantsReplies(TldrCard c) => core.recapOfferReplies(c.replyLines.lastOrNull?.mine);
 
   /// Enough to sum up, as the list has it (lib/ai/summaries.dart): a few lines, or one long one. Less is shown whole.
   static final _worth = Expando<bool>();

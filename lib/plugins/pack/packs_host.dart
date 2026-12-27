@@ -17,8 +17,11 @@ mixin PacksHost implements core.Host {
   void packClear(String prefix, bool onlyOn) {
     final owner = packs;
     if (owner == null) return;
-    for (final e in owner._app!.withPrefix(prefix).entries) {
-      if (!onlyOn || e.value == 'on') owner._put(e.key, '');
+    final keys = core.pluginClearKeys([
+      for (final e in owner._app!.withPrefix(prefix).entries) (name: e.key, value: e.value),
+    ], onlyOn);
+    for (final key in keys) {
+      owner._put(key, '');
     }
   }
 

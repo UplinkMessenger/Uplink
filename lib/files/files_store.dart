@@ -67,6 +67,7 @@ part 'downloads_host.dart';
 /// - **Coming down** ([fetch]): opened chunk by chunk into a file of its own as it comes, so a download cut short goes on
 ///   from the last whole chunk, then checked against the SHA-256 its description gives.
 class FilesStore extends ChangeNotifier implements ChatUploads {
+  static final _delays = core.filesWriterDelays();
   FilesStore._({
     required Uri? Function() base,
     required NetSigner? Function() signer,
@@ -249,13 +250,14 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   /// What this person is called beside a file they add: the name a hangout room has for them, else the profile's.
   static String _myNameOf() {
     final v = Voice.instance;
-    // What this device's hangout rooms are told it is called.
-    for (final c in v.channels) {
-      final room = v.hangoutFor(c);
-      if (room != null && room.name.isNotEmpty) return room.name;
+    final channels = v.channels;
+    var search = core.filesAuthorSearch(count: channels.length);
+    while (search.next != null) {
+      final index = search.next!;
+      final room = v.hangoutFor(channels[index]);
+      search = core.filesAuthorSearch(count: channels.length, last: index, name: room?.name);
     }
-    final me = Me.instance;
-    return me.shownName;
+    return search.name ?? Me.instance.shownName;
   }
 
   /// Where the app keeps what must last (the lists, the upload queue): its files folder on Android, the active
@@ -452,21 +454,24 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
     notifyListeners();
     // The queue on disk: as it is now where it was read this run, and otherwise with every drive's uploads taken out
     // (no account is signed in, so none of them is anyone's here).
-    if (_uploads != null) {
-      if (stopped.isNotEmpty) await _uploads?.leave(drives);
-    } else if (!browser) {
-      try {
-        final f = File('${_data().path}/queue.json');
-        if (f.existsSync()) {
-          final kept = core.uploadsWithoutDrives(await f.readAsString());
-          if (kept != null) {
-            _left.addAll(kept.left);
-            final tmp = File('${f.path}.tmp');
-            await tmp.writeAsString(kept.text, flush: true);
-            await tmp.rename(f.path);
+    switch (core.filesExitQueue(active: _uploads != null, transfers: stopped.isNotEmpty, browser: browser)) {
+      case core.FileExitQueue.leave:
+        await _uploads?.leave(drives);
+      case core.FileExitQueue.skip:
+        break;
+      case core.FileExitQueue.scrub:
+        try {
+          final f = File('${_data().path}/queue.json');
+          if (f.existsSync()) {
+            final kept = core.uploadsWithoutDrives(await f.readAsString());
+            if (kept != null) {
+              _left.addAll(kept.left);
+              final tmp = File('${f.path}.tmp');
+              await tmp.writeAsString(kept.text, flush: true);
+              await tmp.rename(f.path);
+            }
           }
-        }
-      } catch (_) {}
+        } catch (_) {}
     }
     await Future.wait([...closing, for (final s in gone) s._settled]);
   }
@@ -482,9 +487,18 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
       // A browser keeps no queue: what it was sending stopped with the tab.
       final f = browser ? null : File('${_data().path}/queue.json');
       if (f != null && f.existsSync()) {
-        for (final j in core.uploadsRead(await f.readAsString())) {
-          final t = Transfer._fromRecord(j);
-          if (t != null && !transfers.any((x) => x.id == t.id)) transfers.add(t);
+        final restored = <Transfer>[];
+        try {
+          for (final j in core.uploadsRead(await f.readAsString())) {
+            if (Transfer._fromRecord(j) case final transfer?) restored.add(transfer);
+          }
+        } finally {
+          // A damaged channel cannot undo the preceding valid records.
+          final order = core.filesRestoreOrder(
+            [for (final t in transfers) t.id],
+            [for (final t in restored) t.id],
+          );
+          transfers.addAll(order.map((i) => restored[i]));
         }
       }
     } catch (_) {}
@@ -582,7 +596,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
 
   /// Told at most every 120 ms while a transfer moves.
   void _moved() {
-    _notifySoon ??= Timer(const Duration(milliseconds: 120), () {
+    _notifySoon ??= Timer(Duration(milliseconds: _delays.progress), () {
       _notifySoon = null;
       _showProgress();
     });
@@ -719,7 +733,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
     try {
       await s.refresh();
       if (s.error != null) return;
-      if (roster.version > s._list.rosterVersion) {
+      if (core.filesNotice(roster.version, s._list.rosterVersion)) {
         await s._append(null);
       }
     } on FilesError catch (_) {
@@ -954,9 +968,9 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
     if (action == core.FileChatAction.reuse) return Future.value((had as Transfer)._chatFile!);
     final done = Completer<SpaceFile>();
     final Transfer t;
-    if (had is Transfer && transfers.contains(had)) {
+    if (action == core.FileChatAction.retry) {
       // Asked again after it stopped: it goes on from where the relay says it got to.
-      t = had
+      t = (had as Transfer)
         ..state = TransferState.queued
         ..error = null
         ..tries = 0;
@@ -972,15 +986,14 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
     t.thumbMost = thumbMost;
     t._chatDone = done;
     // What was last told of it: the store tells of every other transfer's steps too.
-    (double, String?, bool)? told;
+    core.FileChatProgress? told;
     void watch({bool failed = false}) {
-      f.progress = t.progress;
-      f.waiting = t.state == TransferState.waiting ? (t.error ?? 'Waiting for the relay') : null;
-      f.retryable = t.retryable;
-      final now = (f.progress, f.waiting, f.retryable);
-      if (now == told && !failed) return;
-      told = now;
-      moved();
+      final update = core.filesChatUpdate(previous: told, row: t._view, size: t.size, failed: failed);
+      final now = told = update.value;
+      f.progress = now.progress;
+      f.waiting = now.waiting;
+      f.retryable = now.retryable;
+      if (update.notify) moved();
     }
 
     addListener(watch);
@@ -1005,11 +1018,12 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
 
   // --- coming down ---------------------------------------------------------------------------------------------------
 
-  /// Where [f] is kept on this device once it has come down: a folder of its own, under its own name.
-  String cachedPath(SpaceFile f) => '${_cache().path}/${f.id}/${core.filesCachedName(f.name)}';
+  core.FileCachePaths _paths(SpaceFile f) => core.filesCachePaths(root: _cache().path, id: f.id, name: f.name);
 
-  /// Where [f] is written while it comes down ([_runDownload]).
-  String _partPath(SpaceFile f) => '${_cache().path}/${f.id}.part';
+  /// Where [f] is kept on this device once it has come down: a folder of its own, under its own name.
+  String cachedPath(SpaceFile f) => _paths(f).whole;
+
+  String _partPath(SpaceFile f) => _paths(f).part;
 
   /// Where each file a row or tile asked after was found ([cachedSeen]), by its id, with the name it was looked for
   /// under; null where it isn't here. Kept until the store next tells of a change.
@@ -1038,13 +1052,16 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   }
 
   String? _look(SpaceFile f) {
-    final p = cachedPath(f);
-    if (File(p).existsSync()) return p;
-    // Renamed since it came down: the one there under its old name.
-    final dir = Directory('${_cache().path}/${f.id}');
-    if (!dir.existsSync()) return null;
-    final other = dir.listSync().whereType<File>().firstOrNull;
-    if (other == null) return null;
+    final paths = _paths(f);
+    final p = paths.whole;
+    final exact = File(p).existsSync();
+    final dir = Directory(paths.directory);
+    final entries = !exact && dir.existsSync() ? dir.listSync() : const <FileSystemEntity>[];
+    final copy = core.filesStoredCopy(exact, [for (final e in entries) e is File]);
+    if (copy.keep) return p;
+    final index = copy.rename;
+    if (index == null) return null;
+    final other = entries[index] as File;
     try {
       return other.renameSync(p).path;
     } catch (_) {
@@ -1059,14 +1076,15 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
       if (url != null) HeldFiles.release(url);
       return;
     }
+    final paths = _paths(f);
     try {
-      final dir = Directory('${_cache().path}/${f.id}');
+      final dir = Directory(paths.directory);
       if (dir.existsSync()) dir.deleteSync(recursive: true);
     } catch (_) {}
     _seen.remove(f.id);
-    _deleteQuietly(_partPath(f));
-    _deleteQuietly('${_cache().path}/${f.id}.stream');
-    _deleteQuietly('${_cache().path}/${f.id}.chunks');
+    _deleteQuietly(paths.part);
+    _deleteQuietly(paths.data);
+    _deleteQuietly(paths.index);
   }
 
   /// Downloads under way, by file id, so a second [fetch] of a file waits on the first.
@@ -1334,8 +1352,8 @@ class FilesSpace {
     done: (data, written) {
       if (_keptLog.done(data, written)) _save();
     },
-    wait: const Duration(milliseconds: 300),
-    most: const Duration(seconds: 2),
+    wait: Duration(milliseconds: FilesStore._delays.quiet),
+    most: Duration(milliseconds: FilesStore._delays.limit),
   );
 
   final _keptLog = KeptLog();
@@ -1514,17 +1532,26 @@ class FilesSpace {
 
   void _take(core.FileChanges it) {
     if (_gone) return;
-    if (it.part case final from?) {
-      if (from == 0) _staging = [];
-      if (_staging.length != from) throw StateError('Incomplete files log.');
-      _staging.addAll(it.entries.map(LoggedOp.fromCore));
-      if (it.more) return;
-      _store._untold = true;
-      _log = _staging;
-      _staging = [];
-    } else if (it.entries.isNotEmpty || it.after != seq) {
-      _store._untold = true;
-      _log = [..._log.take(it.after), ...it.entries.map(LoggedOp.fromCore)];
+    final patch = core.filesDelta(
+      part: it.part, staged: _staging.length, more: it.more,
+      entries: it.entries.length, after: it.after, seq: seq,
+    );
+    if (patch == null) throw StateError('Incomplete files log.');
+    if (patch.reset) _staging = [];
+    switch (patch.apply) {
+      case core.FileDelta.stage:
+        _staging.addAll(it.entries.map(LoggedOp.fromCore));
+        return;
+      case core.FileDelta.finish:
+        _staging.addAll(it.entries.map(LoggedOp.fromCore));
+        _store._untold = true;
+        _log = _staging;
+        _staging = [];
+      case core.FileDelta.splice:
+        _store._untold = true;
+        _log = [..._log.take(it.after), ...it.entries.map(LoggedOp.fromCore)];
+      case core.FileDelta.same:
+        break;
     }
     seq = _log.length;
     _strictAfter = it.strict;
@@ -1668,7 +1695,7 @@ class Transfer {
       : up = true,
         file = null,
         source = null,
-        id = '${space.seed}:${DateTime.now().microsecondsSinceEpoch}:$path';
+        id = core.filesTransferKey(seed: space.seed, item: path, at: DateTime.now().microsecondsSinceEpoch);
 
   /// An upload of a file that is no path here ([FilesStore.uploadSources]): a browser's.
   Transfer._source({required this.space, required FileSource this.source, required this.name, required this.size, required this.mime, this.folder})
@@ -1676,7 +1703,7 @@ class Transfer {
         file = null,
         path = null,
         owned = false,
-        id = '${space.seed}:${DateTime.now().microsecondsSinceEpoch}:${source.name}';
+        id = core.filesTransferKey(seed: space.seed, item: source.name, at: DateTime.now().microsecondsSinceEpoch);
 
   Transfer._down({required this.space, required SpaceFile this.file})
       : up = false,
@@ -1687,7 +1714,7 @@ class Transfer {
         mime = file.mime,
         folder = file.folder,
         owned = false,
-        id = '${space.seed}:${file.id}',
+        id = core.filesTransferKey(seed: space.seed, item: file.id),
         _done = Completer<String>();
 
   /// For a picture or a test: one shown part way.
@@ -1699,7 +1726,7 @@ class Transfer {
         mime = FileKind.mimeOf(name),
         folder = null,
         owned = false,
-        id = '${space.seed}:$name';
+        id = core.filesTransferKey(seed: space.seed, item: name);
 
   /// Which transfer this is, for a list's key.
   final String id;
@@ -1774,6 +1801,11 @@ class Transfer {
   }
 
   String? _other;
+
+  core.UploadView get _view => (
+    handle: _handle ?? 0, state: core.UploadState.values[state.index], retryable: retryable,
+    error: error, done: done, tries: tries, blob: blob,
+  );
 
   core.UploadRecord _record() => (
     channel: core.uploadChannel(space.wire),

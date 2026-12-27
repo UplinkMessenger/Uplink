@@ -17,7 +17,6 @@ import 'package:glacier/glacier.dart';
 import '../../ai/qwen.dart';
 import '../../ai/summary_pacer.dart';
 import '../../ai/summary_sync.dart';
-import '../../ai/tldr_cache.dart';
 import '../../app_core.dart' show AppCore;
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
@@ -671,7 +670,7 @@ class _TldrDashboardState extends State<TldrDashboard> {
         TldrWidget.activity => _Panel(id: id, child: _Pulse(items, day.now, options)),
         TldrWidget.decisions => _Panel(
           id: id,
-          child: Builder(builder: (context) => _Decisions(day.app, items, options, !editing && Summaries.chosen(day.app) && TickerMode.valuesOf(context).enabled)),
+          child: Builder(builder: (context) => _Decisions(items, options, !editing && Summaries.chosen(day.app) && TickerMode.valuesOf(context).enabled)),
         ),
         TldrWidget.media => projected(slot, (rows) => _Media(rows.messages(slot), options)),
         TldrWidget.frontPage => _FrontPage(cards: filtered(id), day: day, options: options, still: editing),

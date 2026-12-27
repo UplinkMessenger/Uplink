@@ -74,17 +74,22 @@ class TagStore extends ChangeNotifier {
   /// Conversations that have just been read, the newest first.
   void take(Iterable<Conversation> fresh) {
     final rows = fresh.map(SmsFacts.conversation).toList(growable: false);
-    final reuse = core.pluginTagReuse(rows.map((facts) {
-      final had = _held[facts.thread]?.facts;
-      return (
-        thread: facts.thread, waiting: _waiting.containsKey(facts.thread),
-        previous: had?.date?.millisecondsSinceEpoch, at: facts.date!.millisecondsSinceEpoch,
-        sameContact: had?.contact == facts.contact, sameWords: had?.text == facts.text,
-      );
-    }).toList(growable: false));
-    for (final (i, facts) in rows.indexed) {
-      final cache = reuse[i] ? _held : _waiting;
-      cache[facts.thread] = _Held(facts, _held[facts.thread]?.tags ?? TagSet.none);
+    // Only send comparisons for entries with a cached value. On the first
+    // page there can be thousands of conversations and nothing to compare.
+    final reuse = core.pluginTagReuse([
+      if (_held.isNotEmpty)
+        for (final facts in rows)
+          if (_held[facts.thread]?.facts case final had?) (
+            thread: facts.thread, waiting: _waiting.containsKey(facts.thread),
+            previous: had.date?.millisecondsSinceEpoch, at: facts.date!.millisecondsSinceEpoch,
+            sameContact: had.contact == facts.contact, sameWords: had.text == facts.text,
+          ),
+    ]);
+    var compared = 0;
+    for (final facts in rows) {
+      final held = _held[facts.thread];
+      final cache = held != null && reuse[compared++] ? _held : _waiting;
+      cache[facts.thread] = _Held(facts, held?.tags ?? TagSet.none);
     }
     _work(now: true);
   }

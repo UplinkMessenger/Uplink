@@ -2,6 +2,7 @@
 library;
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
 import '../sms.dart';
@@ -14,18 +15,45 @@ abstract final class SmsFacts {
   /// a computer, which can't ask the phone, once a conversation from it has a name at all. Without it no number has a
   /// name and everyone reads as not a contact, so a plugin from another developer sees nothing (lib/plugins/pack/
   /// format.dart packSees). The registry's switches carry it, so everything is classified again when it changes.
-  static bool get contactsReadable => _contactsReadable ?? !Sms.remote;
-  static set contactsReadable(bool readable) => _contactsReadable = readable;
+  static bool get contactsReadable => _contacts().readable;
+  static set contactsReadable(bool readable) {
+    _contactsReadable = readable;
+    _cached = null;
+  }
+
   static bool? _contactsReadable;
+  static (bool, core.PluginContacts)? _cached;
+
+  // Read frequently by classifiers. Keep the answer until a new status arrives,
+  // a linked phone supplies evidence, or the active transport changes.
+  static core.PluginContacts _contacts({bool? permission, List<int> lengths = const []}) {
+    final remote = Sms.remote;
+    final current = _cached;
+    if (current != null && current.$1 == remote && permission == null && lengths.isEmpty) return current.$2;
+    final next = core.pluginContacts(remote: remote, previous: _contactsReadable, permission: permission, lengths: lengths);
+    _contactsReadable = next.recorded;
+    _cached = (remote, next);
+    return next;
+  }
 
   /// Back to as the app starts: a test's own setting forgotten.
   @visibleForTesting
-  static void forgetContactsReadable() => _contactsReadable = null;
+  static void forgetContactsReadable() {
+    _contactsReadable = null;
+    _cached = null;
+  }
 
-  /// The phone's permissions as just read: on a phone, whether it may read its contacts. A computer's own answer says
-  /// nothing of its phone's, and is left out.
   static void heardStatus(SmsStatus status) {
-    if (!Sms.remote) contactsReadable = status.contacts;
+    _contacts(permission: status.contacts);
+  }
+
+  static void heardContacts(Iterable<Conversation> fresh) {
+    if (!_contacts().inspect) return;
+    _contacts(lengths: [
+      for (final chat in fresh)
+        for (final person in chat.people)
+          if (person.name case final name?) name.length,
+    ]);
   }
 
   /// A conversation as the list holds it: its people and its last words.

@@ -268,8 +268,8 @@ class ResourcePacks extends ChangeNotifier {
 
   /// The hub: its list, and a pack's archive at the commit the list names.
   static const hubList = 'https://raw.githubusercontent.com/melkypie/resource-packs/github-actions/manifest.js';
-  static String archiveOf(PackEntry e) => 'https://github.com/melkypie/resource-packs/archive/${e.commit}.zip';
-  static String pageOf(PackEntry e) => 'https://github.com/melkypie/resource-packs/tree/${e.id}';
+  static String archiveOf(PackEntry e) => core.resourceLinks(e.id, e.commit).archive;
+  static String pageOf(PackEntry e) => core.resourceLinks(e.id, e.commit).page;
 
   /// Whether this device can have packs: everywhere but a browser, which may speak to its own address alone.
   /// Never in the App Store build either (lib/store_build.dart): the packs are drawn from the game's own pictures, which
@@ -291,20 +291,50 @@ class ResourcePacks extends ChangeNotifier {
 
   AppState? _app;
   core.ResourceState _state = (pictures: false, fetching: null, failed: null);
-  String _step(AppState app, String event, [String id = '']) {
+  /// Tell the core what completed before applying its next effects. A download
+  /// may finish after a different pack was selected or the look changed.
+  Future<void> _run(AppState app, String event, {String id = '', ResourcePack? pack}) async {
+    final choice = chosen(app);
     final next = core.resourceStep(
       state: _state, event: event, here: here, pictures: app.look.pictures,
-      chosen: chosen(app), current: current?.entry.id, id: id,
+      chosen: choice, current: current?.entry.id, id: id,
     );
     _state = next.state;
-    return next.action;
+    for (final job in next.jobs) {
+      switch (job) {
+        case core.ResourceJob.watch:
+          if (!identical(_app, app)) {
+            _app?.removeListener(_looked);
+            _app = app..addListener(_looked);
+          }
+        case core.ResourceJob.read:
+          await _run(app, 'read');
+        case core.ResourceJob.plain:
+          current = null;
+        case core.ResourceJob.open:
+          await _open(app, choice);
+        case core.ResourceJob.fetch:
+          unawaited(fetch(app, id));
+        case core.ResourceJob.download:
+          await _download(app, id);
+        case core.ResourceJob.draw:
+          current = pack;
+        case core.ResourceJob.select:
+          app.set(pref, id);
+        case core.ResourceJob.clear:
+          await use(app, '');
+        case core.ResourceJob.notify:
+          notifyListeners();
+        case core.ResourceJob.changed:
+          app.changed();
+      }
+    }
   }
 
   /// The pack whose pictures [app]'s look draws with now, and whose colours are laid over its stylesheet.
   ResourcePack? usedBy(AppState app) => app.look.pictures ? current : null;
 
-  File _zip(String id) => File('${root.path}${PlatformInfo.pathSeparator}$id.zip');
-  File _about(String id) => File('${root.path}${PlatformInfo.pathSeparator}$id.json');
+  File _file(String name) => File('${root.path}${PlatformInfo.pathSeparator}$name');
 
   /// The packs kept on this device, by name.
   List<PackEntry> installed() {
@@ -327,68 +357,41 @@ class ResourcePacks extends ChangeNotifier {
   /// Reads the pack [app] chose, as the app starts and whenever the choice changes; tells [app] once it is drawn with.
   /// One that is not on this device is fetched for the look ([fetch]), which this does not wait for: the look is flat
   /// stone until it is here. From here on [app]'s look is followed, so the same is done as Runestone is chosen.
-  Future<void> start(AppState app) async {
-    if (_step(app, 'start') != 'read') return;
-    if (!identical(_app, app)) {
-      _app?.removeListener(_looked);
-      _app = app..addListener(_looked);
-    }
-    await _read(app);
-  }
+  Future<void> start(AppState app) => _run(app, 'start');
 
-  /// [_app]'s choices changed: where Runestone has just become the look, its pack is read, and fetched if need be.
   void _looked() {
     final app = _app;
-    if (app != null && _step(app, 'look') == 'read') unawaited(_read(app));
+    if (app != null) unawaited(_run(app, 'look'));
   }
 
-  Future<void> _read(AppState app) async {
-    final id = chosen(app);
-    final action = _step(app, 'read');
-    if (action.isEmpty) return;
-    if (action == 'plain') {
-      current = null;
-      notifyListeners();
-      app.changed();
-      return;
-    }
+  Future<void> _open(AppState app, String id) async {
     ResourcePack? pack;
     try {
-      final entry = PackEntry._parse(await _about(id).readAsString());
-      if (entry != null) pack = await ResourcePack.read(entry, await _zip(id).readAsBytes());
+      final files = core.resourcePair(id);
+      final entry = PackEntry._parse(await _file(files.metadata).readAsString());
+      if (entry != null) pack = await ResourcePack.read(entry, await _file(files.archive).readAsBytes());
     } catch (_) {
       // Never fetched, gone from the disk, or not a pack any more.
     }
-    // Another was chosen while this one was being read: that one is the one drawn with.
-    switch (_step(app, pack == null ? 'missing' : 'loaded', id)) {
-      case 'draw':
-        current = pack;
-        notifyListeners();
-        app.changed();
-      case 'fetch':
-        unawaited(fetch(app, id));
-    }
+    await _run(app, pack == null ? 'missing' : 'loaded', id: id, pack: pack);
   }
 
   /// Fetches the pack [id] for the look by itself: the hub's list, for the commit it stands at, then its archive,
   /// kept as [install] keeps one. One at a time. Where it can't be fetched (no connection, the hub away, no such
   /// pack) nothing throws: [failed] says so, the look stays flat stone, and it is tried again as the app next starts
   /// in the look, as the look is next chosen, or from Settings.
-  Future<void> fetch(AppState app, String id) async {
-    if (_step(app, 'fetch', id) != 'download') return;
-    notifyListeners();
-    app.changed();
+  Future<void> fetch(AppState app, String id) => _run(app, 'fetch', id: id);
+
+  Future<void> _download(AppState app, String id) async {
+    ResourcePack? pack;
     try {
       final entry = core.resourceFind([for (final e in await hub()) e._value], id);
       if (entry == null) throw const FormatException('The hub has no pack by that name.');
-      final pack = await _keep(PackEntry._entry(entry));
-      if (_step(app, 'downloaded', id) == 'draw') current = pack;
+      pack = await _keep(PackEntry._entry(entry));
     } catch (_) {
-      _step(app, 'failed', id);
-    } finally {
-      notifyListeners();
-      app.changed();
+      // Report the failure to the same state machine as a completed download.
     }
+    await _run(app, pack == null ? 'failed' : 'downloaded', id: id, pack: pack);
   }
 
   /// The hub's packs, by name. Throws where the hub can't be reached or its list is not one.
@@ -402,9 +405,7 @@ class ResourcePacks extends ChangeNotifier {
   /// or is not a pack; what was in use stays in use then.
   Future<void> install(AppState app, PackEntry entry) async {
     final pack = await _keep(entry);
-    if (_step(app, 'installed', entry.id) == 'draw') current = pack;
-    app.set(pref, entry.id);
-    notifyListeners();
+    await _run(app, 'installed', id: entry.id, pack: pack);
   }
 
   /// [entry]'s archive from the hub, read and, being a pack, kept on this device: the archive whole and what it is.
@@ -412,29 +413,31 @@ class ResourcePacks extends ChangeNotifier {
     final zip = await _get(_archiveUrl(entry), most: ResourcePack.mostArchive);
     final pack = await ResourcePack.read(entry, zip);
     root.createSync(recursive: true);
-    await _zip(entry.id).writeAsBytes(zip, flush: true);
-    await _about(entry.id).writeAsString(entry._record, flush: true);
+    for (final member in core.resourceChanges(entry.id)) {
+      final file = _file(member.filename);
+      if (member.archive) {
+        await file.writeAsBytes(zip, flush: true);
+      } else {
+        await file.writeAsString(entry._record, flush: true);
+      }
+    }
     return pack;
   }
 
   /// Draws with the pack [id], or with none where it is empty (plain stone, which then stays until another is
   /// chosen). One of those kept here is read; one that is not here is fetched ([fetch]).
-  Future<void> use(AppState app, String id) async {
-    if (_step(app, 'use', id) != 'read') return;
-    app.set(pref, id);
-    await _read(app);
-  }
+  Future<void> use(AppState app, String id) => _run(app, 'use', id: id);
 
   /// Takes the pack [id] off this device; the look is flat stone again where it was the one in use.
   Future<void> remove(AppState app, String id) async {
-    for (final f in [_zip(id), _about(id)]) {
+    for (final member in core.resourceChanges(id)) {
+      final f = _file(member.filename);
       try {
         if (f.existsSync()) f.deleteSync();
       } catch (_) {}
     }
     // Plain stone, said outright: the usual pack taken off is not fetched again behind the person's back.
-    if (_step(app, 'remove', id) == 'clear') await use(app, '');
-    notifyListeners();
+    await _run(app, 'remove', id: id);
   }
 
   Future<Uint8List> _get(String url, {required int most}) async {

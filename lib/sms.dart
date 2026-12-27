@@ -967,52 +967,34 @@ class Sms {
     return core.smsCapability(_host, calls is CapableCalls && (calls as CapableCalls).caps.contains(what));
   }
 
-  /// Optional services use the same fallback when the host declines,
-  /// the plugin is missing or the call returns no result.
-  Future<T?> _optional<T>(String method, [Object? args]) async {
-    final plan = core.smsOptional(method, _host);
+  /// Let the core distinguish optional plugin errors from required calls
+  /// that can still have a missing result on older providers.
+  Future<T?> _provider<T>(String method, [Object? args]) => _providerAs<T, T>(method, args, (value) => value);
+
+  Future<R?> _providerAs<T, R>(String method, Object? args, R Function(T) read) async {
+    final plan = core.smsCall(method: method, host: _host, store: StoreBuild.on);
     if (plan.allowed) {
       try {
         final value = await _calls.invokeMethod<T>(method, args);
-        if (value != null) return value;
-      } catch (_) {}
+        if (value != null) return read(value);
+      } catch (_) {
+        if (!plan.optional) rethrow;
+      }
     }
-    return _fallback<T>(plan.missing);
+    final fallback = plan.fallback;
+    if (fallback == null) return null;
+    final value = jsonDecode(fallback);
+    if (value is List) return read(List<Object?>.unmodifiable(value) as T);
+    if (value is Map) return read(Map<String, Object?>.unmodifiable(value) as T);
+    return read(value as T);
   }
 
-  // Required calls propagate transport errors even when an older provider
-  // can answer successfully without a value.
-  Future<T?> _provider<T>(String method, [Object? args]) async {
-    final plan = core.smsProvider(method: method, network: ownNetwork, store: StoreBuild.on);
-    if (plan.allowed) {
-      final value = await _calls.invokeMethod<T>(method, args);
-      if (value != null) return value;
-    }
-    return _fallback<T>(plan.missing);
-  }
+  Future<R> _decoded<T, R>(String method, Object? args, R Function(T) read) async => (await _providerAs<T, R>(method, args, read))!;
 
   Future<bool> _answer(String method, [Object? args]) async => (await _provider<bool>(method, args))!;
   Future<Map> _map(String method, [Object? args]) async => (await _provider<Map>(method, args))!;
   Future<List> _list(String method, [Object? args]) async => (await _provider<List>(method, args))!;
   Future<int> _count(String method, [Object? args]) async => (await _provider<num>(method, args))!.toInt();
-
-  T? _fallback<T>(core.SmsFallback choice) {
-    final Object? fallback = switch (choice) {
-      core.SmsFallback.noBuddies => '[]',
-      core.SmsFallback.zero => 0,
-      core.SmsFallback.nothing => null,
-      core.SmsFallback.yes => true,
-      core.SmsFallback.no => false,
-      core.SmsFallback.noModel => 'unavailable',
-      core.SmsFallback.noLanguage => const {'state': 'unavailable'},
-      core.SmsFallback.translationFailed => const {'state': 'failed'},
-      core.SmsFallback.noRows => const <Object?>[],
-      core.SmsFallback.noFlags => const <String, Object?>{},
-    };
-    return fallback as T?;
-  }
-
-  Future<bool> _flag(String method, [Object? args]) async => (await _optional<bool>(method, args))!;
 
   /// The conversation that changed, each time one does (-1: some conversation, which is not known).
   final changes = StreamController<int>.broadcast();
@@ -1038,17 +1020,17 @@ class Sms {
   /// A call in a space began or ended: on the phone, its service keeps it going with the screen locked.
   /// [screen]: the screen is being shared (GMFB-27), which Android 14 asks a service of its own kind for.
   Future<void> callStarted(String name, {bool video = false, bool screen = false}) =>
-      _optional<Object?>('callStarted', {'name': name, 'video': video, 'screen': screen});
+      _provider<Object?>('callStarted', {'name': name, 'video': video, 'screen': screen});
 
-  Future<void> callEnded() => _optional<Object?>('callEnded');
+  Future<void> callEnded() => _provider<Object?>('callEnded');
 
   /// A friend calling (lib/voice/friend_calls.dart, GMFB-28): on the phone, a call's notification, full screen while
   /// the phone is locked or the app is out of sight, until [ringEnded].
   Future<void> ringIncoming(String from, {bool video = false}) =>
-      _optional<Object?>('ringIncoming', {'from': from, 'video': video});
+      _provider<Object?>('ringIncoming', {'from': from, 'video': video});
 
   /// The ringing [ringIncoming] began is over, however it ended: the phone is told, so its notification goes.
-  Future<void> ringEnded() => _optional<Object?>('ringEnded');
+  Future<void> ringEnded() => _provider<Object?>('ringEnded');
 
   /// A line in the conversation with a friend by username ([address], `@name`) about a call: missed, declined, no
   /// answer (GMFB-28). [out]: a call this side made.
@@ -1057,19 +1039,19 @@ class Sms {
 
   /// A new message on Signal or Telegram (lib/inbox/alerts.dart): a notification that opens the chat.
   Future<void> notifyInbox(String key, {required String network, required String title, required String body, bool group = false, int count = 1}) =>
-      _optional<Object?>('notifyInbox', {'key': key, 'network': network, 'title': title, 'body': body, 'group': group, 'count': count});
+      _provider<Object?>('notifyInbox', {'key': key, 'network': network, 'title': title, 'body': body, 'group': group, 'count': count});
 
   /// Takes the notification [notifyInbox] put up under [key] away.
-  Future<void> cancelInbox(String key) => _optional<Object?>('cancelInbox', {'key': key});
+  Future<void> cancelInbox(String key) => _provider<Object?>('cancelInbox', {'key': key});
 
   /// The networks signed in ([names]), and whether a friend's call is to ring while the app is closed ([calls]): Android
   /// keeps Uplink running while there is either, and stops when there is neither (android NetworksService.kt;
   /// lib/app/keep_running.dart).
   Future<void> keepNetworks(List<String> names, {bool calls = false}) =>
-      _optional<Object?>('keepNetworks', {'names': names, 'calls': calls});
+      _provider<Object?>('keepNetworks', {'names': names, 'calls': calls});
 
   /// Android's own question whether the app may run while the phone sleeps (android Reach.kt, GMFB-28).
-  Future<void> askBattery() => _optional<Object?>('askBattery');
+  Future<void> askBattery() => _provider<Object?>('askBattery');
 
   /// Android added, removed or resized a launcher widget.
   final widgetsChanged = StreamController<void>.broadcast();
@@ -1191,7 +1173,7 @@ class Sms {
   /// phone's identity it took on, and takes it on again from the phone as it starts (lib/desktop/own_calls.dart), so
   /// signing out of an account there leaves it the same you as the phone. False everywhere else, where signing out
   /// makes a new identity instead; and never asked of the phone across a link.
-  Future<bool> identityForget() => _flag('identityForget');
+  Future<bool> identityForget() => _answer('identityForget');
 
   /// Everything a device of its own keeps deleted (lib/standalone: an iPhone, a computer with no phone, a page in a
   /// browser): its conversations and choices, who it is, every secret; with [note] ('signed-out', 'removed') kept to be
@@ -1259,7 +1241,7 @@ class Sms {
   static bool noScreen = false;
 
   /// Asks the phone whether this start has a screen ([noScreen]); it has wherever that can't be asked.
-  Future<bool> hasScreen() => _flag('screen');
+  Future<bool> hasScreen() => _answer('screen');
   Future<bool> requestDefault() => _answer('requestDefault');
 
   /// Beside Google Messages: Android's page for notification access, opened at Uplink (android GmBridge.kt).
@@ -1442,7 +1424,7 @@ class Sms {
 
   /// Whether [thread] is an RCS group Google Messages knows: its name is then everyone's, renamed through Google
   /// Messages (GmWeb.renameGroup). False anywhere else, and where nothing answers.
-  Future<bool> isRcsGroup(int thread) => _flag('rcsGroup', {'thread': thread});
+  Future<bool> isRcsGroup(int thread) => _answer('rcsGroup', {'thread': thread});
 
   Future<void> threadFlag(String name, int thread, bool on) => _calls.invokeMethod('threadFlag', {'name': name, 'thread': thread, 'on': on});
   Future<String?> draft(int thread) => _calls.invokeMethod<String>('draft', {'thread': thread});
@@ -1472,55 +1454,51 @@ class Sms {
   /// Opens the calendar's new event with [title] at [begin] filled in (lib/plugins/actions.dart); false where the
   /// phone has no calendar to take it, or on a computer.
   Future<bool> addEvent({required String title, required DateTime begin, bool allDay = false, String notes = ''}) =>
-      _flag('addEvent', {'title': title, 'begin': begin.millisecondsSinceEpoch, 'allDay': allDay, 'notes': notes});
+      _answer('addEvent', {'title': title, 'begin': begin.millisecondsSinceEpoch, 'allDay': allDay, 'notes': notes});
 
   /// Brings [thread] back as a notification at [at] (android/.../Reminders.kt); false where it could not be set, or on
   /// a computer.
   Future<bool> remind({required int thread, required String title, required String body, required DateTime at}) =>
-      _flag('remind', {'thread': thread, 'title': title, 'body': body, 'at': at.millisecondsSinceEpoch});
+      _answer('remind', {'thread': thread, 'title': title, 'body': body, 'at': at.millisecondsSinceEpoch});
 
   /// Android's new contact with [address] filled in; false where nothing could take it, or on a computer.
-  Future<bool> addContact(String address) => _flag('addContact', {'address': address});
+  Future<bool> addContact(String address) => _answer('addContact', {'address': address});
 
   /// Opens the map at [place] (an address as written); false where nothing could, or on a computer.
-  Future<bool> openMap(String place) => _flag('openMap', {'place': place});
+  Future<bool> openMap(String place) => _answer('openMap', {'place': place});
 
   /// The phone's dialler with [number] in it.
-  Future<void> dial(String number) => _optional<Object?>('dial', {'address': number});
+  Future<void> dial(String number) => _provider<Object?>('dial', {'address': number});
 
   /// Where the phone's own model for summaries stands (android/.../Summaries.kt): "available", "downloading",
   /// "downloadable" or "unavailable". A computer has none of its own.
-  Future<String> summaryStatus() async => (await _optional<String>('summaryStatus'))!;
+  Future<String> summaryStatus() async => (await _provider<String>('summaryStatus'))!;
 
   /// Asks for the model where the phone can have it and has not yet; where it stands after.
-  Future<String> summaryPrepare() async => (await _optional<String>('summaryPrepare'))!;
+  Future<String> summaryPrepare() async => (await _provider<String>('summaryPrepare'))!;
 
   /// One line on what [conversation] (a line a text, `<name>: <words>`) says, by the phone's own model; null where it
   /// cannot say.
-  Future<String?> summarize(String conversation) => _optional<String>('summarize', {'text': conversation});
+  Future<String?> summarize(String conversation) => _provider<String>('summarize', {'text': conversation});
 
   /// Up to three replies to the newest of [messages] (`{mine, who, text, at}`, oldest first) by the small model inside
   /// the app (android/.../SmartReplies.kt); empty where it has none.
   Future<List<String>> smartReplies(List<Object?> messages) async =>
-      (await _optional<List<Object?>>('smartReplies', {'messages': messages}))!.whereType<String>().toList();
+      (await _provider<List<Object?>>('smartReplies', {'messages': messages}))!.whereType<String>().toList();
 
   /// [text] translated into [to] on the phone (android/.../Translate.kt), for the Translate plugin
   /// The local or paired Android phone translates. Standalone desktops can still have a linked phone.
   Future<Map<String, Object?>> translate(String text, {required String to, List<String> known = const [], bool fetch = true, bool wifiOnly = true}) async =>
-      (await _optional<Map>('translate', {'text': text, 'to': to, 'known': known, 'fetch': fetch, 'wifiOnly': wifiOnly}))!.cast<String, Object?>();
+      (await _provider<Map>('translate', {'text': text, 'to': to, 'known': known, 'fetch': fetch, 'wifiOnly': wifiOnly}))!.cast<String, Object?>();
 
   /// Every language the phone can translate, `{tag, downloaded, fetching}` each; none where it cannot.
-  Future<List<Map<String, Object?>>> translateLanguages() async {
-    try {
-      return [for (final l in (await _optional<List>('translateLanguages'))!) (l as Map).cast<String, Object?>()];
-    } catch (_) {
-      return const [];
-    }
-  }
+  Future<List<Map<String, Object?>>> translateLanguages() => _decoded<List, List<Map<String, Object?>>>(
+    'translateLanguages', null, (rows) => [for (final row in rows) (row as Map).cast<String, Object?>()],
+  );
 
   /// Fetches a language's model for translation, or deletes it ([delete]) to give its room back.
   Future<bool> translateModel(String tag, {bool delete = false, bool wifiOnly = true}) =>
-      _flag('translateModel', {'tag': tag, 'action': delete ? 'delete' : 'fetch', 'wifiOnly': wifiOnly});
+      _answer('translateModel', {'tag': tag, 'action': delete ? 'delete' : 'fetch', 'wifiOnly': wifiOnly});
 
   /// Android's page for the "Paired with…" notification alone, where the person can turn it off.
   Future<void> deskNotificationSettings() => _calls.invokeMethod('deskNotificationSettings');
@@ -1712,13 +1690,8 @@ class Sms {
   final _voiceLengths = <int, Future<Duration>>{};
 
   /// How long the sound in part [part] runs; zero where it cannot be read.
-  Future<Duration> voiceLength(int part) => _voiceLengths[part] ??= () async {
-        try {
-          return Duration(milliseconds: await _count('voiceLength', {'part': part}));
-        } catch (_) {
-          return Duration.zero;
-        }
-      }();
+  Future<Duration> voiceLength(int part) => _voiceLengths[part] ??=
+      _decoded<num, Duration>('voiceLength', {'part': part}, (ms) => Duration(milliseconds: ms.toInt()));
 
   // --- videos (android/.../Video.kt; on a Mac macos/Runner/DeskVideo.swift) -------------------------------------
 
@@ -1728,17 +1701,13 @@ class Sms {
   /// One that could not be had (the phone out of a computer's reach) is asked for again the next time.
   Future<VideoPreview> videoPreview(Attachment a) {
     final had = _videoPreviews.remove(a.id);
-    final preview = had ??
-        () async {
-          try {
-            return VideoPreview.from(await _calls.invokeMethod<Map>('videoPreview', {'part': a.id, 'type': a.type, 'ending': a.ending}));
-          } catch (_) {
-            return const VideoPreview();
-          }
-        }();
+    final preview = had ?? _decoded<Map, VideoPreview>(
+      'videoPreview', {'part': a.id, 'type': a.type, 'ending': a.ending}, VideoPreview.from,
+    );
     holdVideoPreview(a.id, preview);
     preview.then((p) {
-      if (p.empty && identical(_videoPreviews[a.id], preview)) _videoPreviews.remove(a.id);
+      final result = core.smsPartResult(id: a.id, current: identical(_videoPreviews[a.id], preview), present: !p.empty);
+      if (result == core.SmsPartResult.retry) _videoPreviews.remove(a.id);
     });
     return preview;
   }
@@ -1757,11 +1726,11 @@ class Sms {
 
   /// The conversations (with when each was deleted) and texts deleted beside Google Messages that Android kept: Uplink's
   /// own lists, kept on the account too (lib/chat/kept_lists.dart). Nothing on a computer.
-  Future<Map<String, Object?>> hiddenLists() async => (await _optional<Map>('hiddenLists'))!.cast<String, Object?>();
+  Future<Map<String, Object?>> hiddenLists() async => (await _provider<Map>('hiddenLists'))!.cast<String, Object?>();
 
   /// Joins [threads] and [msgs] from the account into those lists; true where any was new.
   Future<bool> addHiddenLists(Map<String, int> threads, List<String> msgs) =>
-      _flag('addHiddenLists', {'threads': threads, 'msgs': msgs});
+      _answer('addHiddenLists', {'threads': threads, 'msgs': msgs});
 
   /// Any files, pictures and videos among them (a Telegram chat's +): their content addresses on the phone, paths on a
   /// computer.

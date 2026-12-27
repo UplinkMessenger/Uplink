@@ -50,7 +50,7 @@ import 'package:uplink_crypto/aside.dart';
 import 'package:uplink_crypto/file_seal.dart';
 import '../platform_info.dart';
 import '../voice/channels.dart' show Voice;
-import '../voice/voice.dart' show SpaceKind, VoiceChannel;
+import '../voice/voice.dart' show VoiceChannel;
 import 'drive.dart';
 import 'files_store.dart';
 
@@ -370,8 +370,7 @@ class FolderSyncEngine {
             try {
               state.write(write);
             } on FileSystemException {
-              if (write.step == core.RecordStep.record) rethrow;
-              final whole = await running.folderWhole(handle);
+              final whole = await running.folderRecover(handle, write.step);
               if (whole == null) rethrow;
               state.write(whole);
               break;
@@ -409,7 +408,7 @@ class FolderSyncEngine {
                   final sent = await drive.upload(_local(path), job.folder, job.name);
                   _check(path);
                   if (sent != null) found = _there(sent);
-                  sha = sent != null && sent.sha.isNotEmpty ? sent.sha.toLowerCase() : await shaOfFile(_local(path));
+                  sha = core.folderDigest(sent?.sha) ?? await shaOfFile(_local(path));
                   stamp = _stat(_local(path));
                 case core.FolderStep.bring:
                   final file = byId[job.id]!;
@@ -419,7 +418,7 @@ class FolderSyncEngine {
                   } else {
                     if (!_makeParents(to)) throw const SyncSkip('under a link');
                     stamp = await _bring(file, _local(to), replacing: job.over);
-                    sha = file.sha.isNotEmpty ? file.sha.toLowerCase() : await shaOfFile(_local(to));
+                    sha = core.folderDigest(file.sha) ?? await shaOfFile(_local(to));
                   }
                 case core.FolderStep.remove:
                   removed = await drive.delete(byId[job.id]!);
@@ -430,7 +429,10 @@ class FolderSyncEngine {
                   } else {
                     if (!_makeParents(to)) throw const SyncSkip('under a link');
                     _check(path);
-                    if (_stat(_local(path)) != job.over || FileSystemEntity.typeSync(_local(to), followLinks: false) != FileSystemEntityType.notFound) {
+                    if (!core.folderAside(
+                      was: job.over, current: _stat(_local(path)),
+                      absent: FileSystemEntity.typeSync(_local(to), followLinks: false) == FileSystemEntityType.notFound,
+                    )) {
                       throw const SyncSkip('changed while syncing');
                     }
                     try {
@@ -514,10 +516,16 @@ class StoreDrive implements SyncDrive {
   @override
   String get id => FileSeal.filesRoom(channel.seed);
 
-  static String _pathOf(SpaceFile f) => f.folder == null ? f.name : '${f.folder}/${f.name}';
-  DriveFile _of(SpaceFile f) {
-    _files[f.id] = f;
-    return DriveFile(id: f.id, path: _pathOf(f), size: f.size, sha: f.sha.toLowerCase(), at: f.at);
+  List<DriveFile> _listing(Iterable<SpaceFile> files) {
+    final input = <core.FolderListing>[];
+    for (final f in files) {
+      _files[f.id] = f;
+      input.add((id: f.id, folder: f.folder, name: f.name, size: f.size, sha: f.sha, at: f.at));
+    }
+    return [
+      for (final f in core.folderListing(input))
+        DriveFile(id: f.id, path: f.path, size: f.size, sha: f.sha, at: f.at),
+    ];
   }
 
   @override
@@ -529,7 +537,7 @@ class StoreDrive implements SyncDrive {
       return null;
     }
     if (s.error != null) return null;
-    return [for (final f in s.files.values) _of(f)];
+    return _listing(s.files.values);
   }
 
   @override
@@ -594,7 +602,7 @@ class StoreDrive implements SyncDrive {
         files: [for (final f in files) (folder: f.folder, name: f.name, sha: f.sha, at: f.at)],
         name: name, folder: folder, sha: t.sha, refreshed: refreshed,
       );
-      if (!result.refresh) return result.index == null ? null : _of(files[result.index!]);
+      if (!result.refresh) return result.index == null ? null : _listing([files[result.index!]]).single;
       try {
         await store.of(channel).refresh();
       } catch (_) {}
@@ -616,14 +624,18 @@ class StoreDrive implements SyncDrive {
   /// With the log's own `del` entry (FilesStore.delete), which every build reads, and the blob let go.
   @override
   Future<bool> delete(DriveFile f) async {
-    final file = store.of(channel).files[f.id] ?? _files[f.id];
-    // Gone already (removed elsewhere meanwhile): what was wanted.
-    if (file == null || !store.of(channel).files.containsKey(f.id)) return true;
-    if (!store.canChange(channel, file)) return false;
-    // Not waited for, so counted while there is room for it: an upload after a great many has its turn as soon as ever.
-    await _pause(deleting: true);
-    if (await store.delete(channel, file)) return true;
-    throw SyncSkip('that couldn\'t be removed from $name right now');
+    final file = store.of(channel).files[f.id];
+    switch (core.folderRemoval(file != null, file != null && store.canChange(channel, file))) {
+      case core.FolderRemoval.gone:
+        return true;
+      case core.FolderRemoval.denied:
+        return false;
+      case core.FolderRemoval.send:
+        // A deletion consumes only spare room in the shared signer's allowance.
+        await _pause(deleting: true);
+        if (await store.delete(channel, file!)) return true;
+        throw SyncSkip("that couldn't be removed from $name right now");
+    }
   }
 }
 
@@ -706,7 +718,11 @@ class FolderSync extends ChangeNotifier {
   }
 
   /// The Files space the relay calls [space], where this device has it.
-  static VoiceChannel? _spaceChannel(String space) => Voice.instance.channels.where((c) => c.kind == SpaceKind.files && FileSeal.filesRoom(c.seed) == space).firstOrNull;
+  static VoiceChannel? _spaceChannel(String space) {
+    final channels = Voice.instance.channels;
+    final index = core.folderSelected(space, [for (final c in channels) (seed: c.seed, kind: c.kind.name)]);
+    return index == null ? null : channels[index];
+  }
 
   /// Watches the app's own store for [channel]'s list growing: the space is held open there, so it hears others say
   /// its log has grown and reads it again now and then (FilesStore.open), as its page does while it is shown.
@@ -730,17 +746,30 @@ class FolderSync extends ChangeNotifier {
     };
   }
 
-  /// Every space's folder chosen on this computer before this run, from the choices kept ([_choice]).
+  /// The device lists ordinary files only. The core identifies startup
+  /// choices and the broader set of reservations to check for overlap.
+  Iterable<(File, String?)> _choices({String? mine}) sync* {
+    final dir = _data();
+    if (!dir.existsSync()) return;
+    final files = dir.listSync(followLinks: false).whereType<File>().toList();
+    final selected = core.folderChoices(
+      paths: [for (final file in files) file.path],
+      mine: mine,
+      separator: PlatformInfo.pathSeparator,
+    );
+    for (final item in selected) {
+      yield (files[item.index], item.space);
+    }
+  }
+
   void _loadSpaces() {
     try {
-      final dir = _data();
-      if (!dir.existsSync()) return;
-      for (final e in dir.listSync(followLinks: false)) {
-        if (e is! File) continue;
-        final id = core.folderChoiceSpace(e.path.substring(e.path.lastIndexOf(PlatformInfo.pathSeparator) + 1));
-        if (id == null) continue;
-        final choice = _readChoice(e);
-        _spaces.putIfAbsent(id, () => FolderSync(profile: _profile ?? _activeProfile, space: id, driveName: choice?.name ?? 'the space')).load();
+      for (final (file, id) in _choices()) {
+        final choice = _readChoice(file);
+        _spaces.putIfAbsent(
+          id!,
+          () => FolderSync(profile: _profile ?? _activeProfile, space: id, driveName: choice?.name ?? 'the space'),
+        ).load();
       }
     } catch (_) {}
   }
@@ -781,13 +810,8 @@ class FolderSync extends ChangeNotifier {
   List<String> _others() {
     final out = <String>[];
     try {
-      final dir = _data();
-      if (!dir.existsSync()) return out;
-      final mine = _choice.path;
-      for (final e in dir.listSync(followLinks: false)) {
-        final name = e.path.substring(e.path.lastIndexOf(PlatformInfo.pathSeparator) + 1);
-        if (e is! File || e.path == mine || !core.folderOtherChoice(name)) continue;
-        if (_readChoice(e)?.root case final root?) out.add(root);
+      for (final (file, _) in _choices(mine: _choice.path)) {
+        if (_readChoice(file)?.root case final root?) out.add(root);
       }
     } catch (_) {}
     return out;

@@ -578,12 +578,19 @@ class Analytics {
   /// Earlier offline events keep their old random id. No identity or alias event connects them.
   void _meChanged() {
     final next = _usernameKept;
-    if (next == _named) return;
-    if (next == null) capture(UsageEvent.signedOut);
-    _named = next;
-    _app?.keep(_installKey, '');
-    _clock = core.usageNewOwner(_clock);
-    if (enabled && !_unopened) _flushIn(_soon);
+    final actions = core.usageOwnerActions(same: next == _named, named: next != null, enabled: enabled, opened: !_unopened);
+    for (final action in actions) {
+      switch (action) {
+        case core.UsageOwnerAction.signOut:
+          capture(UsageEvent.signedOut);
+        case core.UsageOwnerAction.reset:
+          _named = next;
+          _app?.keep(_installKey, '');
+          _clock = core.usageNewOwner(_clock);
+        case core.UsageOwnerAction.flush:
+          _flushIn(_soon);
+      }
+    }
   }
 
   /// The username came, went or changed (a test's call: the app's is [_appChanged] and [Me]'s own telling).
@@ -596,9 +603,12 @@ class Analytics {
   bool _wasOn = true;
   void _appChanged() {
     final on = _sharing;
-    if (on != _wasOn) {
-      _wasOn = on;
-      if (!on) {
+    final action = core.usageConsent(was: _wasOn, sharing: on, enabled: enabled, opened: !_unopened);
+    _wasOn = on;
+    switch (action) {
+      case core.UsageConsent.keep:
+        break;
+      case core.UsageConsent.revoke:
         _clock = core.usageRevoke(_clock);
         _timer?.cancel();
         _timer = null;
@@ -609,13 +619,12 @@ class Analytics {
         _relayUp = false;
         _queue.clear();
         _keepNow();
-      } else if (enabled && !_unopened) {
+      case core.UsageConsent.resume:
         // Start collecting from now, without manufacturing another launch or replaying the gap.
         _frontAt = _screenAt = now();
         _named = _usernameKept;
         _beatStart();
         _relayChanged();
-      }
     }
     // The username is one of the app's choices: heard here too, where [Me] has not started (a paired computer).
     _meChanged();
@@ -627,27 +636,32 @@ class Analytics {
   );
 
   DateTime? _awaySince;
+  core.UsageFocus _focus(bool front) => core.usageFocus(
+    front: front, opened: !_unopened, away: _awaySince != null, failures: _clock.failures,
+  );
 
   /// The app left the front: said, and what waits is sent and kept, since it may never come back.
   void wentAway() {
-    if (_awaySince != null) return;
+    final action = _focus(false);
+    if (action == core.UsageFocus.stay) return;
     _awaySince = now();
     capture(UsageEvent.appBackgrounded, {'foreground_ms': _foregroundMs(), if (_screenAt != null) 'screen_s': now().difference(_screenAt!).inSeconds});
     _keepNow();
-    if (_clock.failures == 0) unawaited(flush());
+    if (action == core.UsageFocus.send) unawaited(flush());
   }
 
   /// The app is in front again.
   void cameBack() {
     // In front for the first time, over a start with no screen: this is the launch.
-    if (_unopened) {
+    final action = _focus(true);
+    if (action == core.UsageFocus.launch) {
       _unopened = false;
       _awaySince = null;
       begin();
       return;
     }
-    final since = _awaySince;
-    if (since == null) return;
+    if (action != core.UsageFocus.returnToApp) return;
+    final since = _awaySince!;
     _awaySince = null;
     _frontAt = now();
     capture(UsageEvent.appForegrounded, {'away_s': now().difference(since).inSeconds});

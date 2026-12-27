@@ -132,11 +132,19 @@ class RepliesPlugin extends UplinkPlugin {
   List<SlotFill> get slots => [
         // Over the composer: replies to choose from, or a reminder after a promise.
         Slots.aboveComposer.fill((context, place, prefs) {
-          if (place.text.isNotEmpty) return const [];
-          final last = place.lastIn;
-          if (last != null && prefs.flag('suggest') && last.trim().isNotEmpty) {
-            final smart = prefs.flag('smart');
-            final newest = place.recent.isEmpty ? null : place.recent.last;
+          final choice = core.pluginReplyChoice((
+            typed: place.text.isNotEmpty,
+            incoming: place.lastIn,
+            outgoing: place.lastOut != null,
+            suggest: prefs.flag('suggest'),
+            smart: prefs.flag('smart'),
+            nudge: prefs.flag('nudge'),
+            remote: Sms.remote,
+          ));
+          final smart = choice == core.PluginReplyChoice.smart;
+          if (smart || choice == core.PluginReplyChoice.quick) {
+            final last = place.lastIn!;
+            final newest = place.recent.lastOrNull;
             return [
               SmartReplyChips(
                 key: ValueKey('replies:${place.thread}:${newest?.at}:${last.hashCode}'),
@@ -146,15 +154,15 @@ class RepliesPlugin extends UplinkPlugin {
               ),
             ];
           }
-          final mine = place.lastOut;
-          if (mine != null && prefs.flag('nudge') && !Sms.remote) {
+          if (choice == core.PluginReplyChoice.promise) {
+            final mine = place.lastOut!;
             final promise = promiseIn(mine, _now());
             if (promise != null) return [_PromiseChip(thread: place.thread, who: place.title, words: mine, at: promise.at, label: promise.label)];
           }
           return const [];
         }),
         // A message's menu: Remind me.
-        Slots.messageMenu.fill((place, prefs) => Sms.remote || !prefs.flag('nudge')
+        Slots.messageMenu.fill((place, prefs) => !core.pluginReminders(prefs.flag('nudge'), Sms.remote)
             ? const []
             : [
                 for (final t in remindTimes(_now()))

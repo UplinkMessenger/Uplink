@@ -12,10 +12,12 @@ import 'summaries.dart';
 
 /// Resolve eligibility from the current provider before asking it for local history.
 abstract final class RecapAccess {
-  static bool text(Conversation c) => core.recapOpenChat((
+  static bool text(Conversation c) => core.recapOpenChat(textState(c));
+
+  static core.RecapChatState textState(Conversation c) => (
     muted: c.muted, blocked: Summaries.ignored(c), archived: c.archived, snoozed: Snoozed.instance.hides(Snoozed.text(c.id)),
     deleted: false, hidden: false, held: false, scam: false, service: false, away: false,
-  ));
+  );
 
   static bool space(VoiceChannel v) => core.recapOpenChat(spaceState(v));
 

@@ -77,6 +77,38 @@ void main() {
     expect(await sms.hasScreen(), isFalse);
   });
 
+  test('media probes and malformed language rows fall back while voice levels propagate errors', () async {
+    final phone = _Phone()..fails = true;
+    Sms.calls = phone;
+    const clip = Attachment(id: 81341, type: 'video/mp4');
+    expect(await sms.voiceLength(81340), Duration.zero);
+    await expectLater(sms.voiceLevel(), throwsStateError);
+    expect((await sms.videoPreview(clip)).empty, isTrue);
+    phone.fails = false;
+    phone.replies['translateLanguages'] = [1];
+    expect(await sms.translateLanguages(), isEmpty);
+    phone.replies['voiceLength'] = double.nan;
+    expect(await sms.voiceLength(81342), Duration.zero);
+    phone.replies['videoPreview'] = {'picture': 'not bytes'};
+    expect((await sms.videoPreview(clip)).empty, isTrue);
+    phone.replies['videoPreview'] = {'millis': 700};
+    expect((await sms.videoPreview(clip)).length, const Duration(milliseconds: 700));
+    expect(phone.asked.where((name) => name == 'videoPreview'), hasLength(3));
+  });
+
+  test('a late empty video preview preserves the replacement for the same id', () async {
+    final phone = _Phone(), earlier = Completer<Map?>();
+    Sms.calls = phone;
+    const clip = Attachment(id: 81343, type: 'video/mp4');
+    phone.replies['videoPreview'] = earlier.future;
+    final pending = sms.videoPreview(clip);
+    final replacement = Future.value(const VideoPreview(length: Duration(seconds: 1)));
+    sms.holdVideoPreview(clip.id, replacement);
+    earlier.complete(null);
+    expect((await pending).empty, isTrue);
+    expect(sms.videoPreview(clip), same(replacement));
+  });
+
   test('a refused recording ignores the limit, an accepted recording still requires a number', () async {
     final phone = _Phone();
     Sms.calls = phone;
