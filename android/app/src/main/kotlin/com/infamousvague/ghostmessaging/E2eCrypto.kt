@@ -1,11 +1,16 @@
 package com.infamousvague.ghostmessaging
 
+import com.infamousvague.ghostmessaging.Core.flag
+import com.infamousvague.ghostmessaging.Core.bytes
+import com.infamousvague.ghostmessaging.Core.list
+import com.infamousvague.ghostmessaging.Core.optional
+import com.infamousvague.ghostmessaging.Core.text
+
 import java.math.BigInteger
 import java.security.AlgorithmParameters
 import java.security.KeyFactory
 import java.security.KeyPair
 import java.security.KeyPairGenerator
-import java.security.MessageDigest
 import java.security.PrivateKey
 import java.security.PublicKey
 import java.security.SecureRandom
@@ -15,11 +20,8 @@ import java.security.spec.ECParameterSpec
 import java.security.spec.ECPoint
 import java.security.spec.ECPublicKeySpec
 import java.security.spec.PKCS8EncodedKeySpec
-import java.util.Base64
-import javax.crypto.Cipher
 import javax.crypto.KeyAgreement
 import javax.crypto.Mac
-import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
@@ -43,7 +45,6 @@ object E2eCrypto {
     const val KEY_TAG = "ghost:k1:"
     const val MSG_TAG = "ghost:e1:"
     private val INFO = "ghost-messaging e2e v1".toByteArray()
-    private val AAD = "ghost-e2e-v1".toByteArray()
     private val random = SecureRandom()
 
     internal val curve: ECParameterSpec by lazy {
@@ -105,53 +106,15 @@ object E2eCrypto {
     }
 
     /** [text] as it goes out: `ghost:e1:` and base64 of nonce, ciphertext and tag. */
-    fun seal(key: ByteArray, text: String): String {
-        val nonce = ByteArray(12).also { random.nextBytes(it) }
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce))
-        cipher.updateAAD(AAD)
-        return MSG_TAG + Base64.getEncoder().withoutPadding().encodeToString(nonce + cipher.doFinal(text.toByteArray(Charsets.UTF_8)))
-    }
+    fun seal(key: ByteArray, text: String): String =
+        checkNotNull(Core.ask("sms_seal") { bytes(key); text(text) }.optional { text() })
 
-    /** The words inside [wire], or null when it is not one of ours, was changed, or was made under another key. */
-    fun open(key: ByteArray, wire: String): String? {
-        val body = wire.trim()
-        if (!body.startsWith(MSG_TAG)) return null
-        return try {
-            val raw = Base64.getDecoder().decode(body.substring(MSG_TAG.length).trim())
-            if (raw.size < 12 + 16) return null
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, raw, 0, 12))
-            cipher.updateAAD(AAD)
-            String(cipher.doFinal(raw, 12, raw.size - 12), Charsets.UTF_8)
-        } catch (_: Exception) { null }
-    }
+    fun open(key: ByteArray, wire: String): String? =
+        Core.ask("sms_open") { bytes(key); text(wire) }.optional { text() }
 
-    /** Whether a text is one of the app's sealed ones, by its opening tag. */
     fun isSealed(body: String): Boolean = body.trimStart().startsWith(MSG_TAG)
-
-    private val keyPattern = Regex("ghost:k1:([A-Za-z0-9+/]{44})")
-
-    /** The public key a text carries, anywhere in it, or null. */
-    fun keyIn(body: String): ByteArray? {
-        val m = keyPattern.find(body) ?: return null
-        return try { Base64.getDecoder().decode(m.groupValues[1]).takeIf { publicFrom(it) != null } } catch (_: Exception) { null }
-    }
-
-    /** A public key as a text carries it: the tag, then the key in base64. [keyIn] reads it back. */
-    fun keyText(publicKey: ByteArray): String = KEY_TAG + Base64.getEncoder().encodeToString(publicKey)
-
-    /** Thirty digits in six groups, from both public keys in a fixed order: the same on both phones. */
-    fun safetyNumber(a: ByteArray, b: ByteArray): String {
-        var digest = MessageDigest.getInstance("SHA-256").digest("ghost-safety-v1".toByteArray() + ordered(a, b))
-        repeat(1000) { digest = MessageDigest.getInstance("SHA-256").digest(digest) }
-        return (0 until 6).joinToString(" ") { g ->
-            val n = BigInteger(1, digest.copyOfRange(g * 5, g * 5 + 5)).mod(BigInteger.valueOf(100000))
-            n.toString().padStart(5, '0')
-        }
-    }
-
-    /** A short name for one key, to tell it from another: eight hex digits of its digest. */
-    fun fingerprint(publicKey: ByteArray): String =
-        MessageDigest.getInstance("SHA-256").digest(publicKey).take(4).joinToString("") { "%02X".format(it) }.chunked(4).joinToString(" ")
+    fun keyIn(body: String) = Core.ask("sms_key_in") { text(body) }.optional { bytes() }
+    fun keyText(publicKey: ByteArray) = Core.ask("sms_key_text") { bytes(publicKey); flag(false) }.text()
+    fun safetyNumber(a: ByteArray, b: ByteArray) = Core.ask("sms_safety") { bytes(a); bytes(b) }.text()
+    fun fingerprint(publicKey: ByteArray) = Core.ask("sms_fingerprint") { bytes(publicKey) }.text()
 }

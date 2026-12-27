@@ -12,7 +12,7 @@ import 'analytics/analytics.dart';
 import 'store_build.dart';
 import 'net/required_version.dart';
 import 'package:flutter/services.dart';
-import 'package:uplink_core/uplink_core.dart' show messageLine, OpenIntent, openRequest;
+import 'package:uplink_core/uplink_core.dart' show messageLine, OpenIntent, openRequest, smsPicture;
 
 /// A person in a conversation: their number (or email address, for an MMS) and what the phone's contacts know of them.
 class Person {
@@ -1754,21 +1754,8 @@ class Sms {
 
   /// What a picture's file starts with, and where: JPEG, PNG, GIF, WebP, BMP, an icon, HEIC or AVIF, and TIFF. The kinds
   /// Flutter reads itself, and the common ones the system's reader takes from it.
-  static const _pictures = [
-    (0, [0xFF, 0xD8]),
-    (0, [0x89, 0x50, 0x4E, 0x47]),
-    (0, [0x47, 0x49, 0x46, 0x38]),
-    (8, [0x57, 0x45, 0x42, 0x50]),
-    (0, [0x42, 0x4D]),
-    (0, [0x00, 0x00, 0x01, 0x00]),
-    (4, [0x66, 0x74, 0x79, 0x70]),
-    (0, [0x49, 0x49]),
-    (0, [0x4D, 0x4D]),
-  ];
-
   @visibleForTesting
-  static bool beginsPicture(Uint8List head) =>
-      _pictures.any((p) => head.length >= p.$1 + p.$2.length && p.$2.indexed.every((b) => head[p.$1 + b.$1] == b.$2));
+  static bool beginsPicture(Uint8List head) => smsPicture(head);
 
   /// What is held in memory by [photo], [part] and [partToDraw], each file counted once, for a test to count
   /// (test/inbox/perf_audit6_pics2_test.dart). Those an earlier test read never answer in a later one, and are left out.

@@ -1,5 +1,9 @@
 package com.infamousvague.ghostmessaging
 
+import com.infamousvague.ghostmessaging.Core.flag
+import com.infamousvague.ghostmessaging.Core.list
+import com.infamousvague.ghostmessaging.Core.optional
+import com.infamousvague.ghostmessaging.Core.text
 import android.app.Notification
 import android.content.Context
 import android.content.Intent
@@ -36,7 +40,6 @@ object Arriving {
     const val RCS_OFF_URL = "https://messages.google.com/disable-chat"
 
     private const val OLD = "old_sms_app"
-    private const val THIRTY_DAYS = 30L * 24 * 60 * 60 * 1000
 
     private fun prefs(context: Context) = context.getSharedPreferences("ghost", Context.MODE_PRIVATE)
 
@@ -50,22 +53,31 @@ object Arriving {
      * The app being left: the default SMS app while it is another app's (and it is remembered then, for after the
      * switch), else the one remembered, else an RCS app that is on the phone.
      */
-    fun oldApp(context: Context): String? {
-        val now = try { Telephony.Sms.getDefaultSmsPackage(context) } catch (_: Exception) { null }
-        if (now != null && now != context.packageName) {
-            prefs(context).edit().putString(OLD, now).apply()
-            return now
-        }
-        prefs(context).getString(OLD, null)?.let { return it }
-        return RCS_APPS.keys.firstOrNull { installed(context, it) }
-    }
+    fun oldApp(context: Context): String? = previous(context).app
 
-    /** This copy was installed from a file, not by a store: what Android's restricted settings apply to. */
-    fun sideloaded(context: Context): Boolean = try {
-        val installer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) context.packageManager.getInstallSourceInfo(context.packageName).installingPackageName
-        else @Suppress("DEPRECATION") context.packageManager.getInstallerPackageName(context.packageName)
-        installer == null || installer !in setOf("com.android.vending", "com.sec.android.app.samsungapps", "com.amazon.venezia")
-    } catch (_: Exception) { true }
+    fun sideloaded(context: Context): Boolean = previous(context).sideloaded
+
+    private data class Previous(val app: String?, val label: String?, val sideloaded: Boolean, val since: Long)
+
+    private fun previous(context: Context): Previous {
+        val current = try { Telephony.Sms.getDefaultSmsPackage(context) } catch (_: Exception) { null }
+        val installer = try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) context.packageManager.getInstallSourceInfo(context.packageName).installingPackageName
+            else @Suppress("DEPRECATION") context.packageManager.getInstallerPackageName(context.packageName)
+        } catch (_: Exception) { null }
+        val result = Core.ask("sms_previous") {
+            optional(current) { text(it) }
+            text(context.packageName)
+            optional(prefs(context).getString(OLD, null)) { text(it) }
+            texts(RCS_APPS.keys.filter { installed(context, it) })
+            optional(installer) { text(it) }
+            i64(System.currentTimeMillis())
+        }
+        val pkg = result.optional { text() }
+        val name = result.optional { text() }
+        if (result.flag()) prefs(context).edit().putString(OLD, pkg).apply()
+        return Previous(pkg, name, result.flag(), result.long)
+    }
 
     /** How many rows a table has (that match [where]); null where Android will not let it be read. */
     private fun count(context: Context, uri: Uri, where: String? = null, args: Array<String>? = null): Int? = try {
@@ -74,11 +86,12 @@ object Arriving {
 
     /** Where the person stands, for the setup screen and Settings › Android. Counts are null until the SMS role is held. */
     fun state(context: Context): Map<String, Any?> {
-        val old = oldApp(context)
-        val since = (System.currentTimeMillis() - THIRTY_DAYS).toString()
+        val previous = previous(context)
+        val old = previous.app
+        val since = previous.since.toString()
         return mapOf(
             "old" to old,
-            "oldLabel" to old?.let { label(context, it) },
+            "oldLabel" to (previous.label ?: old?.let { label(context, it) }),
             "oldInstalled" to (old != null && installed(context, old)),
             // Known to keep RCS chats of its own. Whether they are on is Android's secret.
             "oldHasRcs" to (old != null && old in RCS_APPS),
@@ -90,7 +103,7 @@ object Arriving {
             } catch (_: Exception) { null },
             // Samsung Messages keeps its RCS chats at an address of its own: how many are there, where it will say.
             "samsungChats" to count(context, Uri.parse("content://im/chat")),
-            "sideloaded" to sideloaded(context),
+            "sideloaded" to previous.sideloaded,
             "android" to Build.VERSION.SDK_INT,
         )
     }
@@ -116,14 +129,7 @@ object Arriving {
     fun openRcsOff(context: Context) = start(context, Intent(Intent.ACTION_VIEW, Uri.parse(RCS_OFF_URL)))
 
     /** Whether [url] is a web address: the only kind a message's link may open. */
-    fun isWebAddress(url: String): Boolean {
-        val lower = url.trim().lowercase()
-        if (!lower.startsWith("http://") && !lower.startsWith("https://")) return false
-        val host = lower.substringAfter("://").substringBefore('/').substringBefore('?').substringBefore('#').substringAfterLast('@').substringBefore(':')
-        // A name of two parts or more, none of them empty: "www." and "localhost" are not addresses to open.
-        val parts = host.split('.')
-        return parts.size >= 2 && parts.none { it.isEmpty() } && host.none { it.isWhitespace() }
-    }
+    fun isWebAddress(url: String): Boolean = Core.ask("sms_web_address") { text(url) }.flag()
 
     /**
      * Opens a link pressed in a message in the phone's browser, or in [app] alone where one is named (a sign-in approved

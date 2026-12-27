@@ -2,6 +2,10 @@
 // is in the contacts. Sending is done by Messaging.kt.
 package com.infamousvague.ghostmessaging
 
+import com.infamousvague.ghostmessaging.Core.flag
+import com.infamousvague.ghostmessaging.Core.list
+import com.infamousvague.ghostmessaging.Core.optional
+import com.infamousvague.ghostmessaging.Core.text
 import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
@@ -384,7 +388,6 @@ class Store(private val context: Context) {
             @Suppress("UNCHECKED_CAST") val people = row["people"] as List<Map<String, Any?>>
             out[i] = row + mapOf("people" to GmGroup.people(people, binding), "encrypted" to false)
         }
-        withReadHere(out)
         return mapOf("items" to out, "next" to next, "floor" to floor)
     }
 
@@ -403,42 +406,42 @@ class Store(private val context: Context) {
      * chat) is added on the lot its date falls on (from [lower], below [upper]; null is no bound).
      */
     private fun withBridge(out: ArrayList<Map<String, Any?>>, bridged: List<GmBridge.Conv>, only: Set<Long>?, lower: Long?, upper: Long?) {
-        if (bridged.isEmpty()) return
-        val at = HashMap<Long, Int>()
-        out.forEachIndexed { i, row -> at[row["id"] as Long] = i }
-        val archived = archivedThreads(); val pinned = threadFlags("pinned"); val muted = threadFlags("muted")
-        var added = false
-        val hidden = hiddenThreads()
-        val drafts = drafts()
-        for (b in bridged) {
-            if (only != null && b.thread !in only) continue
-            if (hidden[b.thread]?.let { b.time <= it } == true) continue
-            val i = at[b.thread]
-            // Its words, or what it carries where it has none or only Google Messages' stand-in ("Photo", "Attachment").
-            val said = GmBridge.summary(b.text, partTypes(b.media))
-            if (i != null) {
-                val row = out[i]
-                if (b.time > (row["date"] as Long)) {
-                    out[i] = row + mapOf("date" to b.time, "snippet" to said, "unread" to ((row["unread"] as Boolean) || b.unread > 0), "bridged" to true)
-                    added = true
-                } else if (b.unread > 0 && row["unread"] != true) {
-                    out[i] = row + mapOf("unread" to true)
-                }
-                continue
+        val picks = Core.ask("sms_chats") {
+            list(out) { row ->
+                i64(row["id"] as Long)
+                i64(row["date"] as Long)
+                flag(row["unread"] == true)
             }
-            if (!onLot(b.time, lower, upper)) continue
+            list(bridged) { i64(it.thread); i64(it.time); flag(it.unread > 0) }
+            list(hiddenThreads().entries.toList()) { i64(it.key); i64(it.value) }
+            list(readThreads().entries.toList()) { i64(it.key); i64(it.value) }
+            optional(lower) { i64(it) }
+            optional(upper) { i64(it) }
+            optional(only) { texts(it.map(Long::toString)) }
+        }.list { Triple(optional { int }, optional { int }, flag()) }
+        val archived = archivedThreads()
+        val pinned = threadFlags("pinned")
+        val muted = threadFlags("muted")
+        val drafts by lazy { drafts() }
+        val rows = picks.map { (provider, bridge, unread) ->
+            val row = provider?.let(out::get)
+            if (bridge == null) {
+                val original = checkNotNull(row)
+                return@map if (original["unread"] == unread) original else original + ("unread" to unread)
+            }
+            val b = bridged[bridge]
+            val said = GmBridge.summary(b.text, partTypes(b.media))
+            if (row != null) return@map row + mapOf("date" to b.time, "snippet" to said, "unread" to unread, "bridged" to true)
             val people = if (b.addresses.isNotEmpty()) b.addresses.map { contact(it) } else listOf(mapOf("address" to (b.title ?: ""), "name" to b.title))
-            out += mapOf(
+            mapOf(
                 "id" to b.thread, "date" to b.time, "count" to 1, "people" to people, "heard" to null, "snippet" to said,
-                "encrypted" to false, "group" to null, "unread" to (b.unread > 0), "error" to false, "attachment" to false,
+                "encrypted" to false, "group" to null, "unread" to unread, "error" to false, "attachment" to false,
                 "archived" to archived.contains(b.thread), "pinned" to pinned.contains(b.thread), "muted" to muted.contains(b.thread),
                 "name" to (threadName(b.thread) ?: if (b.group) b.title else null), "draft" to drafts[b.thread.toString()], "blocked" to false, "bridged" to true,
             )
-            added = true
         }
-        // Never hide or reassign an Android group by members, title, snippet or time. Those can
-        // all be identical in distinct conversations. Ignore previously learned rcs_standins too.
-        if (added) out.sortByDescending { it["date"] as Long }
+        out.clear()
+        out.addAll(rows)
     }
 
     /**
@@ -687,15 +690,13 @@ class Store(private val context: Context) {
                     "subject" to row[5] as String?,
                     "date" to (row[1] as Long) * 1000,
                     "outgoing" to outgoing,
-                    "state" to when {
-                        // A picture message announced and not here: being brought down now, or it could not be
-                        // (insertMmsNotice). The conversation draws it with a way to try again.
-                        mType == Pdu.NOTIFICATION_IND -> if ((row[7] as Int) == NOTICE_DOWNLOADING) "downloading" else "pending_download"
-                        box == Telephony.Mms.MESSAGE_BOX_OUTBOX -> "sending"
-                        box == Telephony.Mms.MESSAGE_BOX_FAILED -> "failed"
-                        outgoing -> receipts[row[6] as String? ?: ""] ?: "sent"
-                        else -> "received"
-                    },
+                    "state" to Core.ask("sms_row_state") {
+                        flag(true)
+                        u32(box)
+                        u32(row[7] as Int)
+                        u32(mType)
+                        optional(receipts[row[6] as String? ?: ""]) { text(it) }
+                    }.text(),
                     "read" to ((row[3] as Int) != 0),
                     "parts" to (if (background != null) emptyList() else parts.filter { it["type"] != "text/plain" && it["type"] != "application/smil" }),
                     // Why it did not go, where it did not (MmsWhy): said under it.
@@ -721,7 +722,7 @@ class Store(private val context: Context) {
         }
         read("sms", Telephony.Sms.CONTENT_URI, "type", Telephony.Sms.MESSAGE_TYPE_INBOX, 1)
         read("mms", Telephony.Mms.CONTENT_URI, "msg_box", Telephony.Mms.MESSAGE_BOX_INBOX, 1000)
-        return unreadOf(newest(rows, hiddenMessages(), limit))
+        return page(rows, hiddenMessages(), emptyMap(), limit).second
     }
 
     /** The texts that arrived since [since], opened where they were sealed: their words and when, newest first. */
@@ -733,12 +734,13 @@ class Store(private val context: Context) {
         return out
     }
 
-    private fun smsState(type: Int, status: Int): String = when (type) {
-        Telephony.Sms.MESSAGE_TYPE_INBOX -> "received"
-        Telephony.Sms.MESSAGE_TYPE_OUTBOX, Telephony.Sms.MESSAGE_TYPE_QUEUED -> "sending"
-        Telephony.Sms.MESSAGE_TYPE_FAILED -> "failed"
-        else -> if (status == Telephony.Sms.STATUS_COMPLETE) "delivered" else "sent"
-    }
+    private fun smsState(type: Int, status: Int): String = Core.ask("sms_row_state") {
+        flag(false)
+        u32(type)
+        u32(status)
+        u32(0)
+        flag(false)
+    }.text()
 
     /** The parts of each of [ids], in the order each message keeps them: asked for a hundred messages at a time. */
     private fun mmsPartsOf(ids: List<Long>): Map<Long, List<Map<String, Any?>>> {
@@ -1211,7 +1213,6 @@ class Store(private val context: Context) {
     }
 
     /** [rows] with each one read here since its newest message shown as read. */
-    private fun withReadHere(rows: ArrayList<Map<String, Any?>>) = readHere(rows, readThreads())
 
     /**
      * What this phone goes by among the account's, the same after the app is installed again: the texts deleted here are
@@ -1277,15 +1278,17 @@ class Store(private val context: Context) {
      * (lib/chat/kept_lists.dart): the later time for a conversation in both. True where any was new.
      */
     fun addHidden(threads: Map<Long, Long>, msgs: Collection<String>): Boolean {
-        val o = try { org.json.JSONObject(prefs.getString("hidden_threads", "{}")!!) } catch (_: Exception) { org.json.JSONObject() }
-        var added = false
-        for ((t, at) in threads) {
-            if (o.optLong(t.toString(), 0L) < at) { o.put(t.toString(), at); added = true }
+        val result = Core.ask("sms_hide") {
+            text(prefs.getString("hidden_threads", "{}").orEmpty())
+            texts(hiddenMessages().toList())
+            list(threads.entries.toList()) { i64(it.key); i64(it.value) }
+            texts(msgs.toList())
         }
-        val before = hiddenMessages()
-        if (!before.containsAll(msgs)) added = true
-        prefs.edit().putString("hidden_threads", o.toString()).putStringSet("hidden_msgs", before + msgs).apply()
-        return added
+        val hidden = result.text()
+        val messages = result.list { text() }.toSet()
+        if (!result.flag()) return false
+        prefs.edit().putString("hidden_threads", hidden).putStringSet("hidden_msgs", messages).apply()
+        return true
     }
 
     private fun hideMessage(kind: String, id: Long) {
@@ -1399,8 +1402,8 @@ class Store(private val context: Context) {
     fun threadName(thread: Long): String? = prefs.getString("name_$thread", null)?.takeIf { it.isNotBlank() }
 
     fun setThreadName(thread: Long, name: String) {
-        val clean = name.trim().take(NAME_MOST)
-        prefs.edit().apply { if (clean.isEmpty()) remove("name_$thread") else putString("name_$thread", clean) }.apply()
+        val clean = Core.ask("sms_name") { text(name) }.optional { text() }
+        prefs.edit().apply { if (clean == null) remove("name_$thread") else putString("name_$thread", clean) }.apply()
     }
 
     /** A set of conversations kept by this app under [name]: "pinned", "muted". */
@@ -1584,21 +1587,50 @@ class Store(private val context: Context) {
          * by that time and are not among the rows it [have]s: Android's own row of each is brought up for it.
          */
         fun bridgedOnLot(bridged: List<Pair<Long, Long>>, have: Set<Long>, lower: Long?, upper: Long?): List<Long> =
-            bridged.filter { (thread, time) -> thread !in have && onLot(time, lower, upper) }.map { it.first }
+            Core.ask("sms_missing") {
+                list(bridged) { i64(it.first); i64(it.second) }
+                texts(have.map(Long::toString))
+                optional(lower) { i64(it) }
+                optional(upper) { i64(it) }
+            }.list { text().toLong() }
 
         /** A picture message's announcement: being brought down, or it could not be (Android's own two numbers). */
         const val NOTICE_DOWNLOADING = 129
         const val NOTICE_FAILED = 130
 
-        /** The newest [limit] of a conversation's [messages] but the [hidden] ones ("kind:id"), the newest first. */
-        internal fun newest(messages: MutableList<Map<String, Any?>>, hidden: Set<String>, limit: Int): List<Map<String, Any?>> {
-            if (hidden.isNotEmpty()) messages.removeAll { "${it["kind"]}:${it["id"]}" in hidden }
-            messages.sortByDescending { it["date"] as Long }
-            return if (messages.size > limit) messages.subList(0, limit) else messages
+        /** The core picks positions. The phone keeps the bodies, parts, and contact lookups. */
+        private fun page(
+            messages: List<Map<String, Any?>>,
+            hidden: Set<String>,
+            originals: Map<String, String>,
+            limit: Int,
+        ): Pair<List<Map<String, Any?>>, Int> {
+            val saved = originals.entries.toList()
+            val result = Core.ask("sms_page") {
+                list(messages) { m ->
+                    text(m["kind"] as String)
+                    i64((m["id"] as Number).toLong())
+                    i64((m["date"] as Number).toLong())
+                    flag(m["outgoing"] == true)
+                    flag(m["read"] == true)
+                }
+                texts(hidden.toList())
+                texts(saved.map { it.key })
+                u32(limit)
+            }
+            val rows = result.list {
+                val row = messages[int]
+                val previous = optional { saved[int].value }
+                if (previous == null) row else row + mapOf("edited" to true, "original" to previous)
+            }
+            return rows to result.int
         }
 
-        /** How many of [messages] came and are not read. */
-        internal fun unreadOf(messages: List<Map<String, Any?>>): Int = messages.count { !(it["outgoing"] as Boolean) && !(it["read"] as Boolean) }
+        internal fun newest(messages: MutableList<Map<String, Any?>>, hidden: Set<String>, limit: Int): List<Map<String, Any?>> =
+            page(messages, hidden, emptyMap(), limit).first
+
+        internal fun unreadOf(messages: List<Map<String, Any?>>): Int =
+            page(messages, emptySet(), emptyMap(), messages.size).second
 
         internal fun finalizeMessagesPage(
             messages: MutableList<Map<String, Any?>>,
@@ -1606,13 +1638,7 @@ class Store(private val context: Context) {
             originals: Map<String, String>,
             limit: Int,
             senders: MmsSenderLookup,
-        ): List<Map<String, Any?>> {
-            val resolved = senders.applyToPage(newest(messages, hidden, limit))
-            return if (originals.isEmpty()) resolved else resolved.map { m ->
-                val original = originals["${m["kind"]}:${m["id"]}"]
-                if (original == null) m else m + mapOf("edited" to true, "original" to original)
-            }
-        }
+        ): List<Map<String, Any?>> = senders.applyToPage(page(messages, hidden, originals, limit).first)
 
         fun sameNumber(a: String, b: String): Boolean {
             if (a.contains('@') || b.contains('@')) return a.equals(b, ignoreCase = true)

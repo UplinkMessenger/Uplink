@@ -1,5 +1,11 @@
 package com.infamousvague.ghostmessaging
 
+import com.infamousvague.ghostmessaging.Core.flag
+import com.infamousvague.ghostmessaging.Core.bytes
+import com.infamousvague.ghostmessaging.Core.list
+import com.infamousvague.ghostmessaging.Core.optional
+import com.infamousvague.ghostmessaging.Core.text
+
 import android.Manifest
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -8,9 +14,6 @@ import android.content.pm.PackageManager
 import android.provider.Telephony
 import android.telephony.SmsManager
 import android.telephony.TelephonyManager
-import android.util.Base64
-import org.json.JSONArray
-import org.json.JSONObject
 
 /**
  * The SMS route's phone half (lib/net/sms_carrier.dart; Matt, 2026-11-14: "At its core id also like to be able to
@@ -69,28 +72,19 @@ object NetSms {
     private fun keep(context: Context, from: String, bytes: ByteArray) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         synchronized(this) {
-            val all = kept(prefs.getString("kept", null), System.currentTimeMillis())
-            all.add(Triple(from, bytes, System.currentTimeMillis()))
-            while (all.size > KEEP) all.removeAt(0)
-            prefs.edit().putString("kept", JSONArray(all.map { (a, b, t) -> JSONObject().put("a", a).put("b", Base64.encodeToString(b, Base64.NO_WRAP)).put("t", t) }).toString()).apply()
+            val all = Core.ask("sms_hold") {
+                text(prefs.getString("kept",null).orEmpty())
+                text(from)
+                bytes(bytes)
+                i64(System.currentTimeMillis())
+            }.text()
+            prefs.edit().putString("kept",all).apply()
         }
     }
 
-    /** What is held, read back as who it is from, its bytes and when it came; those older than [KEEP_FOR] left out. */
-    private fun kept(json: String?, now: Long): MutableList<Triple<String, ByteArray, Long>> {
-        val out = mutableListOf<Triple<String, ByteArray, Long>>()
-        if (json == null) return out
-        try {
-            val list = JSONArray(json)
-            for (i in 0 until list.length()) {
-                val o = list.getJSONObject(i)
-                if (now - o.getLong("t") <= KEEP_FOR) out.add(Triple(o.getString("a"), Base64.decode(o.getString("b"), Base64.NO_WRAP), o.getLong("t")))
-            }
-        } catch (_: Exception) {}
-        return out
-    }
+    private fun kept(json: String?, now: Long) =
+        Core.ask("sms_drain") { text(json.orEmpty()); i64(now) }.list { Triple(text(),bytes(),long) }
 
-    /** What came while the app's screens were not there, oldest first; it is handed over once. */
     fun drain(context: Context): List<Map<String, Any?>> {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         synchronized(this) {

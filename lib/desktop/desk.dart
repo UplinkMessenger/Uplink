@@ -2,6 +2,7 @@ import 'dart:io';
 import '../platform_info.dart';
 
 import 'package:flutter/widgets.dart';
+import 'package:uplink_core/uplink_core.dart' show smsRelayAnswer;
 
 import 'link/link.dart';
 import 'remote.dart';
@@ -45,7 +46,7 @@ Future<bool> relayAnswers(String relay) async {
     final request = await client.getUrl(uri.replace(scheme: uri.scheme == 'wss' ? 'https' : 'http', path: path)).timeout(const Duration(seconds: 5));
     final response = await request.close().timeout(const Duration(seconds: 5));
     final body = await response.take(1).map(String.fromCharCodes).join().timeout(const Duration(seconds: 5));
-    return response.statusCode == 200 && body.contains('Ghost Messaging relay');
+    return smsRelayAnswer(response.statusCode, body);
   } catch (_) {
     return false;
   } finally {

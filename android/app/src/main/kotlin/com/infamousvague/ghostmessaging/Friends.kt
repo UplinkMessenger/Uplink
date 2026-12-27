@@ -1,5 +1,9 @@
 package com.infamousvague.ghostmessaging
 
+import com.infamousvague.ghostmessaging.Core.flag
+import com.infamousvague.ghostmessaging.Core.list
+import com.infamousvague.ghostmessaging.Core.optional
+import com.infamousvague.ghostmessaging.Core.text
 import android.content.BroadcastReceiver
 import android.content.ContentUris
 import android.content.Context
@@ -44,9 +48,9 @@ object Friends {
     /** Notes that the text in row [id] came or went by the routes; the newest [KEEP] are remembered. */
     @Synchronized
     private fun mark(context: Context, id: Long) {
-        val all = (prefs(context).getString("net", "") ?: "").split(',').filter { it.isNotEmpty() }.toMutableList()
-        all.add(id.toString())
-        prefs(context).edit().putString("net", kept(all, KEEP).joinToString(",")).apply()
+        val kept = prefs(context).getString("net", "").orEmpty()
+        val next = Core.ask("sms_mark_row") { text(kept); i64(id) }.text()
+        prefs(context).edit().putString("net", next).apply()
     }
 
     /** The newest [most] of [ids], in the order they were added. */
@@ -113,12 +117,7 @@ object Friends {
      * flags, the sender's name in 16 bytes, the envelope), not sealed, whose envelope's kind is `wake`. It is sent
      * in the clear on purpose: there is nothing in it, and the phone can know it for one without the app's screens.
      */
-    fun isWake(bytes: ByteArray): Boolean {
-        if (bytes.size <= 17) return false
-        val flags = bytes[0].toInt() and 0x0f
-        if (flags and 1 != 0 || flags and 2 != 0) return false
-        return try { JSONObject(String(bytes, 17, bytes.size - 17, Charsets.UTF_8)).optString("k") == "wake" } catch (_: Exception) { false }
-    }
+    fun isWake(bytes: ByteArray): Boolean = Core.ask("sms_wake") { bytes(bytes) }.flag()
 
     /**
      * A data text came. Where it is the wake, from a friend, and the app's screens are not there to fetch what is

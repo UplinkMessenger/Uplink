@@ -1,5 +1,9 @@
 package com.infamousvague.ghostmessaging
 
+import com.infamousvague.ghostmessaging.Core.flag
+import com.infamousvague.ghostmessaging.Core.list
+import com.infamousvague.ghostmessaging.Core.optional
+import com.infamousvague.ghostmessaging.Core.text
 import android.content.ContentUris
 import android.content.Context
 import android.net.Uri
@@ -32,10 +36,6 @@ import java.util.Base64
  */
 object Groups {
     private const val PREFS = "groups"
-    // A name for a group's address, not a link: kept when the site moved to gogho.st (2026-11-15), since phones have
-    // groups stored under it and send it to each other.
-    private const val DOMAIN = "@group.ghost-sms.com"
-
     private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     /**
@@ -43,33 +43,19 @@ object Groups {
      * holds no digit (each of the id's is written as a letter, g for 0 to p for 9), so nothing that compares
      * numbers by their last digits (E2e.norm, the contacts) can take it for someone's.
      */
-    fun address(id: String) = id.map { if (it in '0'..'9') 'g' + (it - '0') else it }.joinToString("") + DOMAIN
+    fun address(id: String) = Core.ask("sms_standin") { text(id); flag(false) }.text()
 
-    /** The group an address made by [address] is of, or null for any other. */
-    fun idOf(address: String?): String? {
-        val name = address?.takeIf { it.endsWith(DOMAIN) }?.removeSuffix(DOMAIN) ?: return null
-        if (name.length != 32 || !name.all { it in 'a'..'p' }) return null
-        return name.map { if (it in 'g'..'p') '0' + (it - 'g') else it }.joinToString("")
+    fun idOf(address: String?): String? = address?.let {
+        Core.ask("sms_standin_name") { text(it); flag(false) }.optional { text() }
     }
 
     /** A group's id: 32 hex digits, made by whoever made the group. */
     fun isId(id: String) = id.length == 32 && id.all { it in '0'..'9' || it in 'a'..'f' }
 
-    // A name for a member's stand-in address, as [DOMAIN] is for a group's: nobody's, never sent anywhere.
-    private const val MEMBER = "@member.ghost-sms.com"
+    fun memberAddress(id: String) = Core.ask("sms_standin") { text(id); flag(true) }.text()
 
-    /**
-     * What a member of a group is shown and kept under where this phone knows no address for them that is theirs
-     * ([shown]): an address that is nobody's, made from their install's name [id] as a group's is ([address]), with no
-     * digit, so no contact is ever found by it.
-     */
-    fun memberAddress(id: String) = id.map { if (it in '0'..'9') 'g' + (it - '0') else it }.joinToString("") + MEMBER
-
-    /** What a stand-in from [memberAddress] is called: "Someone" and the start of their install's name; null for any other address. */
-    fun memberName(address: String?): String? {
-        val name = address?.takeIf { it.endsWith(MEMBER) }?.removeSuffix(MEMBER) ?: return null
-        if (name.length != 32 || !name.all { it in 'a'..'p' }) return null
-        return "Someone · " + name.take(4).map { if (it in 'g'..'p') '0' + (it - 'g') else it }.joinToString("")
+    fun memberName(address: String?): String? = address?.let {
+        Core.ask("sms_standin_name") { text(it); flag(true) }.optional { text() }
     }
 
     /**
@@ -81,25 +67,28 @@ object Groups {
      * group's conversation and its notifications.
      */
     fun shownAddress(id: String, written: String, known: Map<String, String>, held: Set<String>): String =
-        known[id] ?: listed(written, held).ifEmpty { memberAddress(id) }
+        Core.ask("sms_listed") {
+            textMember(id, written, known[id], held)
+        }.text()
+
+    private fun Core.Request.textMember(member: String?, written: String, known: String?, held: Set<String>) {
+        optional(member) { text(it) }
+        text(written)
+        optional(known) { text(it) }
+        texts(held.toList())
+    }
 
     /**
      * Who this phone's own records say each install is, by its name: those encryption is on with, at their number, and
      * friends by username who said yes, as @name. A number before a username for one key.
      */
     fun known(context: Context): Map<String, String> {
-        val out = HashMap<String, String>()
-        runCatching {
-            val list = JSONArray(Buddies.kept(context))
-            for (i in 0 until list.length()) {
-                val b = list.optJSONObject(i) ?: continue
-                val id = b.optString("i")
-                val u = b.optString("u")
-                if (id.isNotEmpty() && u.isNotEmpty() && b.optString("s") == "yes") out[id] = "@$u"
-            }
-        }
-        for ((id, address) in E2e.onIds(context)) out[id] = address
-        return out
+        val phones = E2e.onIds(context)
+        val buddies = Buddies.kept(context)
+        return Core.ask("sms_group_known") {
+            text(buddies)
+            list(phones.entries.toList()) { text(it.key); text(it.value) }
+        }.list { text() to text() }.toMap()
     }
 
     // --- the records ----------------------------------------------------------------------------------------------------
@@ -129,16 +118,14 @@ object Groups {
     fun save(context: Context, state: JSONObject): Map<String, Any?> {
         val id = state.getString("id")
         require(isId(id)) { "Not a group's id" }
-        val before = get(context, id)
-        val thread = before?.optLong("thread", -1)?.takeIf { it > 0 } ?: Store(context).threadFor(listOf(address(id)))
-        val o = JSONObject()
-            .put("id", id)
-            .put("name", state.optString("name").trim().take(Store.NAME_MOST))
-            .put("v", state.optInt("v", 1))
-            .put("members", state.optJSONArray("members") ?: JSONArray())
-            .put("admins", state.optJSONArray("admins") ?: JSONArray())
-            .put("gone", state.optBoolean("gone", false))
-            .put("thread", thread)
+        val before = get(context, id)?.toString()
+        fun saved(thread: Long?) = Core.ask("sms_group_save") {
+            text(state.toString())
+            optional(before) { text(it) }
+            optional(thread) { i64(it) }
+        }.optional { text() }
+        val record = saved(null) ?: requireNotNull(saved(Store(context).threadFor(listOf(address(id)))))
+        val o = JSONObject(record)
         prefs(context).edit().putString("g:$id", o.toString()).apply()
         return view(context, o)
     }
@@ -151,31 +138,35 @@ object Groups {
      */
     fun view(context: Context, o: JSONObject): Map<String, Any?> {
         val mine = me(context)
-        val admins = o.optJSONArray("admins")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
         val store = Store(context)
         val known = known(context)
         val held = E2e.held(context)
+        val result = Core.ask("sms_group_view") {
+            text(o.toString())
+            text(mine)
+            list(known.entries.toList()) { text(it.key); text(it.value) }
+            texts(held.toList())
+        }.optional { text() }
+        val view = JSONObject(checkNotNull(result))
         return mapOf(
-            "id" to o.getString("id"),
-            "name" to o.optString("name"),
-            "v" to o.optInt("v", 1),
-            "thread" to o.optLong("thread", -1),
-            "gone" to o.optBoolean("gone", false),
-            "me" to mine,
-            "members" to members(o).map { m ->
-                val id = m.getString("i")
-                val address = m.optString("a")
-                val shown = if (id == mine) "" else shownAddress(id, address, known, held)
+            "id" to view.getString("id"),
+            "name" to view.optString("name"),
+            "v" to view.optInt("v", 1),
+            "thread" to view.optLong("thread", -1),
+            "gone" to view.optBoolean("gone", false),
+            "me" to view.getString("me"),
+            "members" to members(view).map { m ->
+                val shown = m.getString("shown")
                 val person = if (shown.isNotEmpty()) store.contact(shown) else emptyMap()
                 mapOf(
-                    "id" to id,
-                    "key" to m.optString("k"),
-                    "address" to address,
+                    "id" to m.getString("id"),
+                    "key" to m.getString("key"),
+                    "address" to m.getString("address"),
                     "shown" to shown,
                     "name" to person["name"],
                     "photo" to person["photo"],
-                    "admin" to (id in admins),
-                    "me" to (id == mine),
+                    "admin" to m.getBoolean("admin"),
+                    "me" to m.getBoolean("me"),
                 )
             },
         )
@@ -189,16 +180,15 @@ object Groups {
      * knows who sent them the group). Not kept: lib/friends/groups.dart keeps it ([save]) and tells the others.
      */
     fun draft(context: Context, id: String, name: String, addresses: List<String>): JSONObject {
-        val mine = me(context)
-        val members = JSONArray().put(JSONObject().put("i", mine).put("k", Base64.getEncoder().encodeToString(E2e.myPublic(context))).put("a", ""))
         val known = E2e.accepted(context)
-        for (address in addresses) {
-            val (theirs, pub, _) = known.firstOrNull { E2e.norm(it.first) == E2e.norm(address) } ?: throw IllegalStateException("No key is here for $address")
-            val name1 = Net.idOf(pub)
-            if ((0 until members.length()).any { members.getJSONObject(it).getString("i") == name1 }) continue
-            members.put(JSONObject().put("i", name1).put("k", Base64.getEncoder().encodeToString(pub)).put("a", theirs))
-        }
-        return JSONObject().put("id", id).put("name", name).put("v", 1).put("members", members).put("admins", JSONArray().put(mine))
+        val result = Core.ask("sms_group_draft") {
+            text(id)
+            text(name)
+            bytes(E2e.myPublic(context))
+            texts(addresses)
+            list(known) { text(it.first); bytes(it.second) }
+        }.optional { text() }
+        return JSONObject(checkNotNull(result) { "A selected person has no key here" })
     }
 
     /** A person encryption is on with, as a member of a group: for adding them to one. */
@@ -250,7 +240,7 @@ object Groups {
      * screens show is the record as it is ([view]).
      */
     fun listed(written: String, held: Set<String>): String =
-        if (written.isEmpty() || written.startsWith("@") || E2e.norm(written) in held) "" else written
+        Core.ask("sms_listed") { textMember(null, written, null, held) }.text()
 
     /**
      * Whether [address] is someone this phone is in a group with, and that group's conversation: for the wake. By the
@@ -272,9 +262,9 @@ object Groups {
 
     @Synchronized
     private fun mark(context: Context, name: String, id: Long) {
-        val all = (prefs(context).getString(name, "") ?: "").split(',').filter { it.isNotEmpty() }.toMutableList()
-        all.add(id.toString())
-        prefs(context).edit().putString(name, Friends.kept(all, Friends.KEEP).joinToString(",")).apply()
+        val kept = prefs(context).getString(name, "").orEmpty()
+        val next = Core.ask("sms_mark_row") { text(kept); i64(id) }.text()
+        prefs(context).edit().putString(name, next).apply()
     }
 
     /** The group messages that came or went by the routes, and those that are lines about a group, by their rows. */
