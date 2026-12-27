@@ -25,6 +25,16 @@ import '../support/circle_records.dart';
 
 Future<CircleManifest> _sign(CircleManifest m, NetKeys k) => m.signedBy(k.id, k.public, (b) async => NetCrypto.sign(k, b));
 
+class _SettingsStore extends MemoryFsStore {
+  bool ready = true;
+
+  @override
+  Future<String?> read(String name) async {
+    if (!ready) throw const FileSystemException('settings unavailable');
+    return super.read(name);
+  }
+}
+
 class _Route implements VoiceRoute {
   _Route(this.me);
   @override
@@ -559,6 +569,46 @@ void main() {
     }
 
     List<String> claudeSaid(HangoutRoom room) => [for (final m in room.messages) if (m.name == claudeName) m.text];
+
+    test('reading chat settings again restores the chosen space', () async {
+      final c = await circle(host: owner.id);
+      final room = await roomOf(c, owner, []);
+      final store = _SettingsStore();
+      final f = ClaudeFixer.forTest(store: store, run: (_, _, _, {env}) => throw StateError('unexpected command'));
+      final key = 'claude_fix_${c.seed}';
+      final saved = jsonEncode(ClaudeFixSetup(on: false, space: general.seed, repo: '/code/uplink', budget: 25).toJson());
+      store.kept[key] = saved;
+      expect((await f.setupFor(c.seed)).space, general.seed);
+      store.ready = false;
+      final responses = <String>[];
+      for (final id in [owner.id, member.id]) {
+        final stop = said('@claude stop', from: id);
+        expect(await f.take(room, c, stop, me: owner.id, say: (words) async => responses.add(words)), isTrue);
+      }
+      expect(responses, hasLength(2));
+      expect(responses, everyElement(startsWith('Fixes from chat are off')));
+      expect(store.kept[key], saved);
+      store.ready = true;
+      expect((await f.setupFor(c.seed)).toJson(), jsonDecode(saved));
+    });
+
+    test('reading chat settings again keeps the earlier device choices', () async {
+      for (final assistant in [Assistant.claude, Assistant.codex]) {
+        final seed = 'c7' * 32;
+        final key = '${assistant.name}_fix_$seed';
+        final saved = jsonEncode(ClaudeFixSetup(space: general.seed, allowed: [owner.id]).toJson());
+        final store = _SettingsStore()..kept[key] = saved;
+        final f = ClaudeFixer.forTest(store: store, assistant: assistant, run: (_, _, _, {env}) => throw StateError('unexpected command'));
+        store.ready = false;
+        final unavailable = await f.setupFor(seed);
+        await f.allow(seed, member.id);
+        await f.keep(seed, unavailable.copyWith(budget: 25));
+        expect(unavailable.on, isFalse);
+        expect(store.kept[key], saved);
+        store.ready = true;
+        expect((await f.setupFor(seed)).toJson(), jsonDecode(saved));
+      }
+    });
 
     test('opted-in @Codex fix uses the circle key, its own branch and only the circle tools', () async {
       final c = await circle();

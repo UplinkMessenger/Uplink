@@ -42,7 +42,7 @@ class _Monad {
   final Set<String> code = {};
   final List<String> asked = [];
   final List<String> sent = [];
-  bool refuse = false;
+  String? refusal;
 
   /// What the built-in wallet sends for this, signed with a relay's code.
   String signed({required int gas, required String to, BigInt? value, String data = '0x'}) => Eip712.hex0x(
@@ -72,7 +72,7 @@ class _Monad {
       case 'eth_getTransactionByHash':
         result = null;
       case 'eth_sendRawTransaction':
-        if (refuse) return chainSaid({'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32000, 'message': 'nonce too low'}});
+        if (refusal case final reason?) return chainSaid({'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32000, 'message': reason}});
         sent.add(params[0] as String);
         result = _hashOf(params[0] as String);
     }
@@ -218,10 +218,23 @@ void main() {
       expect(monad.asked, contains('eth_estimateGas'));
     });
 
-    test('refused by Monad and not there by its hash: said, and not unsure', () async {
-      monad.refuse = true;
+    test('a definite refusal shows the reason from Monad', () async {
+      monad.refusal = 'insufficient balance';
       final w = make(kept: words);
-      await expectLater(w.send(asset: WalletAsset.monTestnet, to: _payee, value: BigInt.one, address: '@maya', approve: (_) async => true), saying('nonce too low'));
+      await expectLater(w.send(asset: WalletAsset.monTestnet, to: _payee, value: BigInt.one, address: '@maya', approve: (_) async => true), saying('insufficient balance'));
+      expect(monad.asked, contains('eth_getTransactionByHash'));
+    });
+
+    test('a transfer waiting for confirmation shows its hash', () async {
+      monad.refusal = 'nonce too low';
+      final w = make(kept: words);
+      final hash = _hashOf(monad.signed(gas: 21000, to: _payee, value: BigInt.one));
+      await expectLater(
+        w.send(asset: WalletAsset.monTestnet, to: _payee, value: BigInt.one, address: '@maya', approve: (_) async => true),
+        saying('Look up $hash on Monadscan before sending again.', unsure: true),
+      );
+      expect(monad.asked, contains('eth_getTransactionByHash'));
+      expect(monad.asked.where((it) => it == 'eth_sendRawTransaction'), hasLength(1));
     });
 
     test('a connected wallet takes over, and the person can switch back to the built-in one', () async {

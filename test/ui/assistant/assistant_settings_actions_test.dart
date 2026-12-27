@@ -536,6 +536,23 @@ void main() {
     await close(t);
   });
 
+  testWidgets('Retry loads the saved chat settings before editing', (t) async {
+    await join(t);
+    final saved = jsonEncode(ClaudeFixSetup(on: false, space: space.seed, budget: 25).toJson());
+    store.kept['claude_fix_$seed'] = saved;
+    store.readLocked = true;
+    await screen(t, ClaudeFixScreen(seed: seed));
+    expect(by('claude-fix-on'), findsNothing);
+    expect(find.text('Try again'), findsOneWidget);
+    store.readLocked = false;
+    await tap(t, find.text('Try again'));
+    expect(t.widget<GlacierSwitch>(toggle('claude-fix-on')).checked, isFalse);
+    expect(find.text('#general'), findsOneWidget);
+    expect(store.kept['claude_fix_$seed'], saved);
+    expect(requests, 0);
+    await close(t);
+  });
+
   testWidgets('Chat fixes honor selected channel, budget, device access and checkout validation', (t) async {
     final id = 'd7' * 16;
     store.kept['claude_fix_$seed'] = jsonEncode(ClaudeFixSetup(on: true, asked: {id: 'Studio Mac'}).toJson());

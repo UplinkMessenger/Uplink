@@ -845,7 +845,7 @@ class Me extends ChangeNotifier {
     seat.core.add(
       _shopPart = core.CorePart(
         kept: {
-          for (final key in [..._keys, 'souls_receipts', 'souls_pending']) key: app.choice(key, ''),
+          for (final key in [..._keys, 'souls_receipts', 'souls_pending', 'stardust_orders']) key: app.choice(key, ''),
         },
         keep: app.keep,
         begin: (it) => unawaited(it.shopBegin(store: StoreBuild.on, spends: StardustHere.spends, hub: shopHub)),

@@ -210,6 +210,24 @@ class StardustV2 extends ChangeNotifier {
   /// this wallet) or block it (theirs).
   Future<StardustSpent> payToReach(String to, int n, String id) => _spend(StardustOn.firstMessage, id, n, to: to);
 
+  /// The receipt to attach to the request, including when the person resumes it in a new drawer.
+  Future<String> payForRequest(core.PaidRequest request) async {
+    _signIn();
+    final owner = api.me;
+    final engine = seat.running;
+    final order = await engine.firstMessageOrder(to: request.id, price: request.amount, proposed: request.receipt);
+    if (owner != api.me) throw StardustSpendError('changed', 'The wallet or transfer changed. Review it again.'.t);
+    try {
+      await payToReach(request.id, request.amount, order.id);
+    } on StardustSpendError catch (e) {
+      await engine.firstMessageResult(order, e.code).catchError((Object _) {});
+      rethrow;
+    }
+    // A completed payment still needs its request even if local bookkeeping fails.
+    await engine.firstMessageResult(order, null).catchError((Object _) {});
+    return order.id;
+  }
+
   Future<StardustSpent> _spend(StardustOn on, String id, int count, {String to = '', String? wallet, String of = '', int gigabytes = 0}) async {
     watch();
     await this.wallet.load();

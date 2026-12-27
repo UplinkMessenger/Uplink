@@ -196,8 +196,9 @@ class _AddFriendDrawerState extends State<AddFriendDrawer> {
       _busy = true;
       _problem = null;
     });
+    final String receipt;
     try {
-      await StardustV2.instance.payToReach(payment.id, payment.amount, payment.receipt);
+      receipt = await StardustV2.instance.payForRequest(payment);
     } on StardustSpendError catch (e) {
       if (mounted) setState(() => _problem = e.message);
       if (mounted) setState(() => _busy = false);
@@ -208,7 +209,7 @@ class _AddFriendDrawerState extends State<AddFriendDrawer> {
       return;
     }
     // A committed payment still needs its request if the drawer has since closed.
-    await _sendRequest(buddies, payment.name, pay: payment.receipt);
+    await _sendRequest(buddies, payment.name, pay: receipt);
   }
 
   /// Asks [name] to be a friend, or accepts where they asked first.

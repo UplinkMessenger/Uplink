@@ -279,6 +279,26 @@ void main() {
       await close(t);
     });
   }
+  testWidgets('A resumed request keeps the receipt for the selected friend and price', (t) async {
+    await open(t);
+    await enter(t, 'alice');
+    spend.reject = const StardustSpendError('unreachable', 'Try again');
+    await tap(t, 'pay-to-reach');
+    final first = spend.paid.single;
+    expect(first.token, hasLength(32));
+    expect(friends.receipts, isEmpty);
+    await close(t);
+
+    await open(t);
+    await enter(t, '@Alice');
+    spend.reject = null;
+    await tap(t, 'pay-to-reach');
+    expect(spend.paid, [first, first]);
+    expect(friends.receipts, [first.token]);
+    expect(friends.calls, ['ask alice']);
+    await close(t);
+  });
+
   testWidgets('An accepted payment still delivers the original request after closing the drawer', (t) async {
     spend.pending = Completer<StardustSpent>();
     await open(t);

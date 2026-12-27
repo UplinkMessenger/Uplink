@@ -389,7 +389,9 @@ void main() {
 
     final sending = expectLater(
       w.send(asset: WalletAsset.mon, to: mayaAddress, value: BigInt.one, address: '@maya'),
-      throwsA(isA<WalletError>().having((e) => e.message, 'message', 'The wallet isn\'t connected any more. Nothing was sent.')),
+      throwsA(isA<WalletError>()
+          .having((e) => e.message, 'message', "The wallet isn't connected any more. Look in your wallet before sending again.")
+          .having((e) => e.unsure, 'unsure', isTrue)),
     );
     await settle();
     theirs.tell('wc_sessionDelete', {'code': 6000, 'message': 'User disconnected.'});

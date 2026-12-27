@@ -425,6 +425,11 @@ class _ClaudeFixScreenState extends State<ClaudeFixScreen> {
   @override
   void initState() {
     super.initState();
+    _load();
+  }
+
+  void _load() {
+    if (_s != null) setState(() => _s = null);
     ClaudeFixer.of(assistant).setupFor(widget.seed).then((s) {
       if (!mounted) return;
       setState(() => _s = s);
@@ -448,7 +453,7 @@ class _ClaudeFixScreenState extends State<ClaudeFixScreen> {
     final path = core.screenForm(text: _repo.text, busy: false, allowEmpty: true)!;
     final why = await ClaudeFixer.of(assistant).checkRepo(path);
     // The folder or other settings may have changed while checking the checkout.
-    if (!mounted || core.screenForm(text: _repo.text, busy: false, allowEmpty: true)! != path) return;
+    if (!mounted || _s?.available != true || core.screenForm(text: _repo.text, busy: false, allowEmpty: true)! != path) return;
     setState(() => _problem = why);
     if (why == null) {
       await _keep(_s!.copyWith(repo: path));
@@ -477,7 +482,11 @@ class _ClaudeFixScreenState extends State<ClaudeFixScreen> {
           ? const SizedBox.shrink()
           : SettingsPaneScope(
               finder: SettingsFinder(),
-              child: ListView(padding: pad, keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag, children: [
+              child: ListView(padding: pad, keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag, children: !s.available ? [
+                PaneSection(title: 'Unavailable', children: [
+                  SettingRow(icon: const AppIcon(Lucide.refreshCw, size: 18), label: 'Try again', onPress: _load),
+                ]),
+              ] : [
                 SettingsCallout(
                   icon: AppIcon(Lucide.info, size: 18),
                   child: Text(assistant.isCodex

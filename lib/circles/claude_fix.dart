@@ -44,7 +44,10 @@ import '../claude/uplink_project.dart';
 /// What fixing from chat is set to for one circle, on this computer.
 @immutable
 class ClaudeFixSetup {
-  const ClaudeFixSetup({this.on = true, this.repo = '', this.space = '', this.budget = 10, this.allowed = const [], this.asked = const {}});
+  const ClaudeFixSetup({this.on = true, this.repo = '', this.space = '', this.budget = 10, this.allowed = const [], this.asked = const {}, this.available = true});
+
+  /// Whether these settings are ready to edit. Never stored.
+  final bool available;
 
   /// Whether "@Claude fix …" is taken up at all: on until the owner turns it off.
   final bool on;
@@ -67,7 +70,7 @@ class ClaudeFixSetup {
   static final budgets = core.circleFixBudgets();
 
   ClaudeFixSetup copyWith({bool? on, String? repo, String? space, double? budget, List<String>? allowed, Map<String, String>? asked}) =>
-      ClaudeFixSetup(
+      !available ? this : ClaudeFixSetup(
         on: on ?? this.on,
         repo: repo ?? this.repo,
         space: space ?? this.space,
@@ -82,9 +85,11 @@ class ClaudeFixSetup {
 
   static ClaudeFixSetup fromJson(Object? j) => _read(Assistant.claude, jsonEncode(j));
 
-  static ClaudeFixSetup _read(Assistant assistant, String raw) {
-    final data = core.circleFixSettings(assistant.who, raw);
+  static ClaudeFixSetup _read(Assistant assistant, String? raw) {
+    final read = core.circleFixRead(assistant.who, raw);
+    final data = read.settings;
     return ClaudeFixSetup(
+      available: read.available,
       on: data.on,
       repo: data.repo,
       space: data.space,
@@ -159,14 +164,18 @@ class ClaudeFixer extends ChangeNotifier {
   String _name(String seed) => core.circleFixName(assistant.who, seed);
 
   Future<ClaudeFixSetup> setupFor(String seed) async {
-    String? raw;
+    final String raw;
     try {
-      raw = await store.read(_name(seed));
-    } catch (_) {}
-    return ClaudeFixSetup._read(assistant, raw ?? '');
+      raw = await store.read(_name(seed)) ?? '';
+    } catch (_) {
+      return ClaudeFixSetup._read(assistant, null);
+    }
+    return ClaudeFixSetup._read(assistant, raw);
   }
 
-  Future<void> keep(String seed, ClaudeFixSetup s) => _save(seed, s._saved);
+  Future<void> keep(String seed, ClaudeFixSetup s) async {
+    if (s.available) await _save(seed, s._saved);
+  }
 
   Future<void> _save(String seed, String raw) async {
     try {
