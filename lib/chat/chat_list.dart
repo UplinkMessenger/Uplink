@@ -25,7 +25,13 @@ String listKey(Object row) => switch (row) {
 };
 
 /// Which texts from the other page can be part of a linked row on this one.
-bool linkedText(Conversation c) => !c.group && c.people.length == 1 && ChatLinks.instance.personOf(ChatLinks.text(c.people.single.address)) != null;
+bool linkedText(Conversation c, {bool? page}) => core.listLinkedText(
+  group: c.group,
+  people: c.people.length,
+  linked: ChatLinks.instance.personOf(ChatLinks.text(c.people.firstOrNull?.address ?? '')) != null,
+  archived: c.archived,
+  page: page,
+);
 
 /// The Archive ring and the list read the same rows even while the archive is closed.
 int archivedTextCount(Iterable<Conversation> texts) => core.listArchiveRead([for (final c in texts) (key: listKey(c), unread: c.unread)]).length;
@@ -64,7 +70,7 @@ class ChatList extends ChangeNotifier {
   int? _floor;
   bool _watching = true;
 
-  String _tab(String? section) => archived ? '*archive' : section ?? '';
+  String _tab(String? section) => core.listChosen(archived, section);
   int unread(String? section) => _badges[_tab(section)]?.unread ?? 0;
   Object? _get(String key) => _objects[key] ?? _people[key];
   List<Object> get rows => [for (final key in _keys) ?_get(key)];
@@ -130,9 +136,19 @@ class ChatList extends ChangeNotifier {
     _send(const [], const []);
   }
 
-  /// Names and numbers of a phone row do not change during its lifetime.
-  final _names = Expando<List<String>>();
-  final _numbers = Expando<List<String>>();
+  /// Reuse the core's labels and lists until the phone row or its local source changes.
+  final _lines = Expando<({String? friend, core.ListTextLine line})>();
+
+  core.ListTextLine _text(Conversation c, String? friend) {
+    final had = _lines[c];
+    if (had != null && had.friend == friend) return had.line;
+    final line = core.listTextLine(
+      people: [for (final p in c.people) (address: p.address, name: p.name, business: p.business, group: p.gmGroup)],
+      title: c.name, grouped: c.groupId != null, friend: friend, snippet: c.snippet,
+    );
+    _lines[c] = (friend: friend, line: line);
+    return line;
+  }
 
   /// Bind the next list and return its current badge. A menu asking at
   /// [countAt] instead gets a fresh count without changing the view.
@@ -173,36 +189,31 @@ class ChatList extends ChangeNotifier {
 
     // Keep the current pages separate from any past account or a conversation since deleted.
     final merged = MergedChats.instance;
-    final friends = UsernameChats.app;
-    final other = otherTexts.where((c) => c.archived != archived && linkedText(c));
+    final chats = UsernameChats.app;
+    final friends = identical(chats?.seat.running, _core) ? chats : null;
+    final other = otherTexts.where((c) => linkedText(c, page: archived)).toList();
     if (countAt == null) {
       merged.noteTexts(texts);
       merged.noteTexts(other);
     }
     for (final c in texts.followedBy(other)) {
       final key = listKey(c);
-      final person = !c.group && c.people.length == 1 ? c.people.first : null;
-      final own =
-          friends != null &&
-          identical(friends.seat.running, _core) &&
-          person != null &&
-          person.address.startsWith('@') &&
-          friends[c.id]?.address == person.address;
+      final line = _text(c, friends?[c.id]?.address);
       add(c, (
         key: key,
         service: null,
-        address: person == null ? '' : ChatLinks.text(person.address),
-        title: c.title,
-        names: _names[c] ??= [for (final p in c.people) p.label],
-        numbers: _numbers[c] ??= [for (final p in c.people) p.address],
-        said: own ? '' : c.snippet,
-        mine: c.snippet.startsWith('You: '),
-        draft: own ? '' : c.draft ?? '',
+        address: line.address ?? '',
+        title: line.title,
+        names: line.names,
+        numbers: line.numbers,
+        said: line.own ? '' : c.snippet,
+        mine: line.mine,
+        draft: line.own ? '' : c.draft ?? '',
         at: c.date.millisecondsSinceEpoch,
         active: 0,
         live: false,
         unread: c.unread ? 1 : 0,
-        picture: person?.photo,
+        picture: line.address == null ? null : c.people.first.photo,
         pinned: c.pinned,
         muted: c.muted,
         archived: c.archived,
@@ -295,7 +306,7 @@ class ChatList extends ChangeNotifier {
     final changedLinks = links != _links;
     _items = items;
     _objects = objects;
-    if (put.isEmpty && gone.isEmpty && !changedKinds && !changedLinks && _chosen == chosen && _typed == typed && _open == beside && _floor == date) {
+    if (put.isEmpty && gone.isEmpty && !changedKinds && !changedLinks && (_chosen, _typed, _open, _floor) == (chosen, typed, beside, date)) {
       return unread(section);
     }
     _kinds = kinds;
@@ -312,10 +323,8 @@ class ChatList extends ChangeNotifier {
   void motion(core.ListMotion motion) => unawaited(_core.listMotion(_id, motion));
   void press(Object row) => unawaited(_core.listPress(_id, listKey(row)));
   Future<List<Object>> readAll(String? tab) async {
-    final keys = await _core.listReadAll(_id, _tab(tab));
-    // A tab menu can refer to a merged chat that was never drawn on this screen.
-    const prefix = 'n:linked:';
-    return [for (final key in keys) ?(_get(key) ?? (key.startsWith(prefix) ? MergedChats.instance.chatOf(key.substring(prefix.length)) : null))];
+    final rows = await _core.listReadRows(_id, _tab(tab));
+    return [for (final row in rows) ?(_get(row.key) ?? (row.person == null ? null : MergedChats.instance.chatOf(row.person!)))];
   }
 
   Future<List<int>> select(String? tab) => _core.listSelect(_id, _tab(tab));

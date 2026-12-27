@@ -64,7 +64,7 @@ class Network {
 
   /// Who you follow there can be read, and so brought into the watch list.
   final bool? _follows;
-  bool get follows => _follows ?? (!signIn && !soon);
+  bool get follows => _follows ?? core.handleCanFollow(signIn, soon);
 
   /// The page of [handle]'s account, or null where a username alone does not make an address (Discord).
   String? profile(String handle) => core.handlePage(id, handle);
@@ -87,10 +87,7 @@ Network _network(core.HandleNetwork entry) {
 }
 
 /// The networks that can be linked and watched for now.
-List<Network> get openNetworks => [
-  for (final n in networks)
-    if (!n.soon) n,
-];
+List<Network> get openNetworks => [for (final index in core.handleOpenNetworks()) networks[index]];
 
 /// The network with [id]; the first of [networks] where there is none, so a caller always has one to draw.
 Network networkOf(String id) => networks.firstWhere((n) => n.id == id, orElse: () => networks.first);
@@ -190,6 +187,7 @@ class MemoryMeStore implements MeStore {
 /// Why something asked of [Me] did not work, in words a person can be shown.
 class MeError implements Exception {
   MeError(this.message, {this.code}) : unheard = false;
+  MeError._(this.message, this.code, this.unheard);
 
   /// Nobody answered.
   MeError.unheard(this.message) : code = null, unheard = true;
@@ -235,13 +233,10 @@ class Me extends ChangeNotifier {
   String? get number => links['phone'];
 
   /// The accounts linked: every link but the number.
-  Map<String, String> get accounts => {
-    for (final e in links.entries)
-      if (e.key != 'phone') e.key: e.value,
-  };
+  Map<String, String> get accounts => (jsonDecode(core.handleAccounts(jsonEncode(links))) as Map).cast<String, String>();
 
   /// Whether the server we are connected to can text a number its code.
-  bool get texts => ways['phone'] == 'text';
+  bool get texts => core.handleTexts(ways['phone']);
 
   /// Whether friends who watch for one of [links] are told. Off until switched on.
   bool listed = false;
@@ -384,7 +379,7 @@ class Me extends ChangeNotifier {
       } on MeError {
         rethrow;
       } catch (e) {
-        throw MeError(_words(e));
+        throw MeError(core.profilePhoneWords('$e'));
       }
     };
     if (_profile == null) {
@@ -393,40 +388,39 @@ class Me extends ChangeNotifier {
     await _mine.request('state');
   }
 
-  /// An error's words as a person reads them: a phone's refusal comes as "PlatformException(failed, words, …)".
-  static String _words(Object e) {
-    final m = RegExp(r'^PlatformException\([^,]*, (.*?), .*\)$', dotAll: true).firstMatch('$e');
-    return m?.group(1) ?? '$e';
-  }
-
   /// On the phone: what a paired computer asks of Settings › Me ([followPhone] there). How things stand, and the
   /// number's verification, and "Tell friends I'm here"; nothing else (a computer does not link accounts or change
   /// the watch list).
   Future<Object?> forComputer(Map<String, Object?> args) async {
     final request = core.handleComputer(jsonEncode(args));
-    switch (request?.action) {
+    if (request == null) throw MeError('The phone does not do that for a computer.');
+    var handle = request.handle;
+    var left = 0;
+    switch (request.action) {
       case 'state':
         if (started) await _mine.request('computer');
-        return {'ready': ready, 'ways': ways, 'links': links, 'listed': listed};
       case 'listed':
-        await setListed(request!.on);
-        return {'dir': 'listed', 'on': listed};
+        await setListed(request.on);
       case 'text':
-        return {'dir': 'text', 'p': 'phone', 'handle': await textCode(request!.handle)};
+        handle = await textCode(handle);
       case 'code':
-        await tryCode(request!.handle, request.code);
-        return {'dir': 'linked', 'p': 'phone', 'handle': request.handle};
+        await tryCode(handle, request.code);
       case 'unlink':
         await unlink('phone');
-        return {'dir': 'unlinked', 'p': 'phone'};
       case 'invite-leave':
-        final text = request!.invite;
+        final text = request.invite;
         if (text == null) throw MeError('That is not an invite.');
-        return {
-          'left': await TextInvites().leave([for (final n in request.numbers) TextInvitee('', n)], WaitingInvite.fromJson(jsonDecode(text))!),
-        };
+        left = await TextInvites().leave([for (final n in request.numbers) TextInvitee('', n)], WaitingInvite.fromJson(jsonDecode(text))!);
     }
-    throw MeError('The phone does not do that for a computer.');
+    return jsonDecode(core.handleComputerReply(
+      action: request.action,
+      ready: ready,
+      ways: jsonEncode(ways),
+      links: jsonEncode(links),
+      listed: listed,
+      handle: handle,
+      left: left,
+    ));
   }
 
   /// Account services share the directory's current link, timeouts and outstanding requests.
@@ -454,7 +448,7 @@ class Me extends ChangeNotifier {
       me: Net.instance.id ?? _hub?.signer.id ?? '',
       left: app.choice(keptNotFor, ''),
       // A computer that is its phone's identity and was handed no key: the lists at that name are the phone's.
-      lent: Sms.paired && app.choice('acct_address', '').isEmpty,
+      lent: core.listsLent(Sms.paired, app.choice('acct_address', '')),
       relay: _hub?.roomsAt ?? _hub?.url ?? '',
       numbers: syncV2,
     );
@@ -464,17 +458,18 @@ class Me extends ChangeNotifier {
     try {
       return (said: await _ask(ask, within: within.inMilliseconds), code: '');
     } on MeError catch (e) {
-      return (said: null, code: e.unheard || e.code == 'busy' ? '' : e.code ?? 'refused');
+      return (said: null, code: core.profileKeptCode(e.unheard, e.code));
     }
   }
 
   /// Reads the lists (0) or the blob (1); none where nothing is kept, and without [strict] where it can't be used.
   Future<Map<String, Object?>?> _readKept(int index, {required bool strict}) async {
     try {
+      if (_hub == null) throw const KeptFault(core.KeptNot.noAccount);
       final said = await seat.forAccount((core, work) => core.keptRead(work, index));
       return said == null ? null : (jsonDecode(said) as Map).cast<String, Object?>();
     } on KeptFault catch (e) {
-      if (!strict && core.keptQuiet(e.not)) return null;
+      if (core.keptOptional(e.not, strict)) return null;
       throw _whyNot(index, e.not);
     }
   }
@@ -510,18 +505,26 @@ class Me extends ChangeNotifier {
   /// devices of an account could hold different ones, and the second could neither open the lists nor write them, and
   /// said nothing. The device whose key opens them now gives it to the others (lib/account/shared_parts.dart), as a
   /// phone does its computer (lib/friends/handover.dart).
-  String get goodListsKey => _goodListsKey.isNotEmpty && _goodListsKey == _app?.choice('kept_key', '') ? _goodListsKey : '';
+  String get goodListsKey => core.listsKeyChecked(_goodListsKey, _app?.choice('kept_key', '') ?? '');
   String _goodListsKey = '';
 
   /// Keeps the lists' key, which the core made or took: each install makes one of its own (the private key is in Android's
   /// keystore, which never hands it out).
   void _listsKey(String own, String before, {required bool good, required bool taken}) {
-    final app = _app, was = goodListsKey;
+    final app = _app;
     if (app == null) return;
-    if (app.choice(listsKeyBefore, '') != before) app.keep(listsKeyBefore, before);
-    if (app.choice('kept_key', '') != own) app.set('kept_key', own);
-    _goodListsKey = good ? own : '';
-    if (goodListsKey != was) onListsKey?.call();
+    final change = core.listsKeyChange(
+      checked: _goodListsKey,
+      current: app.choice('kept_key', ''),
+      previous: app.choice(listsKeyBefore, ''),
+      own: own,
+      before: before,
+      good: good,
+    );
+    if (change.saveBefore) app.keep(listsKeyBefore, before);
+    if (change.saveOwn) app.set('kept_key', own);
+    _goodListsKey = change.checked;
+    if (change.announce) onListsKey?.call();
     if (taken) unawaited(KeptLists.instance.unlocked());
   }
 
@@ -545,11 +548,7 @@ class Me extends ChangeNotifier {
   Future<void> keep(Map<String, Object?> what) => _writeKept(0, what);
 
   /// What this install kept on the relay, opened; null where nothing is kept or it can't be opened.
-  Future<Map<String, Object?>?> kept({bool strict = false}) async {
-    if (_hub != null) return _readKept(0, strict: strict);
-    if (strict) throw MeError('List sync is unavailable.');
-    return null;
-  }
+  Future<Map<String, Object?>?> kept({bool strict = false}) => _readKept(0, strict: strict);
 
   Uint8List? _curlKeyCache;
 
@@ -632,11 +631,7 @@ class Me extends ChangeNotifier {
   ///
   /// [strict] throws (a MeError) where there is one that can't be used, rather than answering null: a reader that writes it
   /// back must not take it for an empty one and write over what it couldn't read.
-  Future<Map<String, Object?>?> curlKept({bool strict = false}) async {
-    if (_hub != null) return _readKept(1, strict: strict);
-    if (strict) throw MeError('No Uplink account on this device.');
-    return null;
-  }
+  Future<Map<String, Object?>?> curlKept({bool strict = false}) => _readKept(1, strict: strict);
 
   // --- a username
 
@@ -644,36 +639,44 @@ class Me extends ChangeNotifier {
   /// Whether this install's own record is loaded ([start]): nothing is known of its username before.
   bool get started => _app != null;
 
-  String? get username => _profile?.profile?.username.ifEmptyNull;
+  static final _defaults = core.profileDefaults();
+  core.ProfileNow get _view => _profile?.profile ?? _defaults.now;
+  core.ProfilePhotos get _photos => _profile?.pictures ?? _defaults.photos;
+  String? get username => _view.username.ifEmptyNull;
 
   /// The introduction is per local account, independent of renaming or
   /// regenerating a callsign. Merely building a profile tile does not count.
-  bool hasSeenCallsign(String owner) => owner == callsignOwner && (_profile?.profile?.seen ?? false);
+  bool hasSeenCallsign(String owner) => core.profileIntroSeen(owner: owner, current: callsignOwner, seen: _view.seen);
   Future<void> markCallsignSeen(String owner) => _mine.engine.profileNotesSeen(owner);
-  String get callsignOwner => _profile?.profile?.owner ?? '';
-  String callsignKey(String owner) => owner == callsignOwner ? _profile?.profile?.notes ?? owner : core.profileSavedNotes(owner, _app?.choice('me_callsign_$owner', '') ?? '');
+  String get callsignOwner => _view.owner;
+  String callsignKey(String owner) => core.profileCallsign(
+    owner: owner,
+    current: callsignOwner,
+    notes: _view.notes,
+    saved: _app?.choice('me_callsign_$owner', '') ?? '',
+  );
   Future<void> setCallsignKey(String owner, String key) async {
     final mine = _mine;
     await mine.engine.changed(mine._part, 'acct_address', _app!.choice('acct_address', ''));
     await mine.engine.profileSetNotes(owner, key);
   }
 
-  String get displayName => _profile?.profile?.name ?? '';
-  String get shownName => _profile?.profile?.shown ?? '';
-  String get bio => _profile?.profile?.bio ?? '';
-  String get picture => _profile?.pictures?.small ?? '';
-  String get pictureSharp => _profile?.pictures?.sharp ?? '';
-  String get pictureOwn => _profile?.pictures?.large ?? '';
-  String get banner => _profile?.pictures?.banner ?? '';
-  List<String> get picturesPast => _profile?.pictures?.past ?? const [];
-  static const pastMost = 6;
-  static const statusMost = 80;
-  String get status => _profile?.profile?.status ?? '';
-  bool get shareLinks => _profile?.profile?.shares ?? false;
-  List<OwnLink> get ownLinks => OwnLink.listOf(jsonDecode(_profile?.profile?.own ?? '[]')) ?? const [];
-  String get presenceMode => _profile?.profile?.mode ?? 'online';
-  static const presenceModes = ['online', 'away', 'busy', 'invisible'];
-  Cosmetics get cosmetics => Cosmetics.fromJson(jsonDecode(_profile?.profile?.worn ?? '{}')) ?? Cosmetics.none;
+  String get displayName => _view.name;
+  String get shownName => _view.shown;
+  String get bio => _view.bio;
+  String get picture => _photos.small;
+  String get pictureSharp => _photos.sharp;
+  String get pictureOwn => _photos.large;
+  String get banner => _photos.banner;
+  List<String> get picturesPast => _photos.past;
+  static final pastMost = _defaults.pastMost;
+  static final statusMost = _defaults.statusMost;
+  String get status => _view.status;
+  bool get shareLinks => _view.shares;
+  List<OwnLink> get ownLinks => OwnLink.listOf(jsonDecode(_view.own)) ?? const [];
+  String get presenceMode => _view.mode;
+  static final presenceModes = List<String>.unmodifiable(_defaults.modes);
+  Cosmetics get cosmetics => Cosmetics.fromJson(jsonDecode(_view.worn)) ?? Cosmetics.none;
 
   core.WornChoice? _piece(Cosmetic piece) => _profile?.choices[piece.kind.wire]?.where((it) => it.id == piece.id).firstOrNull;
   List<String> choicesFor(Cosmetic piece) => _piece(piece)?.picked ?? const [];
@@ -690,12 +693,8 @@ class Me extends ChangeNotifier {
   Future<void> setChoicesFor(Cosmetic piece, List<String> picked) => _mine.engine.profilePick(kind: piece.kind.wire, id: piece.id, picked: picked);
   Future<void> setCosmetics(Cosmetics c) => _mine.engine.profileSetWorn(jsonEncode(c.toJson()));
 
-  Map<String, String> get _choicesKept => {
-    for (final piece in CosmeticCatalog.all)
-      if (piece.choices.isNotEmpty && (_app?.choice('me_choice_${piece.id}', '') ?? '').isNotEmpty) piece.id: _app!.choice('me_choice_${piece.id}', ''),
-  };
-
-  String get choicesText => jsonEncode(_choicesKept);
+  static final _choiceIds = core.profileChoiceIds();
+  String get choicesText => core.profileChoiceText([for (final id in _choiceIds) _app?.choice('me_choice_$id', '') ?? '']);
   core.ShopLevel? shopLevel(Cosmetic piece, {String? key, String? value}) => core.shopLevel((
     item: piece.shopId,
     held: held,
@@ -718,7 +717,7 @@ class Me extends ChangeNotifier {
   static const ownParts = ['words', 'picture', 'banner', 'callsign'];
   static const sealedParts = ['words', 'callsign'];
 
-  int ownAt(String part) => _profile?.profile?.parts.where((it) => it.part == part).firstOrNull?.at ?? 0;
+  int ownAt(String part) => _view.parts.where((it) => it.part == part).firstOrNull?.at ?? 0;
 
   /// The parts changed here, as they change: what the account's other devices are to be told.
   Stream<String> get ownChanged => _ownChanged.stream;
@@ -730,13 +729,7 @@ class Me extends ChangeNotifier {
   /// The core reads and merges this part into the sealed account record.
   Future<void> syncOwnWords() async {
     final mine = _mine;
-    try {
-      await mine.send(mine.engine.profileSync);
-    } on MeError catch (error) {
-      // A background merge belongs to the account and connection that
-      // started it. A switch cancels it, just as a lost reply does in Rust.
-      if (!error.unheard) rethrow;
-    }
+    await mine.send(mine.engine.profileSync, op: 'sync');
   }
 
   /// Three to twenty letters, numbers, dots or underscores (the server's `Handles.goodName`).
@@ -775,12 +768,12 @@ class Me extends ChangeNotifier {
 
   Future<({String id, String key})?> whois(String name) => _mine.whois(tidyHandle(name));
   NameOnChain? chainSaid(String name) => _profile?.verdicts[tidyHandle(name)];
-  String? get ownChain => _profile?.profile?.chain;
+  String? get ownChain => _view.chain;
   Future<String?> heldName() async => (await _mine.request('name')).ifEmptyNull;
   static const relayName = 'me_relay', namesName = 'me_names', takenName = 'me_name_taken', givenUpName = 'me_names_none';
   ({String name, String relay})? get nameTaken {
-    final now = _profile?.profile;
-    return now?.taken == null ? null : (name: now!.taken!, relay: now.takenAt!);
+    final now = _view;
+    return now.taken == null ? null : (name: now.taken!, relay: now.takenAt!);
   }
 
   static bool oneDirectory(String a, String b) => core.usernameDirectory(a, b);
@@ -801,20 +794,10 @@ class Me extends ChangeNotifier {
   /// later, when the sign-in is done ([links] changes).
   Future<String> signInAddress(String network) async => (await _mine.ask('link', network: network))['url'] as String;
   Future<({String handle, Map<String, String> about})?> signInWith(String network, Future<bool> Function(String url) open, {Duration wait = const Duration(minutes: 10)}) async {
-    try {
-      final got = await _mine.ask('signin', network: network, open: open);
-      return (
-        handle: got['handle'] as String,
-        about: {
-          if (got['about'] case final Map about)
-            for (final e in about.entries)
-              if (e.value is String) '${e.key}': e.value as String,
-        },
-      );
-    } on MeError catch (e) {
-      if (e.code == 'browser') return null;
-      rethrow;
-    }
+    final answer = await _mine.request('signin', network: network, open: open);
+    if (answer.isEmpty) return null;
+    final got = jsonDecode(answer) as Map;
+    return (handle: got['handle'] as String, about: (got['about'] as Map).cast<String, String>());
   }
 
   Future<String> proofCode(String network, String handle) async => (await _mine.ask('proof', network: network, handle: handle))['code'] as String;
@@ -824,9 +807,9 @@ class Me extends ChangeNotifier {
   Future<void> unlink(String network) => _mine.request('unlink', network: network);
   Future<void> setListed(bool on) => _mine.engine.handleListed(on, false);
   Future<void> takeListed(bool on) => _mine.engine.handleListed(on, true);
-  bool get listedChosen => _app?.flag('me_listed_chosen', fallback: false) ?? false;
+  bool get listedChosen => _profile?.chosen ?? false;
   static List<String> split(String text) => core.handleSplit(text);
-  static const maxWatch = 5000;
+  static final maxWatch = core.handleLimit();
   Future<int> addWatch(String network, Iterable<String> handles) => _mine.engine.handleWatch(network, handles.toList());
   Future<void> removeWatch(Watched w) => _mine.engine.handleRemove((network: w.network, handle: w.handle));
   Future<int> importFollows(String network) async => int.parse(await _mine.request('follows', network: network));
@@ -874,7 +857,7 @@ class Me extends ChangeNotifier {
   void _takeShop(core.ShopBalance next) {
     final old = balance;
     _balance = next;
-    final newer = core.shopNewLevels(worn: jsonEncode(cosmetics.toJson()), choices: jsonEncode(_choicesKept), before: old.held, held: next.held);
+    final newer = core.shopNewLevels(worn: jsonEncode(cosmetics.toJson()), choices: choicesText, before: old.held, held: next.held);
     if (newer != null) {
       final look = Cosmetics.fromJson(jsonDecode(newer));
       if (look != null) {
@@ -977,7 +960,7 @@ class Me extends ChangeNotifier {
 
   /// A VPN that runs on its own reports the balance here. The shared core updates the shop directly.
   void soulsNow(int n) {
-    if (n != souls) _takeShop(core.shopUpdated(balance, jsonEncode({'dir': 'hello', 'n': n})));
+    if (core.profileBalanceChange(souls, n) case final frame?) _takeShop(core.shopUpdated(balance, frame));
   }
 
   void askSouls() => unawaited(_shop?.core.shopRefresh(shopHub));

@@ -50,41 +50,42 @@ class ChatBackground {
   /// The one word it is kept as, which [ChatBackground.parse] reads back.
   String get raw => core.settingsBackgroundText(kind: kind, value: value)!;
 
-  factory ChatBackground.parse(String? raw) {
-    final bg = core.settingsBackground(raw);
-    return switch (bg.kind) {
-      'none' => none,
-      'wallpaper' => wallpaper,
-      _ => ChatBackground(bg.kind, bg.value),
-    };
-  }
+  factory ChatBackground.parse(String? raw) => ChatBackground._from(core.settingsBackground(raw));
+
+  factory ChatBackground._from(core.SettingsBackground bg) => switch (bg.kind) {
+    'none' => none,
+    'wallpaper' => wallpaper,
+    _ => ChatBackground(bg.kind, bg.value),
+  };
+
+  static final _everyKey = core.settingsChatKeys(null).background;
 
   /// The choice a conversation's own background is kept under.
-  static String threadKey(int thread) => 'chat_bg_$thread';
+  static String threadKey(int thread) => core.settingsChatKeys(thread).background;
 
   /// Every chat's.
-  static ChatBackground everyChat(AppState app) => ChatBackground.parse(app.choice('chat_bg', 'none'));
+  static ChatBackground everyChat(AppState app) => ChatBackground.parse(app.choice(_everyKey, ''));
 
   /// A conversation's own, or null where it wears every chat's.
   static ChatBackground? own(AppState app, int thread) {
-    final raw = app.choice(threadKey(thread), '');
-    return raw.isEmpty ? null : ChatBackground.parse(raw);
+    final bg = core.settingsChatBackground(app.choice(threadKey(thread), ''), null);
+    return bg == null ? null : ChatBackground._from(bg);
   }
 
   /// What [thread] wears.
-  static ChatBackground of(AppState app, int thread) => own(app, thread) ?? everyChat(app);
+  static ChatBackground of(AppState app, int thread) =>
+      ChatBackground._from(core.settingsChatBackground(app.choice(threadKey(thread), ''), app.choice(_everyKey, ''))!);
 
-  /// The form of this that another phone can wear: itself, but for "Match my wallpaper", whose colours are this
-  /// phone's own and go as the four of them. Null where there is nothing to send (no palette on this phone).
+  /// The form of this that another phone can wear, if available.
   ChatBackground? get shareable {
-    if (kind != 'wallpaper') return this;
     final light = PhonePalette.current?.wash(false);
     final dark = PhonePalette.current?.wash(true);
-    final text = core.settingsBackgroundText(kind: kind, value: value, palette: [
+    final shared = core.settingsSharedBackground(kind: kind, value: value, palette: [
       if (light != null) ...[light.$1.toARGB32(), light.$2.toARGB32()],
       if (dark != null) ...[dark.$1.toARGB32(), dark.$2.toARGB32()],
     ]);
-    return text == null ? null : ChatBackground.parse(text);
+    if (shared == null) return null;
+    return shared.kind == kind ? this : ChatBackground._from(shared);
   }
 
   /// Its name, as Settings says it.
@@ -247,8 +248,8 @@ BubbleColor bubbleColor(String id) => bubbleColors.firstWhere((b) => b.id == id,
 
 /// The bubble colour [thread] wears: its own (the `bubble_<thread>` choice), else everywhere's.
 String bubbleChoice(AppState app, [int? thread]) {
-  final own = thread == null ? '' : app.choice('bubble_$thread', '');
-  return own.isNotEmpty ? own : app.bubble;
+  final key = core.settingsChatKeys(thread).bubble;
+  return core.settingsChatBubble(key == null ? null : app.choice(key, ''), app.bubble);
 }
 
 /// Black or white, whichever reads on [ground].
@@ -339,10 +340,13 @@ class BubbleSwatches extends StatelessWidget {
     // The look's own first, while a look other than Uplink is chosen, or while it is the one chosen (a conversation
     // left on 'theme' when Uplink came back showed no swatch chosen at all).
     final look = AppState.maybeOf(context)?.look ?? Look.ghost;
+    final visible = core.settingsBubbleSwatches(
+      ids: [for (final b in bubbleColors) b.id],
+      palette: PhonePalette.current != null, ghost: look == Look.ghost, chosen: chosen,
+    );
     return Wrap(spacing: compact ? 2 : t.space(1), runSpacing: compact ? 2 : t.space(3), children: [
       if (same) swatch('', 'Same', null),
-      for (final b in bubbleColors)
-        if ((b.id != 'wallpaper' || PhonePalette.current != null) && (b.id != 'theme' || look != Look.ghost || chosen == 'theme')) swatch(b.id, b.name, bubbleOf(t, b.id)),
+      for (final b in visible.map((i) => bubbleColors[i])) swatch(b.id, b.name, bubbleOf(t, b.id)),
     ]);
   }
 }

@@ -215,7 +215,6 @@ class OpenChat {
     final gone = [for (final key in was.keys) if (!_held.containsKey(key)) key];
     if (put.isEmpty && gone.isEmpty && older == _heldOlder) return;
     _heldOlder = older;
-    writers.addAll([for (final m in put) if (!m.outgoing && m.address.isNotEmpty) m.address]);
     await _put(put, gone);
     // What the core does not go by, such as why one was not sent, is no news of its own.
     final changed = {for (final m in put) if (was.containsKey(m.key)) m.key};
@@ -225,7 +224,7 @@ class OpenChat {
   }
 
   Future<void> _put(Iterable<Message> newestFirst, List<String> gone) =>
-      _core.openChatPut(chat: _number, put: [for (final m in newestFirst) _said(m)].reversed.toList(), gone: gone, older: _heldOlder);
+      _core.openChatPut(chat: _number, put: [for (final m in newestFirst) said(m, flat: _flat, handed: true, writers: writers)].reversed.toList(), gone: gone, older: _heldOlder);
 
   /// Reads [step] messages more from before those that are here.
   Future<void> readOlder(int step) {
@@ -241,10 +240,15 @@ class OpenChat {
 
   /// Takes [m] away. Where it turns out to be there still the next look has it again.
   Future<void> drop(Message m) async {
-    Future<void> gone() => _core.openChatPut(chat: _number, put: const [], gone: [m.key], older: null);
     try {
-      // A core that failed was handed it once more as it began again.
-      await gone().onError<CoreFault>((_, _) => gone());
+      for (var failures = 1;; failures++) {
+        try {
+          await _core.openChatPut(chat: _number, put: const [], gone: [m.key], older: null);
+          return;
+        } on CoreFault {
+          if (!chatRetryDrop(failures)) rethrow;
+        }
+      }
     } finally {
       _held.remove(m.key);
       if (_sends.remove(m.key) case (final sent, flat: _)?) letGo(sent);
@@ -259,32 +263,22 @@ class OpenChat {
     _core.openChatLines(_number, lines.map(_said).toList()).ignore();
   }
 
-  Said _said(Message m) => said(m, flat: _flat || m.kind == 'net' || m.via == 'net');
+  Said _said(Message m) => said(m, flat: _flat, handed: true);
 
   /// [m] as the core has the messages of any chat.
-  static Said said(Message m, {required bool flat}) => (
-    key: m.key,
-    at: m.date.millisecondsSinceEpoch,
-    who: m.address,
-    via: '',
-    flat: flat,
-    stage: !m.outgoing
-        ? Stage.came
-        : switch (m.state) {
-            'sending' => Stage.sending,
-            'waiting' => Stage.waiting,
-            'delivered' => Stage.delivered,
-            'read' => Stage.read,
-            'failed' => Stage.failed,
-            _ => Stage.sent,
-          },
-    words: m.body,
-    files: m.attachments.isNotEmpty,
-    line: ChatMapData.isNotice(m),
-    read: m.read,
-    edited: m.edited,
-    reactions: [for (final emoji in m.reactions) (emoji: emoji, by: '?', at: m.date.millisecondsSinceEpoch, count: 1)],
-  );
+  static Said said(Message m, {required bool flat, bool handed = false, Set<String>? writers}) {
+    final at = m.date.millisecondsSinceEpoch;
+    final marks = chatPhoneMarks((
+      outgoing: m.outgoing, state: m.state, kind: m.kind, via: m.via, notice: m.notice,
+      flat: flat, handed: handed, address: m.address, at: at, reactions: m.reactions,
+    ));
+    if (marks.writer) writers?.add(m.address);
+    return (
+      key: m.key, at: at, who: m.address, via: '', flat: marks.flat, stage: marks.stage,
+      words: m.body, files: m.attachments.isNotEmpty, line: marks.line,
+      read: m.read, edited: m.edited, reactions: marks.reactions,
+    );
+  }
 
   void _take(OpenNews news) {
     final anew = {...news.gone, for (final r in news.rows) r.key};

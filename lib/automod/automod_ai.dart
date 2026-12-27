@@ -43,9 +43,11 @@ final automodAiQuestion = rust.spaceReviewQuestion();
 String automodAiPrompt(String text, Verdict v) => rust.spaceReviewPrompt(text, v);
 AutomodAiReview? automodAiRead(String? said) {
   if (said == null) return null;
-  final answer = rust.spaceReviewAnswer(said);
-  return answer == null ? null : AutomodAiReview(AutomodAiCall.values.byName(answer.opinion.name), answer.why);
+  return _answer(rust.spaceReviewAnswer(said));
 }
+
+AutomodAiReview? _answer(rust.Review? answer) =>
+    answer == null ? null : AutomodAiReview(AutomodAiCall.values.byName(answer.opinion.name), answer.why);
 
 abstract class AutomodReviewer {
   /// A short name for the review list: "Qwen on this device", "llama3.2 at localhost:11434".
@@ -104,56 +106,41 @@ class LocalServerReviewer implements AutomodReviewer {
 
   @override
   Future<AutomodAiReview?> review(String text, Verdict v) async {
-    if (_closed || !local(base)) return null;
-    try {
-      final req = await _http().postUrl(base.replace(path: '${base.path.replaceAll(RegExp(r'/+$'), '')}/chat/completions')).timeout(const Duration(seconds: 5));
-      req.headers.contentType = ContentType.json;
-      req.write(
-        jsonEncode({
-          'model': model,
-          'temperature': 0,
-          'max_tokens': 80,
-          'messages': [
-            {'role': 'system', 'content': automodAiQuestion},
-            {'role': 'user', 'content': automodAiPrompt(text, v)},
-          ],
-        }),
-      );
-      final res = await req.close().timeout(const Duration(seconds: 60));
-      if (res.statusCode != 200) {
-        await res.drain<void>();
-        return null;
-      }
-      final body = jsonDecode(await res.transform(utf8.decoder).join()) as Map;
-      final said = ((body['choices'] as List).first as Map)['message']['content'];
-      return automodAiRead(said is String ? said : null);
-    } catch (_) {
-      return null;
-    }
+    final body = await _read(prompt: automodAiPrompt(text, v));
+    return body == null ? null : _answer(rust.spaceReviewReply(body));
   }
 
-  /// The models the server has, by name; empty where it can't be reached.
+  /// The models the server has, by name. A temporary client does not keep a connection open.
   Future<List<String>> models() async {
-    if (_closed || !local(base)) return const [];
-    final transient = _ownsClient && _client == null;
+    final body = await _read();
+    return body == null ? const [] : rust.spaceReviewModels(body);
+  }
+
+  Future<String?> _read({String? prompt}) async {
+    if (_closed) return null;
+    final plan = rust.spaceReviewRequest(scheme: base.scheme, host: base.host, path: base.path, model: model, prompt: prompt);
+    if (plan == null) return null;
+    final transient = plan.body == null && _ownsClient && _client == null;
     final client = transient ? HttpClient() : _http();
     var ok = false;
     try {
-      final req = await client.getUrl(base.replace(path: '${base.path.replaceAll(RegExp(r'/+$'), '')}/models')).timeout(const Duration(seconds: 3));
-      final res = await req.close().timeout(const Duration(seconds: 5));
-      if (res.statusCode != 200) {
+      final url = base.replace(path: plan.path);
+      final req = await (plan.body == null ? client.getUrl(url) : client.postUrl(url)).timeout(Duration(milliseconds: plan.connectMs));
+      if (plan.body case final body?) {
+        req.headers.contentType = ContentType.json;
+        req.write(body);
+      }
+      final res = await req.close().timeout(Duration(milliseconds: plan.waitMs));
+      if (!rust.spaceReviewOk(res.statusCode)) {
         await res.drain<void>();
         ok = true;
-        return const [];
+        return null;
       }
-      final body = jsonDecode(await res.transform(utf8.decoder).join()) as Map;
+      final body = await res.transform(utf8.decoder).join();
       ok = true;
-      return [
-        for (final m in body['data'] as List)
-          if (m is Map && m['id'] is String) m['id'] as String,
-      ];
+      return body;
     } catch (_) {
-      return const [];
+      return null;
     } finally {
       if (transient) client.close(force: !ok);
     }
@@ -231,7 +218,7 @@ class AutomodAssistant extends ChangeNotifier {
     final use = rust.spaceReviewer(
       kind: kind,
       apple: appleDevice,
-      qwen: !appleDevice && kind == 'qwen' && Qwen.deviceRunsIt,
+      qwen: Qwen.deviceRunsIt,
       scheme: server.scheme,
       host: server.host,
       model: model,
@@ -265,13 +252,14 @@ class AutomodAssistant extends ChangeNotifier {
   /// Asks the model of [h], once for each version of it.
   Future<AutomodAiReview?> ask(HeldMessage h) {
     final k = h.message, r = _asks;
-    final known = opinionOf(h);
-    if (known != null) return Future.value(known);
-    if (r == null) return Future.value();
-    final pending = _asking[k];
-    if (pending != null) return pending;
+    final known = _opinions[k];
+    switch (rust.spaceReviewAction(automatic: false, known: known != null, answered: known?.answer != null, available: r != null, pending: asking(h))) {
+      case 'show': return Future.value(known!.answer);
+      case 'skip': return Future.value();
+      case 'wait': return _asking[k]!;
+    }
     final generation = _generation;
-    final answer = _asking[k] = r.review(automodTextOf(h.message), h.verdict).then((a) {
+    final answer = _asking[k] = r!.review(automodTextOf(h.message), h.verdict).then((a) {
       if (generation != _generation) return null;
       _asking.remove(k);
       // An unavailable model can be retried by hand. Automatic review should
@@ -291,19 +279,22 @@ class AutomodAssistant extends ChangeNotifier {
   void _act(HangoutRoom room) {
     if (!rust.spaceReviewAsk(held: room.hasHeld, available: room.hasHeld && _asks != null, acting: room.automod.ai == AutomodAi.act, allowed: room.mayReview)) return;
     for (final h in room.reviewable) {
-      if (_opinions[h.message] != null || asking(h)) continue;
+      if (rust.spaceReviewAction(automatic: true, known: _opinions[h.message] != null, answered: opinionOf(h) != null,
+          available: true, pending: asking(h)) != 'ask') {
+        continue;
+      }
       unawaited(
         ask(h).then((a) {
+          final still = room.reviewable.where((x) => identical(x.message, h.message)).firstOrNull;
           if (!rust.spaceReviewApprove(
             acting: room.automod.ai == AutomodAi.act,
             canReview: room.mayReview,
             current: opinionOf(h) == a,
-            same: room.reviewable.any((x) => identical(x.message, h.message)),
+            same: still != null,
             review: a == null ? null : (opinion: rust.Opinion.values.byName(a.answer.name), why: a.why),
           )) {
             return;
           }
-          final still = room.reviewable.where((x) => identical(x.message, h.message)).firstOrNull;
           if (still != null) unawaited(room.approve(still));
         }),
       );

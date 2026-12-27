@@ -14,6 +14,7 @@ class _ProfileCore {
   core.ProfileNow? profile;
   core.ProfilePhotos? pictures;
   core.ProfileHeld? held;
+  bool chosen = false;
   late final core.CorePart _part;
   int _serial = 0, _run = 0;
 
@@ -35,6 +36,7 @@ class _ProfileCore {
         me._changed();
       }),
       engine.handlesNow().listen((now) {
+        chosen = now.chosen;
         me
           ..ways = (jsonDecode(now.ways) as Map).cast<String, String>()
           ..links = (jsonDecode(now.links) as Map).cast<String, String>()
@@ -49,7 +51,7 @@ class _ProfileCore {
           unawaited(_runTask(task));
         }
       }),
-      engine.handleChanges().listen(_handles),
+      engine.handleRows().listen(_handles),
       for (final kind in CosmeticKind.worn)
         engine.profileChoices(kind.wire).listen((items) {
           choices[kind.wire] = items;
@@ -77,22 +79,26 @@ class _ProfileCore {
 
   static const _under = ['me_callsign_', 'me_at_callsign_', 'me_choice_'];
 
-  void _handles(core.HandleChanges delta) {
-    Watched read(core.WatchedHandle w) => Watched(w.network, w.handle);
-    final gone = delta.removed.map(read).toSet();
-    me._unseen = delta.unseen;
-    me.watch = [
-      ...delta.watched.map(read),
-      if (!delta.whole)
-        for (final one in me.watch)
-          if (!gone.contains(one)) one,
-    ];
-    me.joined = [
-      for (final one in delta.arrived) Joined(one.who.network, one.who.handle, DateTime.fromMillisecondsSinceEpoch(one.at), seen: one.seen),
-      if (!delta.whole)
-        for (final one in me.joined)
-          if (!gone.contains(Watched(one.network, one.handle))) delta.seen ? Joined(one.network, one.handle, one.at, seen: true) : one,
-    ];
+  // The core sends only new rows and slices of the previous view to reuse.
+  void _handles(core.HandleRows rows) {
+    if (rows.watch case final watch?) {
+      me.watch = [
+        for (final one in watch.front) Watched(one.network, one.handle),
+        for (final span in watch.keep) ...me.watch.getRange(span.start, span.end),
+      ];
+    }
+    if (rows.joined case final joined?) {
+      Joined mark(Joined one) => Joined(one.network, one.handle, one.at, seen: true);
+      Iterable<Joined> reuse(core.HandleSpan span) {
+        final old = me.joined.getRange(span.start, span.end);
+        return joined.markSeen ? old.map(mark) : old;
+      }
+      me.joined = [
+        for (final one in joined.front) Joined(one.who.network, one.who.handle, DateTime.fromMillisecondsSinceEpoch(one.at), seen: one.seen),
+        for (final span in joined.keep) ...reuse(span),
+      ];
+    }
+    me._unseen = rows.unseen;
     me._changed();
   }
 
@@ -123,26 +129,19 @@ class _ProfileCore {
       reply.complete(task.value);
       return;
     }
-    final said = task.value;
-    Map? why;
-    if (error == 'relay' && said.isNotEmpty) {
-      try {
-        why = jsonDecode(said) as Map;
-      } catch (_) {}
-    }
-    reply.completeError(switch (error) {
-      'connection' => MeError.unheard('The relay connection changed.'),
-      'timeout' => MeError.unheard('The relay server did not answer.'),
-      'unreachable' => MeError.unheard('The relay server is unavailable.'),
-      'busy' => MeError('A request of this kind is already pending.', code: 'busy'),
-      'login_timeout' => MeError('The sign-in took too long. Try again.'),
-      'relay' => MeError(why?['err'] as String? ?? 'That did not work.', code: why?['code'] as String?),
-      'lookup' => MeError(said),
-      'not_linked' => MeError('Link that account first.', code: error),
-      'unfit' => MeError("That username isn't allowed. Choose another.", code: error),
-      'taken' => MeError('That username is taken.', code: error),
-      _ => MeError('That did not work.', code: error),
-    });
+    final problem = core.profileProblem(error, task.value);
+    final words = problem.detail ?? switch (error) {
+      'connection' => 'The relay connection changed.',
+      'timeout' => 'The relay server did not answer.',
+      'unreachable' => 'The relay server is unavailable.',
+      'busy' => 'A request of this kind is already pending.',
+      'login_timeout' => 'The sign-in took too long. Try again.',
+      'not_linked' => 'Link that account first.',
+      'unfit' => "That username isn't allowed. Choose another.",
+      'taken' => 'That username is taken.',
+      _ => 'That did not work.',
+    };
+    reply.completeError(MeError._(words, problem.code, problem.unheard));
   }
 
   Future<void> _runTask(core.ProfileTask task) async {
@@ -211,7 +210,7 @@ class _ProfileCore {
           reply = (status: response.status, body: response.body);
       }
     } catch (e) {
-      if (task.kind == 'phone') said = jsonEncode({'dir': 'err', 'err': Me._words(e), if (e is MeError) 'code': e.code});
+      if (task.kind == 'phone') said = core.profilePhoneError(text: '$e', known: e is MeError, code: e is MeError ? e.code : null);
     }
     if (run == _run && task.ticket != 0) await engine.profileAnswer(ticket: task.ticket, yes: yes, said: said, reply: reply);
   }
@@ -228,6 +227,7 @@ class _ProfileCore {
     if (me._standIn && (op == 'claim' || op == 'release')) await _standInDirectory();
     return send(
       (n) => ids == null ? engine.handleRequest(number: n, op: op, network: network, handle: handle, code: code) : engine.handleBadges(number: n, ids: ids, names: names!),
+      op: op,
       open: open,
     );
   }
@@ -242,7 +242,7 @@ class _ProfileCore {
     await send(engine.profileChain);
   }
 
-  Future<String> send(Future<void> Function(int) submit, {Future<bool> Function(String)? open}) async {
+  Future<String> send(Future<void> Function(int) submit, {String op = '', Future<bool> Function(String)? open}) async {
     final n = ++_serial, wait = _pending[n] = Completer<String>();
     if (open != null) _open[n] = open;
     final sent = submit(n);
@@ -253,6 +253,9 @@ class _ProfileCore {
     );
     try {
       return await wait.future;
+    } on MeError catch (e) {
+      if (core.profileCancelled(op: op, unheard: e.unheard, code: e.code)) return '';
+      rethrow;
     } finally {
       _open.remove(n);
     }

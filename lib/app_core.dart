@@ -146,9 +146,7 @@ class AppCore
     const rail = ['rail_order', 'rail_order_sync'];
     const names = [...rail, AddedRelays.keptAs, CircleFallback.keptAs, Moves.keptAs];
     final desktop = PlatformInfo.isMacOS || PlatformInfo.isWindows || PlatformInfo.isLinux;
-    final on = PlatformInfo.isWeb ? StartOn.page : desktop ? StartOn.computer : StartOn.phone;
-    final linked = Sms.paired || Sms.phoneTexts;
-    final adopted = Sms.paired && Sms.ownNetwork;
+    final host = startupHost(web: PlatformInfo.isWeb, desktop: desktop, paired: Sms.paired, texts: Sms.phoneTexts, own: Sms.ownNetwork);
     running.add(CorePart(
       kept: {
         for (final name in names) name: app.choice(name, ''),
@@ -160,7 +158,7 @@ class AppCore
       },
       begin: (core) {
         if (_me.isNotEmpty) unawaited(core.signedIn(_me));
-        core.start((on: on, linked: linked, adopted: adopted, taken: false, offline: isUnderTest, chats: null, network: null)).ignore();
+        core.start((on: host.on, linked: host.linked, adopted: host.adopted, taken: false, offline: isUnderTest, chats: null, network: null)).ignore();
         restoreRelayViews(core);
         if (_started) unawaited(core.railSay());
       },

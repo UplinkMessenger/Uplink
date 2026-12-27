@@ -3,7 +3,6 @@ import 'dart:typed_data';
 import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_crypto/crypto.dart';
 
-import '../chat/notes_to_self.dart';
 import '../friends/buddies.dart';
 import '../l10n/words.dart';
 
@@ -24,7 +23,7 @@ class FriendDirectory {
   static const photoPrefix = 'friend:';
 
   /// A friend's address here is their username with an @ before it, which no phone number has.
-  static String addressOf(String username) => '@$username';
+  static String addressOf(String username) => core.usernameAddress(username);
   static bool isUsername(String address) => core.usernameContact(address) != null;
 
   static List<Buddy> read(String text) => [
@@ -76,9 +75,12 @@ class FriendDirectory {
   Map<String, Object?> person(String address) => _person(address, buddyAt(address));
 
   Map<String, Object?> _person(String address, Buddy? b) {
-    // Notes to self (GMFB-88): the app's own name for it.
-    if (isNotes(address)) return {'address': address, 'name': 'Notes'.t};
-    return {'address': address, 'name': b?.shown, if (photos && b != null && b.picture.isNotEmpty) 'photo': '$photoPrefix${b.id}'};
+    final person = core.usernamePerson(
+      address: address,
+      card: b == null ? null : (username: b.username, name: b.name, id: b.id, picture: b.picture.isNotEmpty),
+      photos: photos,
+    );
+    return {'address': address, 'name': person.notes ? 'Notes'.t : person.name, 'photo': ?person.photo};
   }
 
   /// Where things stand with each friend, as the phone's encryption record has it: on, and friends. One for each
@@ -110,10 +112,11 @@ class FriendDirectory {
   /// The phone's own records (android E2e.list) with any whose address is a username's left out: a number's record
   /// can't be one, and a text from a sender named "@maya" (some networks let a sender name itself) would otherwise
   /// stand for the friend by username with that name.
-  static List<Object?> phoneRecords(List<Object?>? list) => [
-        for (final s in list ?? const <Object?>[])
-          if (s is Map && !isUsername('${s['address'] ?? ''}')) s,
-      ];
+  static List<Object?> phoneRecords(List<Object?>? list) {
+    final records = list ?? const <Object?>[];
+    final keep = core.usernamePhoneRecords([for (final row in records) row is Map ? '${row['address'] ?? ''}' : null]);
+    return [for (final i in keep) records[i]];
+  }
 
   NetKeys? _identity;
   Future<List<core.UsernamePeer>>? _building;

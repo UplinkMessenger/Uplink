@@ -60,7 +60,7 @@ abstract class UsernameOverlay implements SmsCalls {
   late final UsernameChats chats;
   List<Buddy> _buddies = const [];
 
-  String get _database => '${file.path.replaceFirst(RegExp(r'\.json$'), '')}.db';
+  String get _database => core.usernameDatabase(file.path);
 
   /// Whether an older version left conversations for [load] to take in, which can be long work.
   Future<bool> leftOver() => core.chatsLeftOver(_database, file.path);
@@ -177,69 +177,15 @@ abstract class UsernameOverlay implements SmsCalls {
   Future<Object?> _answer(String method, Map a) async {
     final own = await answerOwn(method, a);
     if (!identical(own, pass)) return own;
-    // Unrelated platform calls can use these same names for text.
-    int? number(String key) => switch (a[key]) {
-      final num value when value.isFinite => value.toInt(),
-      _ => null,
-    };
-    final thread = number('thread');
-    final route = core.usernameOverlay(
-      method: method, own: thread != null && chats.ownsThread(thread),
-      address: a['address'] is String ? a['address'] as String : null,
-      row: number('id') ?? 0, base: base,
-      offset: number('offset') ?? 0, textsOff: Sms.textsOff,
+    return chats.answer(
+      method,
+      a,
+      (id) => unawaited(dropNotice(id).catchError((_) {})),
+      phone: inner,
+      pass: pass,
+      keepBuddies: keepBuddies,
+      textsOffMessage: textsOffWords,
     );
-    switch (method) {
-      // The list kept where the phone works out the sealing keys: passed on, and read here too.
-      case 'buddiesKeep':
-        keepBuddies((a['json'] as String?) ?? '[]');
-        return _pass;
-
-      case 'e2eList':
-        return [...FriendDirectory.phoneRecords(await inner.invokeMethod<List>('e2eList')), ...chats.friends.states()];
-      case 'searchContacts':
-        final found = [...?(await inner.invokeMethod<List>('searchContacts', a))];
-        return [...found, ...chats.friends.search('${a['query'] ?? ''}')];
-
-      // The list: the phone's, with these.
-      case 'conversations':
-        // Texts off (Sms.textsOff): Android's list is not asked for; these alone.
-        return [if (route.phone) ...?(await inner.invokeMethod<List>('conversations', a)), for (final chat in await chats.sorted()) chats.conversation(chat)];
-      case 'conversationsPage':
-        final page = !route.phone ? <String, Object?>{'items': const [], 'next': null} : Map<String, Object?>.from((await inner.invokeMethod<Map>('conversationsPage', a)) ?? const {});
-        // On the first lot: they are few, and the list sorts them in by date.
-        if (route.local) {
-          page['items'] = [...((page['items'] as List?) ?? const []), for (final chat in await chats.sorted(archived: a['archived'] == true)) chats.conversation(chat)];
-        }
-        return page;
-      case 'archivedCount':
-        return (!route.phone ? 0 : (((await inner.invokeMethod('archivedCount', a)) as num?)?.toInt() ?? 0)) + (await chats.sorted(archived: true)).length;
-
-      case 'deleteThreads':
-        final ids = [for (final id in (a['threads'] as List? ?? const [])) (id as num).toInt()];
-        final theirs = await chats.seat.running.usernameDelete(ids);
-        if (theirs.isNotEmpty) await inner.invokeMethod('deleteThreads', {...a, 'threads': theirs});
-        return null;
-      case 'threadFor':
-      case 'sendGmGroup':
-      case 'send':
-        final addresses = method == 'sendGmGroup' ? <String>[] : ((a['addresses'] as List?) ?? const []).map((x) => '$x').toList();
-        final sending = method == 'send';
-        switch (core.outgoingRoute(addresses: addresses, sending: sending, textsOff: Sms.textsOff)) {
-          case core.OutgoingRoute.username:
-            if (sending) return chats.send(addresses.first, '${a['body'] ?? ''}');
-            return chats.threadWith(addresses.first);
-          case core.OutgoingRoute.usernameAlone:
-            throw StateError('A friend by username can only be written to on their own yet');
-          case core.OutgoingRoute.textsOff:
-            throw StateError(textsOffWords);
-          case core.OutgoingRoute.text:
-            return _pass;
-        }
-    }
-    if (!route.local) return _pass;
-    final result = await chats.answer(method, a, (id) => unawaited(dropNotice(id).catchError((_) {})));
-    return route.phone ? _pass : result;
   }
 }
 

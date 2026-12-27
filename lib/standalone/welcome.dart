@@ -73,14 +73,16 @@ String? welcomeNote(String note) {
 
 /// Whether the first page asks for a password as well as the username: only in a browser, which keeps no recovery
 /// words (Account.keepsWords) and so needs one to open the account again.
-bool get askPassword => !Account.keepsWords;
+bool get askPassword => core.entryAskPassword(Sms.browser);
 
 /// Sends the friend's invite code typed at sign-up (services/relay/lib/referrals.dart takes one from an account with a
 /// username, in its first week), once the
 /// username is had. Answers what to say: null where nothing was typed, else whether it was taken or why not. Never
 /// stops the sign-up: a code refused or not sent can still be entered on the Invite friends page that first week.
-Future<({bool ok, String words})?> sendSignupReferral(String typed, Future<Map<String, dynamic>> Function(String code) claim) async {
-  final plan = core.signupCode(typed, false);
+Future<({bool ok, String words})?> sendSignupReferral(String typed, Future<Map<String, dynamic>> Function(String code) claim) =>
+    _sendReferral(core.signupCode(typed, false), claim);
+
+Future<({bool ok, String words})?> _sendReferral(core.SignupCode? plan, Future<Map<String, dynamic>> Function(String code) claim) async {
   if (plan == null) return null;
   final later = 'You can enter it on the Invite friends page in your first week.'.t;
   Map<String, dynamic>? answer;
@@ -161,14 +163,20 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
   Future<void> _go() async {
     if (_busy != null) return;
     Analytics.instance.capture(UsageEvent.signupSubmitted, {'attempt': ++_attempts});
-    final want = core.entryName(_username.text);
     final password = _password.text;
-    final code = core.signupCode(_referral.text, StoreBuild.on);
+    final attempt = core.entrySignup((
+      typed: _username.text,
+      passwordUnits: password.length,
+      referral: _referral.text,
+      browser: Sms.browser,
+      store: StoreBuild.on,
+    ));
+    final want = attempt.username;
     if (want == null) {
       Analytics.instance.capture(UsageEvent.signupStopped, {'at': 'username', 'reason': 'not_a_username'});
       return setState(() => _problem = 'A username is 3 to 20 letters, numbers, dots or underscores.');
     }
-    if (askPassword && core.entryPassword(password, null) != null) {
+    if (attempt.shortPassword) {
       Analytics.instance.capture(UsageEvent.signupStopped, {'at': 'password', 'reason': 'too_short'});
       return setState(() => _problem = 'A password is at least $minPassword characters.');
     }
@@ -182,15 +190,16 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
     final navigator = Navigator.of(context, rootNavigator: true);
     final flow = EntryFlow(app);
     try {
-      await flow.begin(core.EntryPage.welcome, referral: code != null, password: askPassword);
+      await flow.begin(core.EntryPage.welcome, referral: attempt.code != null, password: attempt.password);
       if ((await flow.advance(core.EntryEvent.submit))?.action != core.EntryAction.claim) {
         if (mounted) setState(() => _busy = null);
         flow.close();
         return;
       }
       await Me.instance.claimUsername(want);
-      // The name shown is the username, until it is changed in Settings › Me.
-      if (Me.instance.displayName.isEmpty) Me.instance.setProfile(displayName: want);
+      if (core.entryClaimedName(want, Me.instance.displayName) case final name?) {
+        Me.instance.setProfile(displayName: name);
+      }
     } catch (e) {
       flow.close();
       Analytics.instance.capture(UsageEvent.signupStopped, {'at': 'username_claim', 'reason': e is MeError ? 'refused' : 'failed'});
@@ -201,37 +210,43 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
     // The app may open under this from here on. Its set-up waits for the account and the callsign.
     DeskSetup.hold();
     try {
-      await flow.advance(core.EntryEvent.claimed);
-      await _account(app, navigator, want, password, code, flow);
+      await _account(app, navigator, attempt, password, flow);
     } finally {
       flow.close();
       DeskSetup.release();
     }
   }
 
-  /// The rest of signing up, once [want] is this device's: the friend's [code], the account, and its callsign.
-  Future<void> _account(AppState app, NavigatorState navigator, String want, String password, core.SignupCode? code, EntryFlow flow) async {
-    // The friend's code, now there is a username for it to belong to.
-    if (flow.step?.action == core.EntryAction.refer) {
+  /// Once the username is this device's, finish the signup even if the claim already replaced the page.
+  Future<void> _account(AppState app, NavigatorState navigator, core.WelcomeAttempt attempt, String password, EntryFlow flow) async {
+    var next = await flow.advance(core.EntryEvent.claimed);
+    if (next?.action == core.EntryAction.refer) {
       if (mounted) setState(() => _busy = 'Adding your friend\'s code…'.t);
-      final said = await sendSignupReferral(code?.code ?? '', Me.instance.claimReferral);
-      if (said?.ok == true) PendingAddLink.acceptedCode = code?.accepted;
+      final said = await _sendReferral(attempt.code, Me.instance.claimReferral);
+      final reply = core.entryReferral(said?.ok, attempt.code?.accepted);
+      if (reply.accepted case final code?) PendingAddLink.acceptedCode = code;
       Analytics.instance.capture(UsageEvent.onboardingStep, {'step': 'referral', 'choice': said == null ? 'none' : (said.ok ? 'added' : 'refused')});
       if (said != null && mounted) toast(context, said.words);
-      await flow.advance(said?.ok == true ? core.EntryEvent.referred : core.EntryEvent.failed);
+      next = await flow.advance(reply.event);
+    }
+    // A different entry session may have superseded this one while the relay was answering.
+    if (next?.action != core.EntryAction.make) {
+      if (mounted) setState(() => _busy = null);
+      return;
     }
     var made = true;
     try {
       if (mounted) setState(() => _busy = 'Creating your account…');
       final draft = Account.instance.draft();
-      askPassword ? await Account.instance.create(draft, password) : await Account.instance.createWithoutPassword(draft);
+      attempt.password ? await Account.instance.create(draft, password) : await Account.instance.createWithoutPassword(draft);
       // No recovery words step: made with no password, the list reminds in 15 days to back them up or set one.
-      final next = await flow.advance(core.EntryEvent.created);
+      next = await flow.advance(core.EntryEvent.created);
       if (next?.action == core.EntryAction.remind) startSecureReminder(app);
     } catch (e) {
       // The username is this device's already. The account is made from Settings › Me; or, where it was made and this
       // device couldn't be added to it (Account.create says so), signed in to there.
       made = false;
+      await flow.advance(core.EntryEvent.failed).catchError((_) => null);
       Analytics.instance.capture(UsageEvent.signupStopped, {'at': 'account', 'reason': e is AccountError ? 'refused' : 'failed'});
       if (mounted) toast(context, e is AccountError ? e.message : 'Your account couldn\'t be made just now. Make it from Settings › Me.');
     }
@@ -239,7 +254,13 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
     Analytics.instance.capture(UsageEvent.signupDone, {'account': made, 'attempts': _attempts});
     // The claim may already have moved the app past the welcome page.
     if (mounted) widget.onDone();
-    if (made && !Account.instance.ended && Account.instance.signedIn && Me.instance.username == want) {
+    if (core.entryCallsign((
+      made: made,
+      ended: Account.instance.ended,
+      signedIn: Account.instance.signedIn,
+      username: Me.instance.username,
+      claimed: attempt.username!,
+    ))) {
       await showYourCallsign(navigator, welcome: true);
     }
   }
@@ -259,6 +280,7 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
     final t = context.tokens;
     final me = Me.instance;
     final busy = _busy;
+    final password = askPassword;
     final note = welcomeNote(AppState.maybeOf(context)?.choice(StandaloneCalls.noteKey, '') ?? '');
     return SignalEntry(
       compact: _pass != null,
@@ -293,7 +315,7 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
       ],
       children: [
         SizedBox(height: t.space(2)),
-        Text(askPassword ? 'Set a password to sign in again.'.t : 'Friends can reach you by this name.'.t,
+        Text(password ? 'Set a password to sign in again.'.t : 'Friends can reach you by this name.'.t,
             style: pageText(t, t.fontSize('md'), color: t.color('app-ink-2'), height: 1.45)),
         if (note != null) ...[
           SizedBox(height: t.space(4)),
@@ -306,11 +328,11 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
           label: 'Username'.t,
           icon: Lucide.atSign,
           autofill: 'username',
-          next: askPassword,
+          next: password,
           disabled: busy != null,
-          onSubmitted: askPassword ? null : (_) => _go(),
+          onSubmitted: password ? null : (_) => _go(),
         ),
-        if (askPassword) ...[
+        if (password) ...[
           SizedBox(height: t.space(3)),
           EntryField(
             key: const ValueKey('welcome-password'),

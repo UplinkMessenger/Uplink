@@ -15,7 +15,7 @@ import '../web/page_sound.dart';
 enum SoundMotion {
   center, bounce, orbit;
 
-  String asset(UiSound sound) => this == bounce ? sound.file : '$name/${sound.file}';
+  String asset(UiSound sound) => core.soundAsset(name, sound.file);
 }
 
 /// The 17 Orbit interface sounds in assets/sounds/. File names
@@ -118,11 +118,13 @@ class Sounds {
   SoundMotion get motion => SoundMotion.values.byName(_plan(UiSound.messageIn).motion);
 
   void setMotion(SoundMotion value) {
-    if (value == motion || _app == null) return;
+    if (_app == null) return;
     final playing = previewing.value;
-    if (playing != null) stopPreview();
+    final change = core.soundMotionChange(value: value.name, motion: motion.name, playing: playing?.file);
+    if (!change.write) return;
+    if (change.restart) stopPreview();
     _app!.set('sound_motion', value.name);
-    if (playing != null) preview(playing);
+    if (change.restart) preview(playing!);
   }
 
   bool enabled(UiSound sound) => _app?.flag(sound.preference) ?? true;
@@ -170,7 +172,7 @@ class Sounds {
   }
 
   void stopPreview() {
-    if (previewing.value == null && !_callsign) return;
+    if (!core.soundStopPreview(previewing.value?.file, _callsign)) return;
     _callsign = false;
     _previewEnd?.cancel();
     previewing.value = null;
@@ -187,7 +189,7 @@ class Sounds {
   }
 
   void stopLoop([UiSound? only]) {
-    if (_looping == null || (only != null && _looping != only)) return;
+    if (!core.soundStopLoop(_looping?.file, only?.file)) return;
     _looping = null;
     _stop();
   }
@@ -259,19 +261,19 @@ class Sounds {
     try {
       final asset = motion.asset(sound);
       final wav = await _load(asset);
-      if ((loop || preview) && generation != _generation) return;
-      final plan = _plan(sound, preview ? 'resumePreview' : 'play');
+      final action = core.soundReady(current: generation == _generation, preview: preview, ring: loop);
+      if (action == null) return;
+      final plan = _plan(sound, action);
       if (!plan.play) return;
       await _dispatch(asset, wav, plan.volume, generation, loop: loop, preview: preview);
-      if (preview && generation == _generation) {
+      if (core.soundFinish(current: generation == _generation, preview: preview, ring: loop, success: true).preview) {
         _previewEnd = Timer(duration(wav), () => previewing.value = null);
       }
     } catch (_) {
       // No player on this device, or no file: the app goes on quietly.
-      if (generation == _generation) {
-        if (preview) previewing.value = null;
-        if (loop) _looping = null;
-      }
+      final end = core.soundFinish(current: generation == _generation, preview: preview, ring: loop, success: false);
+      if (end.clearPreview) previewing.value = null;
+      if (end.clearLoop) _looping = null;
     }
   }
 

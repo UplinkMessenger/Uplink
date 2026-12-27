@@ -83,13 +83,12 @@ class KeyBinding {
   static bool get _mac => kIsWeb ? !Sms.browser && defaultTargetPlatform == TargetPlatform.macOS : PlatformInfo.isMacOS;
 
   /// Whether it holds a key that is not typed: it works while the cursor is in a field.
-  bool get chord => primary || alt || control;
+  bool get chord => core.shortcutChord(Keys._wire(this));
 
   /// As it is kept: the key's id under 'k', and a 1 under 'p', 's', 'a' or 'c' for each thing held with it.
   Map<String, Object> toJson() => (jsonDecode(core.shortcutWrite(Keys._wire(this))) as Map).cast<String, Object>();
 
   static KeyBinding? fromJson(Object? j) {
-    if (j is! Map || j['k'] is! int) return null;
     try {
       return Keys._binding(core.shortcutRead(jsonEncode(j)));
     } on JsonUnsupportedObjectError {
@@ -106,18 +105,9 @@ class KeyBinding {
   }
 
   static KeyBinding? pressed(KeyEvent e) {
-    if (_modifier(e.logicalKey)) return null;
-    final b = core.shortcutPressed(_stroke(e));
-    return KeyBinding(e.logicalKey, primary: b.primary, control: b.control, shift: b.shift, alt: b.alt);
+    final b = core.shortcutCapture(_stroke(e));
+    return b == null ? null : KeyBinding(e.logicalKey, primary: b.primary, control: b.control, shift: b.shift, alt: b.alt);
   }
-
-  static bool _modifier(LogicalKeyboardKey k) => {
-        LogicalKeyboardKey.shiftLeft, LogicalKeyboardKey.shiftRight, LogicalKeyboardKey.shift,
-        LogicalKeyboardKey.controlLeft, LogicalKeyboardKey.controlRight, LogicalKeyboardKey.control,
-        LogicalKeyboardKey.altLeft, LogicalKeyboardKey.altRight, LogicalKeyboardKey.alt,
-        LogicalKeyboardKey.metaLeft, LogicalKeyboardKey.metaRight, LogicalKeyboardKey.meta,
-        LogicalKeyboardKey.fn, LogicalKeyboardKey.capsLock,
-      }.contains(k);
 
   /// Whether [e] is this key with exactly what this holds held (Shift and the rest must match, so Cmd+Shift+M is not
   /// Cmd+M).
@@ -130,18 +120,22 @@ class KeyBinding {
     return [if (primary || control) 'Ctrl', if (alt) 'Alt', if (shift) 'Shift', name].join('+');
   }
 
+  static final _keyNames = {
+    LogicalKeyboardKey.backquote: '`',
+    LogicalKeyboardKey.space: 'Space',
+    LogicalKeyboardKey.escape: 'Esc',
+    LogicalKeyboardKey.comma: ',',
+    LogicalKeyboardKey.slash: '/',
+    LogicalKeyboardKey.enter: 'Enter',
+    LogicalKeyboardKey.backslash: '\\',
+    LogicalKeyboardKey.arrowUp: 'Up',
+    LogicalKeyboardKey.arrowDown: 'Down',
+    LogicalKeyboardKey.arrowLeft: 'Left',
+    LogicalKeyboardKey.arrowRight: 'Right',
+  };
+
   static String _keyName(LogicalKeyboardKey k) {
-    if (k == LogicalKeyboardKey.backquote) return '`';
-    if (k == LogicalKeyboardKey.space) return 'Space';
-    if (k == LogicalKeyboardKey.escape) return 'Esc';
-    if (k == LogicalKeyboardKey.comma) return ',';
-    if (k == LogicalKeyboardKey.slash) return '/';
-    if (k == LogicalKeyboardKey.enter) return 'Enter';
-    if (k == LogicalKeyboardKey.backslash) return '\\';
-    if (k == LogicalKeyboardKey.arrowUp) return 'Up';
-    if (k == LogicalKeyboardKey.arrowDown) return 'Down';
-    if (k == LogicalKeyboardKey.arrowLeft) return 'Left';
-    if (k == LogicalKeyboardKey.arrowRight) return 'Right';
+    if (_keyNames[k] case final name?) return name;
     final label = k.keyLabel;
     return label.isEmpty ? (k.debugName ?? '?') : (label.length == 1 ? label.toUpperCase() : label);
   }
@@ -271,10 +265,10 @@ class Keys extends ChangeNotifier {
   /// Puts [command]'s markers round the words chosen in the field the cursor is in, or for Quote "> " before each of
   /// their lines: false where it is in none that formats, so the key goes on to whatever else wants it.
   static bool format(KeyCommand command) {
-    final marker = markers[command];
+    final marker = core.shortcutFormat(command.name);
     final field = formatting;
-    if (field == null || (marker == null && command != KeyCommand.quote)) return false;
-    if (marker == null) {
+    if (field == null || marker == null) return false;
+    if (marker.isEmpty) {
       field.quoteSelection();
     } else {
       field.wrapSelection(marker);

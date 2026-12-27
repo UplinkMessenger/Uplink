@@ -2,7 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
-import 'package:uplink_core/uplink_core.dart' show Core, PhoneEvent, PhoneFetch, PhoneProgress, PhoneAsk, listReading, listNotify, listRequest, listRemaining;
+import 'package:uplink_core/uplink_core.dart' show Core, PhoneEvent, PhoneFetch, PhoneProgress, PhoneAsk, PhoneLot,
+    listReading, listRepaint, listRequest, listLot, listRecent, listPatch;
 
 import '../sms.dart';
 import 'phone_list.dart';
@@ -109,6 +110,13 @@ class ConversationFeed extends ChangeNotifier {
   @visibleForTesting
   static DateTime Function() clock = DateTime.now;
 
+  // A request handle expires on disposal or when a new load supersedes it.
+  bool _current(int handle) => !_gone && handle == _reads;
+
+  Future<ConversationPage> _read(PhoneLot lot) => Sms.instance.conversationsPage(
+    archived: lot.archived, limit: lot.limit, offset: lot.offset, pinned: lot.pinned,
+  );
+
   /// Reads the conversations, the newest first.
   Future<void> load() async {
     final read = ++_reads;
@@ -116,34 +124,25 @@ class ConversationFeed extends ChangeNotifier {
     _step(PhoneEvent.begin);
     _slowTimer?.cancel();
     _slowTimer = Timer(Duration(milliseconds: _readingPlan.slow), () {
-      if (!_gone && read == _reads) _step(PhoneEvent.slow);
+      if (_current(read)) _step(PhoneEvent.slow);
     });
     try {
-      if (archived) {
-        final page = await Sms.instance.conversationsPage(archived: true);
-        if (_gone || read != _reads) return;
-        onRead?.call(page.items);
-        _items = page.items;
-        _error = null;
-        _step(PhoneEvent.page, last: true);
-        return;
-      }
-      int? at = 0;
-      while (at != null) {
-        final page = await Sms.instance.conversationsPage(limit: at == 0 ? _readingPlan.first : _readingPlan.lot, offset: at, pinned: at == 0);
-        if (_gone || read != _reads) return;
-        final last = page.next == null;
-        final rows = await _phone.read(page.items, start: at == 0, last: last, floor: page.floor);
-        if (_gone || read != _reads) return;
+      var lot = listLot(archived: archived, first: true, next: null);
+      while (lot != null) {
+        final page = await _read(lot);
+        if (!_current(read)) return;
+        final next = listLot(archived: archived, first: false, next: page.next);
+        final rows = lot.archived ? page.items : await _phone.read(page.items, start: lot.start, last: next == null, floor: page.floor);
+        if (!_current(read)) return;
         onRead?.call(page.items);
         _items = rows;
         _error = null;
-        _floor = _phone.floor;
-        _step(PhoneEvent.page, last: last);
-        at = page.next;
+        _floor = _pages?.floor;
+        _step(PhoneEvent.page, last: next == null);
+        lot = next;
       }
     } catch (e) {
-      if (_gone || read != _reads) return;
+      if (!_current(read)) return;
       _items ??= const [];
       _error = '$e';
       _step(PhoneEvent.failed);
@@ -178,17 +177,17 @@ class ConversationFeed extends ChangeNotifier {
       final gone = <int>[];
       var all = false;
       if (ask.fetch == PhoneFetch.recent) {
-        final page = await Sms.instance.conversationsPage(limit: _readingPlan.first, pinned: true);
-        if (_gone || read != _reads) return;
+        final page = await _read(listLot(archived: archived, first: true, next: null)!);
+        if (!_current(read)) return;
         onRead?.call(page.items);
-        // A list short enough to come in one lot came whole: what it has not is gone.
-        all = page.next == null;
+        final recent = listRecent(wanted: wanted, seen: [for (final c in page.items) c.id], next: page.next);
+        all = recent.whole;
         fresh.addAll(page.items);
-        wanted = listRemaining(wanted: wanted, seen: [for (final c in page.items) c.id], whole: all);
+        wanted = recent.wanted;
       }
       for (final thread in wanted) {
         final c = await Sms.instance.conversation(thread);
-        if (_gone || read != _reads) return;
+        if (!_current(read)) return;
         if (c == null) {
           gone.add(thread);
         } else {
@@ -197,11 +196,11 @@ class ConversationFeed extends ChangeNotifier {
         }
       }
       final next = await _phone.read(fresh, start: true, last: all, gone: gone);
-      if (_gone || read != _reads) return;
+      if (!_current(read)) return;
       _step(PhoneEvent.updated, last: all);
       // Compare the rows the user actually sees, including edits made during the read.
-      final tell = listNotify(error: _error != null, moreChanged: more != wasMore, newDay: _saidOn != clock().day,
-          same: sameConversations(_items!, next), stale: false);
+      final tell = listRepaint(error: _error != null, before: wasMore, more: more, shown: _saidOn, today: clock().day,
+          same: sameConversations(_items!, next));
       if (!tell && !(stale?.call() ?? false)) return;
       _items = next;
       _error = null;
@@ -217,9 +216,14 @@ class ConversationFeed extends ChangeNotifier {
   /// What is held of each of [ids] is changed at once.
   void patchAll(Set<int> ids, Conversation Function(Conversation) change) {
     final held = _items;
-    if (held == null || ids.isEmpty) return;
-    _items = [for (final c in held) ids.contains(c.id) ? change(c) : c];
-    _pages?.patch(_items!);
+    final patch = listPatch(held: held?.map((c) => c.id).toList(), requested: ids.toList(), remove: false);
+    if (patch == null) return;
+    final rows = held!.toList();
+    for (final i in patch) {
+      rows[i] = change(rows[i]);
+    }
+    _items = rows;
+    _pages?.patch(rows);
     _say();
   }
 
@@ -227,9 +231,11 @@ class ConversationFeed extends ChangeNotifier {
   void remove(Iterable<int> ids) {
     final held = _items;
     final gone = ids.toSet();
-    if (held == null || gone.isEmpty) return;
-    _items = [for (final c in held) if (!gone.contains(c.id)) c];
-    _pages?.remove(_items!, gone);
+    final keep = listPatch(held: held?.map((c) => c.id).toList(), requested: gone.toList(), remove: true);
+    if (keep == null) return;
+    final rows = [for (final i in keep) held![i]];
+    _items = rows;
+    _pages?.remove(rows, gone);
     _say();
   }
 }

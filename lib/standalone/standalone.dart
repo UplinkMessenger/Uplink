@@ -115,30 +115,31 @@ class StandaloneCalls implements SmsCalls {
   Future<void> _load() async {
     await store.open();
     _changed.clear();
-    _due = false;
-    _directoryChanged = false;
+    _step(core.StandaloneEvent.opening);
     final text = await store.readState();
     final folder = _folder;
-    final record = await chats.seat.running.standaloneRead(
+    final opened = await chats.seat.running.standaloneOpen(
       text: text,
       marks: text == null ? null : await folder?.readBeside('marks'),
       activity: text == null ? null : await folder?.readBeside('activity'),
     );
     // I/O errors propagate. Only a record the core could read but could not
     // interpret is put aside. A later save then needs a complete snapshot.
-    if (record == null) await store.unreadableState();
-    _prefs = Bookkeeping.prefs(record?.prefs ?? const []);
-    _buddies = record?.buddies ?? '[]';
-    for (final row in record?.halves ?? const <core.ChoiceUnits>[]) {
+    if (opened.unreadable) await store.unreadableState();
+    final record = opened.record;
+    _prefs = Bookkeeping.prefs(record.prefs);
+    _buddies = record.buddies;
+    for (final row in record.halves) {
       _prefs[row.name] = String.fromCharCodes(row.units.map((v) => v.toUnsigned(16)));
     }
-    final within = _within = record?.within ?? false;
+    final within = record.within;
+    _step(opened.event);
     _keys = await _identity();
     try {
       await chats.open(
         file: store.chatsFile,
         oldForm: store.oldChatsFile,
-        blocks: await store.readBlocks(old: record?.ours != true),
+        blocks: await store.readBlocks(old: opened.oldBlocks),
         keepBlock: _keepBlock,
         marks: _prefs[_marks] ?? '',
         keepMarks: (marks) => _set(_marks, marks),
@@ -199,30 +200,32 @@ class StandaloneCalls implements SmsCalls {
   Future<void> _last = Future.value();
 
   /// Nothing more is kept ([close], or everything here wiped): what is asked to be written after is let go.
-  bool _closed = false;
-  bool get closed => _closed;
+  bool get closed => _pending.closed;
+
+  // The core selects the next write. Keep its state with the outstanding
+  // handles so restarting the core mid-write does not lose a batch.
+  late core.StandalonePending _pending = core.standaloneIdle();
+
+  core.StandaloneStep _step(core.StandaloneEvent event) {
+    final step = core.standaloneStep(pending: _pending, event: event, blocks: _blocks.isNotEmpty);
+    _pending = step.next;
+    return step;
+  }
 
   /// Why everything here was wiped ('signed-out', 'removed'), for the page in a browser that loads again after
   /// (lib/web/app.dart); null where it wasn't.
   String? endNote;
 
-  bool _queued = false;
   Timer? _preferences;
 
   // The host mirrors the current choices for phone calls and replay after
   // a failed turn. Normal writes deliver only the pending changes to Rust.
   final _changed = <String, String>{};
-  bool _directoryChanged = false;
-  bool _due = false;
 
   void _set(String key, String value) {
     _prefs[key] = _changed[key] = value;
     _save();
   }
-
-  /// Whether the record still has the conversations in it, as an older version keeps them: it is not written without them
-  /// before every block that has them now is.
-  bool _within = false;
 
   /// The core's blocks to be written, by name (a browser's: [StandaloneStore.writeBlock]).
   final _blocks = <String, Uint8List?>{};
@@ -232,17 +235,15 @@ class StandaloneCalls implements SmsCalls {
     return s is FolderStore ? s : null;
   }
 
-  void _save() {
-    if (_closed) return;
-    _due = true;
-    // Choices changed together, even across awaited platform calls.
-    if (!_queued) _preferences ??= Timer(Duration.zero, _queueWrite);
+  void _save([core.StandaloneEvent event = core.StandaloneEvent.choice]) {
+    if (_step(event).defer) _preferences ??= Timer(Duration.zero, _queueWrite);
   }
 
   void _keepBlock(String name, Uint8List? bytes) {
-    if (_closed) return;
+    final step = _step(core.StandaloneEvent.block);
+    if (!step.accept) return;
     _blocks[name] = bytes;
-    if (!_queued) _queueWrite();
+    if (step.queue) _queueWrite();
   }
 
   /// For a test: how many characters of the choices and the friends' list writes of the record have made into JSON.
@@ -259,9 +260,9 @@ class StandaloneCalls implements SmsCalls {
   void _queueWrite() {
     _preferences?.cancel();
     _preferences = null;
-    _queued = true;
+    _step(core.StandaloneEvent.queue);
     unawaited(_write(() async {
-      _queued = false;
+      _step(core.StandaloneEvent.writing);
       try {
         // One that fails is written with the next.
         for (final name in [..._blocks.keys]) {
@@ -270,19 +271,19 @@ class StandaloneCalls implements SmsCalls {
           if (identical(_blocks[name], bytes)) _blocks.remove(name);
         }
       } finally {
-        if (core.standaloneDue(changed: _due, within: _within, blocks: _blocks.isNotEmpty)) await _writeRecord();
+        if (_step(core.StandaloneEvent.blocksDone).writeDirectory case final directory?) {
+          await _writeRecord(directory);
+        }
       }
     }).catchError((_) {}));
   }
 
-  Future<void> _writeRecord() async {
-    _due = false;
+  Future<void> _writeRecord(bool sendDirectory) async {
     final folder = _folder, running = chats.seat.running;
     final prefs = Map.of(_prefs), buddies = _buddies, halves = _originals(_changed);
     final changes = Bookkeeping.entries(_changed);
-    final directory = _directoryChanged ? buddies : null;
+    final directory = sendDirectory ? buddies : null;
     _changed.clear();
-    _directoryChanged = false;
     try {
       final write = await running.standaloneSave(folder: folder != null, changes: changes, buddies: directory, restore: false, halves: halves) ??
           (await running.standaloneSave(
@@ -298,14 +299,13 @@ class StandaloneCalls implements SmsCalls {
       } else {
         await store.writeState(write.text!);
       }
-      _within = false;
+      _step(core.StandaloneEvent.snapshotSaved);
       await folder?.removeBeside().catchError((_) {});
     } catch (_) {
       // Replay everything on the next attempt even if this turn failed
       // before the core received the batch.
-      _due = true;
+      _step(core.StandaloneEvent.failed);
       _changed.addAll(_prefs);
-      _directoryChanged = true;
       await running.standaloneFailed().catchError((_) {});
       rethrow;
     }
@@ -326,7 +326,7 @@ class StandaloneCalls implements SmsCalls {
   /// Nothing more is written from here: a page in a browser handing over to another tab, which will write the same
   /// store (lib/web/app.dart). What was asked before is still written ([flushed]).
   void close() {
-    _closed = true;
+    _step(core.StandaloneEvent.close);
     _preferences?.cancel();
     _preferences = null;
     _last.whenComplete(() {
@@ -342,7 +342,7 @@ class StandaloneCalls implements SmsCalls {
   /// alone, for the welcome to say as the app starts again (lib/standalone/welcome.dart). A page in a browser keeps
   /// nothing at all, and is loaded again with the note instead ([endNote]).
   Future<void> wipe({String? note}) async {
-    _closed = true;
+    _step(core.StandaloneEvent.close);
     _preferences?.cancel();
     _preferences = null;
     await _last.catchError((_) {});
@@ -378,135 +378,119 @@ class StandaloneCalls implements SmsCalls {
 
   /// Answers one of the phone's calls by its name, in the shape the phone answers in.
   Future<Object?> _answer(String method, Map a) async {
-    switch (method) {
-      case 'update' || 'updateCheck' || 'updateInstall' || 'updatePage' || 'updateBackground':
+    final request = core.standaloneCommand((
+      method: method,
+      closed: closed,
+      secret: a['value']?.toString().isNotEmpty ?? false,
+      quiet: a['quiet'] == true,
+      uri: a['uri']?.toString(),
+      most: switch (a['most']) {
+        final num n when n.isFinite => n.toInt(),
+        _ => null,
+      },
+    ));
+    switch (request.action) {
+      case core.StandaloneAction.updates:
         return _updates?.invokeMethod<Object?>(method, a);
       // Who this iPhone is, and who it reaches.
-      case 'netIdentity':
+      case core.StandaloneAction.identity:
         final k = _keys!;
         return {'id': k.id, 'key': base64Encode(k.public)};
-      case 'netSign':
+      case core.StandaloneAction.sign:
         return NetCrypto.sign(_keys!, (a['message'] as List).cast<int>());
-      case 'netPeers':
+      case core.StandaloneAction.peers:
         return chats.friends.peers(_keys!);
 
       // An Uplink account (lib/account): this
       // install's key to seal into the account's backup, a restored key put in its place, the account's words kept
       // beside the key in the Keychain, and a clean start once a device has signed in.
-      case 'identityExport':
+      case core.StandaloneAction.exportIdentity:
         return _keys!.scalar;
-      case 'identityImport':
-        // Once everything here is wiped (or another tab has the store), nothing is put back.
-        if (_closed) return null;
+      case core.StandaloneAction.importIdentity:
         final made = NetKeys.fromScalar((a['scalar'] as List).cast<int>());
         await store.writeIdentity(NetCrypto.hex(made.scalar), imported: true);
         chats.friends.forgetPeers();
         _keys = made;
         return null;
-      case 'secretKeep':
-        if (_closed) return null;
-        final name = '${a['name']}', value = '${a['value'] ?? ''}';
-        if (value.isEmpty) {
-          await store.deleteSecret(name);
-          return null;
-        }
-        await store.writeSecret(name, value);
+      case core.StandaloneAction.deleteSecret:
+        await store.deleteSecret('${a['name']}');
         return null;
-      case 'secretRead':
+      case core.StandaloneAction.keepSecret:
+        await store.writeSecret('${a['name']}', '${a['value']}');
+        return null;
+      case core.StandaloneAction.readSecret:
         return store.readSecret('${a['name']}');
       // Everything of the account on this device deleted (lib/account: signed out with everything, or removed).
-      case 'wipeHere':
+      case core.StandaloneAction.wipe:
         await wipe(note: a['note'] is String ? a['note'] as String : null);
         return null;
-      case 'restartApp':
+      case core.StandaloneAction.restart:
         await flushed();
         return restart();
-      case 'buddiesKeep':
+      case core.StandaloneAction.keepBuddies:
         _buddies = (a['json'] as String?) ?? '[]';
-        _directoryChanged = true;
-        _save();
-        if (a['quiet'] != true) Sms.instance.prefsChanged.add(null);
+        _save(core.StandaloneEvent.directory);
+        if (request.announce) Sms.instance.prefsChanged.add(null);
         return null;
-      case 'buddiesKept':
+      case core.StandaloneAction.getBuddies:
         return _buddies;
-      case 'e2eList':
-        return chats.friends.states();
-      case 'conversations':
-        return [for (final chat in await chats.sorted()) chats.conversation(chat)];
-      case 'conversationsPage':
-        final page = await chats.page(
-          archived: a['archived'] == true, offset: (a['offset'] as num?)?.toInt() ?? 0,
-          limit: (a['limit'] as num?)?.toInt() ?? 0, pinned: a['pinned'] == true,
-        );
-        return {'items': [for (final t in page.items) chats.conversation(t)], 'next': page.next};
-      case 'archivedCount':
-        return (await chats.sorted(archived: true)).length;
-      case 'threadFor':
-      case 'send':
-        final address = core.usernameRecipient([for (final x in a['addresses'] as List? ?? const []) '$x']);
-        if (method == 'threadFor') return address == null ? -1 : chats.threadWith(address);
-        if (address == null) throw StateError('Only words to one friend can be sent from this iPhone yet');
-        return chats.send(address, '${a['body'] ?? ''}');
-      case 'deleteThreads':
-        await chats.delete([for (final id in (a['threads'] as List? ?? const [])) (id as num).toInt()]);
-        return null;
-      case 'searchContacts':
-        return chats.friends.search('${a['query'] ?? ''}');
-
       // The app's choices, kept with the rest.
-      case 'prefs':
+      case core.StandaloneAction.prefs:
         return Map<String, String>.from(_prefs);
-      case 'setPref':
+      case core.StandaloneAction.setPref:
         _set('${a['key']}', '${a['value']}');
         return null;
 
       // Where it stands: set up (there is nothing to be made the default for), no texts, nothing waiting.
-      case 'status':
-        return {'isDefault': true, 'contacts': true, 'notifications': true, 'phone': false, 'sms': false};
-      case 'netSmsAvailable':
+      case core.StandaloneAction.status:
+        final status = core.standaloneStatus();
+        return {
+          'isDefault': status.isDefault,
+          'contacts': status.contacts,
+          'notifications': status.notifications,
+          'phone': status.phone,
+          'sms': status.sms,
+        };
+      case core.StandaloneAction.unavailable:
         return false;
-      case 'netSmsDrain':
+      case core.StandaloneAction.empty:
         return const [];
-      case 'ownNumber':
+      case core.StandaloneAction.nothing:
         return null;
-      case 'groups':
-        return const [];
-      case 'deskList':
-      case 'blockedNumbers':
-        return const [];
 
       // A link opened in this device's own browser: a link in a message, and signing up with Discord, which had
       // nothing here.
-      case 'openLink':
+      case core.StandaloneAction.link:
         return openLink('${a['url'] ?? ''}');
 
       // A picture picked to send, by its path here: what the composer shows of it before it goes. With `head`, no more
       // than that many of its first bytes (Sms.partToDraw).
-      case 'photo':
+      case core.StandaloneAction.photo:
         final uri = '${a['uri'] ?? ''}';
-        if (!uri.startsWith('/') || !await File(uri).exists()) return null;
+        if (!await File(uri).exists()) return null;
         final head = (a['head'] as num?)?.toInt();
         return head == null ? await File(uri).readAsBytes() : Uint8List.fromList(await File(uri).openRead(0, head).expand((b) => b).toList());
 
       // The iPhone's own: pictures, the microphone, playing (ios/Runner/DeskChannels.swift, as on a Mac).
-      case 'pickImages':
-        return await MacPlatform.pickPictures(most: (a['most'] as num?)?.toInt() ?? 5);
-      case 'voiceLength':
+      case core.StandaloneAction.pick:
+        return MacPlatform.pickPictures(most: request.most);
+      case core.StandaloneAction.voiceLength:
         final bytes = a['bytes'];
         return bytes is Uint8List ? await MacPlatform.voiceLength(bytes) : 0;
       // A voice message from this device's own microphone, for a network's chat, a space or a friend (GMFB-32): no
       // texts here, so always a file, never a carrier's limit (lib/desktop/desk_voice.dart).
-      case 'voiceStart':
+      case core.StandaloneAction.voiceStart:
         return DeskVoice.start();
-      case 'voiceLevel':
+      case core.StandaloneAction.voiceLevel:
         return DeskVoice.level();
-      case 'voiceCancel':
+      case core.StandaloneAction.voiceCancel:
         await DeskVoice.cancel();
         return null;
-      case 'voiceFinish':
+      case core.StandaloneAction.voiceFinish:
         return DeskVoice.finish();
+      case core.StandaloneAction.chats:
+        return chats.answer(method, a, (id) => ChatNotice.offComputer?.call(id));
     }
-    return chats.answer(method, a, (id) => ChatNotice.offComputer?.call(id));
   }
 }
 

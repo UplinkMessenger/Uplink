@@ -27,6 +27,11 @@ class KeptLists {
   AppState? app;
   String get _account => app?.choice('acct_address', '') ?? '';
 
+  core.KeptCheck _check(String account, {AppState? state, String? joined, bool ready = true}) => core.keptCheck(
+    account: account, current: _account, same: state == null ? null : identical(state, app),
+    joined: joined, now: state?.choice('acct_joined', ''), ready: ready,
+  );
+
   /// A paired computer without its own account can share only links.
   bool Function(String key) shares = (_) => true;
 
@@ -47,7 +52,7 @@ class KeptLists {
     if (work.pushMs case final delay?) {
       _push?.cancel();
       _push = Timer(Duration(milliseconds: delay), () {
-        if (account == _account) unawaited(push());
+        if (_check(account).valid) unawaited(push());
       });
     }
     if (work.linksMs case final delay?) {
@@ -69,17 +74,17 @@ class KeptLists {
     final account = _account;
     final state = app!;
     final joined = state.choice('acct_joined', '');
-    bool valid() => identical(state, app) && account == _account && joined == state.choice('acct_joined', '');
+    core.KeptCheck check({bool ready = true}) => _check(account, state: state, joined: joined, ready: ready);
     try {
-      if (!await Me.instance.curlReady() || !valid()) {
+      if (!check(ready: await Me.instance.curlReady()).valid) {
         _event(core.ListEvent.linksSkipped);
         return;
       }
-      await exchangeLinks(state, valid, () => Me.instance.curlKept(strict: true),
+      await exchangeLinks(state, () => check().valid, () => Me.instance.curlKept(strict: true),
           (next) => Me.instance.curlKeep(next, fromRead: true));
       _event(core.ListEvent.linksDone);
     } catch (_) {
-      _event(valid() ? core.ListEvent.linksFailed : core.ListEvent.linksSkipped);
+      _event(check().linkFailure);
     }
   }
 
@@ -114,7 +119,7 @@ class KeptLists {
   Future<T> _serial<T>(Future<T> Function() action) {
     final account = _account;
     final run = _tail.then((_) {
-      if (account != _account) throw MeError('Account changed.');
+      if (!_check(account).valid) throw MeError('Account changed.');
       return action();
     });
     _tail = run.then<void>((_) {}, onError: (Object _) {});
@@ -125,21 +130,14 @@ class KeptLists {
       core.keptCandidates(remote: remote, local: local, base: base).where(shares).toList();
 
   Future<void> _send(core.ListExchange plan) async {
-    if (plan.fault case final fault?) {
-      throw MeError(switch (fault) {
-        core.ListFault.lost => 'The relay has lost the saved lists.',
-        core.ListFault.version => 'Unsupported list version.',
-        core.ListFault.recovery => 'List recovery context changed.',
-        core.ListFault.malformed => 'Could not read the saved lists.',
-      });
-    }
+    if (plan.fault case final fault?) throw MeError(core.keptProblem(fault));
     if (plan.remote case final next?) await _write(_readBack(next));
   }
 
   Future<void> recover(Map<String, Object?> edge) => _serial(() async {
     final account = _account;
     final home = await _read();
-    if (account != _account) throw MeError('List recovery context changed.');
+    if (!_check(account).valid) throw MeError(core.keptProblem(core.ListFault.recovery));
     final old = jsonEncode(edge);
     await _send(core.keptRecover(home: _document(home), edge: old, keys: _allowed(old)));
   });
@@ -156,16 +154,16 @@ class KeptLists {
     final account = _account;
     final state = app;
     if (state == null) return false;
-    bool valid() => account == _account && identical(state, app);
-    final edits = _clock?.edits ?? 0;
-    final names = core.keptNames(account);
+    bool valid() => _check(account, state: state).valid;
+    final start = core.keptStart(account: account, writing: writing, edits: _clock?.edits);
+    final names = start.names;
     final base = state.choice(names.base, '{}');
     final remote = _document(await _read());
     if (!valid()) return false;
     final local = jsonEncode(state.withPrefix('inbox_'));
     final held = state.choice(names.held, '{}');
     final keys = _allowed(remote, local, base);
-    final phone = writing ? await Sms.instance.hiddenLists() : const {};
+    final phone = start.phone ? await Sms.instance.hiddenLists() : const {};
     if (!valid()) return false;
     final plan = core.keptMerge((
       account: account, remote: remote, local: local, base: base,
@@ -178,7 +176,7 @@ class KeptLists {
     }
     var changed = false;
     for (final edit in plan.edits) {
-      if (state.choice(edit.key, '') != edit.before) continue;
+      if (!core.keptApply(edit.before, state.choice(edit.key, ''))) continue;
       state.set(edit.key, edit.value);
       changed = true;
       if (edit.links) {
@@ -186,7 +184,7 @@ class KeptLists {
         linksChanged();
       }
     }
-    _event(writing ? core.ListEvent.pushed : core.ListEvent.pulled, before: edits);
+    _event(start.completed, before: start.before);
     if (plan.phones case final phones?) {
       final phone = (await Sms.instance.hiddenLists())['phone'];
       if (!valid()) return changed;
@@ -205,7 +203,7 @@ class KeptLists {
     try {
       await _serial(() => _attempt(() async { await _exchange(writing: true); }));
     } catch (_) {
-      if (account == _account) _event(core.ListEvent.failed);
+      if (_check(account).valid) _event(core.ListEvent.failed);
     }
   }
 

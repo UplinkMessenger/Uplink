@@ -72,14 +72,16 @@ class AppLock extends ChangeNotifier {
   bool _loading = false;
   bool loaded = false;
   bool get isSet => _state?.isSet ?? false;
-  bool get locked => (_loading && loaded && isSet) || (_state?.locked ?? false);
-  int get after => _state?.after ?? 60;
+  core.LockDisplay _view(core.LockState? state) => core.lockDisplay(state: state, loading: _loading, loaded: loaded);
+  late core.LockDisplay _display = _view(_state);
+  bool get locked => _display.locked;
+  int get after => _display.after;
   bool get biometric => _state?.biometric ?? false;
   bool canBiometric = false, canKey = false;
   String? keyError;
   bool get hasCode => _state?.hasCode ?? false;
   List<LockKey> get keys => _state?.keys ?? const [];
-  bool get hasSecond => hasCode || keys.isNotEmpty;
+  bool get hasSecond => _display.hasSecond;
   bool get second => _state?.second ?? false;
   int get fails => _state?.fails ?? 0;
   Duration get wait => Duration(
@@ -93,7 +95,9 @@ class AppLock extends ChangeNotifier {
   String _said = '';
 
   void _show(core.LockState state) {
-    if (_loading && !state.isSet) return;
+    final display = _view(state);
+    if (!display.accept) return;
+    _display = display;
     _state = state;
     if (_said != state.said) sayTo?.call(_said = state.said);
     notifyListeners();
@@ -153,6 +157,7 @@ class AppLock extends ChangeNotifier {
   Future<void> _reload() async {
     final generation = ++_generation;
     _loading = true;
+    _display = _view(_state);
     if (loaded) notifyListeners();
     await _writing;
     String? kept;
@@ -166,16 +171,15 @@ class AppLock extends ChangeNotifier {
     await _core.lockBegin(kept);
     if (generation != _generation) return;
     loaded = true;
-    if (isSet) {
-      await askCanBiometric();
-      if (keys.isNotEmpty) await askCanKey();
-      unawaited(platform.secure(true));
-    }
+    _display = _view(_state);
+    if (_display.askFinger) await askCanBiometric();
+    if (_display.askKey) await askCanKey();
+    if (isSet) unawaited(platform.secure(true));
     notifyListeners();
   }
 
   Future<bool> _pin(String pin, {bool set = false, bool opens = false}) async {
-    if (!isSet && !set) return true;
+    if (!core.lockPinNeeded(isSet, set)) return true;
     final generation = _generation;
     final task = await _core.lockPin(pin: pin, set: set, opens: opens);
     if (task == null) {
@@ -344,7 +348,6 @@ class FolderLockStore implements AppLockStore {
   final bool keychain;
 
   static const _account = 'app-lock';
-  static const _inKeychain = 'keychain';
 
   File get _file => File('${dir.path}${PlatformInfo.pathSeparator}app-lock.json');
 
@@ -354,22 +357,24 @@ class FolderLockStore implements AppLockStore {
   @override
   Future<String?> read() async {
     if (!_file.existsSync()) return null;
-    final text = _file.readAsStringSync();
-    if (text.trim() != _inKeychain) return text;
-    return keychain ? MacPlatform.keyRead(_account) : null;
+    final source = core.lockFileRead(_file.readAsStringSync(), keychain);
+    if (source.keychain) return MacPlatform.keyRead(_account);
+    return source.file;
   }
 
   @override
   Future<void> write(String value) async {
-    if (value.isEmpty) {
-      if (keychain) await MacPlatform.keyDelete(_account);
+    var work = core.lockFileWrite(value: value, keychain: keychain);
+    if (work.delete) {
+      if (work.keychain) await MacPlatform.keyDelete(_account);
       if (_file.existsSync()) _file.deleteSync();
       return;
     }
     dir.createSync(recursive: true);
-    final kept = keychain && await MacPlatform.keyWrite(_account, value);
-    // Only this account can read the record where it is in the file itself (Windows, Linux).
-    PrivateFiles.writeSync(_file, kept ? _inKeychain : value);
+    if (work.keychain) {
+      work = core.lockFileWrite(value: value, keychain: keychain, saved: await MacPlatform.keyWrite(_account, value));
+    }
+    PrivateFiles.writeSync(_file, work.file!);
   }
 }
 

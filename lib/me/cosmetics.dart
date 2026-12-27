@@ -32,7 +32,26 @@ class Cosmetics {
 
   static const none = Cosmetics();
 
-  bool get isEmpty => decoration.isEmpty && border.isEmpty && banner.isEmpty && name.isEmpty && effect.isEmpty && frame.isEmpty && nameplate.isEmpty;
+  bool get isEmpty => this == none;
+
+  core.WardrobeLook get _look => (
+    decoration: decoration,
+    border: border,
+    banner: banner,
+    name: name,
+    effect: effect,
+    frame: frame,
+    nameplate: nameplate,
+  );
+
+  Cosmetics._(core.WardrobeLook look)
+    : decoration = look.decoration,
+      border = look.border,
+      banner = look.banner,
+      name = look.name,
+      effect = look.effect,
+      frame = look.frame,
+      nameplate = look.nameplate;
 
   /// The id worn of [kind]; '' for none.
   String of(CosmeticKind kind) => switch (kind) {
@@ -46,48 +65,25 @@ class Cosmetics {
       };
 
   /// These, with [id] worn of [kind] ('' takes it off) and the rest as they are.
-  Cosmetics withKind(CosmeticKind kind, String id) => Cosmetics(
-        decoration: kind == CosmeticKind.decoration ? id : decoration,
-        border: kind == CosmeticKind.border ? id : border,
-        banner: kind == CosmeticKind.banner ? id : banner,
-        name: kind == CosmeticKind.name ? id : name,
-        effect: kind == CosmeticKind.effect ? id : effect,
-        frame: kind == CosmeticKind.frame ? id : frame,
-        nameplate: kind == CosmeticKind.nameplate ? id : nameplate,
-      );
+  Cosmetics withKind(CosmeticKind kind, String id) => Cosmetics._(core.wardrobeWear(look: _look, kind: kind.wire, id: id));
 
   /// As sent and kept: the ids worn, by kind's short name. Empty ones are left out, and so are the kinds no longer
   /// worn ([CosmeticKind.worn]).
-  Map<String, String> toJson() => {
-        for (final k in CosmeticKind.worn)
-          if (of(k).isNotEmpty) k.wire: of(k),
-      };
+  Map<String, String> toJson() => Map<String, String>.from(jsonDecode(core.wardrobeWrite(_look)) as Map);
 
   /// What was said: each id kept only where it is one this build knows of its kind, or one shaped like an id (a
   /// newer build's piece, kept to be passed on and drawn once this build has it). Null where nothing was said.
   static Cosmetics? fromJson(Object? j) {
     if (j is! Map) return null;
-    final checked = core.profileWorn(jsonEncode(j));
-    if (checked == null) return null;
-    final worn = jsonDecode(checked) as Map;
-    String id(CosmeticKind k) => worn[k.wire] as String? ?? '';
-    return Cosmetics(
-      decoration: id(CosmeticKind.decoration),
-      border: id(CosmeticKind.border),
-      banner: id(CosmeticKind.banner),
-      name: id(CosmeticKind.name),
-      effect: id(CosmeticKind.effect),
-      frame: id(CosmeticKind.frame),
-      nameplate: id(CosmeticKind.nameplate),
-    );
+    final look = core.wardrobeRead(jsonEncode(j));
+    return look == null ? null : Cosmetics._(look);
   }
 
   @override
-  bool operator ==(Object other) =>
-      other is Cosmetics && other.decoration == decoration && other.border == border && other.banner == banner && other.name == name && other.effect == effect && other.frame == frame && other.nameplate == nameplate;
+  bool operator ==(Object other) => other is Cosmetics && other._look == _look;
 
   @override
-  int get hashCode => Object.hash(decoration, border, banner, name, effect, frame, nameplate);
+  int get hashCode => _look.hashCode;
 }
 
 /// The kinds of piece a profile can wear, one of each at most.
@@ -107,7 +103,7 @@ enum CosmeticKind {
   /// GPU shaders sold in the shop) and a nameplate behind the name (2026-12-02). The border on the picture was taken
   /// away: not offered, not sent, and not read from anyone, so none
   /// is drawn anywhere. Its name stays for the builds that still send it.
-  static const worn = [decoration, frame, banner, name, effect, nameplate];
+  static final worn = List<CosmeticKind>.unmodifiable(core.wardrobeKinds().map((key) => values.singleWhere((kind) => kind.wire == key)));
 
   /// Its key in `cx`.
   final String wire;
@@ -491,13 +487,9 @@ class CosmeticCatalog {
   /// The piece [id] of [kind] (an id worn, a levelled piece's `<id>-<level>-…` too); null for none, or one this build
   /// does not know (a newer build's).
   static Cosmetic? find(CosmeticKind kind, String id) {
-    if (id.isEmpty) return null;
     final pieces = _pieces;
-    for (final c in pieces) {
-      if (c.kind == kind && c.id == id) return c;
-    }
-    final candidates = pieces.where((c) => c.kind == kind && (c.levels.isNotEmpty || c.choices.isNotEmpty));
-    return candidates.where((piece) => piece.isWorn(id)).firstOrNull;
+    final found = core.wardrobeFind(kind: kind.wire, id: id, pieces: identical(pieces, all) ? null : [for (final piece in pieces) piece._piece]);
+    return found == null ? null : pieces.where((piece) => piece.kind == kind && piece.id == found).firstOrNull;
   }
 }
 

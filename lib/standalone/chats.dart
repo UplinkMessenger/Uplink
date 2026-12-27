@@ -16,7 +16,7 @@ class NoRoom implements Exception {
   const NoRoom(this.bytes);
   final int bytes;
 
-  int get megabytes => (bytes / 1000000).ceil();
+  int get megabytes => core.usernameSpaceMb(bytes);
 
   @override
   String toString() => 'the conversations need $megabytes MB of room';
@@ -164,7 +164,11 @@ class UsernameChats {
 
   /// Takes what changed, and tells the screens which conversation it was, as the phone does for its own (-1: the list).
   void _show(core.ChatList list) {
-    final had = {for (final chat in list.chats) chat.id: _byId[chat.id]?.rev ?? 0}, rev = _rev;
+    final changed = core.usernameChanges(
+      before: _rev,
+      now: list.rev,
+      chats: [for (final chat in list.chats) (id: chat.id, before: _byId[chat.id]?.rev ?? 0, now: chat.rev)],
+    );
     if (list.whole) _byId.clear();
     _isOpen = true;
     list.gone.forEach(_byId.remove);
@@ -172,10 +176,7 @@ class UsernameChats {
       _byId[chat.id] = chat;
     }
     _rev = list.rev;
-    for (final chat in list.chats) {
-      if (chat.rev != had[chat.id]) Sms.instance.changes.add(chat.id);
-    }
-    if (list.rev != rev) Sms.instance.changes.add(-1);
+    changed.forEach(Sms.instance.changes.add);
   }
 
   /// Every conversation kept here.
@@ -184,8 +185,8 @@ class UsernameChats {
 
   /// The conversation with [address], where there is one.
   core.ChatLine? withAddress(String address) {
-    final name = address.toLowerCase();
-    return all.where((chat) => chat.address.toLowerCase() == name).firstOrNull;
+    final place = core.usernameFind(address, [for (final chat in all) chat.address]);
+    return place == null ? null : all.elementAt(place);
   }
 
   /// Whether a conversation is one of these, not the phone's own.
@@ -227,7 +228,7 @@ class UsernameChats {
       'date': row.date,
       'people': [friends.person(chat.address)],
       // A reply (GMFB-93) by its answer; notes by their words alone, all of them yours.
-      'snippet': row.mine ? 'You: ${row.snippet}' : row.snippet,
+      'snippet': row.snippet,
       'unread': chat.unread,
       'error': row.failed,
       'archived': chat.archived,
@@ -326,41 +327,115 @@ class UsernameChats {
 
   Future<void> delete(Iterable<int> ids) => _chats.chatsDelete([...ids]);
 
-  /// One adapter for the phone-shaped calls shared by the overlay and a
-  /// device of its own. The overlay's routing has already selected this store.
-  Future<Object?> answer(String method, Map a, void Function(int id) dismiss) async {
+  /// One adapter for the calls shared by a standalone device and a phone overlay.
+  /// A different platform call may use 'id' or 'thread' for a text identifier.
+  Future<Object?> answer(
+    String method,
+    Map a,
+    void Function(int id) dismiss, {
+    SmsCalls? phone,
+    Object? pass,
+    void Function(String)? keepBuddies,
+    String? textsOffMessage,
+  }) async {
+    int? number(String key) => switch (a[key]) {
+      final num value when value.isFinite => value.toInt(),
+      _ => null,
+    };
+    final id = number('thread');
+    final route = core.usernameDispatch((
+      method: method, overlay: phone != null, own: id != null && ownsThread(id),
+      address: a['address'] is String ? a['address'] as String : null,
+      row: number('id') ?? 0, base: base, offset: number('offset') ?? 0,
+      limit: number('limit') ?? 0, pinned: a['pinned'] == true, textsOff: Sms.textsOff,
+      addresses: [if (a['addresses'] case final List entries) for (final address in entries) '$address'],
+    ));
+    final source = route.phone ? phone : null;
     int thread() => (a['thread'] as num).toInt();
-    switch (method) {
-      case 'e2e':
+    List<int> threads() => [for (final value in (a['threads'] as List? ?? const [])) (value as num).toInt()];
+    switch (route.action) {
+      case core.UsernameAction.forward:
+        return pass;
+      case core.UsernameAction.nothing:
+        return null;
+      case core.UsernameAction.buddies:
+        keepBuddies!((a['json'] as String?) ?? '[]');
+        return pass;
+      case core.UsernameAction.states:
+        if (source == null) return friends.states();
+        return [...FriendDirectory.phoneRecords(await source.invokeMethod<List>(method)), ...friends.states()];
+      case core.UsernameAction.search:
+        final found = await source?.invokeMethod<List>(method, a);
+        final matches = friends.search('${a['query'] ?? ''}');
+        return found == null ? matches : [...found, ...matches];
+      case core.UsernameAction.conversations:
+        final found = await source?.invokeMethod<List>(method, a);
+        final rows = [for (final chat in await sorted()) conversation(chat)];
+        return found == null ? rows : [...found, ...rows];
+      case core.UsernameAction.page:
+        final result = source == null
+            ? <String, Object?>{'items': const [], 'next': null}
+            : Map<String, Object?>.from(await source.invokeMethod<Map>(method, a) ?? const {});
+        if (route.local) {
+          final local = await page(archived: a['archived'] == true, offset: route.offset, limit: route.limit, pinned: route.pinned);
+          final rows = [for (final chat in local.items) conversation(chat)];
+          if (source == null) return {'items': rows, 'next': local.next};
+          result['items'] = [...?(result['items'] as List?), ...rows];
+        }
+        return result;
+      case core.UsernameAction.count:
+        final count = await source?.invokeMethod<num>(method, a);
+        await _told();
+        if (!_isOpen) return count?.toInt() ?? 0;
+        return _chats.usernameArchived(count?.toInt());
+      case core.UsernameAction.deleteTogether:
+        final theirs = await seat.running.usernameDelete(threads());
+        if (theirs.isNotEmpty) await source!.invokeMethod('deleteThreads', {...a, 'threads': theirs});
+      case core.UsernameAction.deleteThreads:
+        await delete(threads());
+      case core.UsernameAction.open:
+        return threadWith(route.recipient!);
+      case core.UsernameAction.send:
+        return send(route.recipient!, '${a['body'] ?? ''}');
+      case core.UsernameAction.missingThread:
+        return -1;
+      case core.UsernameAction.invalidSend:
+        throw StateError('Only words to one friend can be sent from this iPhone yet');
+      case core.UsernameAction.usernameAlone:
+        throw StateError('A friend by username can only be written to on their own yet');
+      case core.UsernameAction.textsOff:
+        throw StateError(textsOffMessage!);
+      case core.UsernameAction.state:
         return friends.stateOf('${a['address']}');
-      case 'contact':
+      case core.UsernameAction.person:
         return friends.person('${a['address']}');
-      case 'callNote':
+      case core.UsernameAction.callNote:
         await callNote('${a['address']}', '${a['body']}', (a['at'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch, out: a['out'] == true);
-      case 'conversation':
+      case core.UsernameAction.conversation:
         final chat = this[thread()];
         return chat == null ? null : conversation(chat);
-      case 'people':
+      case core.UsernameAction.people:
         final chat = this[thread()];
         return chat == null ? const [] : [friends.person(chat.address)];
-      case 'messages':
+      case core.UsernameAction.messages:
         return messages(thread(), (a['limit'] as num?)?.toInt() ?? 0);
-      case 'markRead':
+      case core.UsernameAction.read:
         await markRead(thread());
         dismiss(thread());
-      case 'setOpenThread':
+      case core.UsernameAction.setOpen:
         await setOpen((a['thread'] as num?)?.toInt() ?? -1);
-      case 'deleteThread':
+        return pass;
+      case core.UsernameAction.deleteThread:
         await delete([thread()]);
-      case 'deleteMessage':
+      case core.UsernameAction.deleteMessage:
         await deleteRow((a['id'] as num).toInt());
-      case 'archive':
+      case core.UsernameAction.archive:
         await archive(thread(), a['archived'] == true);
-      case 'threadFlag':
+      case core.UsernameAction.flag:
         await flag('${a['name']}', thread(), a['on'] == true);
-      case 'draft':
+      case core.UsernameAction.draft:
         return draft(thread());
-      case 'setDraft':
+      case core.UsernameAction.saveDraft:
         await setDraft(thread(), '${a['text'] ?? ''}');
     }
     return null;
@@ -374,6 +449,6 @@ class UsernameChats {
 
   void _tellFriends(core.Core core) {
     final all = friends.buddies();
-    core.chatsFriends([for (final b in all) if (b.state == 'yes') b.username], [for (final b in all) b.username]).ignore();
+    core.usernameFriends([for (final b in all) (state: b.state, username: b.username)]).ignore();
   }
 }

@@ -21,13 +21,11 @@ import 'package:uplink_core/uplink_core.dart' as core;
 import '../app_core.dart';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 
 import '../app_state.dart';
-import 'package:uplink_crypto/crypto.dart';
 import '../net/hub_carrier.dart';
 import '../net/net.dart';
 import '../net/official_relays.dart' show sharedHubHere;
@@ -68,16 +66,19 @@ class SoulsReceipt {
   final String to;
   final int souls;
 
+  core.GiftReceipt get _wire => (id: id, at: at, from: from, to: to, souls: souls);
+  static SoulsReceipt _read(core.GiftReceipt r) => SoulsReceipt(id: r.id, at: r.at, from: r.from, to: r.to, souls: r.souls);
   static SoulsReceipt? of(Object? j) {
-    if (j is! Map) return null;
-    final id = j['id'], at = j['at'], from = j['from'], to = j['to'], souls = j['souls'];
-    if (id is! String || at is! int || from is! String || to is! String || souls is! int) return null;
-    return SoulsReceipt(id: id, at: at, from: from, to: to, souls: souls);
+    try {
+      final r = core.giftReceipt(jsonEncode(j));
+      return r == null ? null : _read(r);
+    } on JsonUnsupportedObjectError {
+      return null;
+    }
   }
 
-  /// Whether this is the receipt [card] names, for that many souls, from [from] to [to]: the whole of what makes a
-  /// card true.
-  bool agrees(SoulsCard card, {required String from, required String to}) => id == card.id && souls == card.souls && this.from == from && this.to == to && from.isNotEmpty && to.isNotEmpty;
+  bool agrees(SoulsCard card, {required String from, required String to}) =>
+      core.giftAgrees((id: card.id, count: card.souls, from: from, to: to), _wire);
 }
 
 /// Why souls weren't sent, or a receipt not read: the relay's own code with its words, or one of this app's
@@ -102,9 +103,8 @@ typedef SoulsTransport = Future<({int status, Map<String, String> headers, Uint8
 /// Where the relay at [hubUrl] takes `/souls/<what>`: its hub's address over http(s), without the `/hub`.
 Uri soulsUrlFor(String hubUrl, String what) {
   final u = Uri.parse(hubUrl.trim());
-  final segments = [...u.pathSegments.where((s) => s.isNotEmpty)];
-  if (segments.isNotEmpty && segments.last == 'hub') segments.removeLast();
-  return u.replace(scheme: u.scheme == 'ws' ? 'http' : (u.scheme == 'wss' ? 'https' : u.scheme), pathSegments: [...segments, 'souls', what], query: null, fragment: null);
+  final route = core.giftRoute(scheme: u.scheme, parts: u.pathSegments, action: what);
+  return u.replace(scheme: route.scheme, pathSegments: route.parts, query: null, fragment: null);
 }
 
 /// The relay's routes for sending souls (services/relay/lib/souls_send.dart), signed by [signer].
@@ -134,55 +134,37 @@ class SoulsApi {
   /// account's souls after. Safe to ask again with the same [id]: the relay answers the first receipt and moves
   /// nothing more. Throws a [SoulsSendError] where nothing was sent, or (unreachable) where it can't be known.
   Future<({SoulsReceipt receipt, int n})> send({required String to, required int souls, required String id}) async {
-    final j = await _ask('send', {'to': to, 'souls': souls, 'id': id});
-    final receipt = SoulsReceipt.of(j['receipt']);
-    final n = j['n'];
-    // An answer that says ok and is not a receipt for what was asked is nobody's word that souls moved.
-    if (receipt == null || n is! int || receipt.id != id || receipt.souls != souls || receipt.to != to || receipt.from != me) throw SoulsSendError.unreachable;
-    return (receipt: receipt, n: n);
+    final answer = await _ask('send', id, to: to, count: souls);
+    return (receipt: SoulsReceipt._read(answer.receipt!), n: answer.balance!);
   }
 
-  /// The relay's receipt of the sending [id], for one of the two people in it; null where it has none for this
-  /// account. Throws a [SoulsSendError] where the relay couldn't be asked.
-  Future<SoulsReceipt?> receipt(String id) async => SoulsReceipt.of((await _ask('receipt', {'id': id}))['receipt']);
+  Future<SoulsReceipt?> receipt(String id) async {
+    final proof = (await _ask('receipt', id)).receipt;
+    return proof == null ? null : SoulsReceipt._read(proof);
+  }
 
-  Future<Map> _ask(String what, Map<String, Object?> body) async {
+  Future<core.GiftAnswer> _ask(String what, String id, {String? to, int count = 0}) async {
     final by = signer;
     if (by == null) throw SoulsSendError.noIdentity;
     final url = soulsUrlFor(hubUrl, what);
-    final bytes = utf8.encode(jsonEncode(body));
-    // Signed over what the relay sees: the path, the time and the body's hash.
-    final time = _last = math.max(_now().millisecondsSinceEpoch, _last + 1);
+    final request = core.giftRequest(path: url.path, id: id, to: to, count: count, now: _now().millisecondsSinceEpoch, previous: _last);
+    _last = request.time;
+    final limits = core.stardustRead(url.path);
     final ({int status, Map<String, String> headers, Uint8List body}) r;
     try {
-      final sig = await by.sign(utf8.encode('ghost-souls v1\nPOST\n${url.path}\n$time\n${NetCrypto.hex(NetCrypto.sha256(bytes))}'));
-      r = await _transport(
-        'POST',
-        url,
-        {'content-type': 'application/json; charset=utf-8', 'x-ghost-key': base64Encode(by.publicKey), 'x-ghost-time': '$time', 'x-ghost-sig': base64Encode(sig)},
-        bytes,
-        most: 16 * 1024,
-      ).timeout(const Duration(seconds: 20));
+      final sig = await by.sign(request.words);
+      final headers = core.feedbackHeaders(key: by.publicKey, time: request.time, signature: Uint8List.fromList(sig));
+      r = await _transport('POST', url, (jsonDecode(headers) as Map).cast<String, String>(), request.body, most: limits.most)
+          .timeout(Duration(milliseconds: limits.ms));
     } catch (_) {
-      // A socket, a handshake, a timeout: the same words whichever.
       throw SoulsSendError.unreachable;
     }
-    // Every answer of these routes is JSON that says `ok`, yes or no. Anything else is a relay without them: one from
-    // before this answers any address it doesn't know with 200 and a line of text.
-    Object? j;
-    try {
-      j = jsonDecode(utf8.decode(r.body));
-    } catch (_) {
-      j = null;
+    final answer = core.giftAnswer(status: r.status, body: r.body, expected: to == null ? null : (id: id, count: count, from: me, to: to));
+    if (answer.error case final error?) {
+      if (answer.local) throw error == 'unreachable' ? SoulsSendError.unreachable : SoulsSendError.notHere;
+      throw SoulsSendError(error, answer.message ?? "The relay didn't send them.");
     }
-    if (j is! Map || j['ok'] is! bool) {
-      // A server in front that is having trouble is not a relay that hasn't got the routes.
-      if (r.status >= 500) throw SoulsSendError.unreachable;
-      throw SoulsSendError.notHere;
-    }
-    if (j['ok'] == true && r.status == 200) return j;
-    final code = j['error'], message = j['message'];
-    throw SoulsSendError(code is String && code.isNotEmpty ? code : 'refused', message is String && message.trim().isNotEmpty ? message.trim() : 'The relay didn\'t send them.');
+    return answer;
   }
 
   /// [_http], for the relay's other signed routes (lib/stardust/stardust_bridge_api.dart).
@@ -215,7 +197,7 @@ typedef SoulsCardState = core.GiftState;
 
 /// Which cards are true ([SoulsReceipt.agrees]). Receipts that agreed are kept with the app's choices, so a card is
 /// asked about once on each device; a refusal is kept until the app closes; a relay that couldn't be asked is asked
-/// again after [askAgain].
+/// again after the retry interval.
 class SoulsReceipts extends ChangeNotifier {
   SoulsReceipts({AppState? app, DateTime Function()? now})
       : _app = app,
@@ -232,64 +214,44 @@ class SoulsReceipts extends ChangeNotifier {
     _app = app;
     _kept = null;
     _checked.clear();
+    _failed.clear();
+    _refused.clear();
+    _asking.clear();
     _running = AppCore.of(app);
   }
 
   AppCore? _running;
   final _checked = <(String, int, String, String), core.GiftState>{};
 
-  static const askAgain = Duration(minutes: 1);
-  static const mostKept = 400;
+  String? _kept;
+  String get _record => _kept ??= _app?.choice('souls_receipts', '{}') ?? '{}';
+  final _refused = <core.GiftClaim>{};
+  final _failed = <core.GiftClaim, int>{};
+  final _asking = <core.GiftClaim>{};
 
-  // id -> "from,to,souls", oldest first.
-  Map<String, String>? _kept;
-  // Each by the card's whole claim (its receipt's name, from whom, to whom, how many): words written over a true
-  // receipt's name are refused, and held back, without the true card being either.
-  final Set<String> _refused = {};
-  final Map<String, DateTime> _failed = {};
-  final Set<String> _asking = {};
+  core.GiftLookup _lookup(core.GiftClaim claim) => core.giftLookup(
+    kept: _record, claim: claim, refused: _refused.contains(claim), asking: _asking.contains(claim),
+    failed: _failed[claim], now: _now().microsecondsSinceEpoch,
+  );
 
-  Map<String, String> get _all {
-    final have = _kept;
-    if (have != null) return have;
-    final read = <String, String>{};
-    try {
-      final j = jsonDecode(_app?.choice('souls_receipts', '{}') ?? '{}');
-      if (j is Map) j.forEach((k, v) => v is String ? read['$k'] = v : null);
-    } catch (_) {}
-    return _kept = read;
-  }
-
-  static String _line(String from, String to, int souls) => '$from,$to,$souls';
-
-  /// A receipt the relay gave this device: kept as true.
   void keep(SoulsReceipt r) {
-    final all = _all;
-    final line = _line(r.from, r.to, r.souls);
-    if (all[r.id] == line) return;
-    all[r.id] = line;
-    while (all.length > mostKept) {
-      all.remove(all.keys.first);
-    }
-    _app?.set('souls_receipts', jsonEncode(all));
-    _refused.remove('${r.id}|$line');
+    final next = core.giftKeep(_record, r._wire);
+    if (next == null) return;
+    _kept = next;
+    _app?.set('souls_receipts', next);
+    _refused.remove((id: r.id, count: r.souls, from: r.from, to: r.to));
     notifyListeners();
   }
 
-  /// Where [card] stands as one from [from] to [to] (Uplink ids).
   SoulsCardState stateOf(SoulsCard card, {required String from, required String to}) {
     if (_running != null) {
       return _checked[(card.id, card.souls, from, to)] ?? core.giftSaved(kept: _app?.choice('souls_receipts', '') ?? '', id: card.id, count: card.souls, from: from, to: to);
     }
-    final line = _line(from, to, card.souls);
-    final kept = _all[card.id];
-    if (kept != null) return kept == line && from.isNotEmpty && to.isNotEmpty ? SoulsCardState.confirmed : SoulsCardState.refused;
-    if (_refused.contains('${card.id}|$line')) return SoulsCardState.refused;
-    return SoulsCardState.unknown;
+    return _lookup((id: card.id, count: card.souls, from: from, to: to)).state;
   }
 
   /// Asks the relay about [card] where that isn't known yet: true once it is confirmed. One asking at a time for a
-  /// card, and not again within [askAgain] of one that couldn't be asked.
+  /// card, and not again within the retry interval of one that couldn't be asked.
   Future<bool> check(SoulsCard card, {required String from, required String to, SoulsApi? api}) async {
     final seat = _running;
     if (seat != null && api == null) {
@@ -303,15 +265,17 @@ class SoulsReceipts extends ChangeNotifier {
       }
       return result.state == core.GiftState.confirmed;
     }
-    final state = stateOf(card, from: from, to: to);
-    if (state != SoulsCardState.unknown) return state == SoulsCardState.confirmed;
-    final claim = '${card.id}|${_line(from, to, card.souls)}';
-    if (from.isEmpty || to.isEmpty || _asking.contains(claim)) return false;
-    final last = _failed[claim];
-    if (last != null && _now().difference(last) < askAgain) return false;
+    final claim = (id: card.id, count: card.souls, from: from, to: to);
+    if (seat != null) {
+      final saved = stateOf(card, from: from, to: to);
+      if (saved != SoulsCardState.unknown) return saved == SoulsCardState.confirmed;
+    }
+    final work = _lookup(claim);
+    if (!work.ask) return work.state == SoulsCardState.confirmed;
     _asking.add(claim);
     try {
       final r = await (api ?? SoulsApi.live()).receipt(card.id);
+      if (seat != _running) return false;
       if (r != null && r.agrees(card, from: from, to: to)) {
         keep(r);
         return true;
@@ -322,10 +286,10 @@ class SoulsReceipts extends ChangeNotifier {
       return false;
     } on SoulsSendError {
       // Not asked: it stays unknown, and is asked again later.
-      _failed[claim] = _now();
+      if (seat == _running) _failed[claim] = _now().microsecondsSinceEpoch;
       return false;
     } finally {
-      _asking.remove(claim);
+      if (seat == _running) _asking.remove(claim);
     }
   }
 }
