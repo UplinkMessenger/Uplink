@@ -165,7 +165,9 @@ class DealRooms extends ChangeNotifier {
 
   // Keep the vault payload opaque and serialize writes to this device's single vault entry.
   String? _keys;
-  Future<void> _writing = Future.value();
+  // Start the queue in the first writer's zone, even if this handle was
+  // constructed during startup before the UI event loop took over.
+  late Future<void> _writing = Future.value();
 
   Future<String> _loadKeys() async {
     if (_keys case final keys?) return keys;

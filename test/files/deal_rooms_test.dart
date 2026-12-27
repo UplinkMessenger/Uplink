@@ -74,6 +74,12 @@ void main() {
     expect(jsonDecode(vault.value!), {link.id: base64Encode(link.key)});
   });
 
+  test('two overlapping shares write both keys to the same vault entry', () async {
+    final links = await Future.wait([make(), make()]);
+    expect(links.first.id, isNot(links.last.id));
+    expect(jsonDecode(vault.value!), {for (final link in links) link.id: base64Encode(link.key)});
+  });
+
   test('a link that never runs out is sent with no end', () async {
     final link = await make(life: DealLife.never);
     expect((jsonDecode(utf8.decode(relay.requests.single.body)) as Map)['expires'], 0);
