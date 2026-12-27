@@ -290,7 +290,7 @@ class ClonerRun extends ChangeNotifier {
           _forget(path);
         }
       case core.CloneAction.chunk:
-      case core.CloneAction.index:
+      case core.CloneAction.contents:
         final file = await files.put(_store, task.target, 'application/json', utf8.encode(task.body), byName: circles.myName);
         return jsonEncode(file.toJson());
       case core.CloneAction.topic:

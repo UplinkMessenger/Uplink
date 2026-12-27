@@ -76,7 +76,7 @@ class SmsCarrier implements Carrier {
   /// Whether [address] is a phone number a data text can go to: digits, seven at least, with only the marks numbers are
   /// written with. Never a username (`@maya`), a group's or a member's stand-in, or a sender's name: Android takes a data
   /// text for "@maya" and fails it without a word, so it read as passed on (found in review, 2026-11-23).
-  static bool isNumber(String? address) => rust.smsNumber(address ?? '');
+  static bool isNumber(String? address) => rust.isSmsNumber(address ?? '');
 
   @override
   bool reaches(Peer peer) => state.value == CarrierState.up && isNumber(peer.address);
