@@ -329,17 +329,13 @@ class _InvitePeopleSheetState extends State<InvitePeopleSheet> {
     typed: item.number != null && item.contact == null,
   );
 
-  List<InviteCandidate> _candidates() => _offers(_query).map(_offer).toList();
-
   void _toggle(InviteCandidate c) => setState(() => _chosen.contains(c.key) ? _chosen.remove(c.key) : _chosen.add(c.key));
 
-  List<core.InviteCandidate> _chosenOffers() => core.invitePicked(
-    all: _offers(''),
+  List<core.InviteCandidate> _chosenOffers([List<core.InviteCandidate>? unfiltered]) => core.invitePicked(
+    all: unfiltered ?? _offers(''),
     typed: [for (final c in _typedNumbers.values) (key: c.key, name: c.name, id: null, number: c.number, contact: null, onApp: c.ghost)],
     chosen: _chosen.toList(),
   );
-
-  List<InviteCandidate> _picked() => _chosenOffers().map(_offer).toList();
 
   final Map<String, InviteCandidate> _typedNumbers = {};
 
@@ -416,7 +412,8 @@ class _InvitePeopleSheetState extends State<InvitePeopleSheet> {
     final content = ListenableBuilder(
       listenable: Listenable.merge([_buddies, Voice.instance]),
       builder: (context, _) {
-        final all = _candidates();
+        final offers = _offers(_query);
+        final all = offers.map(_offer).toList();
         for (final c in all) {
           if (c.typed) _typedNumbers[c.key] = c;
         }
@@ -519,11 +516,12 @@ class _InvitePeopleSheetState extends State<InvitePeopleSheet> {
             ),
           ),
         ];
+        final picked = _chosen.isEmpty ? const <InviteCandidate>[] : _chosenOffers(_query.isEmpty ? offers : null).map(_offer).toList();
         final foot = <Widget>[
           // Nobody to choose at all (no friends, no contacts): no button to press for nobody.
           if (all.isNotEmpty || _chosen.isNotEmpty || _contacts == null) ...[
             Container(height: t.len('glacier-hairline'), color: t.color('app-rule')),
-            _asking ? _Ask(picked: _picked(), canText: _canText, words: inviteText(me: _me, name: target.name, link: target.link), sending: _sending, onBack: () => setState(() => _asking = false), onSend: _go) : _Send(picked: _picked(), inside: inside, sending: _sending, onSend: _go),
+            _asking ? _Ask(picked: picked, canText: _canText, words: inviteText(me: _me, name: target.name, link: target.link), sending: _sending, onBack: () => setState(() => _asking = false), onSend: _go) : _Send(picked: picked, inside: inside, sending: _sending, onSend: _go),
           ] else
             SizedBox(height: t.space(2)),
         ];
