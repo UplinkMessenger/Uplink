@@ -732,6 +732,22 @@ void main() {
       expect(b.kept.values, everyElement(''));
       expect(b.secrets.kept[Switchboard.secretsName], isNot(contains(old)));
     });
+
+    test('and the app that goes on still talks to its friends, with new keys', () async {
+      final a = await phone(alice, [bob]), b = await phone(bob, [alice]);
+      await a.say(bob, 'before');
+      await _tick();
+      await b.board.forget();
+      clock.pass(const Duration(minutes: 1));
+      // Sealed for a key that is gone: Bob's device asks for it again, with its new one.
+      unawaited(a.say(bob, 'after').catchError((_) => Delivery('after')));
+      await _until(() => b.words.contains('after'));
+      await b.say(alice, 'here');
+      await a.say(bob, 'again');
+      await _tick();
+      expect(b.words, ['before', 'after', 'again']);
+      expect(a.words, ['here']);
+    });
   });
 
   // ML-KEM-768 beside P-256 (docs/security/post-quantum.md).

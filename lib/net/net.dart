@@ -1053,10 +1053,13 @@ class Net extends ChangeNotifier implements PeerBook {
     }
   }
 
-  void resume(Duration away) {
+  /// The app has come back after [away], or was only [woken] for a moment with nobody in front of it: friends are then
+  /// still told that it is put away.
+  void resume(Duration away, {bool woken = false}) {
     final app = _app;
     if (_homes != null && app != null) {
-      unawaited(AppCore.of(app).running.seen(away.inMilliseconds));
+      final core = AppCore.of(app).running;
+      unawaited(woken ? core.woken(away.inMilliseconds) : core.seen(away.inMilliseconds));
     } else {
       _hub?.nudge(away: away);
     }
@@ -1473,6 +1476,10 @@ class Net extends ChangeNotifier implements PeerBook {
   /// Relay server says to again.
   void _choseRelay() => _app?.set(OfficialRelays.picksKey, 'off');
 
+  /// How long telling the new relay and the one being left may take at most.
+  @visibleForTesting
+  static Duration moveWithin = const Duration(minutes: 2);
+
   /// Uses another relay server ([url] empty: ours again). The route is taken out and one for the new address put
   /// in its place: the rest of the app does not know. Settings › Routes goes through [useRelay], which checks first.
   ///
@@ -1486,7 +1493,12 @@ class Net extends ChangeNotifier implements PeerBook {
       here: (url: url, id: relay?.id, own: relay?.url, via: relay?.via),
       defaultHub: defaultHub, home: homeHub, temporary: temporary,
     );
-    if (plan.address case final next?) await _homes?.moveTo(next, dialled: plan.dialled, pass: pass ?? _passFor(plan.dialled));
+    if (plan.address case final next?) {
+      // The core ends it by itself. Where it can't, as when it failed on the way, the relay is changed all the same.
+      try {
+        await _homes?.moveTo(next, dialled: plan.dialled, pass: pass ?? _passFor(plan.dialled)).timeout(moveWithin);
+      } catch (_) {}
+    }
     _app?.set(plan.choice.name, plan.choice.value);
     if (pass != null) await _keepJoinPass(plan.choice.value, pass);
     final board = _board, old = _hub, me = id, app = _app;

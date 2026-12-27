@@ -384,7 +384,7 @@ void startPhoneServices(
   // nobody come back, only their message arrive. And an app Android held back, still running, is told when the
   // phone's look finds something held for it: its connection to the relay, long dead, is made again at once.
   if (Sms.noScreen) Net.instance.setAway(true);
-  _wakes ??= Sms.instance.wakes.stream.listen((_) => Net.instance.resume(const Duration(hours: 1)));
+  _wakes ??= Sms.instance.wakes.stream.listen((_) => Net.instance.resume(const Duration(hours: 1), woken: true));
   // The app's own network, friends, groups, voice and circles, and friends by username (lib/friends/people.dart).
   unawaited(Future<void>.sync(() => connectPeople(app)).catchError((Object error) {
     debugPrint('Phone conversation startup failed: ${error.runtimeType}');
