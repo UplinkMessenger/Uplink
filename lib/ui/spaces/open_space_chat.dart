@@ -69,11 +69,12 @@ class FloorBubbles extends ChangeNotifier {
     final room = _room;
     if (room == null) return;
     final now = _now().millisecondsSinceEpoch;
-    final old = _state.seen.toSet();
+    final rows = core.pageFloorLines(
+      rows: [for (final m in room.messages) (id: m.id, from: m.from)], seen: _state.seen, me: room.me, own: OpenSpace.meId,
+    );
     final incoming = <core.FloorChatLine>[];
-    for (final m in room.messages) {
-      if (old.contains(m.id)) continue;
-      final from = m.from == room.me ? OpenSpace.meId : m.from;
+    for (final row in rows) {
+      final from = row.from, m = room.messages[row.index];
       incoming.add((id: m.id, from: from, name: m.name, text: wordsOf(m), shown: now, group: floor.groupOf(from)));
     }
     if (incoming.isEmpty) return;
@@ -101,7 +102,9 @@ class FloorBubbles extends ChangeNotifier {
   List<FloorBubble> over(String id) => _stack(id);
 
   double opacityOf(FloorBubble b) {
-    final g = floor.groups.where((x) => x.id == b.group).firstOrNull;
+    final groups = floor.groups;
+    final index = core.pageItem([for (final g in groups) g.id], b.group);
+    final g = index == null ? null : groups[index];
     return core.floorChatOpacity(
       age: _now().difference(b.shown).inMilliseconds,
       selfOrNear: b.from == OpenSpace.meId || g != null && floor.groupOf(OpenSpace.meId) == g.id,

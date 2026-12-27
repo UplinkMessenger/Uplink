@@ -814,7 +814,7 @@ class _PluginsPageState extends State<PluginsPage> {
 
   /// Why a plugin in development isn't running, in a few words for its row: its problems, or what holds it back.
   static String _notLoadingWords(DevPack d) {
-    final errors = d.issues.where((i) => i.isError).length;
+    final errors = core.pluginIssues([for (final i in d.issues) i.isError], 0).problems;
     if (d.pack == null) return errors == 0 ? 'Its copy doesn\'t load' : '$errors ${errors == 1 ? 'problem' : 'problems'}';
     return switch (d.problem) {
       'id_installed' => 'Its id is a plugin\'s from the Marketplace here',

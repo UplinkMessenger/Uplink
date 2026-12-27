@@ -8,6 +8,7 @@
 /// - **The chat**: how many tasks, what they have cost, and clearing it here.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 
 import 'package:flutter/services.dart' show TextCapitalization;
@@ -172,7 +173,7 @@ class _ClaudeSettingsPaneState extends State<ClaudeSettingsPane> {
                 final path = await widget.pickFolder(assistant.label, 'Choose the folder your code is in');
                 if (!mounted || path == null || path.isEmpty) return;
                 // Preserve permissions changed while the system folder picker was open.
-                set(n.setup.copyWith(folder: path.endsWith('/') && path.length > 1 ? path.substring(0, path.length - 1) : path));
+                set(n.setup.copyWith(folder: core.screenCodeFolder(path)));
               },
             ),
           ],
@@ -334,8 +335,8 @@ class _ClaudeDeskKeyScreenState extends State<ClaudeDeskKeyScreen> {
   }
 
   Future<void> _save() async {
-    final key = _key.text.trim();
-    if (_busy || _forgetting || key.isEmpty) return;
+    final key = core.circleSecret(_key.text) ?? '';
+    if (!core.screenAssistantSave(busy: _busy, forgetting: _forgetting, typed: key.isNotEmpty)) return;
     if (!assistant.accepts(key)) {
       setState(() => _problem = assistant.isCodex ? 'Use an OpenAI API key from platform.openai.com/api-keys.' : 'That doesn\'t look like an Anthropic API key. One starts with sk-ant-; copy it from console.anthropic.com › API keys.');
       return;
@@ -419,7 +420,7 @@ class _ClaudeDeskKeyScreenState extends State<ClaudeDeskKeyScreen> {
                 key: ValueKey('${assistant.name}-desk-key-save'),
                 icon: _icon(Lucide.check),
                 label: _busy ? (assistant.isCodex ? 'Checking key…'.t : 'Asking Anthropic…'.t) : 'Keep this key'.t,
-                disabled: _busy || _forgetting || _key.text.trim().isEmpty,
+                disabled: !core.screenAssistantSave(busy: _busy, forgetting: _forgetting, typed: core.circleSecret(_key.text) != null),
                 onPress: _save,
               ),
             ],

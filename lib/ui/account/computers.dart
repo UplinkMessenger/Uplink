@@ -41,14 +41,10 @@ const connectionModes = [
 ];
 
 /// A mode's name by its id; the first mode's for an id that is not known.
-String connectionLabel(String mode) => connectionModes.firstWhere((m) => m.id == mode, orElse: () => connectionModes.first).label;
+String connectionLabel(String mode) => connectionModes[core.accountModeIndex([for (final m in connectionModes) m.id], mode)].label;
 
 /// A relay's address as a person reads it: its host, without the scheme or the path.
-String relayHost(String relay) {
-  final uri = Uri.tryParse(relay.trim());
-  if (uri == null || uri.host.isEmpty) return relay.trim();
-  return uri.hasPort ? '${uri.host}:${uri.port}' : uri.host;
-}
+String relayHost(String relay) => core.accountRelayLabel(relay, true);
 
 /// The three ways to connect, one of them chosen. With no [relay] to use, the two that need one are not offered.
 class ConnectionChoice extends StatelessWidget {
@@ -86,10 +82,10 @@ class ConnectionChoice extends StatelessWidget {
 /// How long ago in words: minutes, then hours, and from a day on the date as the list of conversations writes it.
 String _ago(DateTime? when) {
   if (when == null) return 'never';
-  final d = DateTime.now().difference(when);
-  if (d.inMinutes < 2) return 'just now';
-  if (d.inMinutes < 60) return '${d.inMinutes} minutes ago';
-  if (d.inHours < 24) return d.inHours == 1 ? 'an hour ago' : '${d.inHours} hours ago';
+  final d = core.accountDeviceAge(when.millisecondsSinceEpoch, DateTime.now().millisecondsSinceEpoch);
+  if (d.recent) return 'just now';
+  if (d.minutes case final n?) return '$n minutes ago';
+  if (d.hours case final h?) return h == 1 ? 'an hour ago' : '$h hours ago';
   return listWhen(when);
 }
 
@@ -106,9 +102,10 @@ List<Widget> computersPane(BuildContext context, SettingsModel m) {
 
   // A paired computer's menu: how it connects (the relay's ways only where it was paired with a relay), and the rest.
   void manage(Computer c) {
+    final available = core.entryPair(phase: '', offered: false, accepted: false, relay: c.relay).modes;
     showChoices(context, title: '${c.name}\n${computerLine(c)} · paired ${c.since == null ? '' : listWhen(c.since!)}', choices: [
       for (final mode in connectionModes)
-        if (mode.id == 'local' || c.relay.isNotEmpty)
+        if (available.contains(mode.id))
           Choice('${mode.label}${c.mode == mode.id ? '  ✓' : ''}', mode.icon, () async {
             try {
               await Sms.instance.setComputerMode(c.id, mode.id);

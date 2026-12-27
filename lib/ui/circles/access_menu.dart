@@ -60,7 +60,7 @@ extension ActionWords on RoleAction {
 
 CircleRole commandRole(Circle c, String id) => id == CircleManifest.everyoneId
     ? const CircleRole(id: CircleManifest.everyoneId, name: '@everyone')
-    : c.manifest.roles.firstWhere((r) => r.id == id);
+    : c.manifest.roles[core.screenPersonIndex([for (final role in c.manifest.roles) role.id], id)!];
 
 Iterable<CircleRole> destinations(Circle c, RoleAction action) =>
     core.circleDestinations([for (final r in c.manifest.roles) r.id], action).map((id) => commandRole(c, id));
@@ -113,7 +113,8 @@ void chooseRole(BuildContext context, Circle c, List<CirclePerson> people, RoleA
   for (final r in destinations(c, action)) {
     final able = steps[(action, r.id)];
     if (able == null) continue;
-    final affected = [for (final p in people) if (able.contains(p.id)) p];
+    final rows = core.screenSelected([for (final p in people) p.id], able.toList());
+    final affected = [for (final i in rows) people[i]];
     choices.add(
       Choice(
         r.name,
@@ -192,7 +193,8 @@ void reviewNode(
 void checkMember(BuildContext context, Circle c, CirclePerson p) {
   final circles = Circles.instance;
   final m = c.manifest;
-  final spaces = c.spaces.where((s) => !s.isBlend);
+  final rows = core.screenCircleRows([for (final s in c.spaces) s.isBlend], false);
+  final spaces = [for (final i in rows) c.spaces[i]];
   if (spaces.isEmpty) return toast(context, 'No individual spaces to check.');
   showChoices(
     context,
@@ -223,13 +225,13 @@ Choice _permissionChoice(BuildContext context, Circles circles, Circle c, Circle
 
 List<Choice> memberAccessChoices(BuildContext context, Circle c, CirclePerson p) {
   final circles = Circles.instance;
-  if (p.guest || !circles.can(c, CirclePerm.roles)) return [];
+  if (!core.screenCircleRoles(p.guest, circles.can(c, CirclePerm.roles))) return [];
   final edit = circles.canQuickEdit(c, p.id), steps = circles.roleSteps(c, [p.id]);
+  final actions = core.screenSelected([for (final a in RoleAction.values) a.name], [for (final step in steps.keys) step.$1.name]);
   return [
     if (edit)
-      for (final a in RoleAction.values)
-        if (steps.keys.any((step) => step.$1 == a))
-          Choice(a.label, a.icon, () => chooseRole(context, c, [p], a)),
+      for (final a in actions.map((i) => RoleAction.values[i]))
+        Choice(a.label, a.icon, () => chooseRole(context, c, [p], a)),
     Choice(
       'Check access',
       Lucide.shieldCheck,

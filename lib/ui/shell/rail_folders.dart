@@ -89,12 +89,9 @@ class _RailEntryState extends State<_RailEntry> {
   /// How far the finger has gone since it took this, to tell a hold-and-lift (the menu) from a move.
   double _moved = 0;
 
-  bool _takes(RailDrag d) {
-    if (d.id == widget.id) return false;
-    if (widget.end) return true;
-    // No folder in a folder.
-    return !(d.folder && widget.inFolder != null);
-  }
+  bool _takes(RailDrag d) => core.windowDropAllowed(
+    same: d.id == widget.id, end: widget.end, folder: d.folder, inside: widget.inFolder != null,
+  );
 
   _Zone? _zoneAt(RailDrag d, Offset global) {
     if (!_takes(d)) return null;
@@ -319,12 +316,13 @@ class _FolderRing extends StatelessWidget {
   /// The folder's own name, or its things' names where it has none.
   String get name => folder.name.isNotEmpty ? folder.name : things.map((th) => th.name).join(', ');
 
-  int get _unread => things.fold(0, (n, th) => n + th.unread);
-  int get _mentions => things.fold(0, (n, th) => n + th.mentions);
+  core.WindowFolderStats get _stats => core.windowFolderStats(folder.open, [
+    for (final th in things) (unread: th.unread, mentions: th.mentions, open: th.open),
+  ]);
 
   /// Its counts are its own to follow, as a circle's ring's are.
   @override
-  Widget build(BuildContext context) => Watched(listenable: Voice.instance, of: () => [_unread, _mentions], builder: _ring);
+  Widget build(BuildContext context) => Watched(listenable: Voice.instance, of: () => [_stats], builder: _ring);
 
   Widget _ring(BuildContext context) {
     final t = context.tokens;
@@ -334,9 +332,9 @@ class _FolderRing extends StatelessWidget {
     const gap = _CircleRing.gap, halo = _CircleRing.halo;
     final side = ring + (gap + halo) * 2;
     final open = folder.open;
-    final unread = _unread, mentions = _mentions;
-    final holds = !open && things.any((th) => th.open);
-    final n = mentions > 0 ? mentions : unread;
+    final stats = _stats;
+    final unread = stats.unread, mentions = stats.mentions;
+    final holds = stats.holds, n = stats.badge;
     final label = '$name, ${'Folder'.t}${unread > 0 ? ', $unread unread' : ''}${open ? ', open' : ''}';
     return HoverTip(
       message: name,
@@ -410,19 +408,15 @@ class _FolderRing extends StatelessWidget {
 /// think to drop one onto another: moved into a folder there is, or into a new one with another of the things on the
 /// rail; and where it is in a folder, out of it.
 List<Choice> _folderChoices(BuildContext context, RailOrder order, List<String> present, String key, Map<String, _Thing> things) {
-  final folders = <(RailFolder, String)>[], loose = <String>[];
-  var inside = false;
-  for (final (:folder, :items) in order.arrange(present)) {
-    if (items.contains(key)) {
-      inside = folder != null;
-    } else if (folder != null) {
-      folders.add((folder, folder.name.isNotEmpty ? folder.name : items.map((k) => things[k]!.name).join(', ')));
-    } else {
-      loose.add(items.single);
-    }
+  final slots = order.arrange(present);
+  final menu = core.windowFolderMenu(slots, key);
+  final folders = <(RailFolder, String)>[];
+  for (final i in menu.folders) {
+    final f = slots[i].folder!;
+    folders.add((f, f.name.isNotEmpty ? f.name : slots[i].items.map((k) => things[k]!.name).join(', ')));
   }
   return [
-    if (folders.isNotEmpty || loose.isNotEmpty)
+    if (menu.moveTo)
       Choice(
         'Move to folder',
         Lucide.folder,
@@ -431,12 +425,12 @@ List<Choice> _folderChoices(BuildContext context, RailOrder order, List<String> 
           title: 'Move to folder',
           choices: [
             for (final (f, name) in folders) Choice(name, Lucide.folder, () => order.change.railPlace(present: present, id: key, folder: f.id)),
-            for (final other in loose)
+            for (final other in menu.loose)
               Choice(things[other]!.name, Lucide.folder, () => order.change.railCombine(present: present, key: key, onto: other), mark: _ThingFace(thing: things[other]!, size: 20), hint: 'New folder'),
           ],
         ),
       ),
-    if (inside) Choice('Move out of folder', Lucide.folderOpen, () => order.change.railTakeOut(present, key)),
+    if (menu.inside) Choice('Move out of folder', Lucide.folderOpen, () => order.change.railTakeOut(present, key)),
   ];
 }
 

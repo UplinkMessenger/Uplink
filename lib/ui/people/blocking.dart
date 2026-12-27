@@ -167,7 +167,12 @@ class _BlockedListState extends State<BlockedList> {
       listenable: Listenable.merge([Inbox.instance.changes, Buddies.instance]),
       builder: (context, _) {
         final ghosts = Buddies.instance.blocked;
-        final networks = [for (final n in Inbox.instance.networks) if (!n.soon && (n.state == InboxState.ready || n.blockedPeople.isNotEmpty)) n];
+        final sources = Inbox.instance.networks.toList();
+        final plan = core.screenBlocked(
+          sources: [for (final n in sources) (soon: n.soon, ready: n.state == InboxState.ready, blocked: n.blockedPeople.isNotEmpty)],
+          capable: Sms.can('setBlocked'), failed: _numbersFailed, numbers: _numbers?.isNotEmpty ?? false,
+        );
+        final networks = [for (final i in plan.networks) sources[i]];
         final groups = <(String, List<Widget>, String?)>[
           // Uplink people blocked with a report (GMFB-40): kept here, unblocked here.
           if (ghosts.isNotEmpty)
@@ -185,7 +190,7 @@ class _BlockedListState extends State<BlockedList> {
               ],
               null,
             ),
-          if (Sms.can('setBlocked') && (_numbersFailed || (_numbers?.isNotEmpty ?? false)))
+          if (plan.numbers)
             (
               'Texts',
               [
@@ -284,13 +289,8 @@ Future<void> showPersonBlock(BuildContext context, BlockTarget who) async {
   var blocked = who.blocked;
   if (who.network == null) {
     // A number's block is the phone's: asked for as the menu opens.
-    String digits(String a) {
-      final d = a.replaceAll(RegExp(r'\D'), '');
-      return d.length > 10 ? d.substring(d.length - 10) : d;
-    }
-
     try {
-      blocked = (await Sms.instance.blockedNumbers()).any((p) => digits(p.address) == digits(who.id));
+      blocked = core.screenPhoneBlocked(who.id, [for (final p in await Sms.instance.blockedNumbers()) p.address]);
     } catch (_) {}
   }
   // A new chat with them the other ways they can be reached, above Block.

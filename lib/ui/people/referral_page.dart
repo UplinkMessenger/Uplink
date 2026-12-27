@@ -130,8 +130,8 @@ class _ReferralPageState extends State<ReferralPage> {
   }
 
   Future<void> _claim() async {
-    final typed = _code.text.trim();
-    if (typed.isEmpty || _busy) return;
+    final typed = screenForm(text: _code.text, busy: _busy, allowEmpty: false);
+    if (typed == null) return;
     setState(() {
       _busy = true;
       _problem = null;
@@ -140,10 +140,13 @@ class _ReferralPageState extends State<ReferralPage> {
       final owner = _Said.owner, s = await Me.instance.claimReferral(typed);
       if (owner == _Said.owner) _Said.keep(s);
       if (!mounted) return;
+      final frame = jsonEncode(s);
+      final info = referralInfo(frame);
+      final reply = screenReferral(frame, false);
       setState(() {
         _standing = s;
-        if (s['claimed'] != true) _problem = referralErrorWords(s['err'] as String?);
-        _onItsWay = s['claimed'] == true && s['by'] is String;
+        if (!info.claimed) _problem = referralErrorWords(s['err'] as String?);
+        _onItsWay = reply.animate;
       });
       if (_onItsWay) WidgetsBinding.instance.addPostFrameCallback((_) => _toThem());
     } catch (_) {
@@ -163,11 +166,10 @@ class _ReferralPageState extends State<ReferralPage> {
     mark == null ? landed() : StardustPass.give(_pass, mark, landed);
   }
 
-  String _friendWords(Map f, Map amounts) {
-    final days = f['days'] is int ? f['days'] as int : 0;
-    final need = amounts['days'] is int ? amounts['days'] as int : 15;
-    return switch (f['state']) {
-      'confirmed' => f['active'] == true ? 'Joined, active for {need} days, number verified'.tf({'need': '$need'}) : 'Joined, number verified, active {days} of {need} days'.tf({'days': '$days', 'need': '$need'}),
+  String _friendWords(ScreenReferralFriend f, int need) {
+    final days = f.days;
+    return switch (f.state) {
+      'confirmed' => f.active ? 'Joined, active for {need} days, number verified'.tf({'need': '$need'}) : 'Joined, number verified, active {days} of {need} days'.tf({'days': '$days', 'need': '$need'}),
       'dropped' => 'Not counted: no new phone number was verified in time'.t,
       _ => 'Joined, active {days} of {need} days, number not verified yet'.tf({'days': '$days', 'need': '$need'}),
     };
@@ -195,7 +197,9 @@ class _ReferralPageState extends State<ReferralPage> {
         ]),
       ];
     }
-    if (s!['off'] == true) {
+    final frame = jsonEncode(s!);
+    final page = screenReferral(frame, widget.initialCode != null);
+    if (page.off) {
       return [
         PaneSection(
           title: 'Invite friends',
@@ -204,10 +208,9 @@ class _ReferralPageState extends State<ReferralPage> {
         ),
       ];
     }
-    final amounts = s['amounts'] is Map ? s['amounts'] as Map : const {};
-    final info = referralInfo(jsonEncode(s));
+    final info = referralInfo(frame);
     final join = info.join, active = info.active, phone = info.phone, days = info.days;
-    final friends = [for (final f in (s['friends'] as List? ?? const [])) if (f is Map) f];
+    final friends = page.friends;
     final by = info.by, canClaim = info.canClaim;
     final claim = <Widget>[
       if (canClaim || by is String) ...[
@@ -249,7 +252,7 @@ class _ReferralPageState extends State<ReferralPage> {
           ]),
         ),
       ],
-      if (widget.initialCode != null && s['canClaim'] != true && s['by'] == null)
+      if (page.expired)
         Text(referralErrorWords('late'), style: style),
     ];
     return [
@@ -292,10 +295,10 @@ class _ReferralPageState extends State<ReferralPage> {
             for (final (i, f) in friends.indexed)
               SettingRow(
                 key: ValueKey('referral-friend-$i'),
-                icon: AppIcon(f['state'] == 'confirmed' ? Lucide.circleCheck : (f['state'] == 'dropped' ? Lucide.circleX : Lucide.clock), size: 18),
-                label: (f['name'] is String && (f['name'] as String).isNotEmpty) ? '@${f['name']}' : 'A friend'.t,
-                hint: Text(_friendWords(f, amounts)),
-                value: Text(f['state'] == 'confirmed' ? '+${f['earned']}' : (f['state'] == 'dropped' ? '0' : '${f['locked']}'), style: style),
+                icon: AppIcon(f.state == 'confirmed' ? Lucide.circleCheck : (f.state == 'dropped' ? Lucide.circleX : Lucide.clock), size: 18),
+                label: f.name == null ? 'A friend'.t : '@${f.name}',
+                hint: Text(_friendWords(f, days)),
+                value: Text(f.reward, style: style),
               ),
           ],
         ),
@@ -394,10 +397,11 @@ class _InviteCodeCardState extends State<InviteCodeCard> {
     final username = Me.instance.username;
     // Nothing where the relay can't be asked or has referrals off, or there is no username to link; in bones, as tall as
     // it will be, while the relay is asked: the friends under it were pushed down as it came.
-    if (username == null || _s?['off'] == true || (_s == null && _failed)) return const SizedBox.shrink();
+    final frame = _s == null ? null : jsonEncode(_s);
+    if (!screenReferralCard(named: username != null, frame: frame, failed: _failed)) return const SizedBox.shrink();
     final waiting = _s == null;
     final s = _s ?? _ReferralPageState._standIn;
-    final info = referralInfo(jsonEncode(s));
+    final info = referralInfo(frame ?? jsonEncode(s));
     if (widget.onOpenPass case final open?) {
       final label = 'Invite friends and earn up to {total} Stardust'.tf({'total': '${info.total}'});
       final pass = GlacierPressable(

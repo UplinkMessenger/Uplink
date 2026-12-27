@@ -428,8 +428,8 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
     final pack = _pack!, signer = _api.signer!, item = _item!;
     if (_deciding != null) return;
     final reviewer = _api.reviewer;
-    final sha = _sha, previousSha = _previousSha;
-    final withdraw = _revokePrevious && item.previous != null && previousSha != null;
+    final sha = _sha;
+    final previousSha = core.reviewPrevious(chosen: _revokePrevious, previous: item.previous != null, hash: _previousSha);
     setState(() => _deciding = 'signing');
     try {
       final approval = reviewer == null
@@ -438,7 +438,7 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
       if (!mounted || _item != item) return;
       final why = 'Replaced by ${pack.version}: update it from its page.';
       final revokes = <PackRevocation>[
-        if (withdraw)
+        if (previousSha != null)
           reviewer == null
               ? await signRevocation(signer, plugin: pack.id, sha256: previousSha, why: why)
               : await reviewer.revoke(pack.id, previousSha, why),
@@ -485,7 +485,7 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
       unawaited(_read());
     } on MarketError catch (e) {
       if (!mounted) return;
-      if (e.code == 'not_admin') {
+      if (core.reviewRetry(e.code)) {
         _held = d;
         unawaited(_signInThen(d));
       } else if (e.code == 'unreachable') {
@@ -540,7 +540,7 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
     askCircleWords(context, title: 'Why withdraw $name?', hint: 'One line, shown to everyone who has it: "It mutes texts it shouldn\'t".', then: (why) {
       // Asked over this page once the words' page has gone: it pops itself just after saying them.
       Timer.run(() {
-        if (mounted) unawaited(_revokeFor(row, signer, name, why.trim()));
+        if (mounted) unawaited(_revokeFor(row, signer, name, core.authorText(why)));
       });
     });
   }
@@ -549,22 +549,27 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
   /// worked out here, its id its own), never a hash or an id the relay names alone.
   String? get _revokeWhy {
     final row = _row;
-    if (row == null) return 'It hasn\'t been read yet.';
     final signer = _api.signer;
-    if (signer == null) return 'This device has no Uplink identity of its own: review from your phone.';
-    // A withdrawal counts on a device only where that build pins its key (verifyRevocation), a retired one among them;
-    // one signed by a key it doesn't pin switched nothing off, while the store took it, unlisted the plugin and
-    // kept it as the one withdrawal of that version (review, 2026-11-20).
-    if (_api.reviewer == null && !InstalledPlugins.instance.reviewKeys.contains(base64Encode(signer.publicKey))) return 'This build doesn\'t trust this device\'s key: no app would take its withdrawal.';
-    if (_sha != row.view.sha256 || _idInPackage() != row.plugin) return 'This package isn\'t the one the store lists: it can\'t be withdrawn from here.';
-    return null;
+    final reason = core.reviewWithdraw(
+      listed: row?.view.sha256, plugin: row?.plugin,
+      identity: signer == null ? null : base64Encode(signer.publicKey),
+      delegated: _api.reviewer != null, keys: InstalledPlugins.instance.reviewKeys,
+      hash: _sha, package: row == null ? null : _idInPackage(),
+    );
+    return switch (reason) {
+      null => null,
+      'unread' => "It hasn't been read yet.",
+      'identity' => 'This device has no Uplink identity of its own: review from your phone.',
+      'trust' => "This build doesn't trust this device's key: no app would take its withdrawal.",
+      _ => "This package isn't the one the store lists: it can't be withdrawn from here.",
+    };
   }
 
   Future<void> _revokeFor(ReviewRow row, NetSigner signer, String name, String words) async {
-    if (words.isEmpty || words.length > 200 || !packTextOk(words)) return toast(context, 'Say why in one line of up to 200 characters.', tone: GlacierToastTone.danger);
+    if (!core.reviewReason(words)) return toast(context, 'Say why in one line of up to 200 characters.', tone: GlacierToastTone.danger);
     // A refresh can replace the listing while either question is open.
     // A valid new package must never inherit consent to withdraw the old one.
-    String? changed() => row.view.sha256 == _sha && row.plugin == _row?.plugin
+    String? changed() => core.reviewSame(listed: row.view.sha256, plugin: row.plugin, hash: _sha, current: _row?.plugin)
         ? _revokeWhy
         : 'The package changed. Review it again before withdrawing it.';
     final why = changed();
@@ -622,7 +627,7 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
       if (mounted) toast(context, e.message, tone: GlacierToastTone.danger);
     } on MarketError catch (e) {
       if (!mounted) return;
-      if (e.code == 'not_admin') {
+      if (core.reviewRetry(e.code)) {
         await pushAdminSignIn(context, words: 'The Marketplace wants a fresh admin sign-in for that.', key: const ValueKey('market-review-act-signin'), ask: widget.ask, signedIn: () {
           if (mounted) unawaited(_act(call, done));
         });
@@ -664,7 +669,7 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
       actions: [IconTap(icon: Lucide.refreshCw, label: 'Refresh', onPressed: () => unawaited(_read()))],
       body: item == null
           ? ListView(padding: EdgeInsets.all(t.space(4)), children: [
-              if (error?.code == 'not_admin')
+              if (core.reviewRetry(error?.code))
                 KeyedSubtree(key: const ValueKey('market-review-signin'), child: AdminSignIn(ask: widget.ask, onDone: _read))
               else if (error?.code == 'unreachable')
                 MarketUnreachable(onRetry: () => unawaited(_read()))
@@ -701,11 +706,17 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
     final listingWrong = _listingWrong;
     final shotShas = _shotShas;
     final closely = pack == null ? const <String>[] : lookClosely(pack);
-    final closelyBefore = previous == null ? null : lookClosely(previous).toSet();
+    final closelyBefore = previous == null ? null : lookClosely(previous);
     final approveWhy = _approveWhy;
     final open = _audit?.open ?? false;
-    final current = row.view.listing != null ? row.view : item.history.where((h) => h.listing != null).firstOrNull;
-    final developerNote = row.view.notes.where((n) => n.by == 'developer').firstOrNull;
+    final history = [row.view, ...item.history];
+    final view = core.reviewHistoryView(
+      listed: [for (final h in history) h.listing != null],
+      notes: [for (final n in row.view.notes) n.by],
+      previous: closelyBefore, current: closely,
+    );
+    final current = view.current == null ? null : history[view.current!];
+    final developerNote = view.note == null ? null : row.view.notes[view.note!];
     final side = math.max(t.space(4), (MediaQuery.sizeOf(context).width - 760) / 2);
     Widget lines(List<String> ls, {TextStyle? style}) => SettingRowBox(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [for (final l in ls) Padding(padding: EdgeInsets.only(bottom: t.space(1)), child: Text(l, style: style ?? quiet))]));
     Widget diffBox(List<String> diff) => SettingRowBox(
@@ -751,7 +762,7 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
           else ...[
             for (final r in packReaches(pack, here: 'phone')) SettingRow(icon: AppIcon(r.icon, size: 18), label: r.label, hint: r.hint == null ? null : Text(r.hint!)),
             for (final a in packAdds(pack, here: 'phone')) SettingRow(icon: const AppIcon(Lucide.plus, size: 18), label: a),
-            if (previous != null && grew != null && (grew.reaches.isNotEmpty || grew.adds.isNotEmpty)) ...[
+            if (previous != null && grew != null && grew.ask) ...[
               SettingRowBox(key: const ValueKey('market-review-new'), child: Text('New in this version:', style: pageText(t, t.fontSize('md'), weight: 'semibold', color: t.color('app-ink')))),
               for (final r in grew.reaches) SettingRow(icon: AppIcon(r.icon, size: 18), label: r.label, hint: r.hint == null ? null : Text(r.hint!)),
               for (final a in grew.adds) SettingRow(icon: const AppIcon(Lucide.plus, size: 18), label: a),
@@ -767,10 +778,7 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
             if (closely.isEmpty) SettingRowBox(child: Tr('Nothing: it only tags and sorts.', style: quiet)) else lines(closely, style: mono),
             if (closelyBefore != null) ...[
               SettingRowBox(child: Text('Since ${item.previous!.version}:', style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-ink-2')))),
-              lines([
-                for (final l in closely) if (!closelyBefore.contains(l)) '+ $l',
-                for (final l in closelyBefore) if (!closely.contains(l)) '- $l',
-              ].ifNone('No change among these.'), style: mono),
+              lines(view.differences.ifNone('No change among these.'), style: mono),
             ],
           ],
         ),

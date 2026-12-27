@@ -76,7 +76,7 @@ import '../../voice/friend_calls.dart';
 import '../../voice/hangout.dart' show HangoutMessage;
 import '../../voice/voice.dart';
 import '../../wallet/chains.dart' show OwnChain;
-import '../../wallet/pay_card.dart' show WalletCard, WalletPayment, WalletRequest, walletCardLike;
+import '../../wallet/pay_card.dart' show WalletCard, WalletPayment, WalletRequest;
 import '../people/blocking.dart';
 import '../common/boned.dart';
 import 'chat_rail.dart';
@@ -246,7 +246,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   String? _reactorName(String by) {
     if (by == '?') return null;
     if (by.isEmpty) return 'You';
-    return _senders[by]?.label ?? _people.where((p) => _same(p.address, by)).firstOrNull?.label ?? (_people.length == 1 ? _people.first.label : by);
+    return _senders[by]?.label ?? _person(by, single: true)?.label ?? by;
   }
   StreamSubscription<int>? _changes;
   // Its formatting markers dimmed as they are typed to a friend or a group of them; a text shows them as written
@@ -265,9 +265,9 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   KeyEventResult? _upEdits(KeyEvent e) {
     if (e is! KeyDownEvent || e.logicalKey != LogicalKeyboardKey.arrowUp || !upEditsLast(_text.text)) return null;
     if (_editing != null || !Sms.can('editMessage')) return null;
-    final last = _messages.where(_canEdit).firstOrNull;
-    if (last == null) return null;
-    _startEdit(last);
+    final index = _order.edit;
+    if (index == null) return null;
+    _startEdit(_messages[index]);
     return KeyEventResult.handled;
   }
 
@@ -662,7 +662,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       ..setLines([..._deviceLines(), ..._moveLines()]);
     if (!_group) return;
     for (final address in _chat.writers) {
-      _senders[address] ??= _people.firstWhere((p) => _same(p.address, address), orElse: () => Person(address: address));
+      _senders[address] ??= _person(address) ?? Person(address: address);
     }
   }
 
@@ -841,7 +841,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
 
   /// Shows the message under [key] (lib/chat/snooze.dart): scrolled to, and lit for a moment.
   void _showMessage(String key) {
-    if (!_messages.any((m) => m.key == key)) {
+    if (_findIn(_messages, key) == null) {
       toast(context, 'That message isn\'t here any more');
       return;
     }
@@ -907,7 +907,10 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       Message(id: id, kind: notice, address: _people.first.address, body: body, date: at, outgoing: false, state: 'sent', notice: notice);
 
   /// The messages from others, newest first, for the down arrow to count what came while the person was reading back.
-  Iterable<Object> get _incoming => _messages.where((m) => !m.outgoing && !_isLine(m)).map((m) => m.key);
+  Iterable<Object> get _incoming {
+    final messages = _messages;
+    return _order.incoming.map((i) => messages[i].key);
+  }
 
   /// Looks at the conversation again as it opens and at every change to it: what came is shown, and with [markRead] read.
   Future<void> _load({bool markRead = false}) => _chat.look(read: markRead);
@@ -925,17 +928,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     if (!mounted) return;
     // A phone-only change (such as the reason a text failed) replaces the Message
     // without changing its core row. Its menu is keyed by the new object too.
-    final messages = _messages;
-    if (!identical(messages, _menuMessages)) {
-      final changed = messages.where((m) => _hoverActions[m] == null).toList();
-      if (changed.isNotEmpty) {
-        final menus = core.messageMenus(_chatKind, [for (final m in changed) _messageFacts(m)]);
-        for (var i = 0; i < changed.length; i++) {
-          _hoverActions[changed[i]] = menus[i];
-        }
-      }
-      _menuMessages = messages;
-    }
+    _prepareRows();
     if (news == null) return _quietly(() {});
     _tellChat();
     final effects = AppState.of(context).effects;
@@ -947,7 +940,15 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   }
 
   /// Whether two addresses are one person's: numbers by their last ten digits, anything without digits as written.
-  static bool _same(String a, String b) => core.chatSameAddress(a, b);
+  Person? _person(String address, {bool exact = false, bool single = false}) {
+    final i = core.threadPerson(address: address, people: [for (final p in _people) p.address], exact: exact, single: single);
+    return i == null ? null : _people[i];
+  }
+
+  Message? _findIn(List<Message> rows, String key) {
+    final i = core.threadIndex([for (final m in rows) m.key], key);
+    return i == null ? null : rows[i];
+  }
 
   /// [body], and the pictures [files], drawn at once as your newest message, sending.
   Message _showPending(String body, {List<String> files = const []}) {
@@ -955,17 +956,13 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     final held = <Attachment>[];
     // Keep the same preview when a draft becomes a pending message.
     for (final (i, uri) in files.indexed) {
-      final id = -(now.microsecondsSinceEpoch % 1000000000) * 10 - i;
-      final name = _draftName(uri);
-      final mime = FileKind.mimeOf(name), kind = FileKind.of(name);
-      if (kind == FileKind.video) {
-        Sms.instance.holdVideoPreview(id, _draftVideo(uri));
-        held.add(Attachment(id: id, type: mime.startsWith('video/') ? mime : 'video/*', name: name));
+      final preview = _draftInfo(uri, micros: now.microsecondsSinceEpoch, index: i);
+      if (preview.video) {
+        Sms.instance.holdVideoPreview(preview.id, _draftVideo(uri));
       } else {
-        Sms.instance.holdDraft(id, uri, notPicture: !uri.startsWith('content:') && kind != FileKind.image && kind != FileKind.other);
-        final type = uri.startsWith('content:') || mime.startsWith('image/') || mime == 'application/octet-stream' ? 'image/jpeg' : mime;
-        held.add(Attachment(id: id, type: type, name: name));
+        Sms.instance.holdDraft(preview.id, uri, notPicture: preview.file);
       }
+      held.add(Attachment(id: preview.id, type: preview.mime, name: preview.name));
     }
     _draftVideoPreviews.clear();
     final m = Message(id: -now.microsecondsSinceEpoch, kind: 'pending', address: '', body: body, date: now, outgoing: true, state: 'sending', attachments: held);
@@ -1030,7 +1027,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         if (_isGhost) {
           await _sendWords(value);
         } else {
-          if (addresses.any(FriendDirectory.isUsername)) throw StateError('Chat changed');
+          if (!core.threadCanText(addresses)) throw StateError('Chat changed');
           sent = await Sms.instance.send(addresses, value, thread: thread);
         }
       },
@@ -1042,13 +1039,13 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   /// pictures are put back in the composer.
   Future<void> _send({BubbleEffect? loud}) async {
     _shortcodes.finishFaces();
-    final typed = _text.text.trim();
-    if ((typed.isEmpty && _attachments.isEmpty) || _sending) return;
-    final to = _people.map((p) => p.address).toList();
-    if (to.isEmpty) return;
+    final to = [for (final p in _people) p.address];
+    final send = core.threadPrepareSend(words: _text.text, to: to, attachments: _attachments.isNotEmpty, sending: _sending);
+    if (send == null) return;
+    final typed = send.typed;
     final files = List<String>.of(_attachments);
     final thread = widget.thread;
-    final friend = to.length == 1 && FriendDirectory.isUsername(to.first) ? to.first : null;
+    final friend = send.friend;
     final destination = friend == null ? null : friendDestination(friend);
     bool sameFriend() => friend == null || friendDestination(friend) == destination;
     final googleGroup = _gmGroup;
@@ -1144,7 +1141,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       }
     } finally {
       // Only failed sends restored to this draft need the private copies again.
-      unawaited(_fileCopies.discard(files.where((path) => !_attachments.contains(path))));
+      unawaited(_fileCopies.discard(core.threadFiles(held: _attachments, picked: files, limit: 0).discard));
       if (mounted) _quietly(() => _sending = false);
       // Only now: a send that fails has put them back over the composer.
       _letPhotosGo(files);
@@ -1231,7 +1228,8 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     }
   }
 
-  String _draftName(String path) => path.split(PlatformInfo.pathSeparator).last.split('/').last;
+  core.ThreadFilePreview _draftInfo(String path, {int micros = 0, int index = 0}) =>
+      core.threadFilePreview(path: path, separator: PlatformInfo.pathSeparator, heic: readsHeic(), micros: micros, index: index);
 
   // Extract a single small PNG and reuse it across keystrokes and while
   // sending. Sms.photo would cache the entire video as if it were an image.
@@ -1253,8 +1251,9 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   static const _tileDecode = 216;
 
   Widget _draftPreview(String path, Tokens t) {
-    final name = _draftName(path);
-    final kind = FileKind.of(name);
+    final preview = _draftInfo(path);
+    final name = preview.name;
+    final kind = FileKind.values[preview.kind];
     Widget fallback() => ColoredBox(
       color: t.color('app-paper-2'),
       child: Padding(
@@ -1270,7 +1269,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       frameBuilder: SkeletonPicture.sized(72, 72), errorBuilder: (_, _, _) => fallback(),
     );
 
-    if (kind == FileKind.video) {
+    if (preview.video) {
       return FutureBuilder<VideoPreview>(
         key: ValueKey(path),
         future: _draftVideo(path),
@@ -1287,7 +1286,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         },
       );
     }
-    if (!path.startsWith('content:') && !FileKind.drawsAsPicture(name)) return fallback();
+    if (!preview.picture) return fallback();
     return FutureBuilder<Uint8List?>(
       key: ValueKey(path),
       future: Sms.instance.photo(path),
@@ -1303,7 +1302,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   Future<void> _attach() async {
     final thread = widget.thread;
     final addresses = [for (final p in _people) p.address];
-    final friend = addresses.length == 1 && FriendDirectory.isUsername(addresses.single) ? addresses.single : null;
+    final friend = core.threadDirectRecipient(addresses);
     final destination = friend == null ? null : friendDestination(friend);
     try {
       final uris = await Sms.instance.pickImages();
@@ -1313,7 +1312,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         toast(context, 'The destination changed. Please try again.', tone: GlacierToastTone.danger);
         return;
       }
-      final left = _place.mostFiles - _attachments.length;
+      final left = core.threadFiles(held: _attachments, picked: uris, limit: _place.mostFiles).keep;
       if (left > 0) setState(() => _attachments.addAll(uris.take(left)));
     } catch (e) {
       if (mounted) toast(context, 'Couldn\'t add the attachment: ${saidOf(e)}', tone: GlacierToastTone.danger);
@@ -1328,13 +1327,17 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   /// Sends [emoji] as your reaction to [m], or takes it off if it is already yours: a text the other phone turns
   /// back into a reaction (lib/chat/reactions.dart).
   Future<void> _react(Message m, String emoji) async {
-    final mine = _reactionsOf(m).any((r) => r.by.isEmpty && r.emoji == emoji);
+    final toggle = core.threadToggle(
+      reactions: [for (final r in _reactionsOf(m)) (emoji: r.emoji, by: r.by)],
+      emoji: emoji, videos: [for (final a in m.attachments) a.isVideo],
+    );
+    final mine = toggle.remove;
     // Counted, so the reactions given most are offered first (GMFB-175); taking one off is not.
     if (!mine) ReactionUsage.note(AppState.of(context), emoji);
     Analytics.instance.capture(UsageEvent.reactionAdded, {'chat': 'thread', 'on': !mine});
     HapticFeedback.lightImpact();
     try {
-      await _sendWords(reactionText(emoji: emoji, to: m.body, video: m.attachments.any((a) => a.isVideo), removed: mine));
+      await _sendWords(reactionText(emoji: emoji, to: m.body, video: toggle.video, removed: mine));
     } catch (e) {
       if (mounted) toast(context, 'Couldn\'t send the reaction: $e', tone: GlacierToastTone.danger);
     }
@@ -1380,10 +1383,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     createImageChoice(context, () => _createImage(McpImageKind.image)),
   ]);
 
-  bool _canEdit(Message m) {
-    final actions = _hoverActions[m];
-    return actions != null && (actions.contains(core.MessageAction.edit) || actions.contains(core.MessageAction.editAndRetry));
-  }
+  bool _canEdit(Message m) => _hoverActions[m]?.editable ?? false;
 
   /// Makes the next message an answer to [m] (GMFB-93), in place of any edit under way, and puts the cursor in the box.
   void _startReply(Message m) {
@@ -1462,7 +1462,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     String who(String by) {
       if (by.isEmpty) return 'You';
       if (by == '?') return 'Someone';
-      final p = _senders[by] ?? _people.where((p) => _same(p.address, by)).firstOrNull;
+      final p = _senders[by] ?? _person(by);
       return p?.label ?? by;
     }
     showChoices(context, title: 'Reactions', choices: [
@@ -1534,43 +1534,49 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
 
   // Prepare hover actions as the page changes, even for rows still off screen.
   List<Message>? _menuMessages;
-  final _hoverActions = Expando<List<core.MessageAction>>();
+  final _hoverActions = Expando<core.ThreadTools>();
+  core.ThreadOrder? _prepared;
+  core.ThreadOrder get _order {
+    _prepareRows();
+    return _prepared!;
+  }
 
-  core.MessageFacts _messageFacts(Message m, {String? visible}) => (
-    stage: switch (m.state) {
-      'failed' => core.Stage.failed,
-      'sending' => core.Stage.sending,
-      'waiting' => core.Stage.waiting,
-      _ => core.Stage.sent,
-    },
-    facts: [
-      if (m.kind == 'pending') core.MessageFact.pending,
-      if (m.outgoing) core.MessageFact.mine,
-      if (m.body.isNotEmpty) core.MessageFact.hasBody,
-      if (m.notice != null) core.MessageFact.notice,
-      if (m.state == 'pending_download' || m.state == 'downloading') core.MessageFact.download,
-      if (visible == null || Sms.can('editMessage')) core.MessageFact.edit,
-      if (visible != null) ...[
-        if (visible.isNotEmpty) core.MessageFact.visible,
-        if (_people.isNotEmpty) core.MessageFact.people,
-        if (_isGhost) core.MessageFact.group,
-        if (_notes) core.MessageFact.notes,
-        if (_tipsAvailable) core.MessageFact.tip,
-        if (m.edited && m.original != null) core.MessageFact.original,
-        if (m.state == 'failed' && _canRetry(m)) core.MessageFact.retry,
-        if (effectFor(m.body) != null) core.MessageFact.effect,
-        if (Snoozed.instance.loaded) core.MessageFact.snooze,
-        if (Sms.can('deleteMessage')) core.MessageFact.delete,
-      ],
-    ],
+  void _prepareRows() {
+    final messages = _messages;
+    if (identical(messages, _menuMessages)) return;
+    final changed = [for (final m in messages) if (_hoverActions[m] == null) m];
+    if (changed.isNotEmpty) {
+      final tools = core.threadMenus(_chatKind, [for (final m in changed) _stamp(m)]);
+      for (var i = 0; i < changed.length; i++) {
+        _hoverActions[changed[i]] = tools[i];
+      }
+    }
+    _prepared = core.threadOrder([for (final m in messages) _hoverActions[m]!]);
+    _menuMessages = messages;
+  }
+
+  core.ThreadStamp _stamp(Message m) => (
+    state: m.state, kind: m.kind, outgoing: m.outgoing, notice: m.notice, hasBody: m.body.isNotEmpty,
   );
 
-  bool _canInteract(Message m) => _hoverActions[m]?.contains(core.MessageAction.react) ?? false;
+  bool _canInteract(Message m) => _hoverActions[m]?.react ?? false;
 
   /// A long press on [m]. With no bubble the menu opens in a sheet.
   void _messageMenu(Message m, [Rect? at]) {
     final visible = m.notice == 'undecryptable' ? '' : FileCard.preview(messageLine(m.body));
-    final offers = core.messageMenu(_chatKind, _messageFacts(m, visible: visible)).contains;
+    final offers = core.threadMenu(kind: _chatKind, row: _stamp(m), flags: [
+      if (Sms.can('editMessage')) core.MessageFact.edit,
+      if (visible.isNotEmpty) core.MessageFact.visible,
+      if (_people.isNotEmpty) core.MessageFact.people,
+      if (_isGhost) core.MessageFact.group,
+      if (_notes) core.MessageFact.notes,
+      if (_tipsAvailable) core.MessageFact.tip,
+      if (m.edited && m.original != null) core.MessageFact.original,
+      if (_canRetry(m)) core.MessageFact.retry,
+      if (effectFor(m.body) != null) core.MessageFact.effect,
+      if (Snoozed.instance.loaded) core.MessageFact.snooze,
+      if (Sms.can('deleteMessage')) core.MessageFact.delete,
+    ]).contains;
     final canReact = offers(core.MessageAction.react);
     // Local echo has no stable id for commands on the phone.
     if (m.kind == 'pending') {
@@ -1679,24 +1685,25 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
 
   /// The report sheet for [m], with what was said round it, oldest first.
   void _report(Message m) {
-    final shown = _messages.reversed.where((x) => x.kind != 'pending' && x.notice == null).toList();
-    final index = shown.indexWhere((x) => x.key == m.key);
+    final shown = [for (final i in _order.report) _messages[i]];
+    final from = _fromOf(m);
+    final buddies = Buddies.instance.all;
+    final plan = core.threadReport(from: from, buddies: [for (final b in buddies) b.username], keys: [for (final x in shown) x.key], key: m.key);
+    final index = plan.focus;
     String nameOf(Message x) => x.outgoing ? 'You' : (_senders[x.address]?.label ?? (_people.length == 1 ? _people.first.label : (x.address.isEmpty ? 'They' : x.address)));
     final list = [
       for (final x in shown) ReportedMessage(from: x.outgoing ? (Me.instance.username == null ? 'me' : '@${Me.instance.username}') : _fromOf(x), name: nameOf(x), at: x.date.millisecondsSinceEpoch, text: x.body, mine: x.outgoing),
     ];
-    final from = _fromOf(m);
-    final username = from.startsWith('@') ? from.substring(1).toLowerCase() : '';
-    final buddy = username.isEmpty ? null : Buddies.instance.all.where((b) => b.username.toLowerCase() == username).firstOrNull;
+    final buddy = plan.buddy == null ? null : buddies[plan.buddy!];
     unawaited(showReportSheet(
       context,
       ReportTarget(
         id: buddy?.id ?? '',
-        username: username,
+        username: plan.username,
         name: nameOf(m),
         place: 'chat',
         placeName: _name ?? _ghost?.name ?? (_people.length == 1 ? _people.first.label : ''),
-        messages: index < 0 ? [ReportedMessage(from: from, name: nameOf(m), at: m.date.millisecondsSinceEpoch, text: m.body, reported: true)] : withContext(list, index),
+        messages: index == null ? [ReportedMessage(from: from, name: nameOf(m), at: m.date.millisecondsSinceEpoch, text: m.body, reported: true)] : withContext(list, index),
       ),
     ));
   }
@@ -1800,6 +1807,11 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     );
   }
 
+  final _cardKinds = Expando<core.ThreadCards>();
+  core.ThreadCards _cards(Message m) => _cardKinds[m] ??= core.threadCards((
+    body: m.body, notice: m.notice != null, attachments: m.attachments.isNotEmpty,
+  ));
+
   /// Opens the wallet's panel (lib/ui/wallet/wallet_panel.dart) with what has gone back and forth in this chat: its
   /// payment and request cards, and which requests a payment answered.
   void _openWallet() {
@@ -1810,7 +1822,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     final requests = <ChatRequest>[];
     for (var i = 0; i < msgs.length; i++) {
       final m = msgs[i];
-      if (m.notice != null || m.attachments.isNotEmpty || !walletCardLike(m.body)) continue;
+      if (!_cards(m).payment) continue;
       switch (WalletCard.of(m.body)) {
         case final WalletPayment paid:
           payments.add((card: paid, mine: m.outgoing));
@@ -1825,7 +1837,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   /// [m] as one of the Wallet plugin's cards, where it is one in a chat with a friend ([_walletFriend]); null for every
   /// other message. Asked of its first words before anything else, so a message that is none costs a glance.
   Widget? _walletCard(Message m, List<Message> msgs, int i, {double maxWidth = 320, Widget Function(String words)? line}) {
-    if (!walletCardLike(m.body)) return null;
+    if (!_cards(m).wallet) return null;
     final friend = _walletFriend;
     return friend == null ? null : walletCardFor(context, m, friend, msgs, i, maxWidth: maxWidth, onLongPress: () => _messageMenu(m), line: line);
   }
@@ -1846,11 +1858,12 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         await _fileCopies.discard(picked.map((p) => p.path));
         return;
       }
-      final room = _place.mostFiles - _attachments.length;
-      setState(() => _attachments.addAll(picked.take(room).map((p) => p.path)));
-      if (picked.length > room) {
+      final paths = [for (final p in picked) p.path];
+      final plan = core.threadFiles(held: _attachments, picked: paths, limit: _place.mostFiles);
+      setState(() => _attachments.addAll(paths.take(plan.keep)));
+      if (plan.full) {
         toast(context, 'Up to ${_place.mostFiles} files go with one message.');
-        await _fileCopies.discard(picked.skip(room).map((p) => p.path).where((path) => !_attachments.contains(path)));
+        await _fileCopies.discard(plan.discard);
       }
     } catch (e) {
       if (mounted) toast(context, 'Couldn\'t add that: $e', tone: GlacierToastTone.danger);
@@ -1866,7 +1879,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
 
   /// [m] as a card of files a friend sent, or you sent them ([FileCard]); null for every other message.
   FileCard? _fileCardOf(Message m) {
-    if (!_byName || m.notice != null || m.attachments.isNotEmpty || !m.body.trimLeft().startsWith('📎 ')) return null;
+    if (!_byName || !_cards(m).file) return null;
     final body = m.body, by = m.outgoing ? 'me' : m.address, at = m.date.millisecondsSinceEpoch;
     var read = _fileCards.remove(m.key);
     if (read == null || read.at != at || read.by != by || read.body != body) read = (body: body, by: by, at: at, card: FileCard.of(body, by: by, at: at));
@@ -1953,7 +1966,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   /// [m] as a souls card, where it is one in a chat with a friend souls can be sent to ([_soulsFriend]); null for
   /// every other message, which is drawn as its words.
   ({SoulsCard card, Buddy friend})? _soulsCardOf(Message m) {
-    if (m.notice != null || m.attachments.isNotEmpty) return null;
+    if (!_cards(m).gift) return null;
     final card = SoulsCard.of(m.body);
     if (card == null) return null;
     final friend = _soulsFriend;
@@ -1973,7 +1986,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       name: souls.friend.shown,
       from: m.outgoing ? me : souls.friend.id,
       to: m.outgoing ? souls.friend.id : me,
-      repeat: msgs.skip(i + 1).any((o) => SoulsCard.of(o.body)?.id == souls.card.id),
+      repeat: core.threadRepeatedGift(souls.card.id, [for (final o in msgs.skip(i + 1)) o.body]),
       maxWidth: maxWidth,
       onLongPress: () => _messageMenu(m),
       line: line,
@@ -2051,7 +2064,10 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
 
     // Beside the list the conversation draws no way back (PaneRoot, lib/ui/common/common.dart). On a computer what the
     // phone at the other end does for one is offered (Sms.can); calling is the phone's alone.
-    final remote = Sms.remote;
+    final header = core.threadHeaderActions((
+      people: [for (final p in _people) p.address], group: _group, remote: Sms.remote, calls: Sms.callsHere,
+      callable: _callable != null, gone: ghost?.gone, block: Sms.can('setBlocked'),
+    ));
     final groupMenu = t.graphite && _group;
     final label = Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'semibold')),
@@ -2077,8 +2093,8 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
             ..._chatChoices(),
             // The group's membership and invitations live in Chat settings.
             Choice('Members', Lucide.users, _openSettings),
-            if (ghost != null && !ghost.gone && Sms.callsHere) ...[
-              Choice('Join voice', LucideMore.headphones, () => _voice(VoiceChannel.ofGroup(ghost.id, ghost.name))),
+            if (header.groupCall) ...[
+              Choice('Join voice', LucideMore.headphones, () => _voice(VoiceChannel.ofGroup(ghost!.id, ghost.name))),
               Choice('Call the group', LucideMore.phoneCall, _callGroup),
             ],
           ]),
@@ -2088,7 +2104,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         onPressed: _openSettings,
         // One to one, a long press offers Block, as a Telegram or Signal chat's name does (lib/ui/people/blocking.dart).
         onLongPress: () {
-          final block = !_group && _people.length == 1 && Sms.can('setBlocked');
+          final block = header.block;
           if (!RightClick.pending && block) {
             showPersonBlock(context, BlockTarget.number(_people.first.address, title, thread: widget.thread));
             return;
@@ -2107,17 +2123,17 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       actions: [
         ..._plugins.header(context, newest: _messages.firstOrNull),
         // A phone call needs a number: a friend by username (`@name`, lib/standalone) has none.
-        if (!remote && !_group && _people.isNotEmpty && !_people.first.address.startsWith('@'))
+        if (header.dial)
           IconTap(icon: Lucide.phone, label: 'Call', onPressed: () => const MethodChannel('ghost_messaging/sms').invokeMethod('dial', {'address': _people.first.address})),
         // A friend by username rung with a voice or a video call, as a phone would (GMFB-28, from the Uplink gap review:
         // "Ring one friend with a voice or video call, the way you would a phone, without making a space first").
-        if (_callable != null && Sms.callsHere) ...[
+        if (header.call) ...[
           IconTap(key: const ValueKey('call-friend'), icon: LucideMore.phoneCall, label: 'Voice call', onPressed: () => _callFriend(video: false)),
           IconTap(key: const ValueKey('video-call-friend'), icon: Lucide.video, size: 22, label: 'Video call', onPressed: () => _callFriend(video: true)),
         ],
         // A group of friends' voice and video channel, open to hop in and out of, and calling the whole group into it
         // (lib/voice).
-        if (_ghost != null && !_ghost!.gone && Sms.callsHere) ...[
+        if (header.groupCall) ...[
           ListenableBuilder(
             listenable: Voice.instance.shape,
             builder: (context, _) {
@@ -2157,7 +2173,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
           end: 0,
           top: 0,
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            if (_ghost != null && !_ghost!.gone && Sms.callsHere)
+            if (header.groupCall)
               Padding(
                 padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2), t.space(3), 0),
                 child: SpaceLiveBar(channel: VoiceChannel.ofGroup(_ghost!.id, _ghost!.name), onJoin: () => _voice(VoiceChannel.ofGroup(_ghost!.id, _ghost!.name))),
@@ -2176,7 +2192,9 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
               listenable: _text,
               builder: (context, _) {
                 // Over the composer, what the plugins put there: replies to choose from, a word about who wrote.
-                final newest = _messages.where((m) => !_isLine(m)).firstOrNull;
+                final rows = _messages;
+                final newestFirst = _order.messages.map((i) => rows[i]);
+                final newest = newestFirst.firstOrNull;
                 final above = _chat.messages == null
                     ? <Widget>[
                         if (_editing == null && _text.text.isEmpty)
@@ -2190,7 +2208,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
                         lastOut: newest != null && newest.outgoing ? newest.body : null,
                         title: title,
                         count: _messages.length,
-                        newestFirst: _messages.where((m) => !_isLine(m)),
+                        newestFirst: newestFirst,
                       );
                 // Written over, the replies go back behind the box and the chat comes down after them; it used to jump. The
                 // same column with and without them: a composer moved in and out of one as they came and went was thrown
@@ -2306,12 +2324,12 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         child: ChatRail(
           controller: _scroll,
           chat: _spot,
-          follow: (id) => followTextChoice(context, widget.thread, msgs.where((m) => m.key == id).firstOrNull),
+          follow: (id) => followTextChoice(context, widget.thread, _findIn(msgs, id)),
           marks: _marksOf(msgs),
           photos: () => _photosOf(msgs),
           person: _group || _people.length != 1 ? null : _people.first,
           whole: _chat.older ? () => _readOlder(_stride) : null,
-          face: (who, name, mine, size) => Avatar(people: [mine ? const Person(address: '', name: 'You') : (_senders[who] ?? _people.where((p) => p.address == who).firstOrNull ?? (_people.length == 1 ? _people.first : Person(address: who)))], size: size, presence: false),
+          face: (who, name, mine, size) => Avatar(people: [mine ? const Person(address: '', name: 'You') : (_senders[who] ?? _person(who, exact: true, single: true) ?? Person(address: who))], size: size, presence: false),
           // The list that can go straight to a row (lib/ui/chat/chat_rows.dart): the map sends it to a message in one frame,
           // and it keeps someone reading far back where they are when a message comes.
           child: ChatListView.builder(
@@ -2350,7 +2368,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     final items = <Widget>[];
       final row = _chat.rows[i], m = row.message, look = row.look;
       final flat = _asLine(m);
-      if (!_notes && m.body.startsWith('🔐 Shared login')) {
+      if (!_notes && _cards(m).vault) {
         final card = vaultMessage(context, m.body, _soulsFriend, m.outgoing);
         if (card != null) {
           items.add(card);
@@ -2529,11 +2547,13 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   Map<int, Future<Uint8List?> Function()> _photosOf(List<Message> msgs) {
     final photos = <int, Future<Uint8List?> Function()>{};
     for (final (i, m) in msgs.indexed) {
-      final part = m.attachments.where((a) => a.isImage && !a.isSticker).firstOrNull;
-      if (part != null) {
-        photos[i] = () => Sms.instance.part(part.id);
-      } else if (_fileCardOf(m)?.files.where((f) => f.thumb != null).firstOrNull case final file?) {
-        photos[i] = () async => file.thumb;
+      final parts = m.attachments;
+      final n = parts.isEmpty ? null : core.threadThumbnail([for (final a in parts) a.isImage], [for (final a in parts) a.isSticker]);
+      if (n != null) {
+        photos[i] = () => Sms.instance.part(parts[n].id);
+      } else if (_fileCardOf(m)?.files case final files?) {
+        final file = core.threadThumbFile([for (final f in files) f.thumb != null]);
+        if (file != null) photos[i] = () async => files[file].thumb;
       }
     }
     return photos;
@@ -2592,7 +2612,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     Widget lineAt(int i) {
       ThreadScreen.debugLinesMade++;
       final row = _chat.rows[i], m = row.message;
-      if (!_notes && m.body.startsWith('🔐 Shared login')) {
+      if (!_notes && _cards(m).vault) {
         final card = vaultMessage(context, m.body, _soulsFriend, m.outgoing);
         if (card != null) return dayOver(row, card);
       }
@@ -2886,7 +2906,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
                             top: 2,
                             child: GlacierPressable(
                               onPressed: () => _removeAttachment(a),
-                              semanticLabel: FileKind.of(_draftName(a)) == FileKind.video ? 'Remove video'.t : 'Remove picture'.t,
+                              semanticLabel: _draftInfo(a).video ? 'Remove video'.t : 'Remove picture'.t,
                               builder: (context, state) => Container(
                                 width: 22,
                                 height: 22,
@@ -2952,7 +2972,14 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
             };
             final picker = offers(core.ChatButton.attach);
             final more = offers(core.ChatButton.friendMenu);
-            final create = picker && _canCreate && mcpImagesEnabled(context);
+            final extras = core.threadExtraButtons((
+              words: _text.text, buttons: view.buttons, attachments: _attachments.isNotEmpty,
+              editing: editing, notes: _notes, friend: friend != null,
+              creation: _canCreate && mcpImagesEnabled(context),
+              location: friend != null && transferPlugin(AppState.of(context), location: true) != null,
+              wallet: friend != null && walletOn(context),
+            ));
+            final create = extras.create;
             final attach = create ? _pictureMenu : picker ? _attach : more ? _plusForFriend : null;
             Future<void> emoji() async {
               await showEmojiPicker(context, onPick: (e) => insertEmoji(_text, e));
@@ -3028,10 +3055,10 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
             // where this one can't do it.
             final buttons = composerButtons(
               t,
-              hasSomething: _text.text.isNotEmpty || _attachments.isNotEmpty || editing,
+              hasSomething: extras.text,
               // To a friend by username, where pictures can't go yet, the + offers what can: Send souls (GMFB-39).
               onAttach: attach,
-              attachmentMenu: create || (!picker && more),
+              attachmentMenu: extras.menu,
               onSticker: offers(core.ChatButton.sticker) ? _sticker : null,
               onRecord: offers(core.ChatButton.voice) ? _record : null,
               onSend: canSend ? _send : null,
@@ -3039,15 +3066,15 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
               // The app's own picker (lib/ui/chat/emoji_picker.dart), into the box where the cursor is.
               onEmoji: emoji,
               send: editing ? IconTap(key: const ValueKey('composer-send'), icon: Lucide.check, label: 'Save edit', filled: true, size: 16, box: composerButtonSize(t), onPressed: canSend ? _saveEdit : null) : null,
-              onSendMenu: offers(core.ChatButton.later) && _text.text.trim().isNotEmpty ? _sendMenu : null,
+              onSendMenu: extras.later ? _sendMenu : null,
               // To friends on Uplink alone: another phone would show the note it goes with.
-              loud: offers(core.ChatButton.loud) && _text.text.trim().isNotEmpty ? (() => _text.text.trim(), (e) => _send(loud: e)) : null,
+              loud: extras.loud ? (() => _text.text.trim(), (e) => _send(loud: e)) : null,
               // The Wallet plugin's wallet, in a chat with a friend: its panel of balances, Send and Request.
               onVault: offers(core.ChatButton.vault) ? _shareVault : null,
               extra: [
-                if (friend case final buddy? when !editing && !_notes && transferPlugin(AppState.of(context), location: true) != null)
+                if (friend case final buddy? when extras.location)
                   IconTap(key: const ValueKey('composer-share-location'), icon: Lucide.mapPin, label: 'Share Location', size: 19, box: composerButtonSize(t), color: t.color('app-ink-2'), onPressed: () => openTransfer(context, friend: buddy, pin: true)),
-                if (!editing && friend != null && walletOn(context))
+                if (extras.wallet)
                   IconTap(key: const ValueKey('composer-wallet'), icon: LucideMore.wallet, label: 'Wallet', size: 19, box: composerButtonSize(t), color: t.color('app-ink-2'), onPressed: _openWallet),
               ],
             );
@@ -3450,14 +3477,15 @@ class _Bubble extends StatelessWidget {
     if (out) bubble = messageOpacity(sending: m.state == 'sending', announce: status == null, child: bubble);
     // What a computer's mouse brings up goes by the bubble: its top right where received, its top left where sent.
     bubble = MessageHoverAnchor(mine: out && !flat, child: bubble);
-    final counts = <String, int>{};
+    final tallies = reactions.isEmpty ? const <core.ThreadTally>[] : core.threadTallies([for (final r in reactions) (emoji: r.emoji, by: r.by)]);
     final who = <String, List<String>>{};
-    for (final r in reactions) {
-      counts[r.emoji] = (counts[r.emoji] ?? 0) + 1;
-      if (reactorName?.call(r.by) case final name?) (who[r.emoji] ??= []).add(name);
+    for (final t in tallies) {
+      for (final i in t.people) {
+        if (reactorName?.call(reactions[i].by) case final name?) (who[t.emoji] ??= []).add(name);
+      }
     }
     if (!flat && reactions.isNotEmpty) {
-      bubble = ReactionStickers(bubble: bubble, seed: message.key, kinds: [for (final e in counts.entries) (emoji: e.key, count: e.value)], onTap: onReactionsTap, who: who);
+      bubble = ReactionStickers(bubble: bubble, seed: message.key, kinds: [for (final e in tallies) (emoji: e.emoji, count: e.count)], onTap: onReactionsTap, who: who);
     }
     final faceGap = !flat && group && !out ? faceSize + t.space(2) : 0.0;
 
@@ -3535,8 +3563,7 @@ class _Bubble extends StatelessWidget {
       },
       body: (_, _) => row,
       reactionWho: who,
-      reactions: [for (final e in counts.entries)
-        (emoji: e.key, count: e.value, mine: reactions.any((r) => r.emoji == e.key && r.by.isEmpty))],
+      reactions: [for (final e in tallies) (emoji: e.emoji, count: e.count, mine: e.mine)],
       onReact: onReact,
       onAddReaction: onAddReaction,
     );
@@ -4043,7 +4070,7 @@ class _LinkedTextState extends State<LinkedText> {
   Widget build(BuildContext context) {
     final words = _words(context);
     // A blend's invite among the words: its card under them, with the way to bring a circle in.
-    final invite = _links.map((l) => blendLinkIn(l.address)).whereType<String>().firstOrNull;
+    final invite = core.threadBlendInvite([for (final l in _links) l.address]);
     if (invite == null) return words;
     return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [words, BlendLinkCard(link: invite)]);
   }

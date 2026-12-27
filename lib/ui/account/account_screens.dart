@@ -855,10 +855,7 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
 /// Signing in on this device: username and password (and the code texted to the account's number, where it has a
 /// verified one), or the recovery words. What is found replaces this install's identity and the app starts again.
 /// The relay's host as a line names it: `relay.example.com`, with its port where it has one of its own.
-String _relayHost(String hubUrl) {
-  final u = Uri.tryParse(hubUrl);
-  return u == null || u.host.isEmpty ? hubUrl : '${u.host}${u.hasPort ? ':${u.port}' : ''}';
-}
+String _relayHost(String hubUrl) => core.accountRelayLabel(hubUrl, false);
 
 /// On the sign-in screen while the app uses a relay other than Uplink's own (GMFB-25: "Sign-in works only on
 /// the relay the account was made on", and nothing said which relay was asked): which relay is asked, and where an
@@ -1594,12 +1591,10 @@ class DevicesScreen extends StatefulWidget implements UsagePage {
 
   /// A day the relay keeps (YYYY-MM-DD, its own time's), as a person says it: today, yesterday, or 3 Nov 2026.
   static String dayOf(String ymd, {DateTime? now}) {
-    final d = DateTime.tryParse(ymd);
+    final d = core.accountDeviceDay(ymd, (now ?? DateTime.now()).millisecondsSinceEpoch);
     if (d == null) return ymd;
-    final today = (now ?? DateTime.now()).toUtc();
-    final days = DateTime.utc(today.year, today.month, today.day).difference(DateTime.utc(d.year, d.month, d.day)).inDays;
-    if (days <= 0) return 'today';
-    if (days == 1) return 'yesterday';
+    if (d.days <= 0) return 'today';
+    if (d.days == 1) return 'yesterday';
     const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     return '${d.day} ${months[d.month - 1]} ${d.year}';
   }
@@ -1696,7 +1691,8 @@ class _DevicesScreenState extends State<DevicesScreen> {
         PairButton(label: _busy ? 'Opening…' : 'Show my devices', icon: Lucide.laptop, onPressed: _busy ? null : _open),
       ]);
     }
-    final list = [...?_list]..sort((a, b) => a.here == b.here ? 0 : (a.here ? -1 : 1));
+    final devices = _list ?? const <AccountDevice>[];
+    final list = [for (final i in core.accountDeviceOrder([for (final d in devices) d.here])) devices[i]];
     final keys = _keys;
     final strangers = StrangerWatch.instance?.devices;
     return _AccountPage(title: 'Devices', children: [

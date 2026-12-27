@@ -7,6 +7,7 @@ library;
 import 'package:flutter/services.dart' show LengthLimitingTextInputFormatter, TextCapitalization, TextInputType;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../../analytics/analytics.dart';
 import '../../art/app_icon.dart';
@@ -157,7 +158,7 @@ class _CircleWelcomeWordsState extends State<CircleWelcomeWords> {
 
   /// Hands the words back, trimmed (empty for no welcome), and closes the page.
   void _done() {
-    widget.then(_words.text.trim());
+    widget.then(core.screenForm(text: _words.text, busy: false, allowEmpty: true)!);
     Navigator.of(context).maybePop();
   }
 

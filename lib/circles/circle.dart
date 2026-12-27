@@ -286,7 +286,7 @@ class CircleManifest {
   final String said;
 
   /// The JSON in it that was signed.
-  String get body => (jsonDecode(said) as Map<String, Object?>)['b']! as String;
+  String get body => core.circleRecordBody(said)!;
 
   /// The same as [who] sees it: what they may do to others is another.
   CircleManifest shownTo(String who) => who == _me ? this : (_others[who] ??= read(said, me: who)!);
@@ -380,7 +380,11 @@ class CircleManifest {
       if (e.value.roles.isNotEmpty) e.key: e.value.roles,
   });
 
-  int holdersOf(String role) => _record.roles.where((r) => r.id == role).firstOrNull?.holders ?? 0;
+  late final _roleState = <String, core.CircleRoleState>{
+    for (final r in _record.roles.reversed) r.id: (holders: r.holders, mine: r.mine),
+  };
+  core.CircleRoleState _roleOf(String id) => core.circleRoleState(_roleState[id], _record.mayCreateRole);
+  int holdersOf(String role) => _roleOf(role).holders;
 
   /// Where [id] stands: the less the higher.
   int rankOf(String id) => _stand(id).rank;
@@ -396,10 +400,7 @@ class CircleManifest {
   }
 
   /// Whether [by] may change a role and give it. One that is not there yet is new, and may be made by whoever manages any.
-  bool mayManageRole(String by, String role) {
-    final record = shownTo(by)._record;
-    return record.roles.where((r) => r.id == role).firstOrNull?.mine ?? record.mayCreateRole;
-  }
+  bool mayManageRole(String by, String role) => shownTo(by)._roleOf(role).mine;
 
   /// What a space changes for a role, or for [everyoneId].
   late final Map<String, Map<String, CircleOverride>> overrides = {
@@ -434,7 +435,8 @@ class CircleManifest {
   /// What the owner and their admins set of each plugin, and whether it is on.
   late final Map<String, Map<String, Object?>> plugins = Map.unmodifiable({for (final p in _record.plugins) p.id: Map<String, Object?>.unmodifiable(_map(p.choices)!)});
   Map<String, Object?>? pluginOf(String id) => plugins[id];
-  bool? pluginOn(String id) => _record.plugins.where((p) => p.id == id).firstOrNull?.on;
+  late final _pluginState = {for (final p in _record.plugins.reversed) p.id: p.on};
+  bool? pluginOn(String id) => _pluginState[id];
 
   /// The rules of its automod, as they are kept.
   late final Map<String, Object?>? automod = _map(_record.automod);
@@ -502,7 +504,8 @@ class Circle {
   /// As they are listed.
   List<CircleSpace> get spaces => manifest.spaces;
   List<String> get groupings => manifest.groupings;
-  CircleSpace? space(String seed) => spaces.where((s) => s.seed == seed).firstOrNull;
+  late final _spaceBySeed = {for (final s in spaces.reversed) s.seed: s};
+  CircleSpace? space(String seed) => _spaceBySeed[seed];
 
   CircleSpace? spaceNow(String seed) => space(seed) ?? _previous[seed];
   late final _previous = {for (final space in spaces) for (final seed in space.said.previous) seed: space};

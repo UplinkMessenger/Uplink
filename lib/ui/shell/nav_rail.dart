@@ -20,6 +20,7 @@ import 'package:flutter/gestures.dart' show GestureMultiDragStartCallback, Immed
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter/services.dart' show HapticFeedback, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:glacier/glacier.dart';
 
 import '../../kit/settings_kit.dart' show pageText, settingsHue;
@@ -80,7 +81,7 @@ class NavRail extends StatelessWidget {
 
   /// The places that scroll with the circles, under them: Contacts, My files and the wallet (lib/ui/wallet/wallet_home.dart)
   /// in More, and Connect (lib/ui/inbox/connect_apps.dart) and New under it.
-  static const scrolled = {'new', 'connect', 'contacts', 'files', 'wallet', 'shop', 'plugins'};
+  core.WindowRail get _placesById => core.windowRail([for (final item in items) item.id], foot);
 
   /// The order the person put the circles and workspaces in, and their folders (lib/ui/shell/rail_order.dart): each is taken
   /// and moved by a held finger or the mouse, and dropped onto another to make a folder of the two.
@@ -106,7 +107,7 @@ class NavRail extends StatelessWidget {
   /// The ring at its head: Home, the conversations.
   final NavItem home;
 
-  /// The app's own rings: More, Connect and New under the circles ([scrolled]), the rest at its foot (unless
+  /// The app's own rings: More, Connect and New under the circles ([_placesById]), the rest at its foot (unless
   /// [foot] is false).
   final List<NavItem> items;
 
@@ -157,33 +158,16 @@ class NavRail extends StatelessWidget {
         ),
     };
 
-    void place(String id, {String? folder, String? before, String? after}) =>
-        order.change.railPlace(present: present, id: id, folder: folder, before: before, after: after);
     void drop(RailDrag d, _Zone z, {required String target, String? inFolder, bool folder = false}) {
-      if (folder) {
-        final f = order.folder(target);
-        switch (z) {
-          case _Zone.before:
-            place(d.id, before: target);
-          case _Zone.after when f != null && f.open && !d.folder:
-            // Just under an open folder's head: the first in it.
-            place(d.id, folder: target, before: f.items.firstOrNull);
-          case _Zone.after:
-            place(d.id, after: target);
-          case _Zone.onto:
-            place(d.id, folder: target);
-        }
-      } else if (inFolder != null) {
-        place(d.id, folder: inFolder, before: z == _Zone.before ? target : null, after: z == _Zone.before ? null : target);
+      final f = folder ? order.folder(target) : null;
+      final plan = core.windowDrop(
+        target: target, zone: z.name, folder: folder, inside: inFolder,
+        open: f?.open ?? false, first: f?.items.firstOrNull, movingFolder: d.folder,
+      );
+      if (plan.combine) {
+        order.change.railCombine(present: present, key: d.id, onto: target);
       } else {
-        switch (z) {
-          case _Zone.before:
-            place(d.id, before: target);
-          case _Zone.after:
-            place(d.id, after: target);
-          case _Zone.onto:
-            order.change.railCombine(present: present, key: d.id, onto: target);
-        }
+        order.change.railPlace(present: present, id: d.id, folder: plan.folder, before: plan.before, after: plan.after);
       }
     }
 
@@ -292,9 +276,9 @@ class NavRail extends StatelessWidget {
   /// New remains one press away.
   List<Widget> _places(BuildContext context) {
     final t = context.tokens;
-    final tools = [for (final item in items) if (scrolled.contains(item.id) && item.id != 'new' && item.id != 'connect') item];
-    // Connect and New are rings of their own under More.
-    final rings = [for (final id in const ['connect', 'new']) ?items.where((item) => item.id == id).firstOrNull];
+    final places = _placesById;
+    final tools = [for (final i in places.tools) items[i]];
+    final rings = [for (final i in places.rings) items[i]];
     if (tools.isEmpty && rings.isEmpty) return const [];
     return [
       if (t.graphite && (circles.isNotEmpty || workspaces.isNotEmpty))
@@ -330,7 +314,7 @@ class NavRail extends StatelessWidget {
       trigger: (_, trigger) => NavRing(
         key: const ValueKey('rail-more'),
         item: more,
-        shown: trigger.isOpen || tools.any((item) => item.id == active),
+        shown: trigger.isOpen || core.pageItem([for (final item in tools) item.id], active) != null,
         onPressed: trigger.toggle,
       ),
       children: [
@@ -360,7 +344,7 @@ class NavRail extends StatelessWidget {
     // No word under a ring (they had been there since GMFB-131): each ring's name is its tip, beside it (NavRing's
     // HoverTip, as a circle's face and the profile bubble have theirs).
     // What stands at the foot: the rest of the places, unless the profile panel over the foot holds them ([foot]).
-    final footed = [for (final item in items) if (foot && !scrolled.contains(item.id)) item];
+    final footed = [for (final i in _placesById.bottom) items[i]];
     final rule = Container(width: t.len('app-rail-ring') * 0.6, height: t.len('app-line'), margin: EdgeInsets.symmetric(vertical: gap), color: t.color('app-rule'));
     // Keep the gap above Home inside the viewport so the badge can paint above the logo.
     final listPadding = EdgeInsets.only(top: t.space(3), bottom: footRoom);

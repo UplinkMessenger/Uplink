@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
@@ -71,6 +72,11 @@ class _TextsStepState extends State<TextsStep> with WidgetsBindingObserver {
   }
 
   /// Asks how texts arrive now and what has been allowed, at startup and on each return to the app.
+  core.PhoneSetupView _phone(SmsStatus? s, {bool asked = false, bool rcs = false}) => core.phoneSetupView((
+    defaultApp: s?.isDefault ?? false, bridge: s?.bridge ?? false, sms: s?.sms ?? false, installed: s?.gmInstalled ?? false,
+    asked: asked, rcs: rcs, sideloaded: _arriving.sideloaded, declined: _declined,
+  ));
+
   Future<void> _look() async {
     // How texts arrive is told on its own: the rest doesn't wait for it.
     unawaited(Sms.instance.arriving().then((a) {
@@ -84,7 +90,7 @@ class _TextsStepState extends State<TextsStep> with WidgetsBindingObserver {
         _checking = false;
       });
       // Both allowed (back from Android's notification access page): the app opens beside Google Messages.
-      if (s.beside) _finish();
+      if (_phone(s).beside) _finish();
     } catch (_) {
       if (mounted) setState(() => _checking = false);
     }
@@ -93,11 +99,12 @@ class _TextsStepState extends State<TextsStep> with WidgetsBindingObserver {
   /// Beside Google Messages, step by step: texts first, then notification access, which Android's own page grants.
   Future<void> _beside() async {
     var s = _status ?? await Sms.instance.status();
-    if (!s.sms) s = await Sms.instance.requestSms();
+    if (_phone(s).next == core.PhoneAccessStep.ask) s = await Sms.instance.requestSms();
     if (!mounted) return;
     setState(() => _status = s);
-    if (!s.sms) return;
-    if (!s.bridge) {
+    final step = _phone(s, asked: true).next;
+    if (step == core.PhoneAccessStep.stop) return;
+    if (step == core.PhoneAccessStep.bridge) {
       await Sms.instance.openBridgeAccess();
       return; // Back here when Android's page is left (_look).
     }
@@ -125,16 +132,17 @@ class _TextsStepState extends State<TextsStep> with WidgetsBindingObserver {
     final a = _arriving;
     final s = _status;
     // Done: what it is now, in the page's colour.
-    if (s != null && s.usable) {
+    final page = _phone(s, rcs: AppState.of(context).flag('rcs_setup', fallback: false));
+    if (page.pane == core.PhoneSetupPane.ready) {
       return Row(children: [
         AppIcon(Lucide.circleCheck, size: 20, color: widget.hue),
         SizedBox(width: t.space(2)),
-        Expanded(child: Text(s.isDefault ? 'Uplink is your texting app.' : 'Uplink is working beside Google Messages.', style: pageText(t, t.fontSize('md'), weight: 'medium', color: t.color('app-ink')))),
+        Expanded(child: Text(s!.isDefault ? 'Uplink is your texting app.' : 'Uplink is working beside Google Messages.', style: pageText(t, t.fontSize('md'), weight: 'medium', color: t.color('app-ink')))),
       ]);
     }
     // Setting up RCS from Settings, Google Messages made the default on the way: the same steps carried on here
     // (lib/ui/inbox/rcs_setup.dart), and this step is done once Uplink is beside it.
-    if (AppState.of(context).flag('rcs_setup', fallback: false)) {
+    if (page.pane == core.PhoneSetupPane.rcs) {
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
         Text('Finish setting up RCS', style: pageText(t, t.fontSize('lg'), weight: 'bold', color: t.color('app-ink'))),
         SizedBox(height: t.space(3)),
@@ -193,7 +201,7 @@ class _TextsStepState extends State<TextsStep> with WidgetsBindingObserver {
               style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'), height: 1.45),
             ),
             // A copy from outside a store: Android greys out notification access until it is allowed.
-            if (a.sideloaded && _status?.bridge != true) ...[
+            if (page.bridgeHelp) ...[
               SizedBox(height: t.space(2)),
               Text(
                 'If Android says notification access is a restricted setting, open Android\'s page for Uplink, tap ⋮ at the top, choose Allow restricted settings, then come back and try again.',
@@ -222,7 +230,7 @@ class _TextsStepState extends State<TextsStep> with WidgetsBindingObserver {
                   : 'Android only lets the default app send and receive texts. Try again, and choose Uplink when Android asks.',
               style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2'), height: 1.45),
             ),
-            if (a.sideloaded) ...[
+            if (page.defaultHelp) ...[
               SizedBox(height: t.space(3)),
               _Button(label: 'Open Android\'s page for Uplink', onPressed: () => Sms.instance.openAppInfo()),
             ],

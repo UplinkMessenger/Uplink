@@ -163,12 +163,16 @@ class RelayOffers {
     current?.addListener(_localSoon);
   }
 
+  core.ScreenRelayRefresh _refresh(ManagedRelay host) => core.screenRelayRefresh(
+    remote: host is RemoteRelay, chosen: host.circlesChosen.isNotEmpty, setup: host.setUp, limits: host.limits != null,
+  );
+
   void _membershipChanged() {
     if (identical(_known, circles.all)) return;
     final previous = _known;
     _known = circles.all;
     final host = _here?.call();
-    if (host is! RelayHosting || host.circlesChosen.isEmpty) return;
+    if (host is! RelayHosting || !_refresh(host).watch) return;
     for (final index in _targets(previous, host.circlesChosen).left) {
       final c = previous[index];
       host.chooseCircle(roomHashOf(c), false, name: c.name);
@@ -208,7 +212,7 @@ class RelayOffers {
       final host = _observed;
       if (host != null) {
         await host.loadLimits();
-        if (host.setUp) await sync(host);
+        if (_refresh(host).sync) await sync(host);
       }
       final remotes = _remotes;
       if (remotes == null || !includeRemotes) return;
@@ -216,7 +220,7 @@ class RelayOffers {
         final r = remotes.open(p);
         try {
           await r.loadLimits();
-          if (r.limits != null) await sync(r);
+          if (_refresh(r).sync) await sync(r);
         } finally {
           // Stopped, not disposed: the first ask it made as it was opened may still answer.
           r.close();
@@ -302,10 +306,10 @@ class RelayOffers {
   /// declined.
   HostCircleState stateOf(ManagedRelay host, String room) {
     final a = addressOf(host);
-    if (a == null) return HostCircleState.chosen;
-    final c = _circle(room);
-    if (c == null) return HostCircleState.chosen;
-    final state = core.circleHostState(circles.relays.statusIn(c, a.relay), circles.relays.endedByModerator(c, a.relay));
+    final c = a == null ? null : _circle(room);
+    final state = a == null || c == null
+        ? core.circleHostState(null, false)
+        : core.circleHostState(circles.relays.statusIn(c, a.relay), circles.relays.endedByModerator(c, a.relay));
     return HostCircleState.values.byName(state.name);
   }
 }

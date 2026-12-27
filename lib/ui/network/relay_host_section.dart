@@ -171,9 +171,9 @@ Future<({bool yes, String? pass})> decideRelay(BuildContext context, String url,
     ),
     choices: [if (usable) Choice('Use this relay', Lucide.check, () => yes = true, hint: check.asksPass ? 'It asks for a pass phrase: whoever runs it can give it to you.' : 'It answered as an Uplink relay.')],
   );
-  final phrase = pass.text.trim();
+  final phrase = routePhrase(pass.text);
   pass.dispose();
-  return (yes: yes, pass: phrase.isEmpty ? null : phrase);
+  return (yes: yes, pass: phrase);
 }
 
 /// Asked before a relay's link is followed at all: the app connects to the address only on a yes.
@@ -218,7 +218,7 @@ class _RelayHostPortBoxState extends State<RelayHostPortBox> {
   }
 
   Future<void> _use() async {
-    final n = int.tryParse(_port.text.trim());
+    final n = routePort(_port.text);
     final problem = n == null ? 'A port is a number from 1024 to 65535.' : await widget.host.setPort(n);
     if (!mounted) return;
     setState(() => _problem = problem);
@@ -276,9 +276,9 @@ class _RelayHostPassBoxState extends State<RelayHostPassBox> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-      GlacierInput(key: const ValueKey('host-pass-field'), controller: _pass, type: GlacierInputType.password, placeholder: widget.host.hasPass ? 'A new pass phrase' : 'A long pass phrase', ariaLabel: 'The relay\'s pass phrase', autoCorrect: false, size: GlacierFieldSize.md, onSubmitted: (v) => v.trim().isEmpty ? null : _set(v)),
+      GlacierInput(key: const ValueKey('host-pass-field'), controller: _pass, type: GlacierInputType.password, placeholder: widget.host.hasPass ? 'A new pass phrase' : 'A long pass phrase', ariaLabel: 'The relay\'s pass phrase', autoCorrect: false, size: GlacierFieldSize.md, onSubmitted: (v) => routePhrase(v) == null ? null : _set(v)),
       SizedBox(height: t.space(2)),
-      SettingRow(key: const ValueKey('host-pass-set'), icon: const AppIcon(Lucide.keyRound, size: 18), label: widget.host.hasPass ? 'Change the pass phrase' : 'Ask for this pass phrase', hint: const Tr('Give it to whoever you let use it. Everyone on it signs in again.'), disabled: _busy, onPress: () => _pass.text.trim().isEmpty ? null : _set(_pass.text)),
+      SettingRow(key: const ValueKey('host-pass-set'), icon: const AppIcon(Lucide.keyRound, size: 18), label: widget.host.hasPass ? 'Change the pass phrase' : 'Ask for this pass phrase', hint: const Tr('Give it to whoever you let use it. Everyone on it signs in again.'), disabled: _busy, onPress: () => routePhrase(_pass.text) == null ? null : _set(_pass.text)),
       if (widget.host.hasPass) SettingRow(key: const ValueKey('host-pass-clear'), icon: const AppIcon(Lucide.lock, size: 18), label: 'Ask for no pass phrase', disabled: _busy, onPress: () => _set(null)),
     ]);
   }

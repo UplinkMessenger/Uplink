@@ -79,7 +79,9 @@ enum TaskLayout {
     terminal => 'Compact log with commands and costs'.t,
   };
 
-  static TaskLayout of(ClaudeNetwork n) => values.where((l) => l.name == n.layout).firstOrNull ?? focus;
+  static TaskLayout of(ClaudeNetwork n) => values.byName(
+    core.assistantArrange(items: const [], layout: n.layout, filter: 'all', total: 0, archived: false).layout,
+  );
   static void choose(BuildContext context, ClaudeNetwork n) => showChoices(
     context,
     title: 'Task layout'.t,
@@ -167,7 +169,7 @@ class AssistantTasks extends StatelessWidget {
                     style: pageText(t, 14, color: t.color('app-ink-2'), height: 1.5),
                   ),
                 ),
-                if (!network.assistant.isLocal && !network.dm.ready && ClaudeNetwork.canRun)
+                if (core.screenAssistantSettings(local: network.assistant.isLocal, ready: network.dm.ready, run: ClaudeNetwork.canRun))
                   GlacierPressable(
                     onPressed: () => push<void>(context, (_) => SettingsSectionScreen(network.id)),
                     builder: (_, state) => Padding(
@@ -188,7 +190,9 @@ class AssistantTasks extends StatelessWidget {
         final groups = <String, List<InboxMessage>>{
           for (final (i, lane) in plan.lanes.indexed) labels[i]: [for (final index in lane) timeline[index]],
         };
-        final lanes = groups.entries.where((e) => e.value.isNotEmpty).toList();
+        final entries = groups.entries.toList();
+        final rows = core.screenCircleRows([for (final e in entries) e.value.isNotEmpty], true);
+        final lanes = [for (final i in rows) entries[i]];
         return LayoutBuilder(
           builder: (context, bounds) {
             final wide = bounds.maxWidth >= 760 && lanes.length > 1;
@@ -442,13 +446,13 @@ class _Task extends StatelessWidget {
     final subtle = terminal ? const Color(0xFF99ADB9) : t.color('app-ink-3');
     final color = _tone(t, status, terminal: terminal);
     final edge = ink.withValues(alpha: .11);
-    final prompt = message.text.trim().isEmpty ? message.media.firstOrNull?.name ?? 'Attachment'.t : message.text.trim();
     final last = replies.lastOrNull;
-    final preview = status == ClaudeTaskStatus.running && state.doing.isNotEmpty
-        ? state.doing
-        : last?.text.trim().isNotEmpty == true
-        ? last!.text.trim()
-        : last?.media.firstOrNull?.name ?? '';
+    final words = core.screenTaskText(
+      prompt: message.text, file: message.media.firstOrNull?.name, running: status == ClaudeTaskStatus.running,
+      doing: state.doing, reply: last?.text, media: last?.media.firstOrNull?.name,
+    );
+    final prompt = words.prompt ?? 'Attachment'.t;
+    final preview = words.preview;
     final title = card?.title ?? message.sender;
     TextStyle style(double size, {Color? fg, bool bold = false, double tracking = 0}) =>
         pageText(t, size, weight: bold ? 'semibold' : 'regular', color: fg ?? ink, height: 1.35, tracking: tracking, mono: terminal);

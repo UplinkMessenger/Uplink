@@ -443,10 +443,11 @@ class SpaceOutgoing extends StatelessWidget {
     final videoWidth = videos.length == 1 ? width : (width - gap) / 2;
     final waiting = parts.waiting, why = parts.error;
     final pct = (o.progress * 100).round();
-    return MenuTarget(open: !o.failed && o.text.isEmpty ? null : () => showChoices(context, choices: [
-      if (o.text.isNotEmpty) copyChoice('Copy', o.text),
-      if (o.failed && o.retryable) Choice('Try again', Lucide.rotateCw, onRetry),
-      if (o.failed) Choice('Don’t send', Lucide.x, onDiscard, danger: true),
+    final actions = core.pageUpload(failed: o.failed, retryable: o.retryable, empty: o.text.isEmpty);
+    return MenuTarget(open: !actions.menu ? null : () => showChoices(context, choices: [
+      if (actions.copy) copyChoice('Copy', o.text),
+      if (actions.retry) Choice('Try again', Lucide.rotateCw, onRetry),
+      if (actions.discard) Choice('Don’t send', Lucide.x, onDiscard, danger: true),
     ]), child: Opacity(
       opacity: o.failed ? 1 : 0.85,
       child: Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
@@ -517,7 +518,7 @@ class SpaceOutgoing extends StatelessWidget {
           child: o.failed
               ? Row(mainAxisSize: MainAxisSize.min, children: [
                   Flexible(child: Text('Not sent: ${why ?? 'it stopped'}', maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.end, style: pageText(t, t.fontSize('xs'), color: t.danger))),
-                  if (o.retryable) ...[SizedBox(width: t.space(1)), _Link(label: 'Try again', onPressed: onRetry, key: const ValueKey('space-outgoing-retry'))],
+                  if (actions.retry) ...[SizedBox(width: t.space(1)), _Link(label: 'Try again', onPressed: onRetry, key: const ValueKey('space-outgoing-retry'))],
                   SizedBox(width: t.space(1)),
                   _Link(label: 'Don\'t send', onPressed: onDiscard),
                 ])

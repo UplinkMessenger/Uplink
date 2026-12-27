@@ -174,15 +174,22 @@ class _ShopBrowserState extends State<_ShopBrowser> {
     final page = _page(filter: kind?.wire ?? _filter.name, scene: _set?.scene ?? '', sorted: _sorted, saved: saved, selection: _look.values);
     final sold = _show(page.sold.map((p) => p.id));
     final sets = <_Collection>[for (final set in page.sets) (label: set.name, scene: set.scene, ids: set.items)];
-    final featured = sets.isEmpty ? null : sets[_slide % sets.length];
-    if (!sets.any((it) => it.scene == _set?.scene)) {
+    final pieces = _look.values.toList();
+    final plan = core.panelStore(
+      scenes: [for (final it in sets) it.scene], active: _set?.scene, slide: _slide,
+      selected: [for (final c in pieces) c.shopId], sold: [for (final c in sold) c.shopId],
+    );
+    final featured = plan.featured == null ? null : sets[plan.featured!];
+    if (plan.active == null) {
       _set = null;
       _previous = null;
     }
-    _look.removeWhere((_, c) => !sold.contains(c));
+    _look
+      ..clear()
+      ..addEntries([for (final i in plan.pieces) MapEntry(pieces[i].kind, pieces[i])]);
     final selection = _show(page.selection);
     final items = _show(page.shown);
-    final scene = _set?.scene ?? featured?.scene ?? 'orbit';
+    final scene = plan.scene;
     final balance = soulsCount(me.souls);
     final t = context.tokens;
     final wideBar = widget.wideBar;
@@ -254,7 +261,7 @@ class _ShopBrowserState extends State<_ShopBrowser> {
               ? null
               : _Spotlight(
                   set: featured,
-                  index: _slide % sets.length,
+                  index: plan.featured!,
                   count: sets.length,
                   undo: _set?.scene == featured.scene,
                   height: wide ? (box.maxHeight * .25).clamp(136.0, 210.0) : 146,

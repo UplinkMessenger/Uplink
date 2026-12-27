@@ -1,5 +1,5 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
-import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/services.dart' show TextCapitalization;
@@ -34,12 +34,12 @@ String theirDidWords(String name) => '$name\'s account key, as a did:key. A stat
 String proofOwnerWords(ProofCheck c, {Uint8List? mine, Iterable<Buddy> friends = const []}) {
   if (!c.good) return c.problem;
   final key = c.key!;
-  bool same(List<int> a, List<int> b) => a.length == b.length && [for (var i = 0; i < a.length; i++) a[i] == b[i]].every((x) => x);
-  if (mine != null && same(mine, key)) return 'Signed by you.';
-  for (final b in friends) {
-    try {
-      if (same(base64Decode(b.key), key)) return 'Signed by ${b.shown == bareName(b.username) ? '@${b.username}' : '${b.shown} (@${b.username})'}, your friend.';
-    } catch (_) {}
+  final people = friends.toList();
+  final owner = core.screenProofOwner(key: key, mine: mine, friends: [for (final b in people) b.key]);
+  if (owner.mine) return 'Signed by you.';
+  if (owner.friend case final i?) {
+    final b = people[i];
+    return 'Signed by ${b.shown == bareName(b.username) ? '@${b.username}' : '${b.shown} (@${b.username})'}, your friend.';
   }
   return 'Signed by an account you don\'t have as a friend: ${Did.short(c.did)}. The signature is that account\'s; who holds it, this can\'t say.';
 }

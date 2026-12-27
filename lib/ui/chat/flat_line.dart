@@ -8,6 +8,7 @@
 /// Dial-Up draws neither: it writes every chat as a transcript (lib/ui/chat/message_line.dart).
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
@@ -122,7 +123,7 @@ class FlatLine extends StatelessWidget {
   static const pause = Duration(minutes: 5);
 
   /// Whether two messages are too far apart in time to be of one run.
-  static bool apart(DateTime a, DateTime b) => a.difference(b).abs() > pause;
+  static bool apart(DateTime a, DateTime b) => core.chatLineApart(a.microsecondsSinceEpoch, b.microsecondsSinceEpoch);
 
   // A little larger than it was at 2.25rem.
   static double faceSize(Tokens t) => t.lenOf(t.graphite ? '2rem' : '2.5rem');

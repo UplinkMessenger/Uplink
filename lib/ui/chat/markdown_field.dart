@@ -64,34 +64,24 @@ class MarkdownController extends TextEditingController {
     final composing = withComposing && value.isComposingRangeValid ? value.composing : null;
     // The words are cut at every edge of a marker, a mention and the composing range; each piece between two cuts
     // then takes one style.
-    final cuts = <int>{
-      0,
-      words.length,
-      for (final r in runs) ...[r.start, r.end],
-      for (final m in mentions) ...[m.start, m.end],
-      if (composing != null) ...[composing.start, composing.end],
-    }.where((c) => c >= 0 && c <= words.length).toList()..sort();
+    final pieces = core.chatEditorSpans(
+      length: words.length,
+      runs: [for (final r in runs) (start: r.start, end: r.end)],
+      mentions: [for (final m in mentions) (start: m.start, end: m.end)],
+      composing: composing == null ? null : (start: composing.start, end: composing.end),
+    );
     final spans = <InlineSpan>[];
-    var ri = 0, mi = 0;
-    for (var c = 0; c + 1 < cuts.length; c++) {
-      final a = cuts[c], b = cuts[c + 1];
-      if (b <= a) continue;
-      while (ri < runs.length && runs[ri].end <= a) {
-        ri++;
-      }
-      while (mi < mentions.length && mentions[mi].end <= a) {
-        mi++;
-      }
+    for (final part in pieces) {
       TextStyle? s;
-      if (ri < runs.length && runs[ri].start <= a) s = _look(runs[ri], faint, ink);
-      if (mi < mentions.length && mentions[mi].start <= a) s = look;
-      if (composing != null && a >= composing.start && b <= composing.end) {
+      if (part.run case final i?) s = _look(runs[i], faint, ink);
+      if (part.mention) s = look;
+      if (part.composing) {
         final decoration = s?.decoration;
         s = (s ?? const TextStyle()).copyWith(
           decoration: decoration == null ? TextDecoration.underline : TextDecoration.combine([decoration, TextDecoration.underline]),
         );
       }
-      spans.add(TextSpan(text: words.substring(a, b), style: s));
+      spans.add(TextSpan(text: words.substring(part.start, part.end), style: s));
     }
     return TextSpan(style: style, children: spans);
   }

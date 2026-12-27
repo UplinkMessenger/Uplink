@@ -62,7 +62,9 @@ class ChatSearch {
   static ChatSearch _circleFiles(BuildContext context, Circle circle) {
     final row = PaletteRow._label(CommandDescriptor(id: 'circle:${circle.seed}', label: circle.name), circle: circle);
     return ChatSearch._(_Hit(row, _Kind.files, '', path: [circle.name], results: (parent) sync* {
-      for (final channel in circle.channels.where((c) => c.kind == SpaceKind.files)) {
+      final channels = circle.channels;
+      for (final i in core.screenCircleFiles([for (final c in channels) core.SpaceKind.values.byName(c.kind.name)])) {
+        final channel = channels[i];
         for (final f in FilesStore.instance.of(channel).files.values) {
           yield _Hit.storedFile(context, channel, f, channel.name, parent: parent);
         }
@@ -86,12 +88,13 @@ class ChatSearch {
       if (kind != null) kind.plural.t,
     ], results: (parent) sync* {
       final space = store.of(channel);
-      final files = folder == null ? space.files.values : space.filesUnder(folder);
-      for (final f in files) {
-        if (kind != null && kind != f.kind) continue;
+      final files = (folder == null ? space.files.values : space.filesUnder(folder)).toList(growable: false);
+      final scope = core.paletteFileRows([for (final f in files) f.kind.index], kind?.index);
+      for (final i in scope.indices) {
+        final f = files[i];
         yield _Hit.storedFile(context, channel, f, channel.name, parent: parent, store: store);
       }
-      if (kind != null) return;
+      if (!scope.folders) return;
       for (final dir in folder == null ? space.folders : space.foldersUnder(folder)) {
         final entry = PaletteRow(
           CommandDescriptor(id: 'folder:${channel.seed}:$dir', label: SpaceFile.folderName(dir), keywords: dir),
@@ -265,44 +268,45 @@ class _PaletteIndex {
   late final _settings = (owner._pages ??= owner._settingsPages()).map(_Hit.destination).toList();
   late final List<_Hit> _actions = () {
     final places = owner._places(), commands = owner._actions(_list, typed: true), shell = owner._shell;
-    final settings = places.firstWhere((r) => r.id == 'go:settings');
     final seed = shell.paneShowing == 'circle' ? openCircleSpaceSeed.value : null;
     final current = seed != null
         ? destinations.where((h) => h.row.channel?.seed == seed).firstOrNull
         : shell.thread == null
         ? null
         : at('c:${shell.thread}');
-    return [
-      ...commands.take(1),
-      settings,
+    final files = myFilesHere();
+    final order = core.paletteActions(
+      commands: commands.length, places: [for (final row in places) row.id], current: current != null, files: files,
+    );
+    final rows = [
+      ...commands, ...places,
       if (current != null)
         PaletteRow(
           CommandDescriptor(id: 'do:search-current', label: seed == null ? 'Search this chat'.t : 'Search this space'.t, detail: current.title),
           () => owner._searchIn?.call(current),
           icon: Lucide.search,
         ),
-      ...commands.skip(1),
-      ...places.where((r) => r != settings),
-      if (myFilesHere())
+      if (files)
         PaletteRow(CommandDescriptor(id: 'go:files', label: 'My files'.t), () => openMyFiles(owner.context), icon: Lucide.folder),
-    ].map(_Hit.destination).toList();
+    ];
+    return [for (final i in order) _Hit.destination(rows[i])];
   }();
-  late final List<_Hit> recent = () {
-    final dated = destinations.where((h) => h.date != null);
-    final newest = select(dated, Matching.ranked, '', (h) => foundBy('', at: h.date!.microsecondsSinceEpoch), limit: 4).items;
-    return [...newest, ...destinations.where((h) => h.date == null).take(4 - newest.length)];
-  }();
+  late final List<_Hit> recent = [
+    for (final i in core.panelRecent([for (final h in destinations) h.date?.microsecondsSinceEpoch])) destinations[i],
+  ];
 
   /// With nothing typed.
   List<_Hit> home(List<_Hit> extra) => [...recent, ...extra, ..._actions];
 
   /// All of the app's own rows of a kind.
   List<_Hit> rows(_Kind kind, List<_Hit> extra) {
-    bool of(_Kind it) => kind == _Kind.all || kind == it;
+    final groups = core.paletteGroups(kind);
+    final contacts = [if (groups.people || groups.spaces) ...[...destinations, ..._contacts()]];
+    final matches = core.paletteMatches(kind, [for (final it in contacts) it.kind]);
     return [
-      if (of(_Kind.people) || of(_Kind.spaces)) ...[...destinations, ..._contacts()].where((it) => of(it.kind)),
-      if (of(_Kind.plugins)) ..._plugins,
-      if (of(_Kind.actions)) ...[...extra, ..._actions, ..._settings],
+      for (final i in matches) contacts[i],
+      if (groups.plugins) ..._plugins,
+      if (groups.actions) ...[...extra, ..._actions, ..._settings],
     ];
   }
 
@@ -333,27 +337,36 @@ class _PaletteIndex {
     final source = scope != null && scope.id == it.place ? scope : at(it.place);
     if (it.place.isNotEmpty && source == null) return null;
     if (!it.isFile) return _Hit.message(it, source!);
-    final [_, seed, ...id] = it.key.split(':');
-    final channel = source?.row.channel ?? (source == null ? owner._tasks.drive : FileCard.channelOf(seed));
+    final key = core.paletteFileKey(it.key);
+    if (key == null) return null;
+    final channel = source?.row.channel ?? (source == null ? owner._tasks.drive : FileCard.channelOf(key.seed));
     if (channel == null) return null;
     final file = switch (it.file) {
       final file? => HangoutMessage.fileOf(file, by: it.who == 'self' ? Net.instance.id ?? '' : it.who, byName: it.name, at: it.at),
-      null => FilesStore.instance.of(channel).files[id.join(':')],
+      null => FilesStore.instance.of(channel).files[key.id],
     };
     if (file == null) return null;
     return _Hit.storedFile(owner.context, channel, file, source?.title ?? channel.name, fromChat: it.file != null, parent: source, found: it);
   }
 
   /// Whether what is said in a place may be shown: who it is of is signed in, and it is neither blocked nor hidden.
-  bool isThere(_Hit place) {
+  bool isThere(_Hit place) => core.paletteVisibleRows([_access(place)]).isNotEmpty;
+
+  List<_Hit> visiblePlaces() {
+    final rows = [for (final it in destinations) if (it.searchable) it];
+    return [for (final i in core.paletteVisibleRows(rows.map(_access).toList())) rows[i]];
+  }
+
+  core.PaletteAccess _access(_Hit place) {
     final c = place.row.conversation, chat = place.chat, n = place.network;
     final same = (n?.account ?? '') == place.account;
     final list = _list;
     final hidden = list != null && (c != null
         ? list.hiddenSection(list.searchSection(c.id))
         : chat != null && list.hiddenSection(list.chatSection('${chat.network}:${chat.id}')));
-    return core.paletteVisible(
-      linked: n != null, same: same, blocked: n != null && same && n.isBlocked(chat!.id), list: list != null, hidden: hidden,
+    return (
+      linked: n != null, current: n?.account, account: place.account,
+      blocked: n != null && same && n.isBlocked(chat!.id), hidden: hidden,
     );
   }
 }

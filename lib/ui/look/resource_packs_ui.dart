@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -102,11 +103,9 @@ class _ResourcePackHubScreenState extends State<ResourcePackHubScreen> {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final find = _find.trim().toLowerCase();
-    final shown = [
-      for (final e in _list ?? const <PackEntry>[])
-        if (find.isEmpty || e.name.toLowerCase().contains(find) || e.author.toLowerCase().contains(find) || e.tags.any((tag) => tag.toLowerCase().contains(find))) e,
-    ];
+    final packs = _list ?? const <PackEntry>[];
+    final matches = core.screenPackMatches(_find, [for (final e in packs) (name: e.name, author: e.author, tags: e.tags)]);
+    final shown = [for (final i in matches) packs[i]];
     final have = {for (final e in _packs.installed()) e.id: e.commit};
     return GhostPage(
       title: 'Resource packs',

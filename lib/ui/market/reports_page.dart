@@ -2,6 +2,7 @@
 /// what people reported, why, in their words, who (where they chose to say), when, and marking each one dealt with.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
@@ -96,8 +97,10 @@ class _ReportsScreenState extends State<ReportsScreen> {
               ? Text('Done', style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')))
               : MarketButton(key: ValueKey('market-report-done-${r.rid}'), label: _busy.contains(r.rid) ? 'Marking…' : 'Mark done', look: MarketButtonLook.ring, onPress: _busy.contains(r.rid) ? null : () => unawaited(_done(r))),
         );
-    final open = [for (final r in reports ?? const <ReportView>[]) if (!r.done) r];
-    final done = [for (final r in reports ?? const <ReportView>[]) if (r.done) r];
+    final source = reports ?? const <ReportView>[];
+    final grouped = core.panelReports([for (final r in source) r.done]);
+    final open = [for (final i in grouped.open) source[i]];
+    final done = [for (final i in grouped.done) source[i]];
     return GhostPage(
       key: const ValueKey('market-reports'),
       title: 'Reports',
@@ -107,7 +110,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
         children: [
           // Signed out (the relay restarted with a deploy, or 8 hours went by): signed in again here, as the queue is,
           // whether the reports were read yet or a Refresh found it so.
-          if (error?.code == 'not_admin')
+          if (core.reviewRetry(error?.code))
             KeyedSubtree(key: const ValueKey('market-reports-signin'), child: AdminSignIn(ask: widget.ask, onDone: _read))
           else if (reports == null && error?.code == 'unreachable')
             MarketUnreachable(onRetry: () => unawaited(_read()))

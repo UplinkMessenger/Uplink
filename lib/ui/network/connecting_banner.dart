@@ -7,6 +7,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
@@ -30,7 +31,7 @@ class CallWaitBuilder extends StatefulWidget {
   final Voice? voice;
 
   /// How long "Connected" is said for.
-  static const said = Duration(milliseconds: 1600);
+  static final said = Duration(milliseconds: core.routeCallFlash());
 
   /// What the call there is is waiting for now, read once ([CallWait.of]).
   static CallWait? now([Voice? voice]) {
@@ -47,8 +48,9 @@ class CallWaitBuilder extends StatefulWidget {
   static int coming([Voice? voice, int most = 6]) {
     final v = voice ?? Voice.instance;
     final s = v.session;
-    if (s == null || s.joined || v.joining?.room != s.channel.room) return 0;
-    return v.inChannel(s.channel).where((id) => id != v.me && !s.members.containsKey(id)).length.clamp(0, most);
+    if (s == null) return 0;
+    return core.routeComing(joined: s.joined, joining: v.joining?.room == s.channel.room, me: v.me,
+        voice: v.inChannel(s.channel), members: s.members.keys.toList(), most: most);
   }
 
   @override
@@ -106,9 +108,9 @@ class _CallWaitBuilderState extends State<CallWaitBuilder> {
     _again?.cancel();
     _again = null;
     final s = _session, since = _session?.since;
-    if (_wait == null || s == null || since == null || !s.joined || (_media?.micLive.value ?? true)) return;
-    final left = CallWait.micPatience - DateTime.now().difference(since);
-    if (left > Duration.zero) _again = Timer(left + const Duration(milliseconds: 50), _changed);
+    final delay = core.routeMicDelay(waiting: _wait != null, joined: s?.joined ?? false, live: _media?.micLive.value ?? true,
+        elapsed: since == null ? null : DateTime.now().difference(since).inMicroseconds);
+    if (delay != null) _again = Timer(Duration(microseconds: delay), _changed);
   }
 
   void _changed() {
@@ -118,11 +120,11 @@ class _CallWaitBuilderState extends State<CallWaitBuilder> {
     final next = CallWaitBuilder.now(_voice);
     // A success flash belongs to the call that finished connecting. Ending
     // or replacing that call can leave the computed wait unchanged at null.
-    if (!switched && next == _wait) return;
-    final through = !switched && _wait != null && next == null && (_voice.session?.joined ?? false);
+    final plan = core.routeCallBanner(switched: switched, same: next == _wait, had: _wait != null, next: next != null, joined: _voice.session?.joined ?? false);
+    if (!plan.changed) return;
     setState(() {
       _wait = next;
-      if (through) {
+      if (plan.through) {
         _connected = true;
         _flash?.cancel();
         _flash = Timer(CallWaitBuilder.said, () {

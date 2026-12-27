@@ -425,6 +425,10 @@ class CircleSpaceList extends StatelessWidget {
     final app = AppState.maybeOf(context);
     final folding = app == null ? null : SidebarGroupFolding.circle(app, view.circle.seed);
     final sections = view.sections;
+    CircleSection? ungrouped() {
+      final i = core.screenCircleFirst([for (final group in sections) group.name == null]);
+      return i == null ? null : sections[i];
+    }
     String? anchor(CircleSection? group, {String? source, int? target, bool after = false}) => core.circleSpaceDrop(
       rows: [for (final row in group?.spaces ?? const <CircleSpaceView>[]) row.seed],
       source: source,
@@ -440,7 +444,7 @@ class CircleSpaceList extends StatelessWidget {
           key: const ValueKey('circle-drop-top'),
           halves: false,
           takes: drags ? takes : (_) => false,
-          onDrop: (d, {required after}) => place!((d as CircleSpaceDrag).seed, null, before: anchor(sections.where((g) => g.name == null).firstOrNull)),
+          onDrop: (d, {required after}) => place!((d as CircleSpaceDrag).seed, null, before: anchor(ungrouped())),
           child: SizedBox(height: t.space(2)),
         ),
         for (final g in sections) ...[

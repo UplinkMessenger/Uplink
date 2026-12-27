@@ -1,4 +1,4 @@
-import 'package:uplink_core/uplink_core.dart' show linkCandidates, chatLinkable;
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/widgets.dart';
 import '../../claude/claude_network.dart';
 import 'package:glacier/glacier.dart';
@@ -27,7 +27,8 @@ import '../shell/shell.dart';
 Widget viaMark(BuildContext context, String via, {double size = 18, double gap = 4, String? label}) {
   final t = context.tokens;
   final native = via == 'uplink' || via == 'sms';
-  final known = me.networks.where((n) => n.id == via).firstOrNull;
+  final index = core.chatPanelIndex(ids: [for (final n in me.networks) n.id], target: via, fallback: false);
+  final known = index == null ? null : me.networks[index];
   final name = switch (via) {
     'uplink' => 'Uplink'.t,
     'sms' => 'Text message'.t,
@@ -70,7 +71,7 @@ Widget? mergedBadge(BuildContext context, String person) {
 String chatAddressOf(InboxNetwork network, InboxChat chat) => ChatLinks.chat(network.id, chat.id);
 
 /// Whether [chat] can be linked to others: a chat with one person, not a group or a network's own account.
-bool linkable(InboxChat chat) => chatLinkable(group: chat.group, service: chat.service, merged: chat.network == MergedChats.networkId, assistant: ClaudeNetwork.isAssistant(chat.network));
+bool linkable(InboxChat chat) => core.chatLinkable(group: chat.group, service: chat.service, merged: chat.network == MergedChats.networkId, assistant: ClaudeNetwork.isAssistant(chat.network));
 
 /// The line of a chat's menu that links it to another of the same person's.
 Choice combineChoice(BuildContext context, String address, String title) =>
@@ -108,7 +109,7 @@ class _CombinePickerState extends State<CombinePicker> {
       for (final c in MergedChats.instance.texts)
         (address: ChatLinks.text(c.people.first.address), title: c.title, snippet: c.snippet, date: c.date, network: null, chat: null, text: c),
     ];
-    final places = linkCandidates(
+    final places = core.linkCandidates(
       address: widget.address, person: mine, title: widget.title, query: _query,
       candidates: [for (final c in out) (address: c.address, title: c.title, at: c.date.millisecondsSinceEpoch, person: links.personOf(c.address))],
     );
@@ -235,7 +236,9 @@ Future<void> showSendOn(BuildContext context, String person) {
 
 /// Opens one of a person's chats on its own: its network's page, or the conversation of texts.
 void openMember(BuildContext context, String address) {
-  final m = MergedChats.instance.membersOf(ChatLinks.instance.personOf(address) ?? '').where((m) => m.address == address).firstOrNull;
+  final list = MergedChats.instance.membersOf(ChatLinks.instance.personOf(address) ?? '').toList();
+  final index = core.chatPanelIndex(ids: [for (final m in list) m.address], target: address, fallback: false);
+  final m = index == null ? null : list[index];
   if (m == null) return;
   if (m.network != null) return openInboxChat(context, m.network!, m.chat!);
   final c = m.text!;

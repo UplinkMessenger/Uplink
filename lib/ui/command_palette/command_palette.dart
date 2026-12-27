@@ -259,8 +259,9 @@ class CommandPaletteState extends State<CommandPalette> {
   // --- what is typed ---------------------------------------------------------------------------------------------------
 
   void _typed(String typed, {bool contacts = true}) {
-    final q = typed.trim();
-    if (q == _query && contacts == _lookingForPeople) return;
+    final plan = core.paletteContactQuery(typed: typed, previous: _query, contacts: contacts, looking: _lookingForPeople);
+    if (!plan.changed) return;
+    final q = plan.text;
     _lookingForPeople = contacts;
     if (context.tokens.graphite || widget.search != null || _expanded) {
       // The preview already refreshed from the field. Only rebuild it for
@@ -270,14 +271,14 @@ class CommandPaletteState extends State<CommandPalette> {
       setState(() => _query = q);
     }
     _debounce?.cancel();
-    if (!contacts || q.length < CommandPalette.messagesFrom) {
+    if (plan.delay == null) {
       _asked++;
       if (_contacts.isNotEmpty) setState(() => _contacts = const []);
       return;
     }
     // The phone's contacts, once the typing has stopped for a moment (as the Contacts page asks, lib/ui/people/contacts.dart):
     // typing never waits for them.
-    _debounce = Timer(Duration(milliseconds: CommandPalette._limits.wait), () => unawaited(_lookContacts(q)));
+    _debounce = Timer(Duration(milliseconds: plan.delay!), () => unawaited(_lookContacts(q)));
   }
 
   bool _lookingForPeople = true;
@@ -290,7 +291,11 @@ class CommandPaletteState extends State<CommandPalette> {
     } catch (_) {
       found = const [];
     }
-    if (!mounted || asked != _asked || !widget.open || q != _query || !_lookingForPeople) return;
+    if (!mounted || !core.paletteContactReply(
+      asked: asked, latest: _asked, open: widget.open, query: q, current: _query, looking: _lookingForPeople,
+    )) {
+      return;
+    }
     setState(() {
       _contacts = found;
       _contactsFor = q;
@@ -568,13 +573,14 @@ class CommandPaletteState extends State<CommandPalette> {
   List<PaletteRow> _settingsPages() {
     final group = 'Go to'.t;
     final model = _model;
-    final sections = [for (final s in settingsSections) if (settingsHere(s, model) && (s.listed || s.inside != null)) s];
-    // The places have these already, with their keys.
-    final said = <String>{'Settings'.t, 'Plugins'.t, 'Keyboard shortcuts'.t};
+    final sections = settingsSections;
+    final visible = core.paletteSettings(
+      [for (final s in sections) (label: s.label, inside: s.inside != null, listed: s.listed, here: settingsHere(s, model))],
+      ['Settings'.t, 'Plugins'.t, 'Keyboard shortcuts'.t],
+    );
     final out = <PaletteRow>[];
-    // A section before the parts of its page, so of two with one name the section's own row is the one kept.
-    for (final s in [...sections.where((s) => s.inside == null), ...sections.where((s) => s.inside != null)]) {
-      if (!said.add(s.label)) continue;
+    for (final i in visible) {
+      final s = sections[i];
       final icon = s.icon;
       out.add(PaletteRow(
         CommandDescriptor(id: 'settings:${s.id}', label: s.label, group: group, band: 2, keywords: 'Settings'.t, detail: 'Settings'.t),

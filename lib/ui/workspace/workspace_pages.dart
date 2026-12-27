@@ -297,7 +297,7 @@ class _WorkspaceChannelsPageState extends State<WorkspaceChannelsPage> {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final q = _query.text.trim().toLowerCase().replaceFirst('#', '');
+    final q = core.panelChannelQuery(_query.text);
     final all = _all;
     final key = (all, q, _archived);
     if (all != null && _browseKey != key) {
@@ -306,7 +306,7 @@ class _WorkspaceChannelsPageState extends State<WorkspaceChannelsPage> {
     }
     return _Page(
       title: 'Channels'.t,
-      subtitle: all == null ? null : '${all.where((c) => !c.archived).length} channels',
+      subtitle: all == null ? null : '${core.workspaceOpenCount([for (final c in all) c.archived])} channels',
       actions: [
         IconTap(key: const ValueKey('channels-archived'), icon: Lucide.archive, label: _archived ? 'Hide archived channels'.t : 'Show archived channels'.t, color: _archived ? t.color('app-accent') : null, onPressed: () => setState(() => _archived = !_archived)),
         IconTap(key: const ValueKey('channels-new'), icon: Lucide.plus, label: 'New channel'.t, onPressed: () => showChoices(context, title: 'New channel'.t, choices: [
@@ -398,7 +398,8 @@ class _WorkspaceMembersPageState extends State<WorkspaceMembersPage> {
     final q = _query.text.trim();
     if (q == _lastQuery) return;
     _lastQuery = q;
-    if (widget.channel != null) {
+    final delay = core.panelPeopleDelay(widget.channel != null);
+    if (delay == null) {
       setState(() {});
       return;
     }
@@ -409,7 +410,7 @@ class _WorkspaceMembersPageState extends State<WorkspaceMembersPage> {
       _people = null;
     });
     _typing?.cancel();
-    _typing = Timer(const Duration(milliseconds: 300), () => unawaited(_find()));
+    _typing = Timer(Duration(milliseconds: delay), () => unawaited(_find()));
   }
 
   Future<void> _find({bool more = false}) async {
@@ -466,11 +467,12 @@ class _WorkspaceMembersPageState extends State<WorkspaceMembersPage> {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final q = _query.text.trim().toLowerCase();
-    final people = [
-      for (final p in _people ?? const <WorkspaceMember>[])
-        if (widget.channel == null || q.isEmpty || p.name.toLowerCase().contains(q) || p.handle.toLowerCase().contains(q)) p,
-    ];
+    final source = _people ?? const <WorkspaceMember>[];
+    final indexes = core.panelFilterPeople(
+      channel: widget.channel != null, query: _query.text,
+      people: [for (final p in source) (name: p.name, handle: p.handle)],
+    );
+    final people = [for (final i in indexes) source[i]];
     final ch = widget.channel == null ? null : _w.channelOf(widget.channel!);
     return ListenableBuilder(
       listenable: _told,
@@ -755,6 +757,12 @@ class DiscordThreadDirectory extends StatefulWidget {
   State<DiscordThreadDirectory> createState() => _DiscordThreadDirectoryState();
 }
 
+bool _panelAvailable(AccountHelper n, InboxWorkspace team, {required bool current, required bool activity}) => core.panelAccess(
+  (team: team.id, me: team.me, ready: n.state == InboxState.ready, current: current,
+   synced: n.synced(team.id), hidden: n.hidden(team.id), activity: activity),
+  [for (final w in n.workspaces) (id: w.id, me: w.me, connected: w.connected, muted: w.mutedNow)],
+);
+
 class _DiscordThreadDirectoryState extends State<DiscordThreadDirectory> {
   late final epoch = widget.network.accessEpoch;
   late var data = widget.network.threadDirectory(widget.team.id);
@@ -765,12 +773,7 @@ class _DiscordThreadDirectoryState extends State<DiscordThreadDirectory> {
     builder: (context, _) {
       final n = widget.network;
       final team = widget.team;
-      bool current() =>
-          n.accessEpoch == epoch &&
-          n.state == InboxState.ready &&
-          n.synced(team.id) &&
-          !n.hidden(team.id) &&
-          n.workspaces.any((w) => w.id == team.id && w.me == team.me && w.connected);
+      bool current() => _panelAvailable(n, team, current: n.accessEpoch == epoch, activity: false);
       return GhostPage(
         title: 'Threads & forums',
         subtitle: team.name,
@@ -782,14 +785,15 @@ class _DiscordThreadDirectoryState extends State<DiscordThreadDirectory> {
             final rows = <Widget>[];
             for (final e in entries ?? const <Map<String, Object?>>[]) {
               final id = '${e['id']}';
-              if (!RegExp(r'^\d+$').hasMatch(id)) continue;
-              final chat = 'guild:${team.id}:$id';
-              final forum = e['kind'] == 'forum';
               final archived = e['archived'] == true;
               final locked = e['locked'] == true;
+              final plan = core.panelDirectory(team: team.id, id: id, parent: "${e['parent']}", flags: (
+                actions: n.discordThreadActions, archived: archived, forum: e['kind'] == 'forum', locked: locked,
+                canReopen: e['can_reopen'] == true, browse: e['can_browse_threads'] == true,
+              ));
+              if (plan == null) continue;
+              final chat = plan.chat, parent = plan.parent, reopen = plan.reopen;
               final title = '${e['name']}';
-              final parent = 'guild:${team.id}:${e['parent']}';
-              final reopen = n.discordThreadActions && archived && e['can_reopen'] == true;
               final line = switch (e['kind']) {
                 'forum' => e['can_post'] == true ? 'New post in Discord'.t : 'Forum in Discord'.t,
                 _ when reopen => locked ? 'Reopen locked thread'.t : 'Reopen'.t,
@@ -804,7 +808,7 @@ class _DiscordThreadDirectoryState extends State<DiscordThreadDirectory> {
                   icon: Lucide.messageSquare,
                   name: title,
                   line: line,
-                  onPress: n.discordThreadActions && archived && !reopen
+                  onPress: plan.disabled
                       ? null
                       : () async {
                           if (!current()) return;
@@ -818,15 +822,15 @@ class _DiscordThreadDirectoryState extends State<DiscordThreadDirectory> {
                             }
                             return;
                           }
-                          if (!forum && !archived && (!locked || n.discordThreadActions) && n.channelOf(chat)?.member == true) {
+                          if (plan.local && n.channelOf(chat)?.member == true) {
                             openWorkspaceChat(context, n, chat, title: title);
                             return;
                           }
-                          Sms.instance.openLink('https://discord.com/channels/${team.id}/$id');
+                          Sms.instance.openLink(plan.url);
                         },
                 ),
               );
-              if (forum && n.discordThreadActions && e['can_browse_threads'] == true) {
+              if (plan.archives) {
                 rows.add(
                   WorkspaceChatTile(
                     network: n.id,
@@ -883,11 +887,7 @@ class _WorkspaceActivityState extends State<WorkspaceActivity> {
     builder: (context, _) {
       final n = widget.network;
       final team = widget.team;
-      final available =
-          n.state == InboxState.ready &&
-          n.synced(team.id) &&
-          !n.hidden(team.id) &&
-          n.workspaces.any((w) => w.id == team.id && w.me == team.me && w.connected && !w.mutedNow);
+      final available = _panelAvailable(n, team, current: true, activity: true);
       final followed = {
         for (final source in n.sources.forOwner(n.id, team.me, team.id))
           if (source.watching && source.ref.check(n, WorkspaceEffect.openSource) == WorkspaceResult.completed)
@@ -897,33 +897,26 @@ class _WorkspaceActivityState extends State<WorkspaceActivity> {
       if (available) {
         for (final chat in n.shownChats) {
           final ch = n.channelOf(chat.id);
-          if (n.workspaceOf(chat.id)?.id != team.id || chat.muted || ch?.member == false || ch?.archived == true || ch?.muted == true) continue;
-          final all = n.shownMessages(chat.id);
-          final mine = {
-            for (final m in all)
-              if (m.mine) m.id,
-          };
-          final origin = n.threadOrigin(chat.id);
-          final repliedInChild = origin != null && n.shownMessages(origin.$1).any((m) => m.id == origin.$2 && m.mine);
-          final hits = <String, InboxMessage>{};
-          for (final m in all) {
-            if (m.mine || m.event || n.isBlocked(m.senderId)) continue;
-            final parent = m.thread ?? m.replyTo;
-            final direct = m.mentioned;
-            final reply = repliedInChild || mine.contains(parent) || m.replyAuthor == team.me;
-            final watched = followed.contains((chat.id, parent)) || (origin != null && followed.contains(origin));
-            if (!(switch (filter) {
-              1 => direct,
-              2 => reply,
-              3 => watched,
-              _ => direct || reply || watched,
-            })) {
-              continue;
-            }
-            final key = m.thread ?? m.id;
-            if (hits[key]?.unreadReply != true) hits[key] = m;
+          if (!core.panelActivity(
+            team: team.id, workspace: n.workspaceOf(chat.id)?.id, quiet: chat.muted, member: ch?.member,
+            archived: ch?.archived, muted: ch?.muted,
+          )) {
+            continue;
           }
-          for (final m in hits.values.toList().reversed) {
+          final all = n.shownMessages(chat.id);
+          final origin = n.threadOrigin(chat.id);
+          final hits = core.workspaceMentions(
+            messages: [for (final m in all) (
+              id: m.id, mine: m.mine, event: m.event, blocked: n.isBlocked(m.senderId),
+              thread: m.thread, reply: m.replyTo, author: m.replyAuthor, mentioned: m.mentioned, unread: m.unreadReply,
+            )],
+            me: team.me, filter: filter, followed: [for (final f in followed) if (f.$1 == chat.id) f.$2],
+            mineAtOrigin: origin != null && core.workspaceOriginMine(origin.$2, [for (final m in n.shownMessages(origin.$1)) (id: m.id, mine: m.mine)]),
+            watchOrigin: origin != null && followed.contains(origin),
+          );
+          final messages = {for (final m in all) m.id: m};
+          for (final id in hits) {
+            final m = messages[id]!;
             rows.add(_FoundRow(key: ValueKey((chat.id, m.id)), network: n, chatId: chat.id, message: m));
           }
         }
@@ -1244,8 +1237,8 @@ class _WorkspaceEmojiPageState extends State<WorkspaceEmojiPage> {
 
   @override
   Widget build(BuildContext context) {
-    final q = _query.text.trim().toLowerCase().replaceAll(':', '');
-    final shown = [for (final e in _all ?? const <WorkspaceEmoji>[]) if (q.isEmpty || e.name.contains(q)) e];
+    final all = _all ?? const <WorkspaceEmoji>[];
+    final shown = [for (final i in core.workspaceEmoji(_query.text, [for (final e in all) e.name])) all[i]];
     return _Page(
       title: 'Custom emoji'.t,
       subtitle: _all == null ? null : '${_all!.length}',
@@ -1483,8 +1476,10 @@ class WorkspacePluginHost implements PluginHost, WorkspaceActions {
 
   // The tool can finish work after it has been disabled, or after switching
   // accounts. Check host effects even for tools with no message selection.
-  bool get _available => context.mounted && identical(registry, PluginRegistry.instance) &&
-      _authorized() && (_helper == null || _helper.accessEpoch == _epoch);
+  bool get _available => core.workspaceTools(
+    mounted: context.mounted, current: identical(registry, PluginRegistry.instance),
+    authorized: _authorized(), fresh: _helper?.accessEpoch == _epoch,
+  );
 
   bool get _active => _available && _helper != null &&
       selected?.check(_helper, WorkspaceEffect.openSource) == WorkspaceResult.completed;

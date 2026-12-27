@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 
 import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey, TextCapitalization, TextInputAction;
@@ -76,9 +77,11 @@ class _UsernameEditorState extends State<_UsernameEditor> {
     super.dispose();
   }
 
-  String get _candidate => tidyHandle(_field.text);
-  bool get _canSave => !_saving && _me.ready && Me.goodUsername(_candidate) &&
-      _candidate != _me.username && _candidate != _rejected;
+  core.ScreenUsername get _plan => core.screenUsername(
+    typed: _field.text, current: _me.username, ready: _me.ready, saving: _saving, rejected: _rejected,
+  );
+  String get _candidate => _plan.candidate;
+  bool get _canSave => _plan.save;
 
   Future<void> _save() async {
     if (!_canSave) return;
@@ -114,16 +117,17 @@ class _UsernameEditorState extends State<_UsernameEditor> {
     builder: (context, _) {
       final t = context.tokens;
       final current = _me.username;
-      final name = _candidate;
+      final plan = _plan;
+      final name = plan.candidate;
       final label = current == null ? 'Username'.t : 'New username'.t;
-      final invalid = _field.text.isNotEmpty && !Me.goodUsername(name);
-      final message = _error ?? switch (name) {
-        _ when !_me.ready => 'You’re offline. Reconnect to save your username.'.t,
-        _ when name == current => 'This is already your username.'.t,
-        _ when name.length > 20 => 'Use 20 characters or fewer.'.t,
-        _ when name.startsWith('.') || name.startsWith('_') => 'Start with a letter or number.'.t,
-        _ when name.contains('..') => 'Use only one dot in a row.'.t,
-        _ when !Me.goodUsername(name) => 'Use 3–20 letters, numbers, dots or underscores.'.t,
+      final invalid = plan.invalid;
+      final message = _error ?? switch (plan.reason) {
+        'offline' => 'You’re offline. Reconnect to save your username.'.t,
+        'current' => 'This is already your username.'.t,
+        'long' => 'Use 20 characters or fewer.'.t,
+        'start' => 'Start with a letter or number.'.t,
+        'dots' => 'Use only one dot in a row.'.t,
+        'invalid' => 'Use 3–20 letters, numbers, dots or underscores.'.t,
         _ => 'You’ll be @{name}'.tf({'name': name}),
       };
       final muted = t.color('app-ink-2');

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
@@ -68,11 +69,9 @@ class _RequiredVersionGateState extends State<RequiredVersionGate> {
 
   void _changed() {
     // A phone asks for the update once, as the cover first comes: the computer's updater fetches it by itself.
-    if (_floor.behind && !_asked && widget.desk == null) {
-      _asked = true;
-      final phase = UpdateNotice.instance.update.phase;
-      if (phase != 'ready' && phase != 'downloading' && phase != 'installing') unawaited(_requestUpdate());
-    }
+    final gate = _gate;
+    _asked = gate.asked;
+    if (gate.request) unawaited(_requestUpdate());
     if (mounted) setState(() {});
   }
 
@@ -156,29 +155,24 @@ class _RequiredVersionGateState extends State<RequiredVersionGate> {
     );
   }
 
-  /// Where the update stands, as the cover says it: a line, how far down it is, the button and what it does, and
-  /// whether satellite.im is offered.
+  core.WindowGate get _gate => core.windowGate(
+    desk: widget.desk != null, phase: widget.desk?.phase.name ?? UpdateNotice.instance.update.phase,
+    behind: _floor.behind, asked: _asked, failed: _requestFailed,
+  );
+
+  /// The platform supplies progress and actions. The core selects those offered.
   ({String? said, double? progress, String? label, VoidCallback? act, bool download}) _step() {
     final desk = widget.desk;
-    if (desk != null) {
-      return switch (desk.phase) {
-        MacUpdatePhase.downloading => (said: 'Downloading the update'.t, progress: desk.progress, label: null, act: null, download: false),
-        MacUpdatePhase.ready => (said: null, progress: null, label: 'Relaunch now', act: () => unawaited(desk.restart()), download: false),
-        MacUpdatePhase.restarting || MacUpdatePhase.checking => (said: null, progress: null, label: null, act: null, download: false),
-        MacUpdatePhase.failed || MacUpdatePhase.manual => (said: desk.problem, progress: null, label: 'Try again', act: () => unawaited(desk.check()), download: true),
-        _ => (said: null, progress: null, label: 'Update now', act: () => unawaited(desk.check()), download: true),
-      };
-    }
-    final u = UpdateNotice.instance.update;
-    if (_requestFailed && u.phase != 'installing' && u.phase != 'downloading' && u.phase != 'checking') {
-      return (said: null, progress: null, label: 'Try again', act: _requestUpdate, download: true);
-    }
-    return switch (u.phase) {
-      'downloading' => (said: 'Downloading the update'.t, progress: u.progress, label: null, act: null, download: false),
-      'ready' => (said: null, progress: null, label: 'Relaunch now', act: _requestUpdate, download: false),
-      'installing' || 'checking' => (said: null, progress: null, label: null, act: null, download: false),
-      'failed' => (said: null, progress: null, label: 'Try again', act: _requestUpdate, download: true),
-      _ => (said: null, progress: null, label: 'Update now', act: _requestUpdate, download: true),
+    final gate = _gate;
+    final show = gate.download;
+    void check() => unawaited(desk == null ? _requestUpdate() : desk.check());
+    void restart() => unawaited(desk == null ? _requestUpdate() : desk.restart());
+    return switch (gate.step) {
+      core.WindowUpdate.progress => (said: 'Downloading the update'.t, progress: desk == null ? UpdateNotice.instance.update.progress : desk.progress, label: null, act: null, download: show),
+      core.WindowUpdate.restart => (said: null, progress: null, label: 'Relaunch now', act: restart, download: show),
+      core.WindowUpdate.wait => (said: null, progress: null, label: null, act: null, download: show),
+      core.WindowUpdate.retry => (said: desk?.problem, progress: null, label: 'Try again', act: check, download: show),
+      core.WindowUpdate.offer => (said: null, progress: null, label: 'Update now', act: check, download: show),
     };
   }
 
@@ -186,7 +180,7 @@ class _RequiredVersionGateState extends State<RequiredVersionGate> {
     if (_requesting) return;
     _requesting = true;
     try {
-      if (UpdateNotice.instance.update.phase == 'ready') {
+      if (_gate.install) {
         await Sms.instance.updateInstall();
       } else {
         await Sms.instance.updateCheck(install: true);

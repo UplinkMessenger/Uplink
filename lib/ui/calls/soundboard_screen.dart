@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:io';
 import '../../analytics/analytics.dart';
 import '../../platform_info.dart';
@@ -127,9 +128,8 @@ class SoundboardScreen extends StatelessWidget implements UsagePage {
     }
     if (path == null || !context.mounted) return;
     final file = File(path);
-    final ending = path.contains('.') ? path.substring(path.lastIndexOf('.')).toLowerCase() : '';
-    if (!Soundboard.clipEndings.contains(ending)) return toast(context, 'A sound is an audio file: ${Soundboard.clipEndings.map((e) => e.substring(1)).join(', ')}.', tone: GlacierToastTone.danger);
-    if (file.existsSync() && file.lengthSync() > boardClipMost) return toast(context, 'That clip is too big: a sound is at most 1 MB. A few seconds is plenty.', tone: GlacierToastTone.danger);
+    if (!core.filmClipAllowed(path, Soundboard.clipEndings)) return toast(context, 'A sound is an audio file: ${Soundboard.clipEndings.map((e) => e.substring(1)).join(', ')}.', tone: GlacierToastTone.danger);
+    if (file.existsSync() && !core.filmClipFits(file.lengthSync(), boardClipMost)) return toast(context, 'That clip is too big: a sound is at most 1 MB. A few seconds is plenty.', tone: GlacierToastTone.danger);
     await push<void>(context, (_) => SoundNameScreen(circle: c, path: path!));
   }
 
@@ -231,14 +231,7 @@ class SoundNameScreen extends StatefulWidget {
   static const emoji = ['🔊', '😂', '🎺', '🐐', '💀', '🔥', '👻', '🎵', '🙌', '😱', '🤡', '💥', '🚨', '🐸', '❤️', '👋'];
 
   /// A clip's name from its file's: "wow-what.mp3" is "Wow what".
-  static String nameOf(String path) {
-    var n = path.split(PlatformInfo.pathSeparator).last.split('/').last;
-    if (n.contains('.')) n = n.substring(0, n.lastIndexOf('.'));
-    n = n.replaceAll(RegExp(r'[_\-]+'), ' ').trim();
-    if (n.isEmpty) return 'Sound';
-    n = n[0].toUpperCase() + n.substring(1);
-    return n.length > BoardSound.nameMost ? n.substring(0, BoardSound.nameMost).trim() : n;
-  }
+  static String nameOf(String path) => core.filmClipName(path: path, separator: PlatformInfo.pathSeparator, most: BoardSound.nameMost) ?? 'Sound';
 
   @override
   State<SoundNameScreen> createState() => _SoundNameScreenState();
@@ -258,8 +251,8 @@ class _SoundNameScreenState extends State<SoundNameScreen> {
   /// Renames a sound that is there already, or adds the clip under this name and face; says why where it couldn't.
   Future<void> _save() async {
     if (_busy) return;
-    final name = _name.text.trim();
-    if (name.isEmpty) return toast(context, 'Give it a name.');
+    final name = core.spaceNonempty(_name.text);
+    if (name == null) return toast(context, 'Give it a name.');
     setState(() => _busy = true);
     final c = widget.circle;
     final had = widget.sound;
@@ -335,7 +328,7 @@ class _SoundNameScreenState extends State<SoundNameScreen> {
                 : 'Everyone in ${widget.circle.name} sees the change.'),
             children: [
               if (adding) SettingRow(key: const ValueKey('sound-try'), icon: AppIcon(Lucide.play, size: 18), label: 'Hear it', onPress: () => Soundboard.instance.player(widget.path!, Soundboard.instance.volume / 100)),
-              SettingRow(key: const ValueKey('sound-save'), icon: AppIcon(Lucide.check, size: 18), label: _busy ? (adding ? 'Adding…' : 'Changing…') : (adding ? 'Add it to ${widget.circle.name}' : 'Save'), disabled: _busy || _name.text.trim().isEmpty, onPress: _save),
+              SettingRow(key: const ValueKey('sound-save'), icon: AppIcon(Lucide.check, size: 18), label: _busy ? (adding ? 'Adding…' : 'Changing…') : (adding ? 'Add it to ${widget.circle.name}' : 'Save'), disabled: _busy || core.spaceNonempty(_name.text) == null, onPress: _save),
             ],
           ),
         ]),

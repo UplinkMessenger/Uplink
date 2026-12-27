@@ -11,6 +11,7 @@
 library;
 
 import 'package:flutter/widgets.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
@@ -57,8 +58,8 @@ class IpMaskChip extends StatelessWidget {
       builder: (context, _) {
         final tunnel = Tunnel.instance;
         final through = tunnel.on;
-        final stuck = through && (!tunnel.ready || tunnel.trouble != null);
-        final masked = Net.instance.masked || (through && !stuck);
+        final mask = core.routeMask(through: through, ready: tunnel.ready, problem: tunnel.trouble != null, masked: Net.instance.masked);
+        final stuck = mask.stuck, masked = mask.masked;
         final word = stuck ? (tunnel.trouble != null ? 'Not connected'.t : 'Connecting…'.t) : masked ? 'Masked'.t : 'Not masked'.t;
         final tip = through ? (tunnelStatusWords(tunnel) ?? tunnelWayWords(tunnel.way)) : masked ? 'Your IP address is masked'.t : 'Mask my IP address'.t;
         final hue = stuck ? t.warn : masked ? t.online : t.warn;
@@ -71,7 +72,7 @@ class IpMaskChip extends StatelessWidget {
             semanticLabel: '$word. $tip',
             onPressed: () {
               final c = under() ?? context;
-              if (!masked && !through) {
+              if (mask.enable) {
                 setIpMask(c, true);
                 return;
               }
@@ -84,7 +85,7 @@ class IpMaskChip extends StatelessWidget {
                 ),
                 choices: [
                   if (through) Choice('Stop hiding it from your relay'.t, Lucide.globe, () => chooseTunnel(c, TunnelWay.off)),
-                  if (Net.instance.masked && !through) Choice('Turn off masking'.t, Lucide.eye, () => setIpMask(c, false)),
+                  if (mask.disable) Choice('Turn off masking'.t, Lucide.eye, () => setIpMask(c, false)),
                 ],
               );
             },

@@ -260,19 +260,25 @@ class AutomodReview extends StatelessWidget {
         ];
         final held = [for (final i in core.spaceRowOrder(waiting.map((x) => x.held.message.at).toList(), false)) waiting[i]];
         final ai = AutomodAssistant.instance;
+        final review = core.pageModeration(
+          opening: opening,
+          rooms: [for (final r in rooms) (loading: r.loadingHistory, unavailable: r.historyUnavailable)],
+          reviewer: ai.reviewer != null,
+          reviews: [for (final x in held) (answered: ai.opinionOf(x.held) != null, asking: ai.asking(x.held))],
+        );
         return PaneSection(
           title: held.isEmpty ? 'Held for review'.t : '{n} held for review'.tf({'n': '${held.length}'}),
           description: const Tr('Held and blocked messages wait here. Let one through and everyone sees it; remove it and nobody does.'),
           children: [
             if (held.isEmpty)
               bonedWhile(
-                opening || rooms.any((r) => r.loadingHistory || r.historyUnavailable),
+                review.loading,
                 const SettingRow(key: ValueKey('automod-held-none'), icon: AppIcon(Lucide.circleCheck, size: 18), label: 'Nothing is waiting'),
                 label: 'Loading',
               ),
             for (final x in held) _HeldRow(key: ValueKey('automod-held-${x.held.message.id}'), room: x.room, held: x.held, spaceName: spaceNames ? x.room.channel.name : null),
             const AutomodModelRow(),
-            if (ai.reviewer != null && held.any((x) => ai.opinionOf(x.held) == null && !ai.asking(x.held)))
+            if (review.ask)
               SettingRow(
                 key: const ValueKey('automod-ask-all'),
                 icon: AppIcon(Lucide.sparkles, size: 18),
@@ -388,14 +394,16 @@ class _CircleAutomodSectionState extends State<CircleAutomodSection> {
 
   void _syncRooms() {
     final c = widget.circle;
-    final spaces = {for (final s in c.spaces) if (s.kind == SpaceKind.text || s.kind.hasVoice) s.seed: s};
-    for (final seed in _held.keys.where((s) => !spaces.containsKey(s)).toList()) {
+    final changes = core.pageModeratorRooms([
+      for (final s in c.spaces) (seed: s.seed, text: s.kind == SpaceKind.text, voice: s.kind.hasVoice),
+    ], _held.keys.toList());
+    for (final seed in changes.release) {
       unawaited(Voice.instance.release(_held.remove(seed)!));
       _rooms.removeWhere((r) => r.channel.seed == seed);
       _opening.remove(seed);
     }
-    for (final s in spaces.values) {
-      if (_held.containsKey(s.seed)) continue;
+    for (final i in changes.hold) {
+      final s = c.spaces[i];
       final ch = _held[s.seed] = c.channelOf(s);
       _opening.add(s.seed);
       unawaited(Voice.instance.hold(ch).then((r) {

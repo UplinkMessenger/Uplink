@@ -26,8 +26,8 @@ class RailOrder extends ChangeNotifier {
   static RailOrder of(AppState app) => _of[app] ??= RailOrder(AppCore.of(app), app);
 
   /// The key of a circle and of a workspace, as the rail knows them.
-  static String circleKey(String seed) => 'c:$seed';
-  static String workspaceKey(String key) => 'w:$key';
+  static String circleKey(String seed) => core.windowItemKey(false, seed);
+  static String workspaceKey(String key) => core.windowItemKey(true, key);
 
   final AppCore _app;
   String _order;
@@ -38,5 +38,5 @@ class RailOrder extends ChangeNotifier {
   /// The rail as it is drawn, of the things in [present], in the order the app has them.
   List<core.RailSlot> arrange(List<String> present) => core.railArrange(_order, present);
 
-  core.RailFolder? folder(String id) => core.railFolders(_order).where((folder) => folder.id == id).firstOrNull;
+  core.RailFolder? folder(String id) => core.windowFolder(_order, id);
 }

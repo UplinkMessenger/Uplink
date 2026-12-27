@@ -439,7 +439,8 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     if (_open != null) {
       if (_showing == 'circle' && _circleSeed != null) {
         final circle = Circles.instance.bySeed(_circleSeed!);
-        final space = circle?.spaces.where((s) => s.seed == openCircleSpaceSeed.value).firstOrNull;
+        final index = circle == null ? null : core.windowSpace(seeds: [for (final s in circle.spaces) s.seed], last: openCircleSpaceSeed.value, fallback: false);
+        final space = index == null ? null : circle!.spaces[index];
         if (circle != null && space != null) return '${circle.name} · ${circle.channelOf(space).name}';
       }
       if (_showing == 'new') return 'New conversation';
@@ -453,12 +454,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     return _archivedOpen ? 'Archive' : 'Messages';
   }
 
-  String get _historySide {
-    if (settingsOpen) return 'settings';
-    if (circleOpen && _circleSeed != null) return '${NavPlace.circlePrefix}$_circleSeed';
-    if (_workspaceKey != null) return '${NavPlace.workspacePrefix}$_workspaceKey';
-    return _archivedOpen ? 'archive' : 'messages';
-  }
+  String get _historySide => core.windowSide(settings: settingsOpen, circle: circleOpen ? _circleSeed : null, workspace: _workspaceKey, archive: _archivedOpen);
 
   NavPlace get _place => NavPlace(
         title: _historyTitle,
@@ -544,8 +540,12 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
       final seed = to.circle;
       final circle = seed == null ? null : Circles.instance.bySeed(seed);
       final key = to.workspace;
-      final workspace = key == null ? null : railWorkspaces().where((item) => item.$2.key == key).firstOrNull;
-      if ((seed != null && circle == null) || (key != null && workspace == null)) {
+      final workspaces = key == null ? null : railWorkspaces();
+      final index = workspaces == null ? null : core.pageItem([for (final item in workspaces) item.$2.key], key);
+      final workspace = index == null ? null : workspaces![index];
+      if (core.pageSkipPlace(
+        circle: seed != null, foundCircle: circle != null, workspace: key != null, foundWorkspace: workspace != null,
+      )) {
         history.drop(by: by);
         by = by.sign;
         continue;
@@ -898,7 +898,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     // What's new, once after an update: a moment after the frame is up, over it.
     // Pause automatic Alpha gifts and the Stardust tour without marking
     // either as seen. The guide is still available from the Stardust sheet.
-    Future<void>.delayed(const Duration(milliseconds: 600), () async {
+    Future<void>.delayed(Duration(milliseconds: core.pageTimers().welcome), () async {
       if (!mounted) return;
       // Not over the recovery words just after signing up, which the app opens under: once they close.
       await MacChrome.afterOnboarding();
@@ -906,12 +906,16 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
       if (!mounted) return;
       // The welcome flow handles new accounts. A username-only installation
       // that has run the app before also qualifies for the introduction.
-      final returning = Account.instance.signedIn || AppState.of(context).choice(changelogSeenKey, '').isNotEmpty;
+      final returning = core.pageReturning(Account.instance.signedIn, AppState.of(context).choice(changelogSeenKey, '').isNotEmpty);
       await showWhatsNewIfUpdated(context);
       if (!mounted) return;
-      if (returning && Me.instance.started && !Account.instance.ended && !Sms.followsPhone) {
-        if (AppLock.instance.locked || Voice.instance.session != null || ModalRoute.of(context)?.isCurrent != true) return;
-        if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
+      final intro = core.pageIntro(
+        returning: returning, started: Me.instance.started, ended: Account.instance.ended, phone: Sms.followsPhone,
+        locked: AppLock.instance.locked, calling: Voice.instance.session != null, current: ModalRoute.of(context)?.isCurrent == true,
+        resumed: WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed,
+      );
+      if (intro == core.PageIntro.stop) return;
+      if (intro == core.PageIntro.show) {
         await showYourCallsign(Navigator.of(context, rootNavigator: true), once: true);
       }
       // A new computer is set up last of all, once (lib/ui/account/desk_setup.dart).
@@ -921,13 +925,14 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     });
     // The circles' invite words this device may change, claimed again so the relay keeps them (it lets one go a year
     // after it was last set; lib/circles/invite_word.dart): once the hub is likely reached.
-    _renewWords = Timer(const Duration(seconds: 30), () {
+    final launch = core.windowLaunch(PlatformInfo.environment.containsKey('FLUTTER_TEST'), InstalledPlugins.instance.storeAllowed);
+    _renewWords = Timer(Duration(milliseconds: launch.renewMs), () {
       if (mounted) unawaited(Circles.instance.renewInviteWords());
     });
     // The Marketplace's catalog (the plugins from other developers in Settings › Plugins), withdrawals and a developer's
     // own submissions, read a little after starting and every few hours (lib/market/market_state.dart): never under a
     // test, never on an iPhone, which has no store packs.
-    if (!PlatformInfo.environment.containsKey('FLUTTER_TEST') && InstalledPlugins.instance.storeAllowed) unawaited(MarketState.instance.start());
+    if (launch.market) unawaited(MarketState.instance.start());
     // What the packs and the Marketplace have to say as it happens: a pack withdrawn (with the way to its page), paused,
     // loaded from the API, and a developer's decisions.
     _notices = [InstalledPlugins.instance.notices.listen(_notice), MarketState.instance.notices.listen(_notice)];
@@ -1122,10 +1127,8 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     final list = ConversationsScreen.live;
     final order = list?.order ?? const <Conversation>[];
     if (list == null || order.isEmpty) return false;
-    final at = order.indexWhere((c) => c.id == thread);
-    final next = Keys.stepTo(order.length, at, by);
-    if (next == at) return true;
-    list.openConversation(order[next]);
+    final next = core.windowConversation(ids: [for (final c in order) c.id], thread: thread, by: by);
+    if (next != null) list.openConversation(order[next]);
     return true;
   }
 
@@ -1167,9 +1170,11 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   /// phone in the background notifies instead
   /// (lib/main.dart). Not while that circle is the one open, whose members list has them already.
   void _someoneJoined(CircleJoin j) {
-    if (!mounted || !AppState.of(context).flag('notif_joins')) return;
-    if (WidgetsBinding.instance.lifecycleState case final s? when s != AppLifecycleState.resumed) return;
-    if (openCircleSeed == j.circle.seed) {
+    if (!mounted) return;
+    final life = WidgetsBinding.instance.lifecycleState;
+    final action = core.windowJoin(enabled: AppState.of(context).flag('notif_joins'), resumed: life == null ? null : life == AppLifecycleState.resumed, open: openCircleSeed == j.circle.seed);
+    if (action == core.WindowJoin.silent) return;
+    if (action == core.WindowJoin.tell) {
       toast(context, j.line);
       return;
     }
@@ -1417,7 +1422,11 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     _settingsList();
     // Beside the list there is always a section's page: the first listed, where none is named and none is open, but
     // not Plugins at the list's head (settingsFirst).
-    if (section == null && _wide && settingsSection.value == null) section = settingsFirst(settingsSections.where((s) => s.when == null))?.id;
+    if (section == null && _wide && settingsSection.value == null) {
+      final sections = settingsSections;
+      final listed = core.windowIndexes([for (final s in sections) s.when == null]);
+      section = settingsFirst([for (final i in listed) sections[i]])?.id;
+    }
     if (section != null) {
       show(SettingsSectionScreen(section, key: ValueKey('settings-$section-${seek ?? ''}'), seek: seek), showing: 'settings', section: section);
     } else if (!_wide && _showing == 'settings') {
@@ -1429,7 +1438,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   /// Whether [section] is in Settings now, as the person's choices stand.
   bool _settingsHas(String section) {
     final model = SettingsModel(AppState.of(context));
-    final here = settingsSections.any((s) => s.id == section && settingsHere(s, model));
+    final here = core.pageFirst([for (final s in settingsSections) s.id == section && settingsHere(s, model)]) != null;
     model.dispose();
     return here;
   }
@@ -1493,7 +1502,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     }
     final scope = TldrScope.circle(circle);
     final dashboard = _wide && scope.enabled(AppState.of(context));
-    _landing = land || (_wide && !bare && !dashboard) ? (seed: circle.seed, until: DateTime.now().add(const Duration(minutes: 2))) : null;
+    _landing = _landOn(circle.seed, land: land, bare: bare, dashboard: dashboard);
     if (_showing != null || dashboard) close();
     // From one circle to another, and beside the pane on a computer, its list is there at once: the circle left slid
     // away as the next slid in, with the conversations seen between
@@ -1593,9 +1602,12 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   /// What a workspace opens on: its first channel with something unread, else its first channel by name.
   InboxChat? _firstChannel(InboxNetwork network, String workspace) {
     final w = workspacesOf(network);
-    final chats = [for (final c in network.shownChats) if (w?.workspaceOf(c.id)?.id == workspace) c];
-    return chats.where((c) => c.unread > 0).firstOrNull ??
-        (chats.where((c) => w?.kindOf(c.id) == WorkspaceChatKind.channel).toList()..sort((a, b) => a.title.compareTo(b.title))).firstOrNull;
+    final chats = network.shownChats;
+    final next = core.windowChannel(workspace, [
+      for (final c in chats)
+        (workspace: w?.workspaceOf(c.id)?.id, unread: c.unread, channel: w?.kindOf(c.id) == WorkspaceChatKind.channel, title: c.title),
+    ]);
+    return next == null ? null : chats[next];
   }
 
   /// A wide pane keeps the local dashboard under its conversations, just as
@@ -1627,7 +1639,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     if (routed) close();
     if (!_wide || settingsOpen || (_open != null && !routed)) return;
     if (scope.isCircle && _circleSeed == scope.id) {
-      setState(() => _landing = (seed: scope.id, until: DateTime.now().add(const Duration(minutes: 2))));
+      setState(() => _landing = _landOn(scope.id, land: true, bare: false, dashboard: false));
       _landIfReady();
     } else if (!scope.isCircle && _workspaceKey == scope.key) {
       final network = scope.network!;
@@ -1658,19 +1670,32 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   /// choosing a space, including on a desktop with no welcome space.
   ({String seed, DateTime until})? _landing;
 
+  ({String seed, DateTime until})? _landOn(String seed, {required bool land, required bool bare, required bool dashboard}) {
+    final wait = core.windowLand(land: land, wide: _wide, bare: bare, dashboard: dashboard);
+    return wait == null ? null : (seed: seed, until: DateTime.now().add(Duration(milliseconds: wait)));
+  }
+
   void _landIfReady() {
     final l = _landing;
     if (l == null || !mounted) return;
     final c = Circles.instance.bySeed(l.seed);
-    if (c == null || _circleSeed != l.seed || DateTime.now().isAfter(l.until)) {
-      setState(() => _landing = null);
-      return;
-    }
-    if (Circles.instance.loadingSpaces(c)) return;
-    final to = Circles.instance.landingOf(c) ?? (_wide ? c.channels.firstOrNull : null);
-    if (to == null) {
-      setState(() => _landing = null);
-      return;
+    final loading = c != null && Circles.instance.loadingSpaces(c);
+    final welcome = c == null || loading ? null : Circles.instance.landingOf(c);
+    final action = core.windowLanding(
+      active: c != null && _circleSeed == l.seed, now: DateTime.now().microsecondsSinceEpoch,
+      until: l.until.microsecondsSinceEpoch, loading: loading, welcome: welcome != null, wide: _wide, any: c?.channels.isNotEmpty ?? false,
+    );
+    final VoiceChannel to;
+    switch (action) {
+      case core.WindowLanding.cancel:
+        setState(() => _landing = null);
+        return;
+      case core.WindowLanding.wait:
+        return;
+      case core.WindowLanding.welcome:
+        to = welcome!;
+      case core.WindowLanding.first:
+        to = c!.channels.first;
     }
     final route = _circle;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1731,7 +1756,8 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
           if (_open != null) close();
           return;
         }
-        final last = c.channels.where((ch) => ch.seed == openCircleSpaceSeed.value).firstOrNull ?? c.channels.firstOrNull;
+        final index = core.windowSpace(seeds: [for (final ch in c.channels) ch.seed], last: openCircleSpaceSeed.value, fallback: true);
+        final last = index == null ? null : c.channels[index];
         if (last != null) {
           openCircleSpace(inside, last);
         } else if (_open != null) {
@@ -1932,6 +1958,8 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   final _merges = <String, (List<Listenable>, Listenable)>{};
 
   /// The rings the app's own navigation has, in the pill's order: New, Messages, Contacts, Archive and Settings.
+  NavItem _ring(List<NavItem> items, String id) => items[core.pageItem([for (final r in items) r.id], id)!];
+
   List<NavItem> _appRings(int archivedCount) => [
         // A plain plus that says New: it starts a chat, a group or a space.
         const NavItem(id: 'new', icon: Lucide.plus, label: 'New'),
@@ -1947,7 +1975,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
       ];
 
   /// The ring that is the page shown: none while a circle is open, whose face the rail marks instead.
-  String get _activeRing => _showing ?? (settingsOpen ? 'settings' : (_archivedOpen ? 'archive' : (circleOpen ? 'circle' : (_workspace != null ? 'workspace' : 'messages'))));
+  String get _activeRing => core.windowActive(showing: _showing, settings: settingsOpen, archive: _archivedOpen, circle: circleOpen, workspace: _workspace != null);
 
   /// The side's own tones (ink.css, "Uplink's own look"): `.app-side` on the list beside an open page, with
   /// `.app-rail` on the rail and its line. Only Uplink's look gives the classes a colour; under any other they change
@@ -1968,7 +1996,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
             return NavRail(
               circles: Circles.instance.all,
               openCircle: circleOpen ? _circleSeed : null,
-              home: rings.firstWhere((r) => r.id == 'messages'),
+              home: _ring(rings, 'messages'),
               // Not Archive: the archived ones are a
               // row at the foot of Messages, with how many of them are unread (lib/ui/chat/conversations.dart). Open, they
               // are in Messages' place, so Home is the ring lit, and pressing it goes back to Messages.
@@ -2073,7 +2101,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
           key: const ValueKey('shell-profile-panel'),
           call: call,
           onOpenProfile: () => unawaited(openProfileEditor(context)),
-          settings: _appRings(_archiveBadge).firstWhere((r) => r.id == 'settings'),
+          settings: _ring(_appRings(_archiveBadge), 'settings'),
           settingsShown: _activeRing == 'settings',
           onSettings: () => _dockGo('settings'),
         ),

@@ -109,7 +109,7 @@ class _VoicePaneState extends State<VoicePane> {
 
   /// DeepFilterNet is offered where this device runs it; RNNoise always (WebRTC's own stands in where it cannot run).
   /// In a browser neither: the page has the browser's own alone (callsInBrowser).
-  bool _offered(NoiseMode m) => Sms.browser ? m == NoiseMode.off || m == NoiseMode.webrtc : m != NoiseMode.deepfilter || VoiceFx.available.contains(m);
+  bool _offered(NoiseMode m) => core.controlsNoise(browser: Sms.browser, mode: m.name, available: VoiceFx.available.contains(m));
 
   /// The noise suppression chosen, marked where this device will use another in its place (VoiceSettings.noiseOn).
   /// Not marked until the device has been asked what it runs.

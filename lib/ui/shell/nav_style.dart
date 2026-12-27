@@ -1,6 +1,7 @@
 /// How the app is got round. Chosen in Settings › Developer; lib/ui/shell/shell.dart draws it.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
 
@@ -25,17 +26,11 @@ enum NavStyle {
   static const pref = 'dev_nav_style';
 
   /// What a device that never chose has: the rail.
-  static const fallback = NavStyle.rail;
+  static final fallback = NavStyle.values.byName(core.windowStyle('').name);
 
   /// The one chosen on this device, kept under [pref] by name; [fallback] where none, or a name no longer known.
-  static NavStyle of(AppState app) {
-    final name = app.choice(pref, '');
-    for (final s in values) {
-      if (s.name == name) return s;
-    }
-    return fallback;
-  }
+  static NavStyle of(AppState app) => NavStyle.values.byName(core.windowStyle(app.choice(pref, '')).name);
 
   /// Every page has the same navigation: no circle's dock swapped in, nothing hidden under Settings.
-  bool get unified => this != NavStyle.classic;
+  bool get unified => core.windowStyle(name).unified;
 }

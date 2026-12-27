@@ -170,7 +170,7 @@ class AlphaInviteStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final name = circle.name.trim().isEmpty ? 'Alpha Testers' : circle.name.trim();
+    final name = core.screenCircleDraft(circle.name, 'Alpha Testers');
     final title = 'Join {circle}'.tf({'circle': name});
     final line = 'Meet the people testing Uplink and see what is coming.'.t;
     return Container(

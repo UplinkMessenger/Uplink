@@ -20,7 +20,6 @@ import '../../l10n/words.dart';
 import '../../me/locked_souls.dart';
 import '../../me/me.dart';
 import '../../net/net.dart' show Net;
-import '../../net/official_relays.dart' show officialRelayAt;
 import '../../store_build.dart';
 import '../common/common.dart';
 import '../dialup/bevel.dart' show isBevelChrome;
@@ -234,7 +233,7 @@ class _SoulsChipState extends State<SoulsChip> {
     if (!mounted || Me.instance.gifts.value.isEmpty) return;
     final all = Me.instance.takeGifts();
     // Given while the app was away: a card that waits to be read, each with why. Given now: said as it comes.
-    if (all.any((g) => g.away)) {
+    if (_giftSummary(all).away) {
       unawaited(showSoulsGifts(context, all));
       return;
     }
@@ -322,10 +321,14 @@ String giftLine(SoulsGift g) {
   return g.why.isEmpty ? what : '$what · ${g.why}';
 }
 
+core.ScreenGiftSummary _giftSummary(List<SoulsGift> gifts) => core.screenGifts(
+  [for (final g in gifts) g.souls], [for (final g in gifts) g.away],
+);
+
 /// What was given while the app was away, each with why, in a card that waits to be read; one press opens the souls.
 Future<void> showSoulsGifts(BuildContext context, List<SoulsGift> gifts) {
   final t = context.tokens;
-  final got = gifts.fold<int>(0, (a, g) => a + (g.souls > 0 ? g.souls : 0));
+  final got = _giftSummary(gifts).received;
   final title = got > 0 ? 'You got ${soulsCount(got)} stardust' : (gifts.length == 1 ? giftWords(gifts.single) : 'Stardust and badges');
   return showChoices(
     context,
@@ -480,9 +483,9 @@ class SoulsSheet extends StatelessWidget implements UsagePage {
 /// relay's, and the ones given on Uplink's are still there. Null on ours, where there is nothing to say.
 String? soulsRelayWords(String hubUrl) {
   // Ours, or another of Uplink's relays, where the count is the box's (Me.soulsFromBox).
-  if (hubUrl == Net.defaultHub || officialRelayAt(hubUrl) != null) return null;
-  final u = Uri.tryParse(hubUrl);
-  final host = u == null || u.host.isEmpty ? 'the relay you chose' : u.host;
+  final relay = core.screenGiftHost(hubUrl, Net.defaultHub);
+  if (relay == null) return null;
+  final host = relay.isEmpty ? 'the relay you chose' : relay;
   return 'Each relay counts stardust apart. This is your count on $host, and stardust goes only between people on it. The ones you were given on Uplink\'s relay are still yours there, and show again when you go back to it. Bug bounties are given on Uplink\'s relay.';
 }
 

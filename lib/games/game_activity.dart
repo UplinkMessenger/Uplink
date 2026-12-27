@@ -184,9 +184,10 @@ class GamePresence {
 
   /// Starts looking, on a computer; it looks only while the plugin is on, and follows its switches as they change.
   void start(AppState app) {
-    if (_app != null) return;
+    final watch = core.gameWatch(_app != null, GameSense.supported);
+    if (!watch.attach) return;
     _app = app;
-    if (!GameSense.supported) return;
+    if (!watch.observe) return;
     _timer = Timer.periodic(every, (_) => unawaited(look()));
     app.addListener(_changed);
     _switches = _plan().key;
@@ -252,7 +253,7 @@ class GamePresence {
       final game = GameActivity._from(next.mine);
       _last = next;
       activities.setMine(game);
-      if (next.tellFriends || next.tellSpaces) (tell ?? _tell)(game, friends: next.tellFriends, spaces: next.tellSpaces);
+      if (next.tell) (tell ?? _tell)(game, friends: next.tellFriends, spaces: next.tellSpaces);
     } finally {
       _busy = false;
     }

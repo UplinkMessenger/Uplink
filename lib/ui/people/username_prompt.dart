@@ -12,6 +12,7 @@
 ///   said under the field, and the drawer stays.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 
 import 'package:flutter/services.dart' show TextCapitalization;
@@ -32,14 +33,15 @@ import '../common/common.dart';
 const usernamePromptKey = 'username_prompt_at';
 
 /// How long Not now holds before the app asks again.
-const usernamePromptRest = Duration(days: 7);
+final usernamePromptRest = Duration(milliseconds: core.screenUsernameRest());
 
 /// Whether [app]'s install is to be asked now: [me] has no username, the name is this install's to choose
 /// ([followsPhone] false), and it was not put off within [usernamePromptRest] of [now].
 bool usernamePromptDue(AppState app, Me me, {required bool followsPhone, DateTime? now}) {
-  if (!me.started || me.username != null || followsPhone) return false;
-  final at = int.tryParse(app.choice(usernamePromptKey, '')) ?? 0;
-  return (now ?? DateTime.now()).millisecondsSinceEpoch - at >= usernamePromptRest.inMilliseconds;
+  return core.screenUsernameDue(
+    started: me.started, named: me.username != null, paired: followsPhone,
+    last: app.choice(usernamePromptKey, ''), now: (now ?? DateTime.now()).millisecondsSinceEpoch,
+  );
 }
 
 /// Whether the app itself is running: set as it starts (lib/main.dart, lib/desktop/main.dart, lib/web/app.dart). A

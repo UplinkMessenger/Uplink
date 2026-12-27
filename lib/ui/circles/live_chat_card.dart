@@ -62,17 +62,18 @@ class _LiveChatsState extends State<LiveChats> {
       final voice = Voice.instance;
       final now = DateTime.now().millisecondsSinceEpoch;
       final chats = <LiveChat>[];
-      for (final circle in Circles.instance.all) {
-        if (widget.circleSeed != null && widget.circleSeed != circle.seed) continue;
-        if (target != null && target.circle != circle.seed) continue;
-        for (final space in circle.spaces) {
-          if (target != null && target.seed != space.seed) continue;
-          final room = voice.heldHangout(circle.channelOf(space));
-          if (room == null || room.channel.circle != circle.seed) continue;
-          if (target == null && _quiet(voice, room, now)) continue;
-          final chat = LiveChat.read(room, now: now);
-          if (chat != null) chats.add(chat);
-        }
+      final circles = Circles.instance.all;
+      final spots = core.screenLiveSpots(
+        circles: [for (final c in circles) (seed: c.seed, spaces: [for (final s in c.spaces) s.seed])],
+        seed: widget.circleSeed, target: target?.circle, channel: target?.seed,
+      );
+      for (final spot in spots) {
+        final circle = circles[spot.circle];
+        final room = voice.heldHangout(circle.channelOf(circle.spaces[spot.space]));
+        if (room == null || room.channel.circle != circle.seed) continue;
+        if (target == null && _quiet(voice, room, now)) continue;
+        final chat = LiveChat.read(room, now: now);
+        if (chat != null) chats.add(chat);
       }
       final selection = core.liveSelect(
         sheet: target != null, chosen: _chosen,
@@ -122,7 +123,7 @@ class _WatchingState extends State<_Watching> {
     // Messages remains mounted behind a Circle. Resume with a fresh read
     // when it comes back, without polling or following every hidden room.
     if (TickerMode.valuesOf(context).enabled) {
-      _clock ??= Timer.periodic(const Duration(seconds: 10), (_) => setState(() {}));
+      _clock ??= Timer.periodic(Duration(milliseconds: core.screenTimers().live), (_) => setState(() {}));
     } else {
       _clock?.cancel();
       _clock = null;
@@ -233,12 +234,13 @@ class _LiveChatCardState extends State<LiveChatCard> {
     final t = context.tokens;
     final c = widget.chat;
     final g = c.featured;
-    if (widget.inSheet && g == null && !c.mayInvite) return const SizedBox.shrink();
+    final card = core.screenLiveCard(sheet: widget.inSheet, goal: g != null, invites: c.mayInvite, planning: _planning, inviting: _inviting);
+    if (card.hidden) return const SizedBox.shrink();
     final canJoin = _joinState(c).show;
     final messages = c.excerpts;
-    final planning = _planning && g == null;
-    final reviewing = _inviting && !planning;
-    final guests = c.mayInvite && !planning ? c.suggestions : const <ChatGuest>[];
+    final planning = card.planning;
+    final reviewing = card.reviewing;
+    final guests = card.suggest ? c.suggestions : const <ChatGuest>[];
     return Align(
       alignment: Alignment.topCenter,
       heightFactor: 1,
@@ -534,12 +536,15 @@ class _Activity extends StatelessWidget {
         ? '1 writer in the last 5 min'.t
         : 'Gathering'.t;
     Widget strip(Map<String, double> levels) {
-      final speaking = people.where((id) {
-        if (!call || session == null || !chat.inCall) return false;
-        final mine = id == chat.room.me;
-        if (mine ? session.muted : session.members[id]?.muted ?? false) return false;
-        return (levels[mine ? 'me' : id] ?? 0) > RippleAvatar.talking;
-      }).firstOrNull;
+      final speaking = core.screenLiveSpeaker(
+        active: call && chat.inCall && session != null, threshold: RippleAvatar.talking,
+        people: [
+          if (session != null && call)
+            for (final id in people)
+              (id: id, muted: id == chat.room.me ? session.muted : session.members[id]?.muted ?? false,
+                level: levels[id == chat.room.me ? 'me' : id] ?? 0.0),
+        ],
+      );
       final detail = speaking != null
           ? '${chat.name(speaking)} speaking'
           : call
@@ -853,13 +858,15 @@ String _standing(LiveChat chat, GatheringState g) {
 }
 
 /// Its one button, while there is anything to say yes or no to.
-Widget? _comingOrNot(LiveChat chat, GatheringState g) => g.ended || !chat.connected || !chat.room.mayComment ? null : _Action(g.mine ? 'Withdraw'.t : 'Count me in'.t, () {
+Widget? _comingOrNot(LiveChat chat, GatheringState g) => core.liveVote(
+  connected: chat.connected, ended: g.ended, mine: g.mine, reviewed: g.mine, present: true, comment: chat.room.mayComment,
+) == null ? null : _Action(g.mine ? 'Withdraw'.t : 'Count me in'.t, () {
   final latest = chat.refresh();
   final state = latest?.gathering(g.message);
   if (latest == null || state == null) return;
   final ballot = core.liveVote(
     connected: latest.connected, ended: state.ended, mine: state.mine, reviewed: g.mine,
-    present: latest.room.messages.any((m) => m.id == g.message.id), comment: latest.room.mayComment,
+    present: core.screenPersonIndex([for (final m in latest.room.messages) m.id], g.message.id) != null, comment: latest.room.mayComment,
   );
   if (ballot != null) latest.room.vote(g.message, ballot);
 });

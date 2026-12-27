@@ -210,14 +210,15 @@ class _MySubmissionsScreenState extends State<MySubmissionsScreen> {
     }
     // Keep the newest version first within a plugin. Surface requests for
     // changes before the rest, preserving server order in each group.
-    final order = {
-      for (final s in mine.submissions) if (s.status == 'changes_requested') s.plugin,
-      for (final s in mine.submissions) s.plugin,
-    };
+    final groups = core.authorGroups(
+      ids: [for (final s in mine.submissions) s.plugin],
+      statuses: [for (final s in mine.submissions) s.status],
+      plugins: [for (final p in mine.plugins) p.id],
+    );
     return [
       if (mine.blocked) ...[const MarketBlock(key: ValueKey('market-mine-blocked'), words: 'This account can\'t submit plugins.', icon: Lucide.ban), gap],
-      for (final id in order) ...[
-        _plugin(context, t, id, mine.plugins.where((p) => p.id == id).firstOrNull, [for (final s in mine.submissions) if (s.plugin == id) s]),
+      for (final group in groups) ...[
+        _plugin(context, t, group.id, group.plugin == null ? null : mine.plugins[group.plugin!], [for (final i in group.submissions) mine.submissions[i]]),
         gap,
       ],
     ];

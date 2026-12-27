@@ -9,18 +9,13 @@ int debugPanelReads = 0, debugPanelTopics = 0, debugPanelLinks = 0;
 /// editing a reply leaves that read in place. Only the options, the source
 /// list and the clock of a time-limited panel affect the result.
 class _ProjectionCache {
-  static const kinds = {
-    TldrWidget.needsReply, TldrWidget.feed, TldrWidget.trending,
-    TldrWidget.followUps, TldrWidget.media, TldrWidget.linkEchoes,
-    TldrWidget.replyBranches, TldrWidget.topicTides,
-  };
-
   List<TldrCard>? _cards;
   List<(String, TldrOptions)>? _options;
   Future<_PanelRows>? _future;
 
   Future<_PanelRows> read(List<TldrCard> cards, TldrLayout layout, DateTime now) {
-    final slots = [for (final slot in layout.slots) if (kinds.contains(slot.id)) slot];
+    final rows = core.tileProjection([for (final slot in layout.slots) slot.id.name]);
+    final slots = [for (final i in rows) layout.slots[i]];
     // A clock-sensitive day publishes a new card list on each minute tick.
     // Sampling the wall clock in this key would invalidate every keystroke.
     final options = [for (final slot in slots) (slot.key, slot.options)];

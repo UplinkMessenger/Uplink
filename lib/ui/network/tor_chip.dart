@@ -13,6 +13,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
@@ -32,9 +33,8 @@ enum TorChipState { off, coming, through, stuck }
 
 /// [tunnel]'s Tor as the bubble and the relay pill's popunder (lib/ui/network/relay_pill.dart PrivacyRows) draw it.
 TorChipState torChipState(Tunnel tunnel) {
-  if (tunnel.way != TunnelWay.tor) return TorChipState.off;
-  if (tunnel.trouble != null || tunnel.torState == TorState.failed) return TorChipState.stuck;
-  return tunnel.ready ? TorChipState.through : TorChipState.coming;
+  final state = core.routeTor(tor: tunnel.way == TunnelWay.tor, trouble: tunnel.trouble != null, failed: tunnel.torState == TorState.failed, ready: tunnel.ready);
+  return TorChipState.values.byName(state.name);
 }
 
 class TorChip extends StatelessWidget {

@@ -84,7 +84,7 @@ class _AddedRelaysBoxState extends State<AddedRelaysBox> {
   }
 
   Future<void> _add() async {
-    if (_adding || _address.text.trim().isEmpty) return;
+    if (_adding || routePhrase(_address.text) == null) return;
     setState(() {
       _adding = true;
       _problem = null;

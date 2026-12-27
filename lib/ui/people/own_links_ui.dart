@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 
 import 'package:flutter/services.dart' show TextCapitalization;
@@ -43,13 +44,21 @@ class _OwnLinksSectionState extends State<OwnLinksSection> {
     Me.instance.setOwnLinks(links);
   }
 
+  void _remove(OwnLink link) {
+    final links = Me.instance.ownLinks;
+    final rows = core.screenCircleRows([for (final item in links) item == link], false);
+    _keep([for (final i in rows) links[i]]);
+  }
+
   void _add() {
     final me = Me.instance;
     final label = OwnLink.tidyLabel(_label.text), address = OwnLink.tidyAddress(_address.text);
     final had = me.ownLinks;
-    final problem = had.length >= OwnLink.most
-        ? 'A profile has ${OwnLink.most} links at most.'
-        : (had.any((l) => l.address == address) ? 'That link is on your profile already.' : OwnLink.problemOf(label, address));
+    final problem = switch (core.screenLinkLimit(address: address, links: [for (final l in had) l.address], limit: OwnLink.most)) {
+      'full' => 'A profile has ${OwnLink.most} links at most.',
+      'duplicate' => 'That link is on your profile already.',
+      _ => OwnLink.problemOf(label, address),
+    };
     if (problem != null) {
       setState(() => _problem = problem);
       return;
@@ -85,10 +94,10 @@ class _OwnLinksSectionState extends State<OwnLinksSection> {
                 hint: Text(l.short),
                 pressIsMenu: true,
                 onPress: () => showChoices(context, title: '${l.label}\n${l.address}', choices: [
-                  Choice('Remove this link', Lucide.trash2, () => _keep([for (final x in me.ownLinks) if (x != l) x]), danger: true),
+                  Choice('Remove this link', Lucide.trash2, () => _remove(l), danger: true),
                 ]),
               ),
-            if (links.length < OwnLink.most) ...[
+            if (core.screenProfileLinks(links.length, OwnLink.most)) ...[
               field(_label, 'A name, like Website', 'Link name', key: const ValueKey('own-link-label'), caps: TextCapitalization.sentences),
               field(_address, 'https://', 'Link address', key: const ValueKey('own-link-address'), onSubmitted: (_) => _add()),
               SettingRow(key: const ValueKey('own-link-add'), icon: AppIcon(Lucide.plus, size: 18), label: 'Add this link', onPress: _add),

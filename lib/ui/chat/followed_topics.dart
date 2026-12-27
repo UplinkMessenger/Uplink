@@ -399,7 +399,12 @@ class _TimelineState extends State<_Timeline> {
     super.initState();
     _updates.addListener(_refresh);
     _texts = Sms.instance.changes.stream.listen((thread) {
-      if (_rows?.values.any((s) => s?.ref.provider == 'text' && (thread < 0 || s?.ref.chat == '$thread')) == true) _refresh();
+      final current = _rows;
+      if (current != null && core.topicTextChanged(
+        thread: thread, providers: [for (final s in current.values) s?.ref.provider], chats: [for (final s in current.values) s?.ref.chat],
+      )) {
+        _refresh();
+      }
     });
     _refresh();
   }
@@ -428,22 +433,22 @@ class _TimelineState extends State<_Timeline> {
     _draftGuard?.check(topic, rows);
     setState(() {
       _rows = rows;
-      _hits = [
-        for (final h in hits)
-          if (rows[h.ref.id]?.ref.version == h.ref.version && (h.before == null || rows[h.before!.id]?.ref.version == h.before!.version)) h,
-      ];
-      _picked.removeWhere((id) => _rows![id] == null);
-      if (_initial && topic.refs.length == 2 && topic.refs.every((r) => rows[r.id] != null)) {
-        _picked.addAll(topic.refs.map((r) => r.id));
-      }
+      final view = core.topicRefreshSelection(
+        initial: _initial, refs: [for (final r in topic.refs) r.id],
+        available: [for (final e in rows.entries) if (e.value != null) e.key], picked: _picked.toList(),
+        hits: [for (final h in hits) (
+          current: rows[h.ref.id]?.ref.version, version: h.ref.version, before: h.before?.version, held: rows[h.before?.id]?.ref.version,
+        )],
+      );
+      _hits = [for (final i in view.hits) hits[i]];
+      _picked..clear()..addAll(view.picked);
       _initial = false;
     });
   }
 
   void _select(String id) => setState(() {
-    if (_picked.remove(id)) return;
-    if (_picked.length >= 2) _picked.clear();
-    _picked.add(id);
+    final picked = core.topicToggleSelection(_picked.toList(), id);
+    _picked..clear()..addAll(picked);
     if (_picked.length == 2 && _scroll.hasClients) {
       _scroll.animateTo(0, duration: const Duration(milliseconds: 220), curve: Curves.easeOut);
     }
@@ -535,6 +540,10 @@ class _TimelineState extends State<_Timeline> {
     );
   }
 
+  List<core.TopicChoice> _choices(List<TopicSource> sources) => [
+    for (final s in sources) (id: s.ref.id, version: s.ref.version, at: s.ref.at, draft: s.canDraft),
+  ];
+
   Widget _comparison(
     FollowedTopic topic,
     TopicSource a,
@@ -543,10 +552,13 @@ class _TimelineState extends State<_Timeline> {
     List<TopicSource> sources, {
     bool suggestion = false,
   }) {
-    final versions = topic.refs.map((r) => r.version).toSet();
-    final first = _quote(a, heading: 'Earlier'.t, edited: !versions.contains(a.ref.version));
-    final second = _quote(b, heading: 'Later'.t, edited: !suggestion && !versions.contains(b.ref.version), suggested: suggestion);
-    final destinations = sources.where((s) => s.canDraft && s.ref.at < b.ref.at && versions.contains(s.ref.version)).toList();
+    final plan = core.topicDraftRoutes(
+      versions: [for (final ref in topic.refs) ref.version], sources: _choices(sources),
+      first: a.ref.version, second: b.ref.version, at: b.ref.at, suggestion: suggestion,
+    );
+    final first = _quote(a, heading: 'Earlier'.t, edited: plan.changedFirst);
+    final second = _quote(b, heading: 'Later'.t, edited: plan.changedSecond, suggested: suggestion);
+    final destinations = [for (final i in plan.destinations) sources[i]];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -622,14 +634,18 @@ class _TimelineState extends State<_Timeline> {
     final rows = _rows;
     final sources = [for (final ref in topic?.refs ?? <TopicRef>[]) ?rows?[ref.id]];
     final change = topic?.change;
-    final a = sources.where((s) => s.ref.version == change?.earlier).firstOrNull;
-    final b = sources.where((s) => s.ref.version == change?.later).firstOrNull;
-    final pair = sources.where((s) => _picked.contains(s.ref.id)).toList();
+    final plan = core.topicComparison((
+      count: topic?.refs.length ?? 0, sources: _choices(sources), picked: _picked.toList(),
+      earlier: change?.earlier, later: change?.later, reviewing: _review,
+      hits: [for (final h in _hits) (version: h.ref.version, change: h.before != null, flagged: h.flag != null)],
+    ));
+    final a = plan.earlier == null ? null : sources[plan.earlier!];
+    final b = plan.later == null ? null : sources[plan.later!];
+    final pair = [for (final i in plan.pair) sources[i]];
     final confirmed = a != null && b != null;
-    final changes = _hits.where((h) => h.before != null);
-    final review =
-        changes.where((h) => h.ref.version == _review).firstOrNull ?? (!confirmed && pair.length != 2 ? changes.firstOrNull : null);
-    final compact = (topic?.refs.length == 2 && (confirmed || pair.length == 2)) || (topic?.refs.length == 1 && review != null);
+    final changes = [for (final i in plan.alternatives) _hits[i]];
+    final review = plan.review == null ? null : _hits[plan.review!];
+    final compact = plan.compact;
     return GhostPage(
       title: widget.name,
       actions: [
@@ -671,7 +687,7 @@ class _TimelineState extends State<_Timeline> {
                         : 'Select two messages to compare. Start with a message you sent to draft an update.'.t,
                   ),
               ],
-              for (final h in changes.where((h) => h != review))
+              for (final h in changes)
                 _Action(
                   'Possible change · {kind}'.tf({'kind': h.flag!}),
                   () {
@@ -685,13 +701,13 @@ class _TimelineState extends State<_Timeline> {
                 Text('Timeline'.t, style: pageText(t, t.fontSize('md'), weight: 'semibold')),
                 for (final ref in topic.refs)
                   if (rows[ref.id] case final s?)
-                    _quote(s, edited: s.ref.revision != ref.revision, select: !confirmed && sources.length >= 2)
+                    _quote(s, edited: s.ref.revision != ref.revision, select: plan.selectable)
                   else
                     _Action('Source unavailable'.t, () => _remove(ref), icon: Lucide.trash2, detail: 'Tap to remove this reference.'.t),
               ],
-              if (_hits.any((h) => h.flag == null)) ...[
+              if (plan.related.isNotEmpty) ...[
                 Text('Related messages and calls'.t, style: pageText(t, t.fontSize('md'), weight: 'semibold')),
-                for (final h in _hits.where((h) => h.flag == null)) _quote(rows[h.ref.id]!, suggested: true),
+                for (final i in plan.related) _quote(rows[_hits[i].ref.id]!, suggested: true),
               ],
             ], controller: _scroll),
     );
@@ -706,12 +722,10 @@ class _DraftGuard extends ValueNotifier<bool> {
   final TopicRef recipient;
 
   void check(FollowedTopic topic, Map<String, TopicSource?> rows) {
-    final versions = rows.values.map((s) => s?.ref.version).toSet();
-    if (topic.change != change ||
-        !versions.containsAll([change.earlier, change.later, recipient.version]) ||
-        rows[recipient.id]?.canDraft != true) {
-      value = false;
-    }
+    value = core.topicReviewLive(
+      open: value, same: topic.change == change, earlier: change.earlier, later: change.later, recipient: recipient.version,
+      available: [for (final s in rows.values) s?.ref.version], allowed: rows[recipient.id]?.canDraft == true,
+    );
   }
 }
 

@@ -96,7 +96,7 @@ class _SendSoulsScreenState extends State<SendSoulsScreen> {
   }
 
   int get _have => Me.instance.souls;
-  int? get _n => int.tryParse(_amount.text.trim());
+  int? get _n => core.screenGiftAmount(_amount.text);
 
   /// Why Send can't be pressed yet, in words under it; null where it can.
   String? get _why => switch (core.giftProblem(_have, _n ?? 0)) {

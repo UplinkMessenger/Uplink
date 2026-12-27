@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -135,7 +136,8 @@ class _ConnectionListState extends State<_ConnectionList> {
   @override
   Widget build(BuildContext context) {
     final rows = widget.sync.listings;
-    final visible = rows.where((r) => !r.hidden && !r.forgotten).length;
+    final plan = core.panelConnections([for (final r in rows) (hidden: r.hidden, forgotten: r.forgotten)], hidden);
+    final visible = plan.visible;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Semantics(
         expanded: rows.isEmpty ? null : expanded,
@@ -144,8 +146,7 @@ class _ConnectionListState extends State<_ConnectionList> {
           onPress: rows.isEmpty ? null : () => setState(() => expanded = !expanded)),
       ),
       if (expanded) ...[
-        for (final item in rows)
-          if (hidden || (!item.hidden && !item.forgotten))
+        for (final item in [for (final i in plan.shown) rows[i]])
             SettingRow(key: ValueKey(item.id), label: item.label,
               hint: Text(item.forgotten ? 'Removed from list'.t : item.hidden ? 'Hidden here'.t : item.status.t),
               onPress: () => _actions(item)),

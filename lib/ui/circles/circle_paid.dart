@@ -139,9 +139,9 @@ class _CirclePaidSectionState extends State<CirclePaidSection> {
       _Access.once => core.AccessPrice.once,
       _Access.period => core.AccessPrice.period,
     },
-    price: _price.text.trim(),
+    price: _price.text,
     days: _days.text,
-    post: _post.text.trim(),
+    post: _post.text,
   );
 
   CirclePay? _terms(String wallet) {
@@ -294,7 +294,11 @@ class _CirclePaidSectionState extends State<CirclePaidSection> {
     }
   }
 
-  String _nameOf(Circle c, String id) => circlePeople(c).where((p) => p.id == id).firstOrNull?.name ?? (id.length > 8 ? '${id.substring(0, 8)}…' : id);
+  String _nameOf(Circle c, String id) {
+    final people = circlePeople(c);
+    final i = core.screenPersonIndex([for (final p in people) p.id], id);
+    return i != null ? people[i].name : (id.length > 8 ? '${id.substring(0, 8)}…' : id);
+  }
 
   /// Brings the newest receipt of someone's posts to the CirclePass: its payee (this wallet) is paid what it adds.
   Future<void> _collect(CirclePay pay, core.PassReceipt receipt) async {

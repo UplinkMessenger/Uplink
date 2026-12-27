@@ -29,10 +29,9 @@ class McpImageCodex implements McpImageTools {
   static bool get supported => _program.supported;
   static String get _binary {
     final program = _program;
-    for (final path in program.locations) {
-      if (File(path).existsSync()) return path;
-    }
-    return program.binary;
+    return core.pictureExecutable(PlatformInfo.operatingSystem, [
+      for (final path in program.locations) File(path).existsSync(),
+    ]);
   }
 
   final _pending = <int, Completer<String>>{};

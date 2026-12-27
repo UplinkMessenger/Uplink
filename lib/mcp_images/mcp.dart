@@ -92,16 +92,19 @@ class McpImageClient {
   }
 
   Future<core.PictureStep> _post(core.Core running, int id, core.PictureStep step) async {
-    final headers = step.headers;
-    final req = http.Request('POST', provider.endpoint)
-      ..followRedirects = false
-      ..headers.addAll({'Authorization': 'Bearer $_token', for (int i = 0; i < headers.length; i += 2) headers[i]: headers[i + 1]})
+    final plan = core.pictureHttpPlan(step.action, step.headers) ?? (throw McpImageProblem.invalid);
+    final req = http.Request(plan.method, provider.endpoint)
+      ..followRedirects = plan.redirect
+      ..headers.addAll({
+        if (plan.bearer) 'Authorization': 'Bearer $_token',
+        for (final h in plan.headers) h.key: h.value,
+      })
       ..body = step.text;
-    final response = await _http.send(req).timeout(Duration(seconds: imageLimits.post));
+    final response = await _http.send(req).timeout(Duration(seconds: plan.wait));
     _check();
     final result = _checkResponse(response);
-    if (step.action == core.PictureAction.notify) {
-      await _bounded(response).drain<void>().timeout(Duration(seconds: imageLimits.chunk));
+    if (plan.drain) {
+      await _bounded(response).drain<void>().timeout(Duration(seconds: plan.read));
       return running.pictureNext(id, '{}');
     }
     // SSE may stay open after the answer.
@@ -120,7 +123,7 @@ class McpImageClient {
       return (await part(Uint8List(0), true))!;
     }
 
-    return read().timeout(Duration(seconds: imageLimits.post));
+    return read().timeout(Duration(seconds: plan.read));
   }
 
   Future<void> connect() async {
@@ -161,12 +164,13 @@ class McpImageClient {
             step = await running.pictureNext(id, null);
           case core.PictureAction.fetch:
             // No bearer token or session headers go to the media host.
+            final plan = core.pictureHttpPlan(step.action, step.headers) ?? (throw McpImageProblem.invalid);
             final download = await _http
-                .send(http.Request('GET', Uri.parse(step.text))..followRedirects = false)
-                .timeout(Duration(seconds: imageLimits.fetch));
+                .send(http.Request(plan.method, Uri.parse(step.text))..followRedirects = plan.redirect)
+                .timeout(Duration(seconds: plan.wait));
             _checkResponse(download);
             final bytes = BytesBuilder(copy: false);
-            await _bounded(download).forEach(bytes.add).timeout(Duration(seconds: imageLimits.read));
+            await _bounded(download).forEach(bytes.add).timeout(Duration(seconds: plan.read));
             _check();
             return await normalizeImage(bytes.takeBytes(), kind!);
           case core.PictureAction.show:

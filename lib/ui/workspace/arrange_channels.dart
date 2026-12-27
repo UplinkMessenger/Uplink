@@ -4,6 +4,8 @@
 /// Uplink alone (lib/inbox/workspace_layout.dart): Discord's server and Slack's sidebar are not changed.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
+
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 import 'package:uplink_core/uplink_core.dart' show ChannelGroup, PlacedChannel;
@@ -53,7 +55,7 @@ class ArrangeChannelsScreen extends StatelessWidget implements UsagePage {
         final layout = layouts.layoutOf(workspace);
         final drawn = layout.arrange(items);
         // Every group has its heading here, none ('') too, so a channel can be put back in it.
-        final shown = drawn.any((g) => g.id.isEmpty) ? drawn : [noChannelGroup, ...drawn];
+        final shown = core.workspaceMoves(drawn, null).ungrouped ? [noChannelGroup, ...drawn] : drawn;
         final rows = <({ChannelGroup group, String? item})>[
           for (final g in shown) ...[(group: g, item: null), for (final i in g.channels) (group: g, item: i)],
         ];

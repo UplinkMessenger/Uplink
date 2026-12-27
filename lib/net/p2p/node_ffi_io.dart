@@ -511,9 +511,9 @@ class IrohNode implements P2pNode, Finalizable {
   }
 
   @override
-  Future<P2pStream> open(String nodeId, int channel, {Whereabouts? hint, Duration timeout = const Duration(seconds: 5)}) {
+  Future<P2pStream> open(String nodeId, int channel, {Whereabouts? hint, Duration? timeout}) {
     try {
-      return _openStream(nodeId, channel, hint, timeout);
+      return _openStream(nodeId, channel, hint, timeout ?? Duration(milliseconds: rust.directRules().waitMs));
     } catch (e) {
       return _fails('The stream could not be opened: $e');
     }
@@ -528,7 +528,7 @@ class IrohNode implements P2pNode, Finalizable {
       timeout: timeout.inMilliseconds,
       helper: hint?.helper,
       addresses: hint?.addresses ?? const [],
-      up: !_gone && _state.value == P2pState.up && _number != null,
+      up: rust.nodeDialReady(gone: _gone, state: _state.value.name, handle: _number != null),
     );
     if (dial.wrong case final why?) return _fails(why);
     _nextRequest = dial.next;
@@ -762,7 +762,7 @@ class IrohNode implements P2pNode, Finalizable {
       case rust.NodeEventKind.path:
         final kind = P2pPathKind.values.byName(event.path.name);
         final path = P2pPath(event.node, kind, rttMs: event.rtt);
-        if (kind == P2pPathKind.none) {
+        if (!event.keepPath) {
           _pathNow.remove(event.node);
         } else {
           _pathNow[event.node] = path;
@@ -863,11 +863,9 @@ class _IrohStream implements P2pStream {
   /// Frames that are in [_frames] and not yet said to be taken, and their bytes.
   rust.NodeCredit? _held;
 
-  /// The listener went away: what comes is taken and dropped.
-  bool _deaf = false;
-
-  /// Closed here ([close] was called), and over (the library said so, or the node stopped).
-  bool _closing = false, _over = false;
+  /// Cancelling the listener leaves the write side open. A local close
+  /// waits for the native end once, including when called repeatedly.
+  var _line = rust.nodeStream(rust.NodeStreamMode.open, rust.NodeStreamEvent.begin);
   String _why = 'The stream has closed.';
   Completer<void>? _closed;
 
@@ -881,20 +879,20 @@ class _IrohStream implements P2pStream {
   /// Someone listens, or listens again: the frames that waited go on to them, and are said to be taken.
   void _flow() {
     final credit = _held;
-    if (credit == null || _over) return;
+    if (credit == null || _line.over) return;
     _held = null;
     _node._taken(credit);
   }
 
   /// The listener went away: what waited is said to be taken, so the library is not held back by a stream nobody reads.
   void _unheard() {
-    _deaf = true;
+    _line = rust.nodeStream(_line.mode, rust.NodeStreamEvent.cancel);
     _flow();
   }
 
   /// A frame came: handed to whoever listens and said to be taken, or held (and not said) until someone does.
   void _frame(Uint8List frame) {
-    final flow = rust.nodeFlow(id: _id, size: frame.length, held: _held, closed: _closing || _deaf || _frames.isClosed, listening: _frames.hasListener, paused: _frames.isPaused);
+    final flow = rust.nodeFlow(id: _id, size: frame.length, held: _held, closed: _line.discard || _frames.isClosed, listening: _frames.hasListener, paused: _frames.isPaused);
     if (flow.deliver) _frames.add(frame);
     _held = flow.held;
     if (flow.taken case final credit?) _node._taken(credit);
@@ -911,9 +909,9 @@ class _IrohStream implements P2pStream {
 
   /// The stream is over, and [why]: what was not yet written fails, the frames end, and a [close] waiting is done.
   void _ended(String why) {
-    if (_over) return;
-    _over = true;
-    if (!_closing) _why = why;
+    _line = rust.nodeStream(_line.mode, rust.NodeStreamEvent.end);
+    if (!_line.finish) return;
+    if (_line.takeReason) _why = why;
     for (final waiting in _sending) {
       waiting.completeError(P2pError(_why));
     }
@@ -934,7 +932,7 @@ class _IrohStream implements P2pStream {
   /// slow to take holds the next back. Fails where the stream has closed, or the frame is longer than a stream carries.
   @override
   Future<void> add(Uint8List frame) {
-    if (_closing || _over) return _no(_why);
+    if (!_line.send) return _no(_why);
     switch (_node._sendFrame(_id, frame)) {
       case rust.NodeSend.accepted:
         final written = Completer<void>();
@@ -954,9 +952,9 @@ class _IrohStream implements P2pStream {
   /// Done when the other end has seen the end (or was given a few seconds to), after everything added before.
   @override
   Future<void> close() {
-    if (_over) return Future.value();
-    if (!_closing) {
-      _closing = true;
+    _line = rust.nodeStream(_line.mode, rust.NodeStreamEvent.close);
+    if (_line.over) return Future.value();
+    if (_line.close) {
       _closed = Completer<void>();
       _node._close(_id);
       // What had come is still there for whoever listens; nothing more is.

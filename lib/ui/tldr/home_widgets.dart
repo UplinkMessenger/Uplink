@@ -65,8 +65,11 @@ class HomeWidgets with WidgetsBindingObserver {
       if (_disposed || generation != _generation) return;
       _installed = installed?.toSet() ?? {};
       _last = null;
-      if (_installed.isEmpty || AppLock.instance.locked || !_previews) {
-        if (_day != null || _installed.isNotEmpty) clear();
+      final boot = core.tileBoot(
+        installed: _installed.isNotEmpty, locked: AppLock.instance.locked, previews: _previews, active: _day != null,
+      );
+      if (!boot.load) {
+        if (boot.clear) clear();
         return;
       }
       if (_day == null) {
@@ -113,7 +116,7 @@ class HomeWidgets with WidgetsBindingObserver {
       _timer = null;
     }
     _timer ??= Timer(
-      immediate ? Duration.zero : const Duration(milliseconds: 650),
+      Duration(milliseconds: core.panelHomeDelay(immediate)),
       () {
         _timer = null;
         _dirty = true;
@@ -148,7 +151,7 @@ class HomeWidgets with WidgetsBindingObserver {
         _dirty = false;
         final day = _day!;
         final access = _access;
-        if (day.reading || !core.homeCurrent(access, _access)) continue;
+        if (!core.tileReady(day.reading, core.homeCurrent(access, _access))) continue;
         final sheet = await _launcher(day, _installed);
         if (day != _day || !core.homeCurrent(access, _access)) continue;
         final data = jsonEncode(sheet.data);
@@ -200,15 +203,17 @@ class HomeWidgets with WidgetsBindingObserver {
   Future<void> open(String id, BuildContext? Function() current) async {
     // Cold start: allow the local inbox to hydrate, but never wait for a
     // network request or take a user to an unrelated chat at the same index.
-    for (var i = 0; i < 20 && !_disposed; i++) {
+    final opening = core.tileWait(id);
+    final pause = Duration(milliseconds: opening.delay);
+    for (var i = 0; i < opening.tries && !_disposed; i++) {
       if (current() == null) {
-        await Future<void>.delayed(const Duration(milliseconds: 150));
+        await Future<void>.delayed(pause);
         continue;
       }
-      if (id == 'dashboard') break;
+      if (opening.dashboard) break;
       final day = _day;
       final access = _access;
-      if (day != null && !day.reading && core.homeCurrent(access, _access)) {
+      if (day != null && core.tileReady(day.reading, core.homeCurrent(access, _access))) {
         final sheet = await _launcher(day, _installed);
         final context = current();
         if (context == null ||
@@ -223,7 +228,7 @@ class HomeWidgets with WidgetsBindingObserver {
           return;
         }
       }
-      await Future<void>.delayed(const Duration(milliseconds: 150));
+      await Future<void>.delayed(pause);
     }
     final context = current();
     if (context != null && context.mounted && !AppLock.instance.locked) {
@@ -243,6 +248,7 @@ Future<({Map<String, Object> data, Map<String, ValueChanged<BuildContext>> actio
   TldrDay day, Set<String> kinds,
 ) async {
   final owner = FollowedTopics.owner;
+  final fetch = core.tileFetch(kinds.toList(), owner != null);
   final layout = TldrLayout.decode(day.app.choice(TldrLayout.preference, ''));
   final actions = <String, ValueChanged<BuildContext>>{
     'dashboard': _dashboard,
@@ -251,8 +257,17 @@ Future<({Map<String, Object> data, Map<String, ValueChanged<BuildContext>> actio
   };
   final handlers = <String, ValueChanged<BuildContext>>{};
   void tap(List<Object?> key, ValueChanged<BuildContext> handler) => handlers[jsonEncode(key)] = handler;
-  TldrOptions options(TldrWidget widget) => layout.slots.where((s) => s.id == widget).firstOrNull?.options ?? const TldrOptions();
+  TldrOptions options(TldrWidget widget) => _tileSlot(layout, widget)?.options ?? const TldrOptions();
   List<DashboardMessage> messages(TldrWidget widget) => DashboardFilter(options(widget), day.now).timeline(day.cards);
+  List<DashboardMessage> selected(TldrWidget widget, {TldrKind? unread, String? network}) {
+    final rows = messages(widget);
+    final indexes = core.tileMessages(
+      rows: [for (final m in rows) (kind: m.card.kind.name, missed: m.card.missed, network: m.card.networkId)],
+      unread: unread?.name, network: network,
+    );
+    return [for (final i in indexes) rows[i]];
+  }
+
   void show(BuildContext context, String name, Iterable<DashboardMessage> items) {
     if (items.isEmpty) {
       _dashboard(context);
@@ -272,11 +287,7 @@ Future<({Map<String, Object> data, Map<String, ValueChanged<BuildContext>> actio
     tap(['chat', card.sourceId], (context) => openTldrCard(context, card));
     final conversations = <String, VoiceChannel?>{};
     if (card.opens case final VoiceChannel target) {
-      for (final space in card.circle?.channels ?? [target]) {
-        if (Voice.instance.archived(space) || Snoozed.instance.hides(Snoozed.space(space.room)) ||
-            space.blend && Circles.instance.blends.outOf(space.seed)) {
-          continue;
-        }
+      for (final space in _draftSpaces(card, target)) {
         conversations['space:${space.chatRoom}:'] = space;
         if (!space.hangout || !seen.add(space.room)) continue;
         spaces.add((room: space.room, name: space.name, source: card.sourceId,
@@ -284,14 +295,14 @@ Future<({Map<String, Object> data, Map<String, ValueChanged<BuildContext>> actio
         tap(['space', space.room], (context) => AppShell.maybeOf(context)?.openSpace(space));
       }
     }
-    if (!kinds.contains('drafts')) continue;
+    if (!fetch.drafts) continue;
     if (card.opens case final Conversation thread) {
       if (thread.draft case final text?) {
         drafts.add((source: card.sourceId, space: null, text: text, chat: null, id: null));
       }
       if (thread.groupId case final id?) {
         conversations[Typing.groupChat(id)] = null;
-      } else if (thread.people.length == 1) {
+      } else if (core.tileDirect(false, thread.people.length)) {
         conversations[Typing.friendChat(thread.people.single.address)] = null;
       }
     }
@@ -315,27 +326,34 @@ Future<({Map<String, Object> data, Map<String, ValueChanged<BuildContext>> actio
   }
   for (final kind in TldrKind.values) {
     tap(['unread', kind.name], (context) => show(context, 'Unread'.t,
-        messages(TldrWidget.unread).where((m) => m.card.kind == kind && m.card.missed)));
+        selected(TldrWidget.unread, unread: kind)));
   }
   final rooms = <core.RecapRoom>[];
-  if (kinds.contains('lounge')) {
+  if (fetch.lounge) {
     for (final room in _liveRooms(day, includeEmpty: true)) {
       rooms.add((id: room.id, name: room.title, people: room.people.toList()));
       tap(['voice', room.id], room.join);
     }
   }
   final later = <core.RecapLater>[];
-  if (kinds.contains('next')) {
-    for (final m in Scheduled.instance.all) {
-      if (m.stuck || !day.includes(m)) continue;
+  if (fetch.next) {
+    final scheduled = Scheduled.instance.all;
+    final shown = core.tileSchedule([for (final m in scheduled) (stuck: m.stuck, included: day.includes(m))]);
+    for (final i in shown) {
+      final m = scheduled[i];
       later.add((id: m.id, who: m.who, text: m.text, at: m.when.millisecondsSinceEpoch));
       tap(['schedule', m.id], (context) => showScheduledMessage(context, m));
     }
   }
   final networks = <core.RecapNetwork>[];
-  if (kinds.contains('networks')) {
-    final ready = {for (final n in Inbox.instance.networks) if (n.enabled && !n.soon) n.id: n};
-    for (final id in {'uplink', ...ready.keys, if (all.any((c) => c.networkId == 'text')) 'text'}) {
+  if (fetch.networks) {
+    final available = Inbox.instance.networks.toList();
+    final choices = core.tileNetworks(
+      [for (final n in available) (id: n.id, enabled: n.enabled, soon: n.soon)],
+      [for (final c in all) c.networkId],
+    );
+    final ready = {for (final i in choices.ready) available[i].id: available[i]};
+    for (final id in choices.ids) {
       final network = ready[id];
       final name = network?.name ?? (id == 'uplink' ? 'Uplink' : 'Texts');
       networks.add((id: id, name: name));
@@ -343,7 +361,7 @@ Future<({Map<String, Object> data, Map<String, ValueChanged<BuildContext>> actio
         if (network != null) {
           ConversationsScreen.wantTab.value = inboxTab(network);
         } else {
-          show(context, name, messages(TldrWidget.recent).where((m) => m.card.networkId == id));
+          show(context, name, selected(TldrWidget.recent, network: id));
         }
       });
     }
@@ -358,7 +376,7 @@ Future<({Map<String, Object> data, Map<String, ValueChanged<BuildContext>> actio
     }
   }
   final reminders = <core.RecapReminder>[];
-  if (kinds.contains('followups')) {
+  if (fetch.followups) {
     for (final entry in _followUpMessages(day, messages(TldrWidget.followUps), options(TldrWidget.followUps))) {
       final item = entry.m;
       event(item);
@@ -366,9 +384,10 @@ Future<({Map<String, Object> data, Map<String, ValueChanged<BuildContext>> actio
     }
   }
   final changes = <core.RecapChanged>[];
-  if (kinds.contains('changes')) {
+  if (fetch.changes) {
     final store = FollowedTopics(day.app);
-    final topics = store.all.where((t) => t.change != null).take(12).toList();
+    final followed = store.all;
+    final topics = [for (final i in core.panelChanges([for (final t in followed) t.change != null])) followed[i]];
     final allowed = <(String, String, String), String>{};
     for (final item in messages(TldrWidget.planChanges)) {
       final id = item.event.id;
@@ -386,10 +405,13 @@ Future<({Map<String, Object> data, Map<String, ValueChanged<BuildContext>> actio
     for (final topic in topics) {
       final resolved = {for (final ref in topic.refs) ref.version: live[ref.id]?.ref};
       final before = resolved[topic.change!.earlier], after = resolved[topic.change!.later];
-      if (!store.active || before == null || after == null ||
-          before.version != topic.change!.earlier || after.version != topic.change!.later) {
+      if (!core.tileVersions(
+        active: store.active, before: before?.version, after: after?.version,
+        earlier: topic.change!.earlier, later: topic.change!.later,
+      )) {
         continue;
       }
+      if (before == null || after == null) continue;
       changes.add((topic: topic.name, version: after.version, firstChat: source(before)!, firstId: before.message,
           lastChat: source(after)!, lastId: after.message));
       tap(['change', after.version], (context) {
@@ -400,14 +422,17 @@ Future<({Map<String, Object> data, Map<String, ValueChanged<BuildContext>> actio
     }
   }
   final calls = <core.RecapCall>[];
-  if (owner != null && kinds.contains('rewind')) {
-    final kept = CallRecorder.instance.kept.where((r) => r.mixedFrom == null && TopicSource.transcriptReader(r) != null).toList()
-      ..sort((a, b) => b.at.compareTo(a.at));
-    for (final r in kept.take(6)) {
+  if (fetch.rewind) {
+    final kept = CallRecorder.instance.kept;
+    final rows = core.panelRecordings([
+      for (final r in kept) r.mixedFrom == null && TopicSource.transcriptReader(r) != null ? r.at.microsecondsSinceEpoch : null,
+    ]);
+    for (final i in rows) {
+      final r = kept[i];
       final transcript = await CallScribe.instance.readSaved(r);
       final resolve = TopicSource.transcriptReader(r);
       if (transcript == null || resolve == null || !CallRecorder.instance.kept.contains(r)) continue;
-      final lines = transcript.lines.where((l) => resolve(l) != null).toList();
+      final lines = _tileRows(transcript.lines, (l) => resolve(l) != null);
       if (lines.isEmpty) continue;
       final marker = r.markers.firstOrNull;
       calls.add((id: r.id, name: r.space, at: r.at.millisecondsSinceEpoch, seconds: r.seconds,
@@ -415,7 +440,7 @@ Future<({Map<String, Object> data, Map<String, ValueChanged<BuildContext>> actio
           lines: [for (final l in lines) (start: l.start.inMilliseconds, end: l.end.inMilliseconds, who: l.who, text: l.text)]));
       for (final line in lines) {
         tap(['call', r.id, line.start.inMilliseconds], (context) {
-          if (FollowedTopics.owner == owner && CallRecorder.instance.kept.contains(r) && TopicSource.transcriptReader(r) != null) {
+          if (_tileCanPlay(owner, r)) {
             showRecordingPlayback(context, r, start: line.start);
           }
         });
@@ -423,14 +448,17 @@ Future<({Map<String, Object> data, Map<String, ValueChanged<BuildContext>> actio
       break;
     }
   }
-  if (owner != FollowedTopics.owner || AppLock.instance.locked || !day.app.flag('notif_preview')) {
+  if (!core.tilePublish(
+    sameOwner: owner == FollowedTopics.owner, locked: AppLock.instance.locked, previews: day.app.flag('notif_preview'),
+  )) {
     return (data: <String, Object>{}, actions: <String, ValueChanged<BuildContext>>{});
   }
   final now = day.now;
+  final quiet = core.tileQuiet([for (final c in all) cards.contains(c)]);
   final sheet = core.recapSheet((
     owner: owner, now: now.millisecondsSinceEpoch, offset: now.timeZoneOffset.inMilliseconds, layout: layout.encode(),
     kinds: kinds.toList(), cards: [for (final c in cards) c.inCore(summary: day.cachedSummary(c))],
-    quiet: [for (final c in all) if (!cards.contains(c)) c.inCore()], drafts: drafts, spaces: spaces, rooms: rooms,
+    quiet: [for (final i in quiet) all[i].inCore()], drafts: drafts, spaces: spaces, rooms: rooms,
     later: later, reminders: reminders, changes: changes, calls: calls, networks: networks,
     scheduled: 'Scheduled message'.t, thread: 'Open thread'.t,
   ));

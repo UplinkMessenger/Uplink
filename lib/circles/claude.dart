@@ -204,6 +204,10 @@ class AssistantCircle {
   CirclePerm get permission => assistant.isCodex ? CirclePerm.codex : CirclePerm.claude;
   List<ClaudeModel> get models => assistant.isCodex ? Assistant.codexModels : ClaudeCircle.models;
 
+  /// The plugin SDK requires string details, including on every part of a private reply.
+  PluginChatNote answerNote(core.CirclePiece part) =>
+      PluginChatNote(pluginId, 'answer', Map<String, String>.from(jsonDecode(part.note) as Map));
+
   Map<String, Object?> _of(Circle c) => c.manifest.pluginOf(pluginId) ?? const {};
 
   /// Whether [c] has Claude on.
@@ -350,7 +354,7 @@ class ClaudeHost extends ChangeNotifier {
   }
 
   /// The end of a key, for a row that says which one is kept without showing it.
-  static String endOf(String key) => key.length <= 4 ? key : key.substring(key.length - 4);
+  static String endOf(String key) => core.screenKeyEnd(key);
 
   Map<String, String> _headers(String key, {bool fallback = false}) {
     final service = core.circleProvider(assistant.who, fallback);
@@ -514,7 +518,7 @@ class ClaudeHost extends ChangeNotifier {
     for (final part in core.circleAnswerParts(words: words, id: m.id, thread: m.thread, private: own)) {
       (as ?? room).sendWith(
         text: part.text,
-        note: PluginChatNote(config.pluginId, 'answer', jsonDecode(part.note)),
+        note: config.answerNote(part),
         reply: part.reply ? SpaceReply.of(m) : null,
         // In a thread, never a run of messages in the chat: the question's own, or one started on it.
         thread: part.thread,

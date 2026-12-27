@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -82,7 +83,8 @@ class _StickerSheetState extends State<StickerSheet> {
         : SizedBox(width: side, height: side, child: Image.asset(asset, frameBuilder: SkeletonPicture.localFrame, cacheWidth: cacheWidth, filterQuality: quality));
     // The pack last used is the one it opens on.
     final wanted = _pack ?? app.choice('sticker_pack', '');
-    final pack = packs.isEmpty ? null : packs.firstWhere((p) => p.id == wanted, orElse: () => packs.first);
+    final index = core.chatPanelIndex(ids: [for (final p in packs) p.id], target: wanted, fallback: true);
+    final pack = index == null ? null : packs[index];
     final dpr = MediaQuery.devicePixelRatioOf(context);
     return PopoverBody(
       child: ClipRRect(

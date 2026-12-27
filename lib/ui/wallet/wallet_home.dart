@@ -105,11 +105,8 @@ enum WalletPlace {
 /// [units] for the wallet page's big numbers: cut to [most] decimals, as the drawer's are (coinsAbout), with the whole
 /// part grouped by thousands ("12,345.67"), as Stardust's count is (soulsCount).
 @visibleForTesting
-String groupedCoins(BigInt units, {required int places, int most = 4}) {
-  final [whole, ...part] = coinsAbout(units.abs(), places: places, most: places < most ? places : most).split('.');
-  final grouped = whole.replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',');
-  return ['${units.isNegative ? '-' : ''}$grouped', ...part].join('.');
-}
+String groupedCoins(BigInt units, {required int places, int most = 4}) =>
+    core.moneyGrouped(value: '$units', places: places, most: most);
 
 /// Where the faucet that gives Monad's test coins is.
 const monadFaucet = 'https://faucet.monad.xyz';
@@ -197,11 +194,17 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
   /// The address shown first: the wallet's on its first network.
   String? get _firstAddress => wallet.chains.isEmpty ? null : wallet.addressOn(wallet.chains.first);
 
-  bool get _test => (wallet.usingOwn || !wallet.loaded) && OwnChain.chain == WalletChain.monadTestnet;
+  core.WalletDisplay get _display => core.walletDisplay(
+    chains: [for (final chain in wallet.chains) chain.id], deposit: _depositOn?.id,
+    own: wallet.usingOwn, loaded: wallet.loaded, onChain: Me.instance.chain != null, spends: StardustHere.spends,
+    locked: Me.instance.locked?.n ?? 0, waiting: Me.instance.chain?.locked ?? 0,
+  );
+
+  bool get _test => _display.test;
 
   /// Stardust moved in and out of the app as a token: the Uplink wallet's, where the token is and Stardust v2 is not (in
   /// v2 the chain is the only ledger, so it is in the wallet already), and off an iPhone (StardustHere).
-  bool get _movesStardust => wallet.usingOwn && Me.instance.chain == null && StardustHere.spends;
+  bool get _movesStardust => _display.moves;
 
   // ---- The page's pieces ----
 
@@ -513,7 +516,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
                   _sideRow(t, p),
                 ],
                 SizedBox(height: t.space(5)),
-                _note(t, Lucide.shieldCheck, (wallet.usingOwn || !wallet.loaded ? 'Nothing leaves your wallet until you approve it here.' : 'Uplink never holds your keys or your coins. Every transfer is shown and approved in your wallet.').t, hue: WalletHues.deposit),
+                _note(t, Lucide.shieldCheck, (_display.own ? 'Nothing leaves your wallet until you approve it here.' : 'Uplink never holds your keys or your coins. Every transfer is shown and approved in your wallet.').t, hue: WalletHues.deposit),
               ],
             )),
           );
@@ -659,17 +662,17 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
   // ---- The places ----
 
   /// The networks the wallet has an address on; the built-in one's until which wallet there is has been read.
-  List<WalletChain> get _chains => wallet.loaded ? wallet.chains : [OwnChain.chain];
+  List<WalletChain> get _chains => [for (final id in _display.chains) ?WalletChain.of(id)];
 
   /// The coins this wallet has on [c], its own coin first: the built-in wallet's MON (its Stardust token is Stardust's,
   /// on the Stardust place), or the network's own coin and USDC.
-  List<WalletAsset> _coinsOn(WalletChain c) => wallet.usingOwn || !wallet.loaded ? [for (final a in WalletAsset.builtIn) if (a.chain == c && a != WalletAsset.stardust) a] : WalletAsset.on(c);
+  List<WalletAsset> _coinsOn(WalletChain c) => [for (final id in core.walletCoinsOn(_display.coins, c.id)) ?WalletAsset.ofId(id)];
 
   /// Stardust's count, every digit of it: "12,345", where the top bar says "12.3k".
   String get _stardustCount => groupedCoins(BigInt.from(Me.instance.souls), places: 0);
 
   /// What is locked: shown, not spendable yet (LockedSoulsCard), and what waits on chain for a wallet to be linked.
-  int get _locked => (Me.instance.locked?.n ?? 0) + (Me.instance.chain?.locked ?? 0);
+  int get _locked => _display.locked;
 
   /// A coin on Overview: its face, its symbol and network, and what is held, large.
   Widget _coinTile(Tokens t, WalletAsset a) => Container(
@@ -857,10 +860,8 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
 
   /// The network Deposit shows: the one chosen, else the wallet's first.
   WalletChain? get _depositChain {
-    final chains = wallet.chains;
-    if (chains.isEmpty) return null;
-    final c = _depositOn;
-    return c != null && chains.contains(c) ? c : chains.first;
+    final id = _display.deposit;
+    return id == null ? null : WalletChain.of(id);
   }
 
   /// Moves Stardust into the app ([deposit]) or out of it, as tokens in this wallet; what is held is read again after.
@@ -937,8 +938,8 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
   List<WalletAsset> get _outAssets => [for (final c in wallet.chains) ...wallet.assetsOn(c)];
 
   WalletAsset? get _outAsset {
-    final all = _outAssets;
-    return all.contains(_outChosen) ? _outChosen : all.firstOrNull;
+    final id = core.walletVisibleAsset([for (final a in _outAssets) a.id], _outChosen?.id);
+    return id == null ? null : WalletAsset.ofId(id);
   }
 
   /// What is typed as whom to pay and how much, or why it can't be paid.
@@ -946,7 +947,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
   core.Typed _outValue(WalletAsset a) => core.paymentAmount(coin: a.id, typed: _outAmount.text, held: balanceFor(a).held?.toString());
 
   /// Why the address can't be sent to, in words; null where it can, or nothing is typed yet.
-  String? _outAddressWhy(WalletAsset a) => _outTo.text.trim().isEmpty
+  String? _outAddressWhy(WalletAsset a) => core.walletEntry(_outTo.text) == null
       ? null
       : switch (_outTarget(a).no) {
           null => null,
@@ -957,7 +958,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
 
   /// Why Review and send can't be pressed yet; null where it can.
   String? _outWhy(WalletAsset a) {
-    if (_outTo.text.trim().isEmpty) return 'Paste the address to send to.'.t;
+    if (core.walletEntry(_outTo.text) == null) return 'Paste the address to send to.'.t;
     return _outAddressWhy(a) ??
         switch (_outValue(a).no) {
           null => null,
@@ -972,8 +973,13 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
     final revision = ++_pasteRevision;
     final asset = _outAsset;
     final previous = _outTo.text;
-    final text = (await readClipboardText(context))?.trim() ?? '';
-    if (!mounted || text.isEmpty || revision != _pasteRevision || sending || _outAsset != asset || _outTo.text != previous) return;
+    final clipboard = await readClipboardText(context);
+    if (!mounted) return;
+    final text = core.walletPaste(
+      clipboard: clipboard, sameRevision: revision == _pasteRevision, sending: sending,
+      sameAsset: _outAsset == asset, sameText: _outTo.text == previous,
+    );
+    if (text == null) return;
     _outTo.text = text;
     edited();
   }
@@ -1110,7 +1116,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
           SizedBox(width: t.space(2)),
           _pill(t, key: const ValueKey('wallet-home-out-paste'), icon: Lucide.clipboardPaste, label: 'Paste'.t, onPressed: () => unawaited(_outPaste())),
         ]),
-        if (_outTo.text.trim().isNotEmpty) ...[
+        if (core.walletEntry(_outTo.text) != null) ...[
           SizedBox(height: t.space(2)),
           addressWhy != null
               ? _note(t, Lucide.circleAlert, addressWhy, hue: hue, key: const ValueKey('wallet-home-out-bad'))

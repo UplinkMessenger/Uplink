@@ -41,8 +41,8 @@ class LiveChat {
   final Circles circles;
   final int now;
   VoiceChannel get channel => room.channel;
-  static const recent = Duration(minutes: 5);
-  static const inviteLimit = 5;
+  static final recent = Duration(milliseconds: rust.liveLimits().recent);
+  static final inviteLimit = rust.liveLimits().guests;
 
   /// How many spaces were read (test/ui/circles/perf_audit6_circleside_test.dart).
   @visibleForTesting
@@ -191,8 +191,9 @@ class LiveChat {
   bool get active => _view.active;
   int get latest => _view.latest;
   GatheringState? gathering(HangoutMessage message) {
-    final g = _view.gatherings.where((it) => it.id == message.id).firstOrNull;
-    if (g == null) return null;
+    final i = rust.screenPersonIndex([for (final it in _view.gatherings) it.id], message.id);
+    if (i == null) return null;
+    final g = _view.gatherings[i];
     final goal = message.poll?.gathering;
     if (goal == null) return null;
     final tally = PollTally.of(g.tally);

@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -80,7 +81,7 @@ class EmojiShortcodeSuggester extends ChangeNotifier {
     final cursor = s.isValid && s.isCollapsed ? s.baseOffset : -1;
     // The list of names is read from the app's assets the first time a colon is written before letters.
     if (EmojiData.loaded == null) {
-      if (!_asked && cursor > 0 && now.text.substring(0, cursor).contains(':')) {
+      if (core.chatEmojiWarm(text: now.text, cursor: cursor, asked: _asked)) {
         _asked = true;
         EmojiData.load().then((_) {
           if (!_disposed) _changed();
@@ -137,10 +138,9 @@ class EmojiShortcodeSuggester extends ChangeNotifier {
     final q = _query;
     if (q == null) return;
     final text = controller.text;
-    // 0x3A is the colon: where the query no longer starts on one, the words changed under it.
-    if (q.end > text.length || text.codeUnitAt(q.start) != 0x3A) return;
-    final out = text.replaceRange(q.start, q.end, m.emoji);
-    controller.value = TextEditingValue(text: out, selection: TextSelection.collapsed(offset: q.start + m.emoji.length));
+    final edit = core.chatEmojiPick(text: text, start: q.start, end: q.end, emoji: m.emoji);
+    if (edit == null) return;
+    controller.value = TextEditingValue(text: edit.text, selection: TextSelection.collapsed(offset: edit.cursor));
     final a = app?.call();
     if (a != null) EmojiChoices(a).used(m.emoji);
     _show(null, const []);

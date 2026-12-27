@@ -5,6 +5,7 @@ import '../../chat/composer_handoff.dart';
 import '../../circles/circles.dart' show Circles, CirclePerm, CircleSystemNote, SystemNoteKind, slowModeLabel, slowModeLeft, spaceMayAttach, spaceMayWrite;
 import 'package:flutter/foundation.dart' show listEquals, setEquals;
 import 'dart:async';
+import 'dart:convert' show jsonEncode;
 import '../assistant/mcp_image_panel.dart';
 import 'dart:io' show File, FileSystemException;
 import 'dart:math' as math;
@@ -302,7 +303,7 @@ class _HangoutScreenState extends State<HangoutScreen> with HoldsSpace<HangoutSc
               ?ChatSearch.space(context, c, (key) => Snoozed.instance.showOnOpen(Snoozed.space(c.room), key)),
               if (c.circle == null) Choice('Space settings', Lucide.settings, () => push(context, (_) => HangoutSettingsScreen(channel: c))),
               if (edit != null) Choice('Edit description', Lucide.penLine, edit),
-              if (room.can(Perm.invite) && _circleInvites(c)) Choice('Invite people', Lucide.userPlus, () => showSpaceInvite(context, c)),
+              if (_circleInvites(c, room)) Choice('Invite people', Lucide.userPlus, () => showSpaceInvite(context, c)),
               Choice('Members', Lucide.users, () => showSpaceMembers(context, room)),
             ]),
             child: name,
@@ -375,7 +376,7 @@ class _HangoutScreenState extends State<HangoutScreen> with HoldsSpace<HangoutSc
           // Members: in a circle's space where the shield for its settings was, the circle's settings having the
           // space's own; outside a circle beside the shield as before.
           if (room != null && widget.channel.circle == null) _membersButton(context, room),
-          if ((room == null || room.can(Perm.invite)) && _circleInvites(widget.channel) && !besideCircle) IconTap(icon: Lucide.userPlus, label: 'Invite people', onPressed: () => showSpaceInvite(context, widget.channel)),
+          if (_circleInvites(widget.channel, room) && !besideCircle) IconTap(icon: Lucide.userPlus, label: 'Invite people', onPressed: () => showSpaceInvite(context, widget.channel)),
           // An SMS space: who is in it by text (lib/ui/inbox/sms_space_ui.dart).
           if (smsSpaceOf(widget.channel) != null) IconTap(icon: Lucide.smartphone, label: 'People by text', onPressed: () => push(context, (_) => TextedPeopleScreen(space: widget.channel))),
           // The plugins' own (Slots.spaceHeader): Record call's record and stop while in its call, Live captions'.
@@ -569,7 +570,7 @@ class _HangoutStageState extends State<HangoutStage> with HoldsSpace<HangoutStag
           // the quick space settings, instead show a members icon there and list the memebers in a given space within the
           // circle"), the circle's settings having the space's own; outside a circle beside the shield as before.
           if (room != null && widget.channel.circle == null) _membersButton(context, room),
-            if ((room == null || room.can(Perm.invite)) && _circleInvites(widget.channel)) IconTap(icon: Lucide.userPlus, label: 'Invite people', onPressed: () => showSpaceInvite(context, widget.channel)),
+            if (_circleInvites(widget.channel, room)) IconTap(icon: Lucide.userPlus, label: 'Invite people', onPressed: () => showSpaceInvite(context, widget.channel)),
             // An SMS space: who is in it by text (lib/ui/inbox/sms_space_ui.dart).
             if (smsSpaceOf(widget.channel) != null) IconTap(icon: Lucide.smartphone, label: 'People by text', onPressed: () => push(context, (_) => TextedPeopleScreen(space: widget.channel))),
             if (room != null && widget.channel.circle != null) _membersButton(context, room),
@@ -803,7 +804,23 @@ class _HangoutChatState extends State<HangoutChat> {
   late final ScrollController _scroll = ScrollMemory.controllerFor(() => _spot);
 
   /// What others wrote, newest first, for the arrow to count while the person reads back.
-  Iterable<Object> _incoming(HangoutRoom room) => room.timeline.reversed.where((m) => m.from != room.me).map((m) => m.id);
+  Iterable<Object> _incoming(HangoutRoom room) {
+    final list = room.timeline;
+    if (!identical(_source, list) || _reader != room.me) {
+      _source = list;
+      _reader = room.me;
+      _received = [for (final index in core.gatheringIncoming(room.me, [for (final m in list) m.from])) list[index].id];
+    }
+    return _received;
+  }
+
+  String? _reader;
+  List<HangoutMessage>? _source;
+  List<String> _received = const [];
+
+  List<OutgoingMessage> _going(HangoutRoom room) => [
+    for (final index in core.gatheringOutgoing([for (final o in room.outgoing) o.thread], null)) room.outgoing[index],
+  ];
 
   /// Messages going in a puff, deleted once it has gone off (lib/ui/chat/poof.dart).
   final Set<String> _poofing = {};
@@ -812,7 +829,7 @@ class _HangoutChatState extends State<HangoutChat> {
   // first, finish it on the original room after the current build.
   void _finishDeletes(HangoutRoom room) {
     if (_poofing.isEmpty) return;
-    final pending = room.messages.where((m) => _poofing.contains(m.id)).toList();
+    final pending = [for (final i in core.pageKeep([for (final m in room.messages) m.id], _poofing.toList())) room.messages[i]];
     _poofing.clear();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       for (final m in pending) {
@@ -823,10 +840,10 @@ class _HangoutChatState extends State<HangoutChat> {
 
   /// Who came into the room and who left while it was open here, for Dial-Up's Host lines ("Riley has entered the
   /// room."): kept by this page alone, as the era's transcripts were, so they start empty each time it is opened.
-  final List<({int at, String id, bool came})> _comings = [];
+  core.GatheringHistory? _history;
+  List<core.GatheringChange> get _comings => _history?.events ?? const [];
 
-  /// Who was here at the room's last change (null until it is joined), and the names they gave, kept for saying who left.
-  Set<String>? _here;
+  /// Names used when saying who left.
   final Map<String, String> _names = {};
 
   /// Dial-Up's "People Here" opened out under its strip, on a phone.
@@ -888,7 +905,7 @@ class _HangoutChatState extends State<HangoutChat> {
   void _closeAside(HangoutRoom room) {
     final shell = _asideShell;
     final open = shell?.asideOpen;
-    if (shell != null && open != null && open.startsWith(spaceThreadAsideId(room, ''))) shell.closeAside(open);
+    if (shell != null && open != null && core.gatheringThread(open, spaceThreadAsideId(room, '')) != null) shell.closeAside(open);
   }
 
   void _revealRequested() {
@@ -900,12 +917,12 @@ class _HangoutChatState extends State<HangoutChat> {
   /// Shows message [id], a snooze's reminder pressed: a reply in a thread opens its thread; any other is scrolled to.
   void _showMessage(String id) {
     final room = widget.room;
-    final m = room.messages.where((x) => x.id == id).firstOrNull;
+    final m = _roomLine(room, id);
     if (m == null) {
       toast(context, 'That message isn\'t here any more');
       return;
     }
-    final root = m.thread == null ? null : room.messages.where((x) => x.id == m.thread).firstOrNull;
+    final root = _roomLine(room, m.thread);
     if (root != null) return _openThread(root);
     ChatRail.revealMessage(_scroll, id);
     setState(() => _shownId = id);
@@ -948,28 +965,13 @@ class _HangoutChatState extends State<HangoutChat> {
     for (final p in room.present.values) {
       if (p.name.isNotEmpty) _names[p.id] = p.name;
     }
-    if (!room.opened) {
-      _here = null;
-      return;
-    }
-    // Who "People Here" lists but you: in a space with a call, who is in the call (_inCall).
-    final now = _callSpace(room) ? _inCall(room) : {for (final id in room.present.keys) if (id != room.me) id};
-    final was = _here;
-    if (was == null) {
-      // Who is here on joining is what "People Here" says; only later changes are comings and goings. Opened with
-      // nobody listed yet, the list joining brings is still on its way (HangoutRoom.open): the next change is it.
-      if (!(first && now.isEmpty)) _here = now;
-      return;
-    }
-    _here = now;
-    final at = DateTime.now().millisecondsSinceEpoch;
-    for (final id in now.difference(was)) {
-      _comings.add((at: at, id: id, came: true));
-    }
-    for (final id in was.difference(now)) {
-      _comings.add((at: at, id: id, came: false));
-    }
-    if (_comings.length > 200) _comings.removeRange(0, _comings.length - 200);
+    _history = core.gatheringHistory(
+      previous: _history,
+      people: room.opened ? _present(room) : const [],
+      opened: room.opened,
+      first: first,
+      now: DateTime.now().millisecondsSinceEpoch,
+    );
   }
 
   /// The call's people changed: in a space with a call they are who "People Here" lists, and who comes and goes. What else
@@ -983,11 +985,16 @@ class _HangoutChatState extends State<HangoutChat> {
   /// and not in a browser, which has no calls yet (Sms.callsHere).
   static bool _callSpace(HangoutRoom room) => room.channel.hasVoice && Sms.callsHere;
 
-  /// Who but you is in [room]'s call: who the call says is, and whoever says so themselves here before the call's word
-  /// of them comes.
-  static Set<String> _inCall(HangoutRoom room) {
+  static List<core.GatheringPerson> _present(HangoutRoom room) {
     final v = Voice.instance;
-    return <String>{...v.inChannel(room.channel), for (final p in room.present.values) if (p.inVoice) p.id}..removeAll({room.me, v.me, 'me'});
+    return core.gatheringPeople(
+      me: room.me,
+      otherMe: v.me,
+      call: _callSpace(room),
+      joined: v.session?.channel.room == room.channel.room,
+      voice: v.inChannel(room.channel),
+      present: [for (final p in room.present.values) (id: p.id, voice: p.inVoice, own: false)],
+    );
   }
 
   /// A person's name for a coming or a going: as they say it now, else as they last said it here, else as Voice
@@ -1039,8 +1046,7 @@ class _HangoutChatState extends State<HangoutChat> {
       if (old.room.channel.chatRoom != widget.room.channel.chatRoom || old.room.me != widget.room.me) {
         _composer = GlobalKey<SpaceComposerState>();
       }
-      _comings.clear();
-      _here = null;
+      _history = null;
       _threadRoot = null;
       // The room left's thread in the aside goes with it.
       _closeAside(old.room);
@@ -1061,7 +1067,7 @@ class _HangoutChatState extends State<HangoutChat> {
     Circles.instance.addListener(_aroundChanged);
     widget.circles?.addListener(_aroundChanged);
     Voice.instance.shape.addListener(_voiceChanged);
-    _blocks = Look(Buddies.instance, () => ChatMapData.blockedIds().toList()..sort(), () => _blocksMoved.value++);
+    _blocks = Look(Buddies.instance, () => core.windowIds(ChatMapData.blockedIds().toList()), () => _blocksMoved.value++);
     AppSeen.follow();
     AppSeen.front.addListener(_frontChanged);
     _roomChanged(first: true);
@@ -1090,7 +1096,7 @@ class _HangoutChatState extends State<HangoutChat> {
     HangoutChat.threadAsked.value = null;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || widget.room.channel.seed != asked.seed) return;
-      final root = widget.room.messages.where((m) => m.id == asked.root).firstOrNull;
+      final root = _roomLine(widget.room, asked.root);
       if (root == null) {
         toast(context, 'That thread isn\'t here any more');
         return;
@@ -1185,22 +1191,9 @@ class _HangoutChatState extends State<HangoutChat> {
   /// Who "People Here" lists: you first, then the others. In a space with a call it is who is in the call, and nobody
   /// who only has the space open; in a texting or Files space, which has no call, and in a browser,
   /// which has none yet, it is who has the space open.
-  List<({String id, String name, bool voice, bool me})> _people(HangoutRoom room) {
-    final v = Voice.instance;
-    final inVoice = v.inChannel(room.channel);
-    final meIn = v.session?.channel.room == room.channel.room;
-    if (_callSpace(room)) {
-      return [
-        if (meIn) (id: room.me, name: 'You', voice: true, me: true),
-        for (final id in _inCall(room)) (id: id, name: _nameOf(id), voice: true, me: false),
-      ];
-    }
-    return [
-      (id: room.me, name: 'You', voice: meIn, me: true),
-      for (final p in room.present.values)
-        if (p.id != room.me) (id: p.id, name: _nameOf(p.id), voice: p.inVoice || inVoice.contains(p.id), me: false),
-    ];
-  }
+  List<({String id, String name, bool voice, bool me})> _people(HangoutRoom room) => [
+    for (final p in _present(room)) (id: p.id, name: p.own ? 'You' : _nameOf(p.id), voice: p.voice, me: p.own),
+  ];
 
   /// The space as Dial-Up's chat room: one
   /// transcript of "Name: words" lines with Host saying who came and went, and "People Here" with who is in it. On a
@@ -1220,13 +1213,13 @@ class _HangoutChatState extends State<HangoutChat> {
       // A newcomer to the circle, in its greeting space (lib/circles/welcome.dart greetSpace).
       if (greetIn != null)
         for (final n in (widget.circles ?? Circles.instance).greetingsIn(greetIn)) (at: n.at, m: null, e: null, n: n),
-    ]..sort((a, b) => a.at.compareTo(b.at));
-    final list = entries.reversed.toList();
-    final going = room.outgoing.reversed.where((o) => o.thread == null).toList();
+    ];
+    final list = [for (final index in core.gatheringRows([for (final e in entries) e.at], true)) entries[index]];
+    final going = _going(room);
     // Where each message is now: its line keeps its place in the tree, and what it holds, as others come in under it.
     late final places = {for (final (i, x) in list.indexed) if (x.m case final m?) m.id: going.length + i};
     // Who is blocked, asked of the friends once for all the map's marks and not for each message.
-    final blocked = entries.any((e) => e.m != null && e.m!.from != room.me) ? ChatMapData.blockedIds() : null;
+    final blocked = _incoming(room).isNotEmpty ? ChatMapData.blockedIds() : null;
     bool sameDay(int a, int b) {
       final x = DateTime.fromMillisecondsSinceEpoch(a), y = DateTime.fromMillisecondsSinceEpoch(b);
       return x.year == y.year && x.month == y.month && x.day == y.day;
@@ -1369,8 +1362,8 @@ class _HangoutChatState extends State<HangoutChat> {
     bool sameNotes() => notes.length == _rowsNotes.length && notes.indexed.every((n) => identical(n.$2, _rowsNotes[n.$1]));
     if (identical(_rowsOf, said) && _rowsSorted == sorted && _rowsWelcome == welcome && sameNotes()) return _rows;
     final list = <Object>[...said, ...notes];
-    if (sorted) list.sort((a, b) => _atOf(a).compareTo(_atOf(b)));
-    final rows = [...list.reversed, if (welcome) _welcomeRow];
+    final order = core.gatheringRows([for (final item in list) _atOf(item)], sorted);
+    final rows = [for (final i in order) list[i], if (welcome) _welcomeRow];
     _places = {for (final (i, row) in rows.indexed) if (row is HangoutMessage) row.id: i};
     HangoutChat.rowPasses += 2;
     _rowsOf = said;
@@ -1432,32 +1425,31 @@ class _HangoutChatState extends State<HangoutChat> {
         final circle = circles.circleOf(room.channel);
         // A circle's welcome space starts with its welcome, and its system space has the circle's comings and goings
         // among its messages (lib/circles/welcome.dart): newest first, as the list runs.
-        final welcome = circle != null && circle.manifest.welcomeSpace == room.channel.seed;
-        final system = circle != null && circle.manifest.systemSpace == room.channel.seed;
-        // Its greeting space has a line for each newcomer, asking whoever reads it to say hello.
-        final greet = circle != null && circle.manifest.greetSpace == room.channel.seed;
-        // A thread's replies are in its page, not here (GMFB-36).
-        final going = room.outgoing.reversed.where((o) => o.thread == null).toList();
+        final going = _going(room);
+        final blendNotes = room.channel.blend ? circles.blends.notesIn(room.channel.seed) : const <CircleSystemNote>[];
+        final feed = core.gatheringFeed(
+          seed: room.channel.seed, welcome: circle?.manifest.welcomeSpace, system: circle?.manifest.systemSpace, greet: circle?.manifest.greetSpace,
+          blendNotes: blendNotes.isNotEmpty, loading: room.loadingHistory, outgoing: going.isNotEmpty,
+        );
         void backgroundMenu() => showChoices(context, title: room.channel.name, choices: [
           ?ChatSearch.space(context, room.channel, _showMessage),
           ?jumpToLatest(_scroll),
           Choice('Members', Lucide.users, () => showSpaceMembers(context, room)),
           if (room.channel.circle == null) Choice('Space settings', Lucide.settings, () => push(context, (_) => HangoutSettingsScreen(channel: room.channel))),
         ]);
-        final loading = room.loadingHistory && going.isEmpty;
+        final loading = feed.loading;
         // Don't index and lay out a partial transcript on every packet.
         final threads = loading ? null : room.threads;
         // The thread open beside the chat, by the message it hangs from: in the shell's aside, or in this chat's own
         // panel where there is no shell.
         final inAside = asideShown?.value;
-        final openThreadId = inAside != null && inAside.startsWith(_asideId('')) ? inAside.substring(_asideId('').length) : _threadRoot?.id;
+        final openThreadId = core.gatheringThread(inAside, _asideId('')) ?? _threadRoot?.id;
         // A blend's chat is told of its circles coming and going the same way (lib/circles/blends.dart notesIn).
-        final blendNotes = room.channel.blend ? circles.blends.notesIn(room.channel.seed) : const <CircleSystemNote>[];
         final notes = [
-          if (system) ...circles.systemNotesIn(circle) else if (greet) ...circles.greetingsIn(circle),
+          if (feed.system) ...circles.systemNotesIn(circle!) else if (feed.greet) ...circles.greetingsIn(circle!),
           ...blendNotes,
         ];
-        final rows = _rowsFor(loading ? const [] : room.timeline, notes, sorted: system || greet || blendNotes.isNotEmpty, welcome: welcome);
+        final rows = _rowsFor(loading ? const [] : room.timeline, notes, sorted: feed.sorted, welcome: feed.welcome);
         // The space's own roles, and in a circle its roles too (lib/circles: CirclePerm.write; spaceMayWrite).
         final mayWrite = spaceMayWrite(room, circles: widget.circles);
         // Where each message is now: a row keeps its place in the tree, and what it holds, as others come in under it.
@@ -1514,12 +1506,12 @@ class _HangoutChatState extends State<HangoutChat> {
                   child: ChatRail(
                     controller: _scroll,
                     chat: _spot,
-                    follow: (id) => followSpaceChoice(context, room.channel, room.messages.where((m) => m.id == id).firstOrNull),
+                    follow: (id) => followSpaceChoice(context, room.channel, _roomLine(room, id)),
                     marks: _marksFor(rows, room.me),
                     photos: () => {
                       for (final (i, row) in rows.indexed)
                         if (row is HangoutMessage)
-                          if (row.files.where((f) => f.thumb != null).firstOrNull case final file?) i: () async => file.thumb,
+                          if (core.pageFirst([for (final f in row.files) f.thumb != null]) case final file?) i: () async => row.files[file].thumb,
                     },
                     face: (who, name, mine, size) => SpaceFace(room: room, id: mine ? room.me : who, name: name, size: size),
                     lead: going.length,
@@ -1554,11 +1546,13 @@ class _HangoutChatState extends State<HangoutChat> {
                       if (row is CircleSystemNote) {
                         final prev = i == rows.length - 1 ? null : rows[i + 1];
                         final newDay = prev == null || !_sameDay(_atOf(prev), row.at);
-                        // Wave while they are new (Circles.joinNews): the general chat greets by itself now, so its lines
+                        // Wave while they are new: the general chat greets by itself now, so its lines
                         // go back to everyone who came in since this device did, and a welcome weeks late is no welcome.
-                        final fresh = DateTime.now().millisecondsSinceEpoch - row.at < Circles.joinNews.inMilliseconds;
-                        final Widget line = greet && row.kind == SystemNoteKind.joined
-                            ? CircleGreetLine(note: row, onWave: fresh && mayWrite && !_waved.contains(row.id) && circles.mayPostIn(room.channel, room.me) ? () => _wave(row) : null)
+                        final Widget line = feed.greet && row.kind == SystemNoteKind.joined
+                            ? CircleGreetLine(note: row, onWave: core.gatheringWave(
+                                now: DateTime.now().millisecondsSinceEpoch, at: row.at,
+                                write: mayWrite, waved: _waved.contains(row.id), post: circles.mayPostIn(room.channel, room.me),
+                              ) ? () => _wave(row) : null)
                             : CircleSystemLine(note: row);
                         if (!newDay) return line;
                         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -1956,9 +1950,16 @@ class _Speaker extends CustomPainter {
 }
 
 
+HangoutMessage? _roomLine(HangoutRoom room, String? id) {
+  if (id == null) return null;
+  final messages = room.messages;
+  final index = core.pageItem([for (final m in messages) m.id], id);
+  return index == null ? null : messages[index];
+}
+
 /// The facts a plugin that shows a message's words otherwise is asked by (the Translate plugin): none for your own.
 MessageFacts? spaceFacts(HangoutMessage m, {required bool mine}) =>
-    mine || m.text.trim().isEmpty ? null : MessageFacts(thread: -1, senders: [m.from], text: m.text, contact: false, outgoing: false, date: DateTime.fromMillisecondsSinceEpoch(m.at), id: 'space:${m.id}', network: 'space');
+    !core.pageTranslate(mine, m.text) ? null : MessageFacts(thread: -1, senders: [m.from], text: m.text, contact: false, outgoing: false, date: DateTime.fromMillisecondsSinceEpoch(m.at), id: 'space:${m.id}', network: 'space');
 
 /// One message of [room] as a channel's line, for a thread's view (lib/ui/spaces/space_thread.dart): drawn as the chat
 /// draws it (its files, sticker, poll, reactions, mentions and edit mark), so a reply in a thread is everything it
@@ -2115,20 +2116,31 @@ class _Message extends StatelessWidget {
   /// Their face or name pressed: their profile card.
   final ValueChanged<String>? onPerson;
 
+  core.PageMessage get _actions => core.pageMessage(
+    edit: room.canEdit(message), editor: onEdit != null, remove: room.canDelete(message), remover: onDelete != null,
+    inThread: inThread, root: message.thread == null, write: room.mayWriteIn(message.id),
+  );
+
   /// A circle member's actions, or the writer's profile if they are no longer listed.
   void _personMenu(BuildContext context) {
     final circles = Circles.instance;
     final circle = circles.circleOf(room.channel);
     if (circle != null && !room.channel.blend) {
       final who = circles.sameAs(message.from);
-      final person = circlePeople(circle).where((p) => p.id == who).firstOrNull;
+      final people = circlePeople(circle);
+      final i = core.pageItem([for (final p in people) p.id], who);
+      final person = i == null ? null : people[i];
       if (person != null) return circleMemberActions(context, circle, person);
     }
     onPerson?.call(message.from);
   }
 
   /// Claude's answer, written by the install its circle names (lib/circles/claude.dart): drawn with Claude's face.
-  Assistant? get _author => Assistant.hosted.where((a) => AssistantCircle(a).isAnswer(message, room.channel)).firstOrNull;
+  Assistant? get _author {
+    final hosted = Assistant.hosted.toList();
+    final i = core.pageFirst([for (final a in hosted) AssistantCircle(a).isAnswer(message, room.channel)]);
+    return i == null ? null : hosted[i];
+  }
   bool get _assistant => _author != null;
 
   /// Delegated agent attribution (lib/agents/agent.dart), verified for this space and bound to this message.
@@ -2166,7 +2178,7 @@ class _Message extends StatelessWidget {
     void react(String emoji) {
       HapticFeedback.selectionClick();
       // Counted, so the reactions given most are offered first (GMFB-175); taking one off is not.
-      if (!reacted.any((r) => r.mine && r.emoji == emoji)) ReactionUsage.note(AppState.of(context), emoji);
+      if (core.pageReact([for (final r in reacted) if (r.mine) r.emoji], emoji)) ReactionUsage.note(AppState.of(context), emoji);
       room.react(m, emoji);
     }
 
@@ -2174,6 +2186,7 @@ class _Message extends StatelessWidget {
 
     void menu() {
       HapticFeedback.mediumImpact();
+      final actions = _actions;
       final mineSet = {for (final r in reacted) if (r.mine) r.emoji};
       final offers = core.messageMenu(core.ChatKind.space, (
         stage: core.Stage.sent,
@@ -2183,12 +2196,12 @@ class _Message extends StatelessWidget {
           if (room.mayReact) core.MessageFact.react,
           if (!room.mayWrite) core.MessageFact.readOnly,
           if (onReply != null) core.MessageFact.reply,
-          if (m.thread == null && room.mayWriteIn(m.id)) core.MessageFact.thread,
-          if (room.canEdit(m) && onEdit != null) core.MessageFact.edit,
+          if (actions.thread) core.MessageFact.thread,
+          if (actions.edit) core.MessageFact.edit,
           if (m.text.isNotEmpty) core.MessageFact.visible,
           if (_canTip(m)) core.MessageFact.tip,
           core.MessageFact.pin,
-          if (room.canDelete(m) && !(inThread && onDelete == null)) core.MessageFact.deleteEveryone,
+          if (actions.remove) core.MessageFact.deleteEveryone,
         ],
       )).contains;
       showMessageChoices(context, header: offers(core.MessageAction.react) ? ReactionPickRow(emojis: ReactionUsage.ordered(AppState.of(context), reactionChoices), mine: mineSet, onPick: (emoji) {
@@ -2231,7 +2244,7 @@ extension on _Message {
   /// [child] with the bar a computer's mouse brings up at its top corner (GMFB-127; lib/ui/chat/message_hover_bar.dart): three
   /// quick reactions, Reply, Reply in thread, and … for [menu].
   Widget _hover(BuildContext context, VoidCallback menu, ValueChanged<String> react, VoidCallback more, Widget child) {
-    final m = message;
+    final actions = _actions;
     final app = room.mayReact ? AppState.of(context) : null;
     return MessageHoverBar(
       onMore: menu,
@@ -2239,8 +2252,8 @@ extension on _Message {
       onReact: room.mayReact ? react : null,
       onMoreReactions: room.mayReact ? more : null,
       onReply: room.mayWrite ? onReply : null,
-      onEdit: room.canEdit(m) && onEdit != null ? onEdit : null,
-      onThread: m.thread == null && !inThread && room.mayWriteIn(m.id) ? () => onThread != null ? onThread!() : openThread(context, room, m) : null,
+      onEdit: actions.edit ? onEdit : null,
+      onThread: actions.hoverThread ? () => onThread != null ? onThread!() : openThread(context, room, message) : null,
       child: child,
     );
   }
@@ -2300,7 +2313,7 @@ extension on _Message {
 
     return FlatLine(
       name: name,
-      hasPhotos: m.files.any(drawsPicture),
+      hasPhotos: core.pageFirst([for (final f in m.files) drawsPicture(f)]) != null,
       nameEffect: agent != null ? '' : (mine ? Me.instance.cosmetics.name : room.wornBy(m.from).name),
       nameplate: _assistant || agent != null ? '' : (mine ? Me.instance.cosmetics.nameplate : (room.wornBy(m.from).nameplate)),
       at: DateTime.fromMillisecondsSinceEpoch(m.at),
@@ -2341,7 +2354,9 @@ extension on _Message {
   }
 
   /// Whether [m] may be tipped from here: someone else's, where Stardust is spent on the chain from this device.
-  bool _canTip(HangoutMessage m) => !_assistant && !StoreBuild.on && StardustHere.spends && StardustV2.instance.on && room.mayTip(m);
+  bool _canTip(HangoutMessage m) => core.pageTip(
+    assistant: _assistant, store: StoreBuild.on, spends: StardustHere.spends, on: StardustV2.instance.on, allowed: room.mayTip(m),
+  );
 
   /// Opens the tip page for [m] (lib/ui/wallet/tips_ui.dart); once paid, the space is told.
   void _tip(BuildContext context, HangoutMessage m, String name) {
@@ -2511,13 +2526,13 @@ Future<void> showSpaceMembers(BuildContext context, HangoutRoom room) {
     subtitle: room.channel.name,
     list: (_) => SpaceMembers(room: room, shrinkWrap: true),
     onAddPeople: room.channel.group != null ? null : () => showSpaceInvite(context, room.channel),
-    mayAdd: room.can(Perm.invite) && _circleInvites(room.channel),
+    mayAdd: _circleInvites(room.channel, room),
   );
 }
 
 /// Whether a circle's space lets this install invite people (its roles, then the space's own overrides: Deny, As the
 /// circle says or Allow). Always outside a circle.
-bool _circleInvites(VoiceChannel channel) => Circles.instance.allows(channel, CirclePerm.invite);
+bool _circleInvites(VoiceChannel channel, HangoutRoom? room) => core.gatheringInvite(room?.can(Perm.invite), Circles.instance.allows(channel, CirclePerm.invite));
 
 /// Beside the name of someone who wrote from a website, in a space open to them (CircleSpace.web): the name is whatever
 /// they typed, a member's too if they liked.
@@ -2543,12 +2558,10 @@ class _FromWebsite extends StatelessWidget {
 /// members list).
 Map<String, List<String>> spacePeopleByRole(HangoutRoom room, {bool withCircle = false}) {
   final r = room.roster;
-  final people = <String>{r.ownerId, ...room.present.keys, ...r.assigned.keys, room.me, if (withCircle) ...spaceCircleMembers(room)}..remove('');
-  final byRole = <String, List<String>>{};
-  for (final id in people) {
-    if (r.banned.contains(id)) continue;
-    byRole.putIfAbsent(r.roleOf(id).id, () => []).add(id);
-  }
+  final groups = core.gatheringMembers(jsonEncode(r.toJson()), [
+    r.ownerId, ...room.present.keys, ...r.assigned.keys, room.me, if (withCircle) ...spaceCircleMembers(room),
+  ]);
+  final byRole = {for (final group in groups) group.role: group.ids};
   return byRole;
 }
 
@@ -2574,24 +2587,22 @@ class SpaceMembers extends StatelessWidget {
         final r = room.roster;
         final byRole = spacePeopleByRole(room, withCircle: true);
         final inVoice = Voice.instance.inChannel(room.channel).toSet();
-        int order(String id) => inVoice.contains(id) ? 0 : (room.present.containsKey(id) ? 1 : 2);
-        int byOrder(String a, String b) {
-          final o = order(a).compareTo(order(b));
-          return o != 0 ? o : _nameOf(room, a).toLowerCase().compareTo(_nameOf(room, b).toLowerCase());
-        }
+        List<core.GatheringAttendance> ordered(List<String> ids, {String? omit}) => core.gatheringOrder([
+          for (final id in ids) (id: id, name: _nameOf(room, id), voice: inVoice.contains(id), here: room.present.containsKey(id)),
+        ], omit);
 
         // The owner under an Owner heading of their own, as a circle's members list has it, so the heading and the
         // pill beside them say the same; then each role, highest first.
-        final groups = <(String, Role, List<String>)>[
-          if (r.ownerId.isNotEmpty && !r.banned.contains(r.ownerId) && byRole.values.any((l) => l.contains(r.ownerId))) ('Owner', r.roleOf(r.ownerId), [r.ownerId]),
+        final groups = <(String, Role, List<core.GatheringAttendance>)>[
+          if (byRole[Role.admin]?.contains(r.ownerId) ?? false) ('Owner', r.roleOf(r.ownerId), ordered([r.ownerId])),
           for (final role in r.ranked)
-            if ([for (final id in byRole[role.id] ?? const <String>[]) if (!r.isOwner(id)) id] case final ids when ids.isNotEmpty) (role.name, role, ids..sort(byOrder)),
+            if (ordered(byRole[role.id] ?? const <String>[], omit: r.ownerId) case final ids when ids.isNotEmpty) (role.name, role, ids),
         ];
         // A blend's people by the circle each is in it from (lib/ui/circles/blend_ui.dart): whose they
         // are says more there than a role in a circle the reader may not be in.
-        final sections = <(Widget, List<String>)>[
+        final sections = <(Widget, List<core.GatheringAttendance>)>[
           if (room.channel.blend && Circles.instance.blends.blended(room.channel.seed))
-            for (final g in blendPeopleByCircle(room, byRole.values.expand((l) => l), mine: spaceCircleMembers(room).toSet())) (BlendCircleHeading(tag: g.tag, count: g.ids.length), g.ids..sort(byOrder))
+            for (final g in blendPeopleByCircle(room, byRole.values.expand((l) => l), mine: spaceCircleMembers(room).toSet())) (BlendCircleHeading(tag: g.tag, count: g.ids.length), ordered(g.ids))
           else
             for (final (heading, _, ids) in groups) (DrawerHeading('$heading · ${ids.length}'), ids),
         ];
@@ -2604,14 +2615,14 @@ class SpaceMembers extends StatelessWidget {
               heading,
               PaneSection(
                 children: [
-                  for (final id in ids)
+                  for (final (:id, :away) in ids)
                     SettingRow(
                       // Your face from your own name, as a circle's members list draws it; a little larger than the 30 it
                       // was.
                       icon: Semantics(
-                        label: order(id) == 2 ? 'Away'.t : null,
+                        label: away ? 'Away'.t : null,
                         child: Opacity(
-                          opacity: order(id) == 2 ? 0.5 : 1,
+                          opacity: away ? 0.5 : 1,
                           // Their picture where they have one; in the call, the ring that says so round their initials.
                           child: inVoice.contains(id)
                               ? _LiveFace(channel: room.channel, id: id == room.me ? 'me' : id, name: id == room.me ? youFaceName() : _nameOf(room, id), size: 34)
@@ -2626,7 +2637,7 @@ class SpaceMembers extends StatelessWidget {
                       // Their profile card, with Change role where this device may.
                       pressIsMenu: true,
                       onPress: () => showProfile(context, ProfileSubject.ghost(id: id, name: _nameOf(room, id), room: room), more: [
-                        if (room.canManage && r.outranks(room.me, id)) Choice('Change role', Lucide.shieldCheck, () => pickRole(context, room, id, _nameOf(room, id))),
+                        if (core.pageCanRole(room.canManage, r.outranks(room.me, id))) Choice('Change role', Lucide.shieldCheck, () => pickRole(context, room, id, _nameOf(room, id))),
                       ]),
                     ),
                 ],
@@ -2690,7 +2701,7 @@ Color? roleInk(Tokens t, Role role) {
 /// kind it is. Empty for a chat or files: the mark beside the name says which.
 String spaceHeaderLine(VoiceChannel c, HangoutRoom? room) {
   final about = room?.about;
-  if (about != null) return about.replaceAll(RegExp(r'\s+'), ' ');
+  if (about != null) return core.gatheringAbout(about);
   final here = room?.present.length ?? 0;
   if (c.hasVoice && here > 0) return '$here here';
   // A blend says so; its circles are in the strip under the header (lib/ui/circles/blend_ui.dart BlendStrip).
@@ -2801,7 +2812,7 @@ class RolesScreen extends StatelessWidget {
             children: [
               if (settings) ...[
                 _hued('blue', PaneSection(title: 'Space', children: [
-                  if (room.can(Perm.invite) && _circleInvites(c)) SettingRow(icon: AppIcon(Lucide.userPlus, size: 18), label: 'Invite people', hint: const Tr('Friends in the app, anyone by a text, or the link.'), onPress: () => showSpaceInvite(context, c)),
+                  if (_circleInvites(c, room)) SettingRow(icon: AppIcon(Lucide.userPlus, size: 18), label: 'Invite people', hint: const Tr('Friends in the app, anyone by a text, or the link.'), onPress: () => showSpaceInvite(context, c)),
                   // Export (GMFB-36): the chat and its threads as a Markdown or JSON file, with its files if asked.
                   SettingRow(icon: AppIcon(Lucide.download, size: 18), label: 'Export chat', hint: const Tr('Every message here, threads too, as Markdown or JSON, with its files if you like.'), onPress: () => exportSpace(context, room)),
                   SettingRow(icon: AppIcon(Lucide.users, size: 18), label: 'Owner', value: Text(r.isOwner(room.me) ? 'You' : (r.hasOwner ? _nameOf(room, r.ownerId) : 'None'))),
@@ -2840,7 +2851,7 @@ class RolesScreen extends StatelessWidget {
                           label: id == room.me ? 'You' : _nameOf(room, id),
                           labelColor: roleInk(t, role),
                               value: Text(role.name),
-                          onPress: manage && r.outranks(room.me, id) ? () => pickRole(context, room, id, _nameOf(room, id)) : null,
+                          onPress: core.pageCanRole(manage, r.outranks(room.me, id)) ? () => pickRole(context, room, id, _nameOf(room, id)) : null,
                         ),
                   ],
                 )),
@@ -2862,8 +2873,9 @@ class RolesScreen extends StatelessWidget {
                         icon: AppIcon(Lucide.plus, size: 18),
                         label: 'Add a role',
                         onPress: () async {
-                          final id = 'r${DateTime.now().millisecondsSinceEpoch.toRadixString(36)}';
-                          final ok = await room.saveRole(Role(id: id, name: 'New role', rank: 15, perms: {...Role.defaults.last.perms}));
+                          final draft = core.gatheringNewRole(DateTime.now().millisecondsSinceEpoch);
+                          final id = draft.id;
+                          final ok = await room.saveRole(Role(id: id, name: 'New role', rank: draft.rank, perms: {...Role.defaults.last.perms}));
                           if (ok && context.mounted) unawaited(push(context, (_) => RoleScreen(room: room, roleId: id)));
                         },
                       ),
@@ -2879,8 +2891,8 @@ class RolesScreen extends StatelessWidget {
                       value: Text(r.roleById(r.newcomer)?.name ?? 'Member'),
                       onPress: manage
                           ? () => showChoices(context, title: 'New people join as', choices: [
-                                for (final role in r.ranked)
-                                  if (role.id != Role.admin) Choice('${role.id == r.newcomer ? '✓  ' : ''}${role.name}', Lucide.shieldCheck, () => room.setNewcomer(role.id)),
+                                for (final role in _assignable(room, joining: true))
+                                  Choice('${role.id == r.newcomer ? '✓  ' : ''}${role.name}', Lucide.shieldCheck, () => room.setNewcomer(role.id)),
                               ])
                           : null,
                     ),
@@ -2926,7 +2938,7 @@ String spaceNameOf(HangoutRoom room, String id, {Map<String, String>? wrote, Map
 Iterable<String> spaceCircleMembers(HangoutRoom room, {Map<String, String>? seen}) {
   final circle = Circles.instance.circleOf(room.channel);
   if (circle == null) return const [];
-  return {...(seen ?? Circles.instance.seenIn(circle)).keys, ...Circles.instance.presentIn(circle)};
+  return core.gatheringCircleMembers((seen ?? Circles.instance.seenIn(circle)).keys.toList(), Circles.instance.presentIn(circle).toList());
 }
 
 /// How many messages have been looked at for a person's name ([_nameOf]), for a test to count
@@ -2934,28 +2946,25 @@ Iterable<String> spaceCircleMembers(HangoutRoom room, {Map<String, String>? seen
 @visibleForTesting
 int spaceNameVisits = 0;
 
-/// A person's name in [room], from the nearest place that knows it: as they say it here now, as their last message
-/// had it, as the space's circle saw them, as Voice knows them; else "Someone" with the start of their id.
-/// For whoever names many at once (the "@" list): [wrote], the name each writer's newest message with one had, and
-/// [seen], everyone the circle saw ([Circles.seenIn]; empty outside a circle), each read once for all of them. Without
-/// them each name is a search through the messages held, and one asked of the circle.
+// A room publishes a new message list on each patch. Cache only the display
+// names for that snapshot so rendering the members drawer scans it once.
+final _writerNames = Expando<Map<String, String>>();
+Map<String, String> _writers(List<HangoutMessage> messages) => _writerNames[messages] ??= () {
+  spaceNameVisits += messages.length;
+  final rows = core.gatheringWritten([for (final m in messages) (id: m.from, name: m.name)]);
+  return {for (final row in rows) row.id: row.name};
+}();
+
+/// The display name supplied by the room, transcript, circle or voice service.
 String _nameOf(HangoutRoom room, String id, {Map<String, String>? wrote, Map<String, String>? seen}) {
-  final said = room.present[id]?.name;
-  if (said != null && said.isNotEmpty) return said;
-  if (wrote != null) {
-    if (wrote[id] case final name?) return name;
-  } else {
-    for (final m in room.messages.reversed) {
-      spaceNameVisits++;
-      if (m.from == id && m.name.isNotEmpty) return m.name;
-    }
+  final alias = core.gatheringAlias(room.present[id]?.name, wrote?[id]);
+  if (alias != null) return alias;
+  if (wrote == null) {
+    if (_writers(room.messages)[id] case final name?) return name;
   }
-  // Someone seen elsewhere in the space's circle, by the name they gave there.
   final circle = seen == null ? Circles.instance.circleOf(room.channel) : null;
-  final known = seen?[id] ?? (circle == null ? null : Circles.instance.seenNameIn(circle, id)) ?? '';
-  if (known.isNotEmpty) return known;
-  final named = Voice.instance.nameOf(id);
-  return named == 'Someone' ? 'Someone (${id.substring(0, 6)})' : named;
+  final known = seen?[id] ?? (circle == null ? null : Circles.instance.seenNameIn(circle, id));
+  return core.gatheringAlias(known, null) ?? core.gatheringFallback(id, Voice.instance.nameOf(id));
 }
 
 /// One role: its name, and a switch for each thing it may do. Admin may do everything; it can't be changed.
@@ -2986,16 +2995,22 @@ class _RoleScreenState extends State<RoleScreen> {
       builder: (context, _) {
         final role = room.roster.roleById(widget.roleId);
         if (role == null) return const GhostPage(title: 'Role', body: SizedBox.shrink());
-        final admin = role.id == Role.admin;
-        final edit = room.canManage && !admin;
-        final builtIn = Role.defaults.any((d) => d.id == role.id);
+        final actions = core.gatheringRole(id: role.id, manage: room.canManage, newcomer: room.roster.newcomer);
+        final admin = actions.admin, edit = actions.edit;
+        final rank = core.windowRank(role.rank);
+        final chosen = [for (final p in role.perms) p.name];
+        final permissions = core.windowPermissions(files: room.channel.kind == SpaceKind.files, admin: admin, chosen: chosen);
+        void change(Perm p, bool on) {
+          final names = core.windowPermission(chosen: chosen, name: p.name, on: on);
+          room.saveRole(role.copyWith(perms: names.map(Perm.values.byName).toSet()));
+        }
         return GhostPage(
           title: role.name,
           body: ListView(
             padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(2), t.space(4), t.space(8) + MediaQuery.paddingOf(context).bottom),
             children: [
               if (admin) SettingsCallout(child: const Tr('Admins may do everything, and give out every role but admin. The owner makes admins.')),
-              if (edit && !builtIn)
+              if (actions.rename)
                 PaneSection(title: 'Name', children: [
                   SettingRowBox(
                     child: GlacierInput(
@@ -3005,21 +3020,21 @@ class _RoleScreenState extends State<RoleScreen> {
                       autoCapitalize: TextCapitalization.words,
                       size: GlacierFieldSize.md,
                       onSubmitted: (x) {
-                        if (x.trim().isNotEmpty) room.saveRole(role.copyWith(name: x.trim()));
+                        if (core.spaceNonempty(x) case final name?) room.saveRole(role.copyWith(name: name));
                       },
                     ),
                   ),
                 ]),
-              if (edit && !builtIn)
+              if (actions.rename)
                 PaneSection(title: 'Place', description: const Tr('Above Member to act on members; below Moderator to be acted on by moderators.'), children: [
                   SettingRow(
                     icon: AppIcon(Lucide.shieldCheck, size: 18),
                     label: 'Ranks',
-                    value: Text(role.rank > 20 ? 'Above Moderator' : role.rank > 10 ? 'Between Member and Moderator' : 'Below Member'),
+                    value: Text(rank.selected == rank.high ? 'Above Moderator' : rank.selected == rank.middle ? 'Between Member and Moderator' : 'Below Member'),
                     onPress: () => showChoices(context, title: 'Where ${role.name} ranks', choices: [
-                      Choice('Above Moderator', Lucide.arrowUp, () => room.saveRole(role.copyWith(rank: 25))),
-                      Choice('Between Member and Moderator', Lucide.minus, () => room.saveRole(role.copyWith(rank: 15))),
-                      Choice('Below Member', Lucide.arrowDown, () => room.saveRole(role.copyWith(rank: 5))),
+                      Choice('Above Moderator', Lucide.arrowUp, () => room.saveRole(role.copyWith(rank: rank.high))),
+                      Choice('Between Member and Moderator', Lucide.minus, () => room.saveRole(role.copyWith(rank: rank.middle))),
+                      Choice('Below Member', Lucide.arrowDown, () => room.saveRole(role.copyWith(rank: rank.low))),
                     ]),
                   ),
                 ]),
@@ -3032,10 +3047,10 @@ class _RoleScreenState extends State<RoleScreen> {
                 title: 'What ${role.name.toLowerCase()}s may do',
                 children: [
                   // A Files space's permissions only in a Files space (Perm.files).
-                  for (final p in Perm.values.where(Perm.of(room.channel.kind).contains))
+                  for (final (p, permission) in permissions.map((entry) => (Perm.values.byName(entry.name), entry)))
                     // Comment is on, and fixed, where Send messages is: it covers commenting (Roster.can). In
                     // English, as the permissions' own words are.
-                    if (p == Perm.comment && role.perms.contains(Perm.chat))
+                    if (permission.covered)
                       SettingRow(
                         key: const ValueKey('role-perm-comment'),
                         label: p.label,
@@ -3050,15 +3065,15 @@ class _RoleScreenState extends State<RoleScreen> {
                         hint: Text(p.hint),
                         disabled: !edit,
                         control: GlacierSwitch(
-                          checked: admin || role.perms.contains(p),
+                          checked: permission.checked,
                           disabled: !edit,
                           ariaLabel: p.label,
-                          onCheckedChange: (on) => room.saveRole(role.copyWith(perms: on ? {...role.perms, p} : ({...role.perms}..remove(p)))),
+                          onCheckedChange: (on) => change(p, on),
                         ),
                       ),
                 ],
               ),
-              if (edit && !builtIn && role.id != room.roster.newcomer)
+              if (actions.delete)
                 PaneSection(title: '', children: [
                   SettingRow(
                     icon: AppIcon(Lucide.trash2, size: 18),
@@ -3126,13 +3141,18 @@ class _RoleColours extends StatelessWidget {
   }
 }
 
+List<Role> _assignable(HangoutRoom room, {bool joining = false}) {
+  final r = room.roster;
+  final roles = r.ranked;
+  final order = core.gatheringAssign(owner: r.isOwner(room.me), mine: r.roleOf(room.me).rank, ranks: [for (final role in roles) role.rank], ids: [for (final role in roles) role.id], joining: joining);
+  return [for (final i in order) roles[i]];
+}
+
 /// Chooses [id]'s role: the roles below this device's own (the owner can give admin).
 void pickRole(BuildContext context, HangoutRoom room, String id, String name) {
   final r = room.roster;
-  final mine = r.isOwner(room.me) ? 1000 : r.roleOf(room.me).rank;
   showChoices(context, title: '$name\'s role', choices: [
-    for (final role in r.ranked)
-      if (role.rank < mine || (role.id == Role.admin && r.isOwner(room.me)))
+    for (final role in _assignable(room))
         Choice('${r.roleOf(id).id == role.id ? '✓  ' : ''}${role.name}', role.id == Role.admin ? Lucide.crown : Lucide.shieldCheck, () async {
           final ok = await room.setRole(id, role.id);
           if (!ok && context.mounted) toast(context, 'Couldn\'t change their role', tone: GlacierToastTone.danger);
@@ -3164,7 +3184,7 @@ class HangoutModeration extends StatelessWidget {
             icon: AppIcon(Lucide.shieldCheck, size: 18),
             label: 'Role',
             value: RoleTag(role: r.roleOf(id), owner: r.isOwner(id)),
-            onPress: room.canManage && above ? () => pickRole(_closed(context), room, id, name) : null,
+            onPress: core.pageCanRole(room.canManage, above) ? () => pickRole(_closed(context), room, id, name) : null,
           ),
           if (above && room.can(Perm.muteOthers))
             SettingRow(
@@ -3210,7 +3230,7 @@ void showHangoutMenu(BuildContext context, VoiceChannel channel, {VoidCallback? 
     ...more,
     Choice('Settings and permissions', Lucide.shieldCheck, () => push(context, (_) => HangoutSettingsScreen(channel: channel))),
     if (room != null) Choice('Export chat', Lucide.download, () => exportSpace(context, room)),
-    if ((room == null || room.can(Perm.invite)) && _circleInvites(channel)) Choice('Invite people', Lucide.userPlus, () => showSpaceInvite(context, channel)),
+    if (_circleInvites(channel, room)) Choice('Invite people', Lucide.userPlus, () => showSpaceInvite(context, channel)),
     Choice('Delete space', Lucide.trash2, () => confirmDeleteHangout(context, channel), danger: true),
   ]);
 }
@@ -3534,8 +3554,10 @@ class SpaceComposerState extends State<SpaceComposer> {
   bool _typing = false;
   int _commandIndex = 0;
   final _commandScroll = ScrollController();
-  bool get _circleInput => _editing == null && widget.room.channel.circle != null && !widget.room.channel.blend;
-  bool get _command => _circleInput && _text.text.startsWith('/') && !_text.text.startsWith('//');
+  core.PageInput get _input => core.pageInput(
+    text: _text.text, editing: _editing != null, circle: widget.room.channel.circle != null, blend: widget.room.channel.blend,
+  );
+  bool get _command => _input.command;
   String? _lastCommand;
 
   List<CommandItem> get _commands {
@@ -3735,13 +3757,14 @@ class SpaceComposerState extends State<SpaceComposer> {
   Future<void> _send() async {
     if (_command) return _pickCommand();
     _shortcodes.finishFaces();
-    final escaped = _circleInput && _text.text.startsWith('//');
+    final input = _input;
+    final escaped = input.escaped;
     final words = escaped ? _text.text.substring(1) : _text.text;
     final mentions = escaped ? [for (final m in _text.mentions) m.moved(-1)] : _text.mentions;
     final room = widget.room;
     final editing = _editing;
     // What the automod would block here isn't sent or saved: said why, and the words kept to change.
-    final refused = _text.text.trim().isEmpty ? null : room.automodRefuses(words);
+    final refused = input.blank ? null : room.automodRefuses(words);
     if (refused != null) {
       toast(context, automodRefusalWords(refused), tone: GlacierToastTone.danger);
       return;
@@ -3799,7 +3822,7 @@ class SpaceComposerState extends State<SpaceComposer> {
       toast(context, "Couldn't send the message.", tone: GlacierToastTone.danger,
         action: GlacierToastAction(label: 'Copy unsent text', onPress: () => Clipboard.setData(ClipboardData(text: written))),
       );
-    } else if (same && went && !withFiles && room.heldOwn.isNotEmpty && room.messages.isNotEmpty && room.heldOwn.contains(room.messages.last.id)) {
+    } else if (core.gatheringHeld(same: same, sent: went, files: withFiles, held: room.heldOwn.contains(room.messages.lastOrNull?.id))) {
       toast(context, 'Sent, and held for a moderator: others see it once they let it through.'.t);
     }
   }
@@ -3824,44 +3847,36 @@ class SpaceComposerState extends State<SpaceComposer> {
   /// in a circle its members; not you, not the banned.
   List<MentionPerson> _mentionable() {
     final room = widget.room;
-    final last = <String, int>{};
-    // The name each wrote under last, and everyone the circle saw, read once for all of them ([spaceNameOf]).
-    final wrote = <String, String>{};
-    for (final m in room.messages) {
-      last[m.from] = m.at;
-      spaceNameVisits++;
-      if (m.name.isNotEmpty) wrote[m.from] = m.name;
-    }
     final circle = Circles.instance.circleOf(room.channel);
     final seen = circle == null ? const <String, String>{} : Circles.instance.seenIn(circle);
-    final ids = <String>{...spacePeopleByRole(room).values.expand((l) => l), ...last.keys, ...spaceCircleMembers(room, seen: seen)}
-      ..remove(room.me)
-      ..removeWhere((id) => id.isEmpty || room.roster.banned.contains(id));
-    // One person's phone and computer are two installs here: offered once, as the one here now (else the one that
-    // wrote last). Your own other install is not offered at all.
-    final people = <MentionPerson>[];
-    final byUser = <String, int>{};
-    for (final id in ids) {
-      final user = room.present[id]?.username ?? room.usernames[id];
-      if (user != null && user.isNotEmpty && user == room.username) continue;
-      final p = MentionPerson(id: id, name: spaceNameOf(room, id, wrote: wrote, seen: seen), username: user, here: room.present.containsKey(id), last: last[id] ?? 0, role: room.roster.roleOf(id));
-      final had = user == null || user.isEmpty ? null : byUser[user];
-      if (had == null) {
-        if (user != null && user.isNotEmpty) byUser[user] = people.length;
-        people.add(p);
-      } else if ((p.here && !people[had].here) || (p.here == people[had].here && p.last > people[had].last)) {
-        people[had] = p;
-      }
-    }
-    for (final a in Assistant.hosted) {
+    core.GatheringAssistant assistant(Assistant a) {
       final config = AssistantCircle(a);
       final circle = config.answeringIn(room.channel);
-      if (circle == null || !Circles.instance.allows(room.channel, config.permission)) continue;
-      final id = config.idOf(circle) ?? a.name;
-      people.removeWhere((p) => p.id == id);
-      people.add(MentionPerson(id: id, name: a.label, username: a.name));
+      return (id: circle == null ? a.name : config.idOf(circle) ?? a.name, answers: circle != null, allowed: Circles.instance.allows(room.channel, config.permission));
     }
-    return people;
+    core.GatheringWriter writer(HangoutMessage message) {
+      spaceNameVisits++;
+      return (id: message.from, name: message.name, at: message.at);
+    }
+
+    final people = core.gatheringMentions(
+      me: room.me, username: room.username, members: spacePeopleByRole(room).values.expand((l) => l).toList(),
+      writers: room.messages.map(writer).toList(), circle: spaceCircleMembers(room, seen: seen).toList(),
+      banned: room.roster.banned.toList(),
+      installs: [
+        for (final e in room.usernames.entries) (id: e.key, username: e.value, here: false),
+        for (final e in room.present.entries) (id: e.key, username: e.value.username, here: true),
+      ],
+      assistants: Assistant.hosted.map(assistant).toList(),
+    );
+    return [
+      for (final person in people)
+        if (person.assistant case final i?)
+          MentionPerson(id: person.id, name: Assistant.hosted[i].label, username: Assistant.hosted[i].name)
+        else
+          MentionPerson(id: person.id, name: spaceNameOf(room, person.id, wrote: {person.id: ?person.written}, seen: seen),
+              username: person.username, here: person.here, last: person.last, role: room.roster.roleOf(person.id)),
+    ];
   }
 
   /// Who "@" offers here now, for a test to compare (test/circles/perf_audit6_circlechat_test.dart).
@@ -3909,7 +3924,9 @@ class SpaceComposerState extends State<SpaceComposer> {
     // Up in an empty box: this person's last message here put in it to change (GMFB-137), in the chat or, in a
     // thread's pane, their last reply in the thread.
     if (_editing == null && _query == null && !_shortcodes.open && _picked.isEmpty && e is KeyDownEvent && e.logicalKey == LogicalKeyboardKey.arrowUp && upEditsLast(_text.text)) {
-      final last = widget.room.messages.reversed.where((m) => m.thread == widget.thread && widget.room.canEdit(m)).firstOrNull;
+      final messages = widget.room.messages;
+      final i = core.pageLastEdit([for (final m in messages) (thread: m.thread, edit: widget.room.canEdit(m))], widget.thread);
+      final last = i == null ? null : messages[i];
       if (last != null) {
         _startEdit(last);
         return KeyEventResult.handled;
@@ -3940,7 +3957,11 @@ class SpaceComposerState extends State<SpaceComposer> {
   /// still being composed (an input method's Enter chooses it).
   KeyEventResult _enterKey(KeyEvent e) {
     if (e is! KeyDownEvent || (e.logicalKey != LogicalKeyboardKey.enter && e.logicalKey != LogicalKeyboardKey.numpadEnter)) return KeyEventResult.ignored;
-    if (HardwareKeyboard.instance.isShiftPressed || !AppState.of(context).enterSends || _text.value.composing.isValid) return KeyEventResult.ignored;
+    if (!core.pageCanEnter(
+      shift: HardwareKeyboard.instance.isShiftPressed, sends: AppState.of(context).enterSends, composing: _text.value.composing.isValid,
+    )) {
+      return KeyEventResult.ignored;
+    }
     _send();
     return KeyEventResult.handled;
   }
@@ -3956,7 +3977,7 @@ class SpaceComposerState extends State<SpaceComposer> {
   /// Redraws the countdown each second while there is one.
   Timer? _slowTimer;
   void _tickSlowMode() {
-    _slowTimer ??= Timer.periodic(const Duration(seconds: 1), (timer) {
+    _slowTimer ??= Timer.periodic(Duration(milliseconds: core.pageTimers().slow), (timer) {
       if (!mounted) return timer.cancel();
       setState(() {});
       if (_slowLeft <= Duration.zero) {
@@ -3970,14 +3991,13 @@ class SpaceComposerState extends State<SpaceComposer> {
   /// where this device may write; a choice between them where both may. Null where neither. An iPhone or iPad picks
   /// pictures from Photos alone ([FilePlatform.canPickPictures]), so it offers Photos.
   Future<void> Function()? _plusAction(bool files, {bool polls = true}) {
-    polls = polls && widget.room.mayWrite && _picked.isEmpty;
-    if (!files && !polls) return null;
-    final create = files && mcpImagesEnabled(context);
-    if (!polls && !create) return _attach;
+    final plus = core.gatheringPlus(files: files, polls: polls, write: widget.room.mayWrite, picked: _picked.length, images: files && mcpImagesEnabled(context));
+    if (!plus.enabled) return null;
+    if (plus.direct) return _attach;
     return () => showChoices(context, stagger: true, choices: [
           if (files) Choice(FilePlatform.canPick ? 'Photos and files'.t : 'Photos'.t, Lucide.imagePlus, () => unawaited(_attach())),
-          if (create) createImageChoice(context, () => _createImage(McpImageKind.image)),
-          if (polls) Choice('Poll', LucideMore.chartColumn, () => push(context, (_) => NewPollScreen(room: widget.room))),
+          if (plus.create) createImageChoice(context, () => _createImage(McpImageKind.image)),
+          if (plus.polls) Choice('Poll', LucideMore.chartColumn, () => push(context, (_) => NewPollScreen(room: widget.room))),
         ]);
   }
 
@@ -3988,18 +4008,19 @@ class SpaceComposerState extends State<SpaceComposer> {
     // The choices sheet may still be open after the room or the member's role changes.
     if (!mounted) return;
     final available = FilePlatform.canPickPictures;
-    if (!available || !_mayAttach) {
-      toast(context, available ? 'Your role here can\'t send files.' : 'Files can\'t be chosen on this device yet.', tone: GlacierToastTone.danger);
+    final permission = core.gatheringAttach(available, _mayAttach);
+    if (permission != core.GatheringAttach.ok) {
+      toast(context, permission == core.GatheringAttach.files ? 'Your role here can\'t send files.' : 'Files can\'t be chosen on this device yet.', tone: GlacierToastTone.danger);
       return;
     }
     try {
-      final picked = await widget.pickFiles(most: HangoutMessage.mostFiles - _picked.length);
+      final picked = await widget.pickFiles(most: core.gatheringFiles(_picked.length));
       if (!mounted) {
         _releaseCopies(picked);
         return;
       }
       if (picked.isEmpty) return;
-      final remaining = HangoutMessage.mostFiles - _picked.length;
+      final remaining = core.gatheringFiles(_picked.length);
       setState(() => _picked.addAll(picked.take(remaining)));
       if (picked.length > remaining) {
         _releaseCopies(picked.skip(remaining), kept: _picked);
@@ -4011,16 +4032,13 @@ class SpaceComposerState extends State<SpaceComposer> {
   }
 
   Future<void> _createImage(McpImageKind initial, [HangoutMessage? reaction]) async {
-    if (!mounted || !_mayAttach || _editing != null || _picked.length >= HangoutMessage.mostFiles) return;
+    if (!mounted || !core.gatheringImage(attach: _mayAttach, editing: _editing != null, picked: _picked.length, outside: false, reaction: false, react: false)) return;
     final room = widget.room;
     final thread = widget.thread;
     final reply = _replying;
     await attachMcpImage(context, initial: initial, attach: (path, kind) {
-      if (!mounted || room != widget.room || thread != widget.thread || !_mayAttach || _editing != null ||
-          room.outOfBlend || _picked.length >= HangoutMessage.mostFiles || _replying != reply) {
-        return false;
-      }
-      if (reaction != null && !room.mayReact) return false;
+      if (!mounted || room != widget.room || thread != widget.thread || _replying != reply) return false;
+      if (!core.gatheringImage(attach: _mayAttach, editing: _editing != null, picked: _picked.length, outside: room.outOfBlend, reaction: reaction != null, react: room.mayReact)) return false;
       setState(() {
         if (reaction != null) _replying = SpaceReply.of(reaction);
         _picked.add((path: path, owned: true));
@@ -4073,7 +4091,7 @@ class SpaceComposerState extends State<SpaceComposer> {
     // composer or a change to the circle's file permissions.
     bool allowed() {
       if (!mounted || !identical(room, widget.room) || thread != widget.thread) return false;
-      if (_mayAttach && !room.outOfBlend && _slowLeft <= Duration.zero) return true;
+      if (core.gatheringVoice(attach: _mayAttach, outside: room.outOfBlend, waiting: _slowLeft > Duration.zero)) return true;
       toast(context, _mayAttach ? 'Couldn\'t send the voice message.' : 'Your role here can\'t send files.', tone: GlacierToastTone.danger);
       return false;
     }
@@ -4117,7 +4135,7 @@ class SpaceComposerState extends State<SpaceComposer> {
       // wait.
       listenable: Listenable.merge([room.shape, room.ownSaid, Circles.instance, if (widget.circles != null) widget.circles!]),
       builder: (context, _) {
-        if (!room.channel.blend && (circles.circleOf(room.channel)?.manifest.asksPay ?? false)) {
+        if (core.screenCircleCharge(room.channel.blend, circles.circleOf(room.channel)?.manifest.asksPay ?? false)) {
           return CircleChatAccess(circles: circles, channel: room.channel, composer: _compose);
         }
         return _compose(context);
@@ -4181,6 +4199,11 @@ class SpaceComposerState extends State<SpaceComposer> {
     final canPick = offers(core.ChatButton.attach) && FilePlatform.canPickPictures;
     final polls = offers(core.ChatButton.poll);
     final add = _editing == null ? _plusAction(canPick, polls: polls) : null;
+    final actions = core.pageComposer(
+      text: _text.text, editing: _editing != null, files: _editing?.files.isNotEmpty ?? false, picked: _picked.isNotEmpty,
+      waiting: waiting, command: _command, later: offers(core.ChatButton.later), polls: polls, pick: canPick,
+      images: canPick && mcpImagesEnabled(context),
+    );
     final buttons = composerButtons(
       t,
       onVault: offers(core.ChatButton.vault) ? () {
@@ -4190,30 +4213,27 @@ class SpaceComposerState extends State<SpaceComposer> {
           unencrypted: false,
           send: (value) async {
             if (!mounted || !identical(widget.room, room) || widget.thread != thread ||
-                room.outOfBlend || _slowLeft > Duration.zero ||
-                !spaceMayWrite(room, circles: widget.circles, thread: thread) ||
-                room.automodRefuses(value) != null || !await room.send(value, thread: thread)) {
+                !core.pageCanVault(
+                  outside: room.outOfBlend, waiting: _slowLeft > Duration.zero,
+                  write: spaceMayWrite(room, circles: widget.circles, thread: thread), refused: room.automodRefuses(value) != null,
+                ) || !await room.send(value, thread: thread)) {
               throw StateError('Cannot send to space');
             }
           },
         ));
       } : null,
-      hasSomething: _text.text.isNotEmpty || _picked.isNotEmpty,
+      hasSomething: actions.something,
       onAttach: add,
-      attachmentMenu: polls || (canPick && mcpImagesEnabled(context)),
+      attachmentMenu: actions.menu,
       onSticker: offers(core.ChatButton.sticker) ? _sticker : null,
       onRecord: offers(core.ChatButton.voice) ? _record : null,
       // An edit is saved whenever, slow mode or not: it is no new message.
-      onSend: _editing != null
-          ? (_text.text.trim().isEmpty && _editing!.files.isEmpty ? null : _send)
-          : (_text.text.trim().isEmpty && _picked.isEmpty) || (waiting && !_command)
-              ? null
-              : _send,
+      onSend: actions.send ? _send : null,
       emoji: Sms.remote,
       onEmoji: _emoji,
       // Send later (lib/ui/chat/schedule_ui.dart): words alone; mentions go as plain words then. To the space's own
       // chat only: a message kept for later is sent as one of the space's, in no thread.
-      onSendMenu: !offers(core.ChatButton.later) || _text.text.trim().isEmpty
+      onSendMenu: !actions.later
           ? null
           : () {
               openSendMenu(context, to: schedule, text: _text.text, onScheduled: _text.clear);
@@ -4228,7 +4248,7 @@ class SpaceComposerState extends State<SpaceComposer> {
               filled: true,
               size: 16,
               box: composerButtonSize(t),
-              onPressed: _text.text.trim().isEmpty && _editing!.files.isEmpty ? null : _send,
+              onPressed: actions.send ? _send : null,
             ),
     );
     _text.style = mentionStyle(t);
@@ -4298,7 +4318,8 @@ int spaceSlowSeconds(HangoutRoom room, {Circles? circles}) => (circles ?? Circle
 Duration spaceSlowLeft(HangoutRoom room, {Circles? circles}) {
   final secs = spaceSlowSeconds(room, circles: circles);
   if (secs == 0) return Duration.zero;
-  final last = room.messages.lastWhere((m) => m.from == room.me, orElse: () => const HangoutMessage(id: '', from: '', name: '', text: '', at: 0)).at;
+  final index = core.windowLast([for (final m in room.messages) m.from == room.me]);
+  final last = index == null ? 0 : room.messages[index].at;
   return Duration(milliseconds: core.spaceSlowLeft(seconds: secs, last: last, now: DateTime.now().millisecondsSinceEpoch));
 }
 
@@ -4357,7 +4378,7 @@ class _PinnedBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final id = room.pinned;
-    final m = id == null ? null : room.messages.where((x) => x.id == id).firstOrNull;
+    final m = _roomLine(room, id);
     // One that was pinned before the space was opened is simply there: only a pin put up or taken down here moves.
     return Unfold(key: ValueKey(room.messages.isEmpty), from: Alignment.topCenter, child: m == null ? null : _bar(context, t, m));
   }

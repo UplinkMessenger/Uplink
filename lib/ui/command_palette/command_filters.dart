@@ -150,7 +150,8 @@ extension _QuickControls on _CommandPreviewState {
     }
     if (_home) return _index.home(_extra());
     final rows = _scope?.local ?? _index.rows(_kind, _extra());
-    final found = select(rows.where((h) => _kind == _Kind.all || _kind == h.kind), Matching.ranked, fold(_plain.trim()), (h) => h.fields, limit: CommandPalette.peopleMost);
+    final matches = core.paletteMatches(_kind, [for (final h in rows) h.kind]);
+    final found = select([for (final i in matches) rows[i]], Matching.ranked, fold(_plain.trim()), (h) => h.fields, limit: CommandPalette.peopleMost);
     _total = found.total;
     return found.items;
   }

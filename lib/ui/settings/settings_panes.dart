@@ -30,7 +30,6 @@ import '../../l10n/words.dart';
 import '../../net/net.dart' show Net;
 import '../../net/tunnel/tunnel.dart' show Tunnel, TunnelWay;
 import '../../platform_info.dart';
-import '../../plugins/catalog.dart';
 import '../../plugins/registry.dart' show PluginRegistry, AppStore;
 import '../../plugins/settings.dart';
 import '../../safety/abuse_report.dart' show MadeReport;
@@ -105,19 +104,8 @@ String settingsGroupLabel(String group) => switch (group) {
 List<SettingsSection> settingsSectionsOn(SettingsWhere here) {
   final all = SettingsSources.around([...pluginsSettings(), ..._sectionsEach()], here: here);
   final each = {for (final s in all) s.id: s};
-  // Give the core each plugin home's own order while keeping the other
-  // providers in place. The core returns both the rows and their children.
-  final homes = <String, String>{};
-  for (final home in [FeatureHome.developer, FeatureHome.calls, FeatureHome.presence, FeatureHome.messages, FeatureHome.safety, FeatureHome.storage]) {
-    for (final id in home.pages) {
-      if (each.containsKey(id)) homes[id] = home.name;
-    }
-  }
-  final places = core.settingsPages(
-    sections: [
-      for (final s in all) if (!homes.containsKey(s.id)) settingsInfo(s),
-      for (final MapEntry(:key, :value) in homes.entries) settingsInfo(each[key]!, home: value),
-    ],
+  final places = core.settingsCatalogPages(
+    sections: [for (final s in all) settingsInfo(s)],
     computer: here == SettingsWhere.computer,
     browser: Sms.browser,
   );

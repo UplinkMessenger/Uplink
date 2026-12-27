@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 import 'dart:io';
 import '../../platform_info.dart';
@@ -38,7 +39,7 @@ class VideoNow {
   final VideoTracks tracks;
 
   /// It played to its end and stopped there.
-  bool get ended => ready && !playing && duration > Duration.zero && position >= duration;
+  bool get ended => core.filmEnded(ready: ready, playing: playing, duration: duration.inMicroseconds, position: position.inMicroseconds);
 
   VideoNow copyWith({bool? ready, bool? playing, Duration? position, Duration? duration, double? aspect, String? error, Duration? buffered, bool? buffering, VideoTracks? tracks}) => VideoNow(
         ready: ready ?? this.ready,
@@ -97,7 +98,7 @@ abstract class VideoEngine extends ValueNotifier<VideoNow> {
 
   /// Whether [path] is an http(s) address to stream from, not a file on this device.
   /// In a browser, a file that came down is held in the tab under a `blob:` one (lib/files/file_sink.dart).
-  static bool isAddress(String path) => path.startsWith('http://') || path.startsWith('https://') || path.startsWith('blob:');
+  static bool isAddress(String path) => core.filmAddress(path);
   Future<void> play();
   Future<void> pause();
   Future<void> seek(Duration to);
@@ -140,7 +141,7 @@ class VideoPlayerEngine extends VideoEngine {
   String? _path;
 
   /// How long the beginning of a file served as it comes down may take to come.
-  static const _patience = Duration(seconds: 20);
+  static final _patience = Duration(milliseconds: core.filmLimits().streamed);
 
   /// Let go of while it was being looked into: no player is made after that.
   bool _gone = false;
@@ -179,7 +180,7 @@ class VideoPlayerEngine extends VideoEngine {
       if (video.isAudioTrackSupportAvailable()) {
         final found = await video.getAudioTracks();
         audio = [for (final t in found) MediaTrack(id: t.id, kind: TrackKind.audio, language: t.language, title: t.label)];
-        on = found.where((t) => t.isSelected).firstOrNull?.id;
+        on = core.filmSelected(ids: [for (final t in found) t.id], selected: [for (final t in found) t.isSelected]);
       }
     } catch (_) {}
     final path = _path;
@@ -210,7 +211,7 @@ class VideoPlayerEngine extends VideoEngine {
       } else {
         // Here a subtitle track's id is its file's path: read whole, as WebVTT or SubRip by its ending.
         final text = await File(id).readAsString();
-        await video.setClosedCaptionFile(Future.value(id.toLowerCase().endsWith('.vtt') ? WebVTTCaptionFile(text) : SubRipCaptionFile(text)));
+        await video.setClosedCaptionFile(Future.value(core.filmVtt(id) ? WebVTTCaptionFile(text) : SubRipCaptionFile(text)));
       }
       _set(value.copyWith(tracks: value.tracks.copyWith(subtitleOn: () => id)));
     } catch (e) {
@@ -240,11 +241,8 @@ class VideoPlayerEngine extends VideoEngine {
 
   /// The end of the buffered range the position is in (or the first one past it, just begun): how far it can play on.
   static Duration _bufferedFrom(List<DurationRange> ranges, Duration at) {
-    var end = Duration.zero;
-    for (final r in ranges) {
-      if (r.end >= at && r.start <= at + const Duration(seconds: 1) && r.end > end) end = r.end;
-    }
-    return end;
+    final end = core.filmBuffered([for (final r in ranges) (start: r.start.inMicroseconds, end: r.end.inMicroseconds)], at.inMicroseconds);
+    return Duration(microseconds: end);
   }
 
   @override
@@ -305,8 +303,8 @@ class MediaKitEngine extends VideoEngine {
 
   /// How long a file has to say how long it runs before it is taken as one libmpv can't read; longer for one served as
   /// it comes down, whose first chunks (and, for an MKV, its index at the end) come from the relay first.
-  static const _patience = Duration(seconds: 12);
-  static const _patienceStreamed = Duration(seconds: 20);
+  static final _patience = Duration(milliseconds: core.filmLimits().local);
+  static final _patienceStreamed = Duration(milliseconds: core.filmLimits().streamed);
 
   @override
   Future<void> open(String path) async {
@@ -363,11 +361,12 @@ class MediaKitEngine extends VideoEngine {
   mk.Tracks _all = const mk.Tracks();
   void _tracks(mk.Tracks all) {
     _all = all;
-    bool real(String id) => id != 'auto' && id != 'no';
+    final sounds = core.filmTracks([for (final t in all.audio) t.id]);
+    final captions = core.filmTracks([for (final t in all.subtitle) t.id]);
     _set(value.copyWith(
       tracks: value.tracks.copyWith(
-        audio: [for (final t in all.audio) if (real(t.id)) MediaTrack(id: t.id, kind: TrackKind.audio, language: t.language, title: t.title)],
-        subtitles: [for (final t in all.subtitle) if (real(t.id)) MediaTrack(id: t.id, kind: TrackKind.subtitle, language: t.language, title: t.title, external: t.uri)],
+        audio: [for (final i in sounds) MediaTrack(id: all.audio[i].id, kind: TrackKind.audio, language: all.audio[i].language, title: all.audio[i].title)],
+        subtitles: [for (final i in captions) MediaTrack(id: all.subtitle[i].id, kind: TrackKind.subtitle, language: all.subtitle[i].language, title: all.subtitle[i].title, external: all.subtitle[i].uri)],
       ),
     ));
     final on = _on;
@@ -381,19 +380,16 @@ class MediaKitEngine extends VideoEngine {
   /// said Off over subtitles being shown).
   void _track(mk.Track on) {
     _on = on;
-    final sub = on.subtitle.id;
-    final shown = switch (sub) {
-      'no' => null,
-      'auto' => _all.subtitle.where((t) => t.id != 'auto' && t.id != 'no' && t.isDefault == true).firstOrNull?.id,
-      _ => sub,
-    };
+    final shown = core.filmSelected(ids: [for (final t in _all.subtitle) t.id],
+        selected: [for (final t in _all.subtitle) t.isDefault == true], mode: on.subtitle.id);
     _set(value.copyWith(tracks: value.tracks.copyWith(audioOn: on.audio.id, subtitleOn: () => shown)));
   }
 
   @override
   Future<void> chooseAudio(String id) async {
     final player = _player;
-    final track = _all.audio.where((t) => t.id == id).firstOrNull;
+    final index = core.filmTrackIndex([for (final t in _all.audio) t.id], id);
+    final track = index == null ? null : _all.audio[index];
     if (player == null || track == null) return;
     await player.setAudioTrack(track);
   }
@@ -402,7 +398,8 @@ class MediaKitEngine extends VideoEngine {
   Future<void> chooseSubtitle(String? id) async {
     final player = _player;
     if (player == null) return;
-    final track = id == null ? mk.SubtitleTrack.no() : _all.subtitle.where((t) => t.id == id).firstOrNull;
+    final index = id == null ? null : core.filmTrackIndex([for (final t in _all.subtitle) t.id], id);
+    final track = id == null ? mk.SubtitleTrack.no() : index == null ? null : _all.subtitle[index];
     if (track == null) return;
     await player.setSubtitleTrack(track);
   }
@@ -459,28 +456,19 @@ class MediaKitEngine extends VideoEngine {
 Future<List<MediaTrack>> subtitleFilesBeside(String video, {List<String> extensions = const ['srt', 'vtt', 'ass', 'ssa']}) async {
   final file = File(video);
   final name = file.uri.pathSegments.last;
-  final dot = name.lastIndexOf('.');
-  final stem = (dot > 0 ? name.substring(0, dot) : name).toLowerCase();
+  final limit = core.filmLimits().sidecars;
   final found = <MediaTrack>[];
   try {
     await for (final e in file.parent.list(followLinks: false)) {
       if (e is! File) continue;
       final other = e.uri.pathSegments.last;
-      final lower = other.toLowerCase();
-      final end = lower.lastIndexOf('.');
-      if (end <= 0 || !extensions.contains(lower.substring(end + 1))) continue;
-      final base = lower.substring(0, end);
-      if (base != stem && !base.startsWith('$stem.')) continue;
-      final middle = base == stem ? '' : base.substring(stem.length + 1);
-      // "film.en.forced" → 'en'; a word that isn't a language is kept only as the title.
-      final first = middle.split('.').first;
-      final language = knownLanguage(first) ? first : null;
-      found.add(MediaTrack(id: e.path, kind: TrackKind.subtitle, language: language, title: other, external: true));
-      if (found.length >= 20) break;
+      final sidecar = core.filmSidecar(video: name, other: other, extensions: extensions);
+      if (sidecar == null) continue;
+      found.add(MediaTrack(id: e.path, kind: TrackKind.subtitle, language: sidecar.language, title: other, external: true));
+      if (found.length >= limit) break;
     }
   } catch (_) {}
-  found.sort((a, b) => a.id.compareTo(b.id));
-  return found;
+  return [for (final i in core.filmOrder([for (final t in found) t.id])) found[i]];
 }
 
 /// A line of subtitles at the foot of the picture: white on a soft dark shade, as players draw them.
@@ -490,7 +478,7 @@ class SubtitleLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (text.trim().isEmpty) return const SizedBox.shrink();
+    if (core.spaceNonempty(text) == null) return const SizedBox.shrink();
     return Align(
       alignment: const Alignment(0, 0.92),
       child: Padding(

@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
@@ -45,7 +46,7 @@ class _GmWebScreenState extends State<GmWebScreen> {
   void initState() {
     super.initState();
     unawaited(_look());
-    _poll = Timer.periodic(const Duration(seconds: 1), (_) => _look());
+    _poll = Timer.periodic(Duration(milliseconds: core.panelTiming().paired), (_) => _look());
   }
 
   @override
@@ -55,7 +56,12 @@ class _GmWebScreenState extends State<GmWebScreen> {
     super.dispose();
   }
 
-  bool get _paired => _s['paired'] == true;
+  core.PanelPair get _plan => core.panelPair(
+    paired: _s['paired'] == true, qr: _s['qr'] is String ? _s['qr'] as String : null,
+    room: _active?.open == true, opening: _opening, signing: _signingIn, unpairing: _unpairing,
+  );
+
+  bool get _paired => _plan.paired;
 
   void _accept(Map<String, Object?> state) {
     _revision++;
@@ -64,16 +70,17 @@ class _GmWebScreenState extends State<GmWebScreen> {
       _read = true;
     });
     if (!_room.open) return;
-    if (_paired) {
+    final plan = _plan;
+    if (plan.finish) {
       _room.done();
       _room.close();
-    } else if (state['qr'] case final String code) {
+    } else if (plan.qr case final code?) {
       _room.showCode(code);
     }
   }
 
   Future<void> _look() async {
-    if (_opening || _signingIn || _unpairing || !mounted) return;
+    if (!mounted || !_plan.poll) return;
     final revision = _revision;
     try {
       final state = await Sms.instance.gmWebState();
@@ -84,7 +91,7 @@ class _GmWebScreenState extends State<GmWebScreen> {
   }
 
   Future<void> _unpair() async {
-    if (_unpairing || !_paired) return;
+    if (!_plan.unpair) return;
     _unpairing = true;
     _revision++;
     try {
@@ -98,7 +105,7 @@ class _GmWebScreenState extends State<GmWebScreen> {
   }
 
   Future<void> _pair() async {
-    if (_opening || _signingIn || _paired) return;
+    if (!_plan.pair) return;
     _revision++;
     setState(() => _opening = true);
     try {
@@ -169,7 +176,7 @@ class _GmWebScreenState extends State<GmWebScreen> {
               emoji: s['emoji'] as String?,
               problem: problem,
               onPair: (cookies) async {
-                if (_opening || _signingIn || _paired) return null;
+                if (!_plan.pair) return null;
                 _revision++;
                 setState(() => _signingIn = true);
                 try {

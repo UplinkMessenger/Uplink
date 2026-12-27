@@ -368,7 +368,9 @@ bool openBlendInvite(BuildContext context, String text, {String from = '', Circl
   if (inv == null) return false;
   final cs = circles ?? Circles.instance;
   final blends = cs.blends;
-  final mine = blends.guestsOf(inv.seed).where((g) => g.guest.id == inv.id).firstOrNull;
+  final guests = blends.guestsOf(inv.seed);
+  final index = core.screenPersonIndex([for (final g in guests) g.guest.id], inv.id);
+  final mine = index == null ? null : guests[index];
   if (mine != null) {
     _openBlend(context, mine.circle.channelOf(mine.space));
     return true;

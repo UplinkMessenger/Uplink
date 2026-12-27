@@ -76,10 +76,10 @@ class _Metrics extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final totals = [for (final kind in TldrKind.values) cards.where((c) => c.kind == kind).toList()];
-    final counts = totals.map(_missed).toList();
+    final totals = core.panelTotals([for (final kind in TldrKind.values) kind.name], _panelCards(cards));
+    final counts = totals.missed;
     final colors = [for (final kind in TldrKind.values) _accent(t, kind)];
-    final sum = _missed(cards);
+    final sum = totals.sum;
     final muted = t.color('app-ink-3');
     return _Panel(id: TldrWidget.unread, child: LayoutBuilder(builder: (context, box) {
       final size = math.min(math.min(box.maxWidth * .40, box.maxHeight - 20), 150.0);
@@ -88,7 +88,7 @@ class _Metrics extends StatelessWidget {
         child: Row(children: [
           if (size >= 76) ...[
             CustomPaint(
-              painter: _UnreadRing(colors, counts, t.color('app-ink').withValues(alpha: .12)),
+              painter: _UnreadRing(colors, counts, sum, t.color('app-ink').withValues(alpha: .12)),
               child: SizedBox.square(dimension: size, child: Center(child: FittedBox(
                 fit: BoxFit.scaleDown,
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -106,7 +106,7 @@ class _Metrics extends StatelessWidget {
               TldrKind.chat,
             ])
               Flexible(child: _Metric(
-                kind: kind, count: _total(totals[kind.index]), missed: counts[kind.index], active: source == kind,
+                kind: kind, count: totals.total[kind.index], missed: counts[kind.index], active: source == kind,
                 scope: scope, onChanged: onChanged,
               )),
           ])),
@@ -167,7 +167,8 @@ class _Metric extends StatelessWidget {
 }
 
 class _UnreadRing extends CustomPainter {
-  const _UnreadRing(this.colors, this.counts, this.track);
+  const _UnreadRing(this.colors, this.counts, this.sum, this.track);
+  final int sum;
   final List<Color> colors;
   final List<int> counts;
   final Color track;
@@ -176,7 +177,6 @@ class _UnreadRing extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final brush = Paint()..style = PaintingStyle.stroke..strokeWidth = size.width * .09;
     final rect = (Offset.zero & size).deflate(brush.strokeWidth / 2);
-    final sum = counts.fold(0, (n, c) => n + c);
     if (sum == 0) {
       canvas.drawOval(rect, brush..color = track);
       return;
@@ -191,7 +191,7 @@ class _UnreadRing extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_UnreadRing old) => track != old.track || !listEquals(counts, old.counts) || !listEquals(colors, old.colors);
+  bool shouldRepaint(_UnreadRing old) => sum != old.sum || track != old.track || !listEquals(counts, old.counts) || !listEquals(colors, old.colors);
 }
 
 class _ConversationList extends StatelessWidget {
@@ -202,14 +202,7 @@ class _ConversationList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final list = cards.where((c) => switch (id) {
-      TldrWidget.dms => c.kind == TldrKind.dm,
-      TldrWidget.circles => c.kind == TldrKind.circle,
-      TldrWidget.chats => c.kind == TldrKind.chat,
-      TldrWidget.missed => c.missed,
-      _ => true,
-    }).toList();
-    if (id != TldrWidget.missed) list.sort((a, b) => b.last.compareTo(a.last));
+    final list = [for (final i in core.panelCards(id.name, _panelCards(cards))) cards[i]];
     // A room update doesn't change the direct messages beside it. Retain
     // their rows and focus while the visible immutable cards are unchanged.
     return DrawnFor(of: [id, onPick, Words.instance.language, ...list], builder: (context) => _panel(context, list));
@@ -269,9 +262,12 @@ class _Upcoming extends StatelessWidget {
     final t = context.tokens;
     return ListenableBuilder(listenable: Scheduled.instance, builder: (context, _) {
       final options = _WidgetStyle.of(context).options;
-      final messages = Scheduled.instance.all.where(day.includes).where((m) =>
-        (options.sources.isEmpty || options.sources.contains(_scheduleSource(m))) &&
-        (options.hours == 0 || !m.when.isAfter(day.now.add(Duration(hours:options.hours))))).toList();
+      final scheduled = Scheduled.instance.all.toList();
+      final visible = core.panelDeliveries(
+        rows: [for (final m in scheduled) (included: day.includes(m), source: _scheduleSource(m), time: m.when.microsecondsSinceEpoch)],
+        sources: options.sources.toList(), hours: options.hours, now: day.now.microsecondsSinceEpoch,
+      );
+      final messages = [for (final i in visible) scheduled[i]];
       if (messages.isEmpty) {
         final words = 'No scheduled messages'.t;
         return DrawnFor(

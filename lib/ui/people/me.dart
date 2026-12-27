@@ -2,6 +2,7 @@
 /// server keeps of it.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 
 import 'package:flutter/services.dart';
@@ -160,11 +161,12 @@ class _WakeState extends State<_Wake> {
 /// The line under Me in Settings' list: what is linked so far.
 String meSummary(SettingsModel m) {
   final me = Me.instance;
-  final have = [if (me.number != null) 'Number verified', for (final n in networks) if (me.links.containsKey(n.id)) n.name];
+  final plan = _networkLinks();
+  final have = [if (me.number != null) 'Number verified', for (final i in plan.linked) networks[i].name];
   if (have.isNotEmpty) return have.join(', ');
   // Where nothing can be linked (the App Store build, with a relay that signs in to none), the username.
   final username = me.username;
-  return _linkable.isEmpty && username != null ? '@$username' : 'Link your accounts';
+  return plan.username && username != null ? '@$username' : 'Link your accounts';
 }
 
 /// The line under Friends joining in Settings' list: who is new, else how many handles are watched and how many came.
@@ -178,7 +180,10 @@ String friendsSummary(SettingsModel m) {
 /// Settings › Me: the profile, the number, and each network's account to link.
 List<Widget> mePane(BuildContext context, SettingsModel m) {
   final me = Me.instance;
-  final desktop = settingsDesktop(context.tokens);
+  final page = core.screenAccountPage(
+    paired: Sms.followsPhone, desktop: settingsDesktop(context.tokens), store: StoreBuild.on,
+    callsign: myCallsignKey.isNotEmpty, own: Sms.ownNetwork,
+  );
   final friends = SettingRow(
     icon: _icon(Lucide.users),
     label: 'Friends',
@@ -191,10 +196,10 @@ List<Widget> mePane(BuildContext context, SettingsModel m) {
   );
   final sections = <Widget>[
     // A username and a profile, and friends by username (lib/ui/people/profile.dart).
-    if (!Sms.followsPhone && desktop) ...[
+    if (page.preview) ...[
       SettingsProfilePreview(onEdit: () => unawaited(openProfileEditor(context))),
       SettingsActions([friends]),
-    ] else if (!Sms.followsPhone)
+    ] else if (page.profile)
       PaneSection(
         title: 'Profile',
         children: [
@@ -204,23 +209,23 @@ List<Widget> mePane(BuildContext context, SettingsModel m) {
             hint: Text(me.username == null ? 'So friends can find and add you' : me.displayName.isEmpty ? 'Add your name and a line about you' : '@${me.username}'),
             onPress: () => unawaited(openProfileEditor(context)),
           ),
-          if (!StoreBuild.on) bonedWhile(m.waiting('ownNumber') && me.number == null, _NumberRow(own: m.waiting('ownNumber') ? '+15550100000' : m.ownNumber)),
+          if (page.number) bonedWhile(m.waiting('ownNumber') && me.number == null, _NumberRow(own: m.waiting('ownNumber') ? '+15550100000' : m.ownNumber)),
           friends,
         ],
       ),
-    if (!Sms.followsPhone && myCallsignKey.isNotEmpty) const YourCallsign(),
+    if (page.callsign) const YourCallsign(),
     // An Uplink account: made, signed in to,
     // and looked after wherever friends and circles run under this install's identity, a computer paired with a phone
     // that has taken on the phone's identity among them. A paired
     // computer that has not taken it on yet says where that stands, and asks again.
-    if (Sms.ownNetwork) accountSection(context) else if (Sms.followsPhone) const _SameYou(),
+    if (page.account) accountSection(context) else if (page.pairing) const _SameYou(),
     // This phone's number and encrypted texts' key: the App Store build has no texts, and no number of its own to verify
     // (lib/store_build.dart), so neither, and no section of them.
-    if (!StoreBuild.on)
+    if (page.identity)
       PaneSection(
         title: 'Identity',
         children: [
-          if (Sms.followsPhone || desktop) bonedWhile(m.waiting('ownNumber') && me.number == null, _NumberRow(own: m.waiting('ownNumber') ? '+15550100000' : m.ownNumber)),
+          if (page.ownNumber) bonedWhile(m.waiting('ownNumber') && me.number == null, _NumberRow(own: m.waiting('ownNumber') ? '+15550100000' : m.ownNumber)),
           SettingRow(icon: _icon(Lucide.keyRound), label: 'Encryption key', value: m.waiting('myKey') ? const BonedText('ABCD EFGH', label: null) : Text(m.myKey ?? 'Made when first used')),
         ],
       ),
@@ -330,20 +335,18 @@ class _NumberScreenState extends State<NumberScreen> {
     final since = _askedAt;
     if (since == null || thread < 0) return;
     try {
-      // On a computer a text's time is the phone's clock and [since] this computer's: two minutes either way allowed.
-      final from = Sms.paired ? since.subtract(const Duration(minutes: 2)) : since;
-      final newest = (await Sms.instance.messages(thread, limit: 3)).where((m) => !m.outgoing && !m.date.isBefore(from));
+      final newest = await Sms.instance.messages(thread, limit: 3);
       if (!mounted || !identical(_askedAt, since)) return;
-      for (final m in newest) {
-        final code = ownCodeIn(m.body);
-        if (code == null || !mounted) continue;
-        if (_sentTo == null || _busy) {
-          _early = code;
-        } else {
-          _code.text = code;
-          await _check();
-        }
-        return;
+      final code = core.screenTextCode(
+        since: since.millisecondsSinceEpoch, paired: Sms.paired,
+        messages: [for (final m in newest) (body: m.body, outgoing: m.outgoing, at: m.date.millisecondsSinceEpoch)],
+      );
+      if (code == null) return;
+      if (_sentTo == null || _busy) {
+        _early = code;
+      } else {
+        _code.text = code;
+        await _check();
       }
     } catch (_) {
       // Not read: the code can still be typed.
@@ -383,15 +386,15 @@ class _NumberScreenState extends State<NumberScreen> {
 
   Future<void> _check() async {
     final number = _sentTo;
-    final code = _code.text.replaceAll(RegExp(r'[^0-9]'), '');
+    final code = core.screenTypedCode(_code.text);
     if (number == null || _busy) return;
-    if (code.length < 4) {
+    if (code.short) {
       setState(() => _problem = 'Type the code from the text.');
       return;
     }
     setState(() { _busy = true; _problem = null; });
     try {
-      await Me.instance.tryCode(number, code);
+      await Me.instance.tryCode(number, code.digits);
       if (!mounted) return;
       toast(context, '${showNumber(number)} is verified');
       Navigator.of(context).maybePop();
@@ -489,14 +492,18 @@ class _NumberScreenState extends State<NumberScreen> {
 
 /// The networks listed under Linked accounts. The App Store build lists only what can be linked now, or is linked: no
 /// "Coming soon" and none the relay can't sign in to yet, which App Review reads as features that don't work (2.1).
-List<Network> get _linkable => [
-      for (final n in networks)
-        if (!StoreBuild.on || Me.instance.links[n.id] != null || (!n.soon && (!n.signIn || Me.instance.ways[n.id] == 'signin'))) n,
-    ];
+core.ScreenLinkList _networkLinks() {
+  final me = Me.instance;
+  return core.screenLinkList(
+    networks: [for (final n in networks) (linked: me.links[n.id] != null, soon: n.soon, sign: n.signIn, configured: me.ways[n.id] == 'signin')],
+    store: StoreBuild.on, paired: Sms.followsPhone, ready: me.ready,
+  );
+}
 
 /// One network on the Me page: linked with its handle, or how it is linked.
 class _LinkRow extends StatelessWidget implements PaneRow {
-  const _LinkRow({required this.network});
+  const _LinkRow({required this.network, required this.action});
+  final String action;
   final Network network;
 
   Future<void> _signIn(BuildContext context) async {
@@ -536,16 +543,16 @@ class _LinkRow extends StatelessWidget implements PaneRow {
         ]),
       );
     }
-    if (n.soon) return SettingRow(icon: mark, label: n.name, hint: const Tr('Coming soon'), disabled: true);
-    if (Sms.followsPhone || !me.ready) return SettingRow(icon: mark, label: n.name, hint: const Tr('Not linked'), disabled: true);
-    if (n.signIn && me.ways[n.id] != 'signin') {
+    if (action == 'soon') return SettingRow(icon: mark, label: n.name, hint: const Tr('Coming soon'), disabled: true);
+    if (action == 'offline') return SettingRow(icon: mark, label: n.name, hint: const Tr('Not linked'), disabled: true);
+    if (action == 'unavailable') {
       return SettingRow(icon: mark, label: n.name, hint: Text('Signing in with ${n.name} isn\'t set up on the relay server yet.'), disabled: true);
     }
     return SettingRow(
       icon: mark,
       label: n.name,
       hint: Text(n.signIn ? 'Sign in with ${n.name} to link it' : 'Link with a code in your profile'),
-      onPress: n.signIn ? () => _signIn(context) : () => push<void>(context, (_) => ProofScreen(network: n)),
+      onPress: action == 'browser' ? () => _signIn(context) : () => push<void>(context, (_) => ProofScreen(network: n)),
     );
   }
 }
@@ -681,19 +688,25 @@ String _when(DateTime at) => listWhen(at);
 /// Find friends keeps linked accounts, visibility and watches together.
 List<Widget> friendsPane(BuildContext context, SettingsModel m, {Iterable<Network>? followProviders}) {
   final me = Me.instance;
-  final importable = [for (final n in followProviders ?? networks) if (n.follows && me.links.containsKey(n.id)) n];
+  final links = _networkLinks();
+  final providers = (followProviders ?? networks).toList();
+  final overview = core.screenWatchOverview(
+    providers: [for (final n in providers) (network: n.id, follows: n.follows)], linked: me.links.keys.toList(),
+    networks: [for (final n in networks) n.id], watch: [for (final w in me.watch) w.network],
+  );
+  final importable = [for (final i in overview.importable) providers[i]];
   return [
     const _Wake(seen: true),
     if (Sms.followsPhone)
       SettingsCallout(child: Text(me.ready ? 'Accounts are linked on your phone. Your number can be verified from here: the code is texted to your phone.' : me.phoneSaid ?? 'Asking your phone…'))
     else if (!me.ready)
       SettingsCallout(child: Text(me.reachable ? 'Asking the relay server…' : 'Linking an account needs the relay server, which isn\'t connected right now (Settings › Routes).')),
-    if (_linkable.isNotEmpty) PaneSection(
+    if (links.available.isNotEmpty) PaneSection(
       title: 'Who can find me',
       description: const Tr('Show that an account is yours. Friends who asked to hear about that account are then told you\'re on Uplink, if you turn that on below.'),
-      children: [for (final n in _linkable) _LinkRow(network: n)],
+      children: [for (final i in links.available) _LinkRow(network: networks[i], action: links.choices[i].action)],
     ),
-    if (_linkable.isNotEmpty) PaneSection(
+    if (links.available.isNotEmpty) PaneSection(
       title: 'Being found',
       footer: const Tr(
           'Off, nobody is told anything. On, someone who already knows one of your linked handles, and asked to hear about it, is told that it is on Uplink. They are not given your number, your name or your other accounts, and nobody is told about your number, verified or not. The relay server keeps a scrambled form of each linked handle, never the handle itself.'),
@@ -724,12 +737,12 @@ List<Widget> friendsPane(BuildContext context, SettingsModel m, {Iterable<Networ
       children: [
         SettingRow(icon: _icon(Lucide.plus), label: 'Add handles', hint: const Tr('Type or paste as many as you like.'), disabled: Sms.followsPhone, onPress: () => push<void>(context, (_) => const AddWatchScreen())),
         for (final n in importable) _ImportRow(network: n),
-        for (final n in networks)
-          if (me.watch.any((w) => w.network == n.id))
+        for (final (i, n) in networks.indexed)
+          if (overview.counts[i] > 0)
             SettingRow(
               icon: NetworkMark(n),
               label: n.name,
-              value: Text('${me.watch.where((w) => w.network == n.id).length}'),
+              value: Text('${overview.counts[i]}'),
               onPress: () => push<void>(context, (_) => WatchListScreen(network: n)),
             ),
       ],
@@ -853,11 +866,10 @@ class _AddWatchScreenState extends State<AddWatchScreen> {
 
   /// Watches for every handle typed that fits the network, and says how many were added and how many didn't fit.
   Future<void> _add() async {
-    final all = Me.split(_text.text);
-    final fits = all.where((h) => handleFits(_network, h)).toList();
-    final added = await Me.instance.addWatch(_network, fits);
+    final handles = core.screenHandles(_network, _text.text);
+    final added = await Me.instance.addWatch(_network, handles.fits);
     if (!mounted) return;
-    final skipped = all.length - fits.length;
+    final skipped = handles.skipped;
     final n = networkOf(_network);
     toast(
       context,
@@ -963,10 +975,14 @@ class WatchListScreen extends StatelessWidget implements UsagePage {
         builder: (context, _) {
           final t = context.tokens;
           final me = Me.instance;
-          final mine = me.watch.where((w) => w.network == n.id).toList();
-          final here = {for (final j in me.joined) if (j.network == n.id) j.handle};
+          final page = core.screenWatchPage(
+            network: n.id, watch: [for (final w in me.watch) (network: w.network, handle: w.handle)],
+            joined: [for (final j in me.joined) (network: j.network, handle: j.handle)],
+          );
+          final mine = [for (final i in page.shown) me.watch[i]];
+          final here = page.here.toSet();
           return GhostPage(
-            title: '${n.name} · ${mine.length}',
+            title: '${n.name} · ${page.total}',
             body: SettingsPaneScope(
               finder: SettingsFinder(),
               child: ListView(
@@ -975,7 +991,7 @@ class WatchListScreen extends StatelessWidget implements UsagePage {
                   PaneSection(
                     children: [
                       if (mine.isEmpty) const SettingRow(label: 'Nobody', hint: Tr('Add handles from Friends joining.')),
-                      for (final w in mine.take(400))
+                      for (final w in mine)
                         SettingRow(
                           label: '@${w.handle}',
                           value: here.contains(w.handle) ? const Tr('Here') : null,
@@ -987,10 +1003,10 @@ class WatchListScreen extends StatelessWidget implements UsagePage {
                         ),
                     ],
                   ),
-                  if (mine.length > 400)
+                  if (page.more > 0)
                     Padding(
                       padding: EdgeInsets.all(t.space(4)),
-                      child: Text('And ${mine.length - 400} more.', textAlign: TextAlign.center, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
+                      child: Text('And ${page.more} more.', textAlign: TextAlign.center, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
                     ),
                 ],
               ),

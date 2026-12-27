@@ -13,6 +13,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../common/boned.dart';
 import '../../art/app_icon.dart';
@@ -111,7 +112,7 @@ class _StardustGuideState extends State<StardustGuide> {
     });
     try {
       final (:ready, moved: _) = await _stardust.link();
-      _said = DateTime.fromMillisecondsSinceEpoch(ready).isAfter(DateTime.now()) ? 'Linked. Stardust can be withdrawn to it from {date}.'.tf({'date': dayWords(ready)}) : 'Linked.'.t;
+      _said = core.stardustPending(ready, DateTime.now().millisecondsSinceEpoch) ? 'Linked. Stardust can be withdrawn to it from {date}.'.tf({'date': dayWords(ready)}) : 'Linked.'.t;
     } on StardustSpendError catch (e) {
       _said = stardustMoveWords(e.code);
     } catch (_) {
@@ -197,6 +198,7 @@ class _StardustGuideState extends State<StardustGuide> {
 
   List<Widget> _walletTab(Tokens t) {
     final address = _address;
+    final guide = core.stardustGuide(address: address != null, read: _walletRead, linked: _stardust.linkedHere, onChain: _v2);
     final short = address == null ? '' : '${address.substring(0, 6)}…${address.substring(address.length - 4)}';
     final linkWords = !_walletRead
         ? 'Link your Uplink wallet {address} to your account. Stardust is only ever withdrawn to the wallet linked to it.'.tf({'address': '0x0000…0000'})
@@ -216,15 +218,15 @@ class _StardustGuideState extends State<StardustGuide> {
         _step(t, 4, 'Withdraw'.t, 'On the wallet page, choose Withdraw Stardust and approve the claim. It costs a little MON, the test coin, which the wallet page shows how to get.'.t),
       ],
       SizedBox(height: t.space(1)),
-      if (address != null && _walletRead && !_stardust.linkedHere) ...[
+      if (guide.link) ...[
         _button(t, _busy ? 'Working…'.t : 'Link my Uplink wallet'.t, Lucide.link, _busy ? null : () => unawaited(_link()), key: const ValueKey('guide-link')),
         SizedBox(height: t.space(2)),
       ],
       _button(
         t,
-        _stardust.linkedHere && !_v2 ? 'Withdraw Stardust'.t : 'Open my wallet'.t,
+        guide.withdraw ? 'Withdraw Stardust'.t : 'Open my wallet'.t,
         LucideMore.wallet,
-        () => widget.open(_stardust.linkedHere && !_v2 ? const StardustMoveScreen(deposit: false) : WalletScreen(wallet: _stardust.wallet)),
+        () => widget.open(guide.withdraw ? const StardustMoveScreen(deposit: false) : WalletScreen(wallet: _stardust.wallet)),
         key: const ValueKey('guide-open-wallet'),
         strong: address == null || _stardust.linkedHere,
       ),

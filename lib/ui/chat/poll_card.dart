@@ -153,7 +153,7 @@ class _BallotState extends State<_Ballot> with SingleTickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens, spec = widget.message.poll!, tally = widget.tally, ground = t.color('app-paper-2'), ink = t.color('app-ink');
-    final lead = tally.counts.fold(0, math.max);
+    final lead = core.chatPollLead(tally.counts);
     return LayoutBuilder(builder: (context, box) {
       const pad = 4.0;
       final fit = standingIn(box.maxWidth - pad * 2, face);
@@ -371,7 +371,7 @@ class _NewPollScreenState extends State<NewPollScreen> {
 
   PollSpec? get _spec => PollSpec.of([for (final a in _answers) a.text], multi: _multi, shown: true);
 
-  bool get _ready => _question.text.trim().isNotEmpty && _spec != null;
+  bool get _ready => core.chatPollReady(_question.text, _spec != null);
 
   void _add() {
     if (_answers.length >= PollSpec.most) return;

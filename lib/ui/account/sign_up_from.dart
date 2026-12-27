@@ -49,7 +49,7 @@ class SignUpProfile {
   /// The picture as a profile keeps it (Me.setPicture), or null.
   final ProfilePicture? picture;
 
-  bool get isEmpty => name.isEmpty && username.isEmpty && status.isEmpty && bio.isEmpty && picture == null;
+  bool get isEmpty => core.accountProfileBlank(name: name, username: username, status: status, bio: bio, picture: picture != null);
 }
 
 /// [handle] as an Uplink username: lower case, letters, numbers, dots and underscores; '' where it can't be made one.
@@ -71,12 +71,12 @@ Future<Uint8List?> _fetch(String url) async {
     final req = await client.getUrl(u);
     final wait = Duration(milliseconds: photo.wait);
     final res = await req.close().timeout(wait);
-    if (res.statusCode != photo.status) return null;
+    if (!core.accountPhotoAccept(res.statusCode, 0)) return null;
     final b = BytesBuilder(copy: false);
     await for (final chunk in res.timeout(wait)) {
       b.add(chunk);
       // A profile picture is small; anything this large is not one.
-      if (b.length > photo.most) return null;
+      if (!core.accountPhotoAccept(res.statusCode, b.length)) return null;
     }
     return b.takeBytes();
   } catch (_) {

@@ -5,6 +5,7 @@
 /// device's switch.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -104,10 +105,14 @@ abstract final class CallPlugins {
     if (s == null || place == null) return const [];
     final banners = PluginRegistry.instance.widgetsIn(Slots.callBanner, context, place, AppStore(AppState.of(context)), inCircle: s.channel.circle != null, circleOn: _circleOn(s.channel));
     final media = CallMediaRuntime.current;
+    final extra = core.pageCallBanners(
+      music: media?.hasMusic == true, pads: media?.hasPads == true,
+      shownMusic: [for (final w in banners) w is MusicLine], shownPads: [for (final w in banners) w is SoundPlayedLine],
+    );
     return [
       ...banners,
-      if (media?.hasMusic == true && !banners.any((w) => w is MusicLine)) const MusicLine(),
-      if (media?.hasPads == true && !banners.any((w) => w is SoundPlayedLine)) const SoundPlayedLine(),
+      if (extra.music) const MusicLine(),
+      if (extra.pads) const SoundPlayedLine(),
     ];
   }
 }

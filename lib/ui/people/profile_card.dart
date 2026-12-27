@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 import 'dart:convert' show base64Decode;
 import '../chat/composer_box.dart' show ComposerBox, ComposerField;
@@ -90,13 +91,10 @@ class ProfileSubject {
 /// A mention's [id] as the message lines carry it, made a subject: an Uplink id in a space ([room]), `u:<name>` for a
 /// username written in the words, `n:<id>` for someone a network named.
 ProfileSubject subjectOfMention(String id, {String words = '', InboxNetwork? network, HangoutRoom? room, VoidCallback? onMention}) {
-  final name = words.startsWith('@') ? words.substring(1) : words;
-  if (network != null) {
-    if (id.startsWith('n:')) return ProfileSubject.on(network, id: id.substring(2), name: name, onMention: onMention);
-    return ProfileSubject.on(network, username: id.startsWith('u:') ? id.substring(2) : name, name: name, onMention: onMention);
-  }
-  if (id.startsWith('u:')) return ProfileSubject.ghost(username: id.substring(2), name: name, room: room, onMention: onMention);
-  return ProfileSubject.ghost(id: id, name: name, room: room, onMention: onMention);
+  final subject = core.screenMention(id: id, words: words, network: network != null);
+  return network == null
+      ? ProfileSubject.ghost(id: subject.id, username: subject.username, name: subject.name, room: room, onMention: onMention)
+      : ProfileSubject.on(network, id: subject.id, username: subject.username, name: subject.name, onMention: onMention);
 }
 
 /// Whose profile a press on the face drawn for [address] opens (GMFB-170), where the face is a person's in a conversation
@@ -104,22 +102,22 @@ ProfileSubject subjectOfMention(String id, {String words = '', InboxNetwork? net
 /// don't draw), or someone of a network that says something of its people (`telegram:123`), the first such of a merged
 /// chat. Null for anyone else: their face does what is round it.
 ProfileSubject? subjectOfAddress(String address, {String name = ''}) {
-  if (address.startsWith('text:')) return subjectOfAddress(address.substring(5), name: name);
-  if (address.startsWith('@')) {
-    final b = Buddies.instance.standingFor(address);
+  final target = core.screenAddress(address, MergedChats.networkId);
+  if (target == null) return null;
+  if (target.network.isEmpty) {
+    final b = Buddies.instance.standingFor(target.id);
     return b == null ? null : ProfileSubject.ghost(id: b.id, username: b.username, name: b.shown);
   }
-  final colon = address.indexOf(':');
-  if (colon <= 0 || colon == address.length - 1) return null;
-  final network = address.substring(0, colon), id = address.substring(colon + 1);
-  if (network == MergedChats.networkId) {
-    final of = [for (final m in MergedChats.instance.membersOf(id)) ?subjectOfAddress(m.address, name: name)];
-    return of.where((s) => s.network == null).firstOrNull ?? of.firstOrNull;
+  if (target.merged) {
+    final of = [for (final m in MergedChats.instance.membersOf(target.id)) ?subjectOfAddress(m.address, name: name)];
+    final selected = core.screenMergedFace([for (final s in of) s.network == null]);
+    return selected == null ? null : of[selected];
   }
-  final n = Inbox.instance.named(network);
-  if (n == null || !n.hasProfiles || n.state != InboxState.ready) return null;
-  final chat = n.chats.where((c) => c.id == id).firstOrNull;
-  return chat != null && (chat.group || chat.service) ? null : ProfileSubject.on(n, id: id, name: name);
+  final n = Inbox.instance.named(target.network);
+  if (n == null) return null;
+  final chat = n.chatById(target.id);
+  if (!core.screenPersonFace(available: n.hasProfiles, ready: n.state == InboxState.ready, group: chat?.group ?? false, service: chat?.service ?? false)) return null;
+  return ProfileSubject.on(n, id: target.id, name: name);
 }
 
 /// [child], the face of whoever [address] is, pressed for their profile (GMFB-170, @davidb: "When clicking on a users
@@ -215,7 +213,7 @@ GameActivity? _gameOf(ProfileSubject who, String id, {required bool me}) => me ?
 /// What is known here of someone on Uplink: a friend's own profile, else what they said in the space, else their
 /// username alone.
 class _Ghost {
-  _Ghost({required this.id, required this.username, required this.name, this.buddy, this.status = '', this.pictureHash = '', this.me = false, this.cosmetics = Cosmetics.none});
+  _Ghost({required this.buttons, required this.id, required this.username, required this.name, this.buddy, this.status = '', this.pictureHash = '', this.me = false, this.cosmetics = Cosmetics.none});
   final String id;
   final String username;
   final String name;
@@ -227,28 +225,38 @@ class _Ghost {
   /// What their profile wears (lib/me/cosmetics.dart): their own as a friend said, or as their greeting in the space did.
   final Cosmetics cosmetics;
 
-  bool get friend => buddy?.state == 'yes';
+  final core.ScreenCardButtons buttons;
+  bool get friend => buttons.friend;
 }
 
 /// Gathers what is known of [who]: found among friends by id or username, among those present in the space it was
 /// opened from, or as oneself.
 _Ghost _ghostOf(ProfileSubject who) {
   final buddies = Buddies.instance;
-  final user = who.username.startsWith('@') ? who.username.substring(1) : who.username;
-  final buddy = (who.id.isNotEmpty ? buddies.byId(who.id) : null) ?? (user.isNotEmpty ? buddies.all.where((b) => b.username == tidyHandle(user)).firstOrNull : null);
+  final user = core.screenCardUsername(who.username);
+  Buddy? byName() {
+    if (user == null) return null;
+    final i = core.screenPersonIndex([for (final b in buddies.all) b.username], user);
+    return i == null ? null : buddies.all[i];
+  }
+  final buddy = (who.id.isNotEmpty ? buddies.byId(who.id) : null) ?? byName();
   final here = who.id.isNotEmpty ? who.room?.present[who.id] : null;
-  final myName = Me.instance.username;
-  final me = (who.id.isNotEmpty && (who.id == Net.instance.id || who.id == who.room?.me)) || (user.isNotEmpty && myName != null && tidyHandle(user) == myName);
+  final mine = Me.instance;
+  final profile = core.screenCard(
+    id: who.id, user: user, name: who.name, owner: Net.instance.id, roomOwner: who.room?.me,
+    mine: (id: '', name: mine.shownName, username: mine.username, status: mine.status, dressed: false),
+    buddy: buddy == null ? null : (id: buddy.id, name: buddy.shown, username: buddy.username, status: buddy.status, dressed: !buddy.cosmetics.isEmpty),
+    present: here == null ? null : (id: here.id, name: here.name, username: here.username, status: here.status, dressed: false),
+    previous: who.room?.usernames[who.id],
+  );
   return _Ghost(
-    id: who.id.isNotEmpty ? who.id : (buddy?.id ?? ''),
-    // Someone not in the space just now is still known by the username they said here before (HangoutRoom.usernames).
-    username: buddy?.username ?? here?.username ?? (who.id.isNotEmpty && !me ? who.room?.usernames[who.id] : null) ?? (me ? (myName ?? '') : tidyHandle(user)),
-    name: me ? Me.instance.shownName : (buddy?.shown ?? (here?.name.isNotEmpty == true ? here!.name : who.name)),
-    buddy: buddy,
-    status: me ? Me.instance.status : (buddy?.status.isNotEmpty == true ? buddy!.status : (here?.status ?? '')),
-    pictureHash: here?.pictureHash ?? '',
-    me: me,
-    cosmetics: me ? Me.instance.cosmetics : (buddy != null && !buddy.cosmetics.isEmpty ? buddy.cosmetics : (who.id.isNotEmpty ? who.room?.wornBy(who.id) : null) ?? Cosmetics.none),
+    buttons: core.screenCardButtons(
+      me: profile.me, state: buddy?.state, user: profile.username.isNotEmpty, named: mine.username != null,
+      shared: who.room != null || who.circle != null, knownId: profile.id.isNotEmpty, copy: true,
+    ),
+    id: profile.id, username: profile.username, name: profile.name, buddy: buddy, status: profile.status,
+    pictureHash: here?.pictureHash ?? '', me: profile.me,
+    cosmetics: profile.me ? mine.cosmetics : profile.dressed ? buddy!.cosmetics : (who.id.isNotEmpty ? who.room?.wornBy(who.id) : null) ?? Cosmetics.none,
   );
 }
 
@@ -264,10 +272,11 @@ Choice? _primaryAction(BuildContext context, ProfileSubject who, _Ghost? g) {
   final network = who.network;
   if (network != null) return Choice('Message on ${network.name}', Lucide.messageSquare, () => unawaited(_openNetworkChat(context, who)), mark: inboxMark(network, size: 20));
   final ghost = g!;
-  if (ghost.me) return Choice('Edit your profile', Lucide.pencil, () => unawaited(openProfileEditor(context)));
-  if (ghost.friend) return Choice('Open chat', Lucide.messageSquare, () => unawaited(_openConversation(context, FriendDirectory.addressOf(ghost.username), ghost.name)));
-  if (ghost.buddy?.state == 'invited') return Choice('Accept friend request', Lucide.userCheck, () => unawaited(acceptRequest(context, ghost.buddy!)));
-  if (ghost.buddy == null && ghost.username.isNotEmpty && Me.instance.username != null) {
+  final action = ghost.buttons.primary;
+  if (action == 'edit') return Choice('Edit your profile', Lucide.pencil, () => unawaited(openProfileEditor(context)));
+  if (action == 'chat') return Choice('Open chat', Lucide.messageSquare, () => unawaited(_openConversation(context, FriendDirectory.addressOf(ghost.username), ghost.name)));
+  if (action == 'accept') return Choice('Accept friend request', Lucide.userCheck, () => unawaited(acceptRequest(context, ghost.buddy!)));
+  if (action == 'add') {
     return Choice('Add @${ghost.username} as a friend', Lucide.userPlus, () => unawaited(_addFriend(context, ghost.username)), hint: 'You can write to them once they say yes');
   }
   return null;
@@ -284,22 +293,24 @@ List<Choice> _actions(BuildContext context, ProfileSubject who, _Ghost? g, {requ
   final ghost = g!;
   if (ghost.me) return const [];
   final links = ghost.buddy?.links ?? const <String, String>{};
-  final phone = links['phone'];
+  final routes = core.screenCardRoutes([
+    for (final e in links.entries) (key: e.key, value: e.value, ready: e.key != 'phone' && Inbox.instance.named(e.key)?.state == InboxState.ready),
+  ]);
+  final phone = routes.phone;
   return [
     if (ghost.friend) ...vouchChoices(context, ghost.buddy!),
-    if (phone != null && phone.isNotEmpty) Choice('Text $phone', Lucide.messageSquare, () => unawaited(_openConversation(context, phone, ghost.name)), hint: 'Their number, as they shared it'),
-    for (final e in links.entries)
-      if (e.key != 'phone' && Inbox.instance.named(e.key)?.state == InboxState.ready)
+    if (phone != null) Choice('Text $phone', Lucide.messageSquare, () => unawaited(_openConversation(context, phone, ghost.name)), hint: 'Their number, as they shared it'),
+    for (final e in routes.accounts)
         Choice('Message on ${Inbox.instance.named(e.key)!.name}', Lucide.messageSquare, () => unawaited(_openNetworkChat(context, ProfileSubject.on(Inbox.instance.named(e.key)!, username: e.value.replaceFirst('@', ''), name: ghost.name))),
             mark: inboxMark(Inbox.instance.named(e.key)!, size: 20), hint: e.value),
-    if (includeCopy && ghost.username.isNotEmpty) Choice('Copy @${ghost.username}', Lucide.copy, () => _copy(context, '@${ghost.username}')),
+    if (includeCopy && ghost.buttons.copy) Choice('Copy @${ghost.username}', Lucide.copy, () => _copy(context, '@${ghost.username}')),
     // Report (GMFB-40): the person, from their card, with Block offered on the sheet.
-    if (ghost.id.isNotEmpty || ghost.username.isNotEmpty)
+    if (ghost.buttons.report)
       Choice('Report ${ghost.username.isNotEmpty ? '@${ghost.username}' : ghost.name}', Lucide.flag, () => unawaited(showReportSheet(context, ReportTarget(id: ghost.id, username: ghost.username, name: ghost.name, place: who.room != null ? 'space' : 'profile', placeName: who.room?.channel.name ?? '')))),
     // Block on its own, without a report first (App Review 1.2: blocking abusive people is one step), and Unblock.
-    if (ghost.buddy?.state == 'blocked')
+    if (ghost.buttons.unblock)
       Choice('Unblock', Lucide.ban, () => unawaited(Buddies.instance.unblock(ghost.buddy!)))
-    else if (ghost.id.isNotEmpty)
+    else if (ghost.buttons.block)
       Choice('Block', Lucide.ban, () => unawaited(askBlockGhost(context, id: ghost.id, username: ghost.username, name: ghost.name, key: ghost.buddy?.key ?? '')), danger: true),
   ];
 }
@@ -346,10 +357,10 @@ Future<void> _openNetworkChat(BuildContext context, ProfileSubject who) async {
     }
     if (id.isEmpty) throw StateError('${network.name} didn\'t say who that is');
     // A username that is a channel or a group (Telegram's are below zero): the chat itself.
-    final chat = id.startsWith('-') ? id : await network.chatWith(InboxContact(network: network.id, id: id, name: name));
+    final chat = core.screenNetworkChat(id) ? id : await network.chatWith(InboxContact(network: network.id, id: id, name: name));
     if (!context.mounted) return;
     if (chat == null) throw StateError('${network.name} didn\'t open a chat');
-    openInboxChat(context, network, network.chats.where((x) => x.id == chat).firstOrNull ?? InboxChat(network: network.id, id: chat, title: name, date: DateTime.now()));
+    openInboxChat(context, network, network.chatById(chat) ?? InboxChat(network: network.id, id: chat, title: name, date: DateTime.now()));
   } catch (e) {
     if (context.mounted) toast(context, 'Couldn\'t start that chat: ${plainError(e)}', tone: GlacierToastTone.danger);
   }
@@ -422,7 +433,7 @@ class _ProfileCardState extends State<_ProfileCard> {
     final who = widget.who, g = widget.ghost;
     try {
       if (who.network != null) {
-        final found = await who.network!.profileOf(user: who.id, username: who.username).timeout(const Duration(seconds: 10));
+        final found = await who.network!.profileOf(user: who.id, username: who.username).timeout(Duration(seconds: core.screenProfileTimeout(false)));
         if (!mounted) return;
         _network = found;
         unawaited(_probeAvatar(found?.avatar));
@@ -446,8 +457,8 @@ class _ProfileCardState extends State<_ProfileCard> {
     _shortcodes.finishFaces();
     final g = widget.ghost!;
     final draft = _dm.text;
-    final words = draft.trim();
-    if (words.isEmpty || _sending) return;
+    final words = core.screenForm(text: draft, busy: _sending, allowEmpty: false);
+    if (words == null) return;
     setState(() => _sending = true);
     try {
       await Sms.instance.send([FriendDirectory.addressOf(g.username)], words);
@@ -463,11 +474,7 @@ class _ProfileCardState extends State<_ProfileCard> {
 
   /// Whether the picture opens large: yours, a friend's, one a space or circle shows already, or a network's own. Never
   /// that of someone blocked, nor of someone who only asked to be friends: theirs stays the size it is on the card.
-  bool get _mayEnlarge {
-    final who = widget.who, g = widget.ghost;
-    if (g == null || g.me || g.friend) return true;
-    return g.buddy?.state != 'blocked' && (who.room != null || who.circle != null);
-  }
+  bool get _mayEnlarge => widget.ghost?.buttons.enlarge ?? true;
 
   /// [face], pressed for the picture in it large, over everything (GMFB-170, @davidb: "expand their profile picture.
   /// (i.e. how discord does.)"); with no picture to show, the face alone. [file] is a network's, where there is none of
@@ -538,10 +545,10 @@ class _ProfileCardState extends State<_ProfileCard> {
     final p = g == null
         ? (who.id.isEmpty ? null : who.network?.presenceOf(who.id))
         : (g.friend ? Presence.ofId(g.id) : null);
-    if (p?.busy == true) return 'busy';
-    if (p?.away == true) return 'away';
-    if (p?.online == true || (g != null && g.buddy?.state != 'blocked' && who.room?.present.containsKey(g.id) == true)) return 'online';
-    return null;
+    return core.screenPresence(
+      busy: p?.busy ?? false, away: p?.away ?? false, online: p?.online ?? false,
+      blocked: g?.buddy?.state == 'blocked', present: g != null && who.room?.present.containsKey(g.id) == true,
+    );
   }
 
   @override
@@ -549,10 +556,12 @@ class _ProfileCardState extends State<_ProfileCard> {
     final t = context.tokens;
     final graphite = widget.more != null;
     final who = widget.who, g = widget.ghost, n = _network;
-    final name = n?.name.isNotEmpty == true ? n!.name : (g?.name.isNotEmpty == true ? g!.name : (who.name.isNotEmpty ? who.name : who.username));
-    final username = n?.username.isNotEmpty == true ? n!.username : (g?.username ?? who.username);
-    final status = (n?.status.isNotEmpty == true ? n!.status : (g?.status ?? '')).trim();
-    final bio = n?.bio.isNotEmpty == true ? n!.bio : (g?.me == true ? Me.instance.bio : (g?.buddy?.bio ?? ''));
+    final profile = core.screenCardProfile(
+      who: (name: who.name, username: who.username, status: '', bio: ''),
+      ghost: g == null ? null : (name: g.name, username: g.username, status: g.status, bio: g.me ? Me.instance.bio : g.buddy?.bio ?? ''),
+      network: n == null ? null : (name: n.name, username: n.username, status: n.status, bio: n.bio),
+    );
+    final name = profile.name, username = profile.username, status = profile.status, bio = profile.bio;
     // Another network is named; on Uplink nothing is, as most people here are.
     final where = who.network?.name;
     final sub = [if (username.isNotEmpty) '@$username', ?where, if (n != null && n.seen.isNotEmpty) n.seen, if (n != null && n.bot) 'bot'].join(' · ');
@@ -563,10 +572,10 @@ class _ProfileCardState extends State<_ProfileCard> {
     ];
     // The links they typed for their profile (GMFB-34; lib/me/own_links.dart): theirs by their word alone, so they are
     // set apart from the accounts above and say so.
-    final own = g == null ? const <OwnLink>[] : (g.me ? Me.instance.ownLinks : (g.buddy?.state == 'yes' ? g.buddy!.own : const <OwnLink>[]));
+    final own = g == null || !g.buttons.links ? const <OwnLink>[] : g.me ? Me.instance.ownLinks : g.buddy!.own;
     // On Uplink, by their id or, for an "@name" written in a message, their username: the verified mark and the badges
     // are asked of the relay either way (lib/me/verified_numbers.dart), so a mention by name shows them too.
-    final known = g != null && (g.id.isNotEmpty || g.username.isNotEmpty);
+    final known = g != null && g.buttons.known;
     // Shaped as Discord's profile: a banner in their colour, the face over its lower edge in a ring of the
     // card's own colour, the name large, then a panel of what is known of them, About me, Badges by name, Where (this
     // circle) and their links, and the field to write to them.
@@ -632,7 +641,7 @@ class _ProfileCardState extends State<_ProfileCard> {
           ]),
         ),
       // How many of the viewer's own friends vouch for them (GMFB-33), their names on a tap.
-      if (g != null && (g.me || g.buddy?.state == 'yes')) VouchesLine(buddy: g.me ? null : g.buddy, section: section),
+      if (g != null && g.buttons.vouch) VouchesLine(buddy: g.me ? null : g.buddy, section: section),
       if (who.detail.isNotEmpty) section(who.room != null ? 'In this space' : 'Here', Text(who.detail, style: pageText(t, t.fontSize('sm'), weight: 'medium', color: t.color('app-ink')))),
       if (links.isNotEmpty || own.isNotEmpty)
         section(
@@ -679,7 +688,7 @@ class _ProfileCardState extends State<_ProfileCard> {
     ));
     final marks = <Widget>[
       if (known) VerifiedBadge(id: g.id, username: g.username, me: g.me, size: 20, special: false),
-      if (g != null && (g.me || g.friend)) VouchMark(buddy: g.me ? null : g.buddy),
+      if (g != null && g.buttons.vouch) VouchMark(buddy: g.me ? null : g.buddy),
     ];
     final handle = username.startsWith('@') ? username : '@$username';
     final body = Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
@@ -793,7 +802,7 @@ class _ProfileCardState extends State<_ProfileCard> {
             if (widget.primary!.hint case final String hint)
               Padding(padding: const EdgeInsets.only(top: 6), child: Text(hint.t, style: pageText(t, 12, color: t.color('app-ink-3')))),
           ],
-          if (g != null && g.friend && !g.me) ...[
+          if (g != null && g.buttons.chat) ...[
             SizedBox(height: graphite ? 10 : t.space(3)),
             EmojiSuggestions(suggester: _shortcodes),
             // The box every conversation writes in, Send inside it at its end.
@@ -814,7 +823,7 @@ class _ProfileCardState extends State<_ProfileCard> {
                     filled: true,
                     size: 19,
                     box: graphite ? 30 : t.lenOf('2.25rem'),
-                    onPressed: _sending || _dm.text.trim().isEmpty ? null : () => unawaited(_send()),
+                    onPressed: core.screenForm(text: _dm.text, busy: _sending, allowEmpty: false) == null ? null : () => unawaited(_send()),
                   ),
                 ],
                 field: ComposerField(controller: _dm, focusNode: _dmFocus, hint: 'Message ${g.name.isNotEmpty ? g.name : '@${g.username}'}', onSubmitted: () => unawaited(_send()), enterSends: true),
@@ -899,25 +908,7 @@ class ProfileFace extends StatelessWidget {
 /// The "@username"s written in [text] as plain words (an Uplink username's shape: three to twenty letters, numbers, dots
 /// or underscores, not inside an email address), as mentions whose id is `u:<username>` ([subjectOfMention]): in a
 /// conversation, where nothing says who an "@" means, the name written is who is meant.
-List<Mention> handleMentions(String text) {
-  if (!text.contains('@')) return const [];
-  final out = <Mention>[];
-  for (final m in _handle.allMatches(text)) {
-    final at = m.start + m.group(1)!.length;
-    var name = m.group(2)!;
-    while (name.endsWith('.')) {
-      name = name.substring(0, name.length - 1);
-    }
-    if (name.length < 3) continue;
-    out.add(Mention(at, name.length + 1, 'u:${name.toLowerCase()}'));
-    if (out.length >= Mention.most) break;
-  }
-  return Mention.checked(out, text);
-}
-
-/// An "@username" written in a message: 3 to 20 letters, numbers, dots or underscores, not inside a word or an email
-/// address.
-final _handle = RegExp(r'(^|[^A-Za-z0-9_.@])@([A-Za-z0-9][A-Za-z0-9._]{2,19})(?![A-Za-z0-9_@])');
+List<Mention> handleMentions(String text) => [for (final m in core.screenMentions(text)) Mention(m.start, m.length, m.id)];
 
 /// [m]'s mentions as the message lines carry them: `n:<id>` where the network named the person, `u:<username>` where
 /// only their username was written.

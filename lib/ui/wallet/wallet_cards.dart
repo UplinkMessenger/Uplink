@@ -108,7 +108,7 @@ void shareWalletAddress(BuildContext context, WalletFriend friend, {Wallet? wall
 core.MoneyLine _moneyLine(Message m) => (words: m.body, mine: m.outgoing, plain: m.notice == null && m.attachments.isEmpty);
 bool hasWalletPaymentCard(WalletRequest request, Message original, Iterable<Message> newer) {
   final lines = [for (final message in newer) _moneyLine(message), (words: request.words, mine: original.outgoing, plain: true)];
-  return core.moneyCards(lines).any((mark) => mark.index == lines.length - 1 && mark.paid);
+  return core.moneyRequestPaid(lines);
 }
 
 /// [m] as one of the wallet's cards, drawn; null for every other message. [msgs] is the conversation newest first and
@@ -127,7 +127,7 @@ Widget? walletCardFor(BuildContext context, Message m, WalletFriend friend, List
       mine: m.outgoing,
       name: friend.name,
       checks: on && Sms.ownNetwork,
-      repeat: core.moneyCards([for (final m in msgs.skip(i)) _moneyLine(m)]).any((mark) => mark.index == 0 && mark.repeated),
+      repeat: core.moneyRepeated([for (final m in msgs.skip(i)) _moneyLine(m)]),
       maxWidth: maxWidth,
       onLongPress: onLongPress,
       line: line,

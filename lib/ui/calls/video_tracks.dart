@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/foundation.dart';
 
 import '../../app_state.dart';
@@ -53,14 +54,14 @@ class VideoTracks {
   /// subtitle file beside the video, and the panel says so.
   final bool innerSubtitles;
 
-  /// Worth a button: more than one sound to choose from, or any subtitles at all.
-  bool get choosable => audio.length > 1 || subtitles.isNotEmpty;
+  core.FilmPlan _plan([String sound = '', String caption = '']) => core.filmPlan(
+    audio: _tracks(audio), subtitles: _tracks(subtitles), audioOn: audioOn, subtitleOn: subtitleOn,
+    sound: sound, caption: caption,
+  );
 
-  /// The sound to mark as playing: the one the engine says, or the first while it hasn't said.
-  String? get audioShown => audio.any((t) => t.id == audioOn) ? audioOn : (audio.isEmpty ? null : audio.first.id);
-
-  /// The subtitles to mark as shown: null (Off) for one the engine names that isn't in the list ('auto').
-  String? get subtitleShown => subtitles.any((t) => t.id == subtitleOn) ? subtitleOn : null;
+  bool get choosable => _plan().choosable;
+  String? get audioShown => _plan().heard;
+  String? get subtitleShown => _plan().shown;
 
   VideoTracks copyWith({List<MediaTrack>? audio, List<MediaTrack>? subtitles, String? audioOn, String? Function()? subtitleOn, bool? innerSubtitles}) => VideoTracks(
         audio: audio ?? this.audio,
@@ -78,17 +79,7 @@ class VideoTracks {
   int get hashCode => Object.hash(Object.hashAll(audio), Object.hashAll(subtitles), audioOn, subtitleOn, innerSubtitles);
 }
 
-/// ISO 639-2 codes (both the bibliographic and the terminology forms) to the two-letter ones files also use.
-const _threeToTwo = {
-  'eng': 'en', 'spa': 'es', 'fre': 'fr', 'fra': 'fr', 'ger': 'de', 'deu': 'de', 'ita': 'it', 'por': 'pt', 'jpn': 'ja',
-  'kor': 'ko', 'chi': 'zh', 'zho': 'zh', 'rus': 'ru', 'ara': 'ar', 'hin': 'hi', 'dut': 'nl', 'nld': 'nl', 'swe': 'sv',
-  'nor': 'no', 'nob': 'no', 'nno': 'no', 'dan': 'da', 'fin': 'fi', 'pol': 'pl', 'tur': 'tr', 'gre': 'el', 'ell': 'el',
-  'heb': 'he', 'tha': 'th', 'vie': 'vi', 'ind': 'id', 'ukr': 'uk', 'cze': 'cs', 'ces': 'cs', 'hun': 'hu', 'rum': 'ro',
-  'ron': 'ro', 'per': 'fa', 'fas': 'fa', 'may': 'ms', 'msa': 'ms', 'fil': 'tl', 'tgl': 'tl', 'cat': 'ca', 'hrv': 'hr',
-  'srp': 'sr', 'bul': 'bg', 'slo': 'sk', 'slk': 'sk', 'slv': 'sl', 'est': 'et', 'lav': 'lv', 'lit': 'lt', 'ice': 'is',
-  'isl': 'is', 'ben': 'bn', 'tam': 'ta', 'tel': 'te', 'urd': 'ur', 'baq': 'eu', 'eus': 'eu', 'glg': 'gl', 'wel': 'cy',
-  'cym': 'cy', 'gle': 'ga',
-};
+List<core.FilmTrack> _tracks(List<MediaTrack> tracks) => [for (final t in tracks) (id: t.id, language: t.language)];
 
 const _names = {
   'en': 'English', 'es': 'Spanish', 'fr': 'French', 'de': 'German', 'it': 'Italian', 'pt': 'Portuguese', 'ja': 'Japanese',
@@ -102,15 +93,9 @@ const _names = {
 };
 
 /// A language as one code, so 'eng', 'en' and 'en-US' are the same; null for none, or for "undetermined" ('und').
-String? normalLanguage(String? code) {
-  if (code == null) return null;
-  final c = code.trim().toLowerCase().split(RegExp('[-_]')).first;
-  if (c.isEmpty || const {'und', 'unk', 'mis', 'mul', 'zxx', 'qaa', 'auto'}.contains(c)) return null;
-  return _threeToTwo[c] ?? c;
-}
+String? normalLanguage(String? code) => core.filmLanguage(code);
 
-/// Whether [code] is a language this file names (so "forced" or "sdh" in a file's name is not taken for one).
-bool knownLanguage(String? code) => _names.containsKey(normalLanguage(code));
+bool knownLanguage(String? code) => core.filmKnown(code);
 
 /// A language's name in English ("Japanese"); the code itself, capitalised, for one not known here.
 String? languageName(String? code) {
@@ -121,34 +106,12 @@ String? languageName(String? code) {
 
 /// What the panel calls each track: its language and its own title ("English", "Japanese · Commentary"), "Track 2"
 /// where it says neither, and a number after any name two of them share.
-List<String> trackLabels(List<MediaTrack> tracks) {
-  final names = <String>[];
-  for (var i = 0; i < tracks.length; i++) {
-    final t = tracks[i];
-    final lang = languageName(t.language);
-    final title = t.title?.trim();
-    final hasTitle = title != null && title.isNotEmpty && title.toLowerCase() != lang?.toLowerCase();
-    names.add(lang != null && hasTitle ? '$lang · $title' : (lang ?? (hasTitle ? title : 'Track ${i + 1}')));
-  }
-  final seen = <String, int>{};
-  final counts = <String, int>{};
-  for (final n in names) {
-    counts[n] = (counts[n] ?? 0) + 1;
-  }
-  return [
-    for (final n in names)
-      if (counts[n]! > 1) '$n ${seen[n] = (seen[n] ?? 0) + 1}' else n,
-  ];
-}
+List<String> trackLabels(List<MediaTrack> tracks) =>
+    core.filmLabels([for (final t in tracks) (language: languageName(t.language), title: t.title)], 'Track');
 
-/// The first of [tracks] in [language], or null where none is.
 MediaTrack? trackIn(List<MediaTrack> tracks, String? language) {
-  final want = normalLanguage(language);
-  if (want == null) return null;
-  for (final t in tracks) {
-    if (normalLanguage(t.language) == want) return t;
-  }
-  return null;
+  final index = core.filmMatch(_tracks(tracks), language);
+  return index == null ? null : tracks[index];
 }
 
 /// What a newly opened video should switch to, to match what was last chosen: a sound by id, subtitles by id, or
@@ -177,11 +140,12 @@ class TrackMemory {
   /// The app's own store; a test gives a map.
   factory TrackMemory.of(AppState state) => TrackMemory(read: (k) => state.choice(k, ''), write: state.set);
 
-  static const audioKey = 'video_audio_language';
-  static const subtitleKey = 'video_subtitle_language';
+  static final _prefs = core.filmPrefs();
+  static final audioKey = _prefs.audio;
+  static final subtitleKey = _prefs.subtitle;
 
   /// Kept for subtitles turned off: the next video starts with them off.
-  static const off = 'off';
+  static final off = _prefs.off;
 
   final String Function(String key) read;
   final void Function(String key, String value) write;
@@ -189,37 +153,15 @@ class TrackMemory {
   /// What to change on a video carrying [tracks] so it plays in the languages kept: only what differs from what is
   /// already on, and a sound only where there is more than one to choose from.
   TrackPlan plan(VideoTracks tracks) {
-    String? audio;
-    final heard = read(audioKey);
-    if (heard.isNotEmpty && tracks.audio.length > 1) {
-      final match = trackIn(tracks.audio, heard);
-      if (match != null && match.id != tracks.audioShown) audio = match.id;
-    }
-    String? subtitle;
-    var subtitlesOff = false;
-    final chosen = read(subtitleKey);
-    if (chosen == off) {
-      subtitlesOff = tracks.subtitleOn != null;
-    } else if (chosen.isNotEmpty) {
-      final match = trackIn(tracks.subtitles, chosen);
-      if (match != null && match.id != tracks.subtitleOn) subtitle = match.id;
-    }
-    return TrackPlan(audio: audio, subtitle: subtitle, subtitlesOff: subtitlesOff);
+    final next = tracks._plan(read(audioKey), read(subtitleKey));
+    return TrackPlan(audio: next.audio, subtitle: next.subtitle, subtitlesOff: next.subtitlesOff);
   }
 
-  /// A sound chosen: its language kept (one that says none changes nothing).
-  void choseAudio(MediaTrack track) {
-    final lang = normalLanguage(track.language);
-    if (lang != null) write(audioKey, lang);
+  void _save(MediaTrack? track, {required bool subtitle}) {
+    final choice = core.filmChoice(code: track?.language, subtitle: subtitle, off: track == null);
+    if (choice != null) write(choice.key, choice.value);
   }
 
-  /// Subtitles chosen, or turned off (null).
-  void choseSubtitle(MediaTrack? track) {
-    if (track == null) {
-      write(subtitleKey, off);
-      return;
-    }
-    final lang = normalLanguage(track.language);
-    if (lang != null) write(subtitleKey, lang);
-  }
+  void choseAudio(MediaTrack track) => _save(track, subtitle: false);
+  void choseSubtitle(MediaTrack? track) => _save(track, subtitle: true);
 }

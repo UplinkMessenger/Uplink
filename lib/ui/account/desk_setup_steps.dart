@@ -3,6 +3,7 @@
 library;
 
 import 'package:flutter/widgets.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:glacier/glacier.dart';
 
 import '../../app_state.dart';
@@ -118,7 +119,11 @@ const androidTexts = 'texts';
 
 /// Whether [id]'s chats are here: it is signed in to, or a phone's texts come through, whichever way it was linked
 /// ([Sms.texts]).
-bool setupConnected(String id) => id == androidTexts ? Sms.texts : Inbox.instance.ready.any((n) => n.id == id);
+bool setupConnected(String id) => setupSelection([id], const []).active.isNotEmpty;
+
+core.SetupSelection setupSelection(List<String> apps, List<String> picked) => core.accountSetupApps((
+  apps: apps, picked: picked, ready: [for (final n in Inbox.instance.ready) n.id], phone: Sms.texts,
+));
 
 /// [apps] as tiles. One signed in to says how its connection stands (lib/inbox/connection_check.dart), as Settings ›
 /// Connections does; the rest say [status], where there is anything to say.
@@ -167,7 +172,9 @@ class _AppTile extends StatelessWidget {
     final out = net != null && !connected && linkSignedOut(net);
     final said = out ? 'Signed out'.t : link != LinkState.none ? linkWords(link) : connected ? 'Connected'.t : status;
     final style = pageText(t, t.lenOf('0.78125rem'), color: t.color('app-ink-2'));
-    final network = me.networks.where((n) => n.id == app.id).firstOrNull ?? Network(app.id, name, 'blue', name.characters.first, signIn: false);
+    final list = me.networks;
+    final index = core.accountSetupIndex([for (final n in list) n.id], app.id);
+    final network = index != null ? list[index] : Network(app.id, name, 'blue', name.characters.first, signIn: false);
     return Semantics(
       // A tile that is picked is a choice made; one that is connected only says so.
       selected: picked,

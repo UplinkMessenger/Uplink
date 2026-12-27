@@ -26,9 +26,18 @@ import '../../store_build.dart';
 
 /// Profile › Look (GMFB-34): what your profile wears, each kind a row opening its pieces, with how you look now at the
 /// top: your face dressed, your name in its effect, over your banner.
-List<Cosmetic> _listed(CosmeticKind kind,Me me) {
-  final catalog={for(final p in CosmeticCatalog.all)p.shopId:p};
-  return [for(final item in core.shopPicker(kind:kind.wire,held:me.held,store:StoreBuild.on)) ?catalog[item]];
+class _Wardrobe {
+  _Wardrobe(CosmeticKind kind, Me me) {
+    plan = core.screenWardrobe(
+      kind: kind.wire, held: me.held, catalog: catalog.keys.toList(), store: StoreBuild.on,
+      wornId: me.cosmetics.of(kind), banner: me.banner, browser: Sms.browser,
+    );
+  }
+  final catalog = {for (final p in CosmeticCatalog.all) p.shopId: p};
+  late final core.ScreenWardrobe plan;
+  Cosmetic? get panel => catalog[plan.panel];
+  List<Cosmetic> get listed => [for (final id in plan.listed) catalog[id]!];
+  List<Cosmetic> get unlocked => [for (final id in plan.unlocked) catalog[id]!];
 }
 
 class CosmeticsSection extends StatelessWidget {
@@ -78,12 +87,6 @@ String _wornLabel(CosmeticKind kind, String id) {
   if (piece == null) return 'None'.t;
   if (piece.levels.isEmpty) return piece.label;
   return '{name}, level {n}'.tf({'name': piece.label, 'n': '${piece.levelIn(Me.instance.held)}'});
-}
-
-/// The piece of [kind] worn now, where it levels up or is chosen about: what [LevelPanel] is shown for.
-Cosmetic? _levelledWorn(CosmeticKind kind) {
-  final piece = CosmeticCatalog.find(kind, Me.instance.cosmetics.of(kind));
-  return piece != null && (piece.levels.isNotEmpty || piece.choices.isNotEmpty) && piece.openTo(Me.instance.held) ? piece : null;
 }
 
 bool _pushPicker(BuildContext context, CosmeticKind kind) {
@@ -210,14 +213,15 @@ class CosmeticPickerScreen extends StatelessWidget implements UsagePage {
           // Every piece anyone may wear and those of the packs this person has been given, the packs' first; then the
           // pieces of packs they haven't, locked.
           // In the App Store build only what is yours or a pack's: nothing in the shop it hasn't (lib/store_build.dart).
-          final pieces = _listed(kind,me);
+          final wardrobe = _Wardrobe(kind, me);
+          final pieces = wardrobe.listed;
           final wide = kind == CosmeticKind.banner || kind == CosmeticKind.name || kind == CosmeticKind.nameplate;
           // A banner can be a picture of your own (GMFB-34), its tile after None; not in a browser, which can't choose
           // a picture yet. While one is worn no ready-made banner is ringed: pressing one takes its place.
-          final own = kind == CosmeticKind.banner && !Sms.browser ? 1 : 0;
-          final mine = kind == CosmeticKind.banner ? me.banner : '';
-          final worn = mine.isNotEmpty ? null : me.cosmetics.of(kind);
-          final levelled = _levelledWorn(kind);
+          final own = wardrobe.plan.custom ? 1 : 0;
+          final mine = wardrobe.plan.picture;
+          final worn = wardrobe.plan.selected;
+          final levelled = wardrobe.panel;
           return CustomScrollView(slivers: [
             if (levelled != null)
               SliverPadding(
@@ -250,8 +254,8 @@ class CosmeticPickerScreen extends StatelessWidget implements UsagePage {
                   final id = piece?.id ?? '';
                   // Not theirs yet: a pack they haven't been given, or a piece in the shop they haven't bought (a press opens
                   // the shop).
-                  final locked = piece != null && !piece.openTo(me.held);
-                  final inShop = locked && piece.price != null && (piece.pack == null || piece.pack!.heldBy(me.held));
+                  final locked = piece != null && !wardrobe.plan.unlocked.contains(piece.shopId);
+                  final inShop = wardrobe.plan.shop.contains(piece?.shopId);
                   return _Tile(
                     key: ValueKey('piece-${id.isEmpty ? 'none' : id}'),
                     kind: kind,
@@ -363,12 +367,12 @@ class _LookAsideState extends State<LookAside> {
                 final sections = <Widget>[];
                 for (final kind in LookAside.order) {
                   if (!CosmeticKind.worn.contains(kind)) continue;
-                  final listed = _listed(kind,me);
-                  final pieces = [for (final p in listed) if (p.openTo(me.held)) p];
-                  if (pieces.length < listed.length) more = true;
-                  final own = kind == CosmeticKind.banner && !Sms.browser;
-                  final mine = kind == CosmeticKind.banner ? me.banner : '';
-                  final worn = mine.isNotEmpty ? null : me.cosmetics.of(kind);
+                  final wardrobe = _Wardrobe(kind, me);
+                  final pieces = wardrobe.unlocked;
+                  more |= wardrobe.plan.more;
+                  final own = wardrobe.plan.custom;
+                  final mine = wardrobe.plan.picture;
+                  final worn = wardrobe.plan.selected;
                   final wide = kind == CosmeticKind.banner || kind == CosmeticKind.name || kind == CosmeticKind.nameplate;
                   final tiles = <Widget>[
                     _Tile(key: ValueKey('look-${kind.name}-none'), kind: kind, piece: null, worn: worn == '', onPick: () => kind == CosmeticKind.banner ? wearBanner('') : wear(me.cosmetics.withKind(kind, ''))),
@@ -385,7 +389,7 @@ class _LookAsideState extends State<LookAside> {
                     for (final p in pieces)
                       _Tile(key: ValueKey('look-${kind.name}-${p.id}'), kind: kind, piece: p, worn: worn != null && p.isWorn(worn), onPick: () => kind == CosmeticKind.banner ? wearBanner(p.id) : wear(me.cosmetics.withKind(kind, me.wornIdOf(p)))),
                   ];
-                  final levelled = _levelledWorn(kind);
+                  final levelled = wardrobe.panel;
                   sections.add(Padding(
                     key: _keys[kind],
                     padding: EdgeInsets.only(bottom: t.space(5)),
@@ -413,7 +417,7 @@ class _LookAsideState extends State<LookAside> {
                   padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(3), t.space(4), t.space(6) + MediaQuery.paddingOf(context).bottom),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                     ...sections,
-                    if (more && !StoreBuild.on)
+                    if (more)
                       SettingRow(
                         key: const ValueKey('look-aside-shop'),
                         icon: AppIcon(Lucide.store, size: 18),

@@ -4,6 +4,7 @@
 /// it, and Close in the same corner.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -84,6 +85,5 @@ class DrawerHeading extends StatelessWidget {
 /// see it, else your username, else "You".
 String youFaceName([Me? me]) {
   final m = me ?? Me.instance;
-  if (m.displayName.trim().isNotEmpty) return m.displayName.trim();
-  return m.username ?? 'You';
+  return core.spaceNonempty(m.displayName) ?? m.username ?? 'You';
 }

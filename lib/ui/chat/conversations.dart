@@ -19,7 +19,7 @@ import '../../claude/claude_network.dart';
 import '../../chat/chat.dart';
 import '../../app/finding.dart';
 import '../../files/drive.dart' show Drive;
-import '../../friends/buddies.dart' show Buddies;
+import '../../friends/buddies.dart' show Buddies, Buddy;
 import '../../friends/file_card.dart';
 import '../../friends/groups.dart';
 import '../../inbox/chat_links.dart';
@@ -433,15 +433,14 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     }
     final whole = _feed.whole != _wholeSeen;
     _wholeSeen = _feed.whole;
+    final plan = core.listFeedChanged((
+      whole: whole, archive: widget.archived, selectAll: widget.selectAll, choseAll: _choseAll,
+      selected: _selected.toList(), previous: _inMessages,
+      items: [for (final c in items) (id: c.id, archived: c.archived)],
+    ));
     _changeList(() {
-      if (!whole) return;
-      // A conversation that has gone is no longer chosen.
-      _selected.removeWhere((id) => !items.any((c) => c.id == id));
-      // Opened to choose them all: once, as they first arrive.
-      if (widget.archived && widget.selectAll && !_choseAll) {
-        _choseAll = true;
-        _selected.addAll(items.map((c) => c.id));
-      }
+      _choseAll = plan.choseAll;
+      _selected..clear()..addAll(plan.selected);
     });
     // The Archive ring's menu says how many are here; its number, how many of them are unread (GMFB-14).
     if (whole && widget.archived) {
@@ -450,12 +449,8 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     }
     // One gone from Messages since the last reading (archived from its own settings where the list leaves the archived
     // out, say): the archive is counted again.
-    if (!widget.archived) {
-      final shown = {for (final c in items) if (!c.archived) c.id};
-      final left = _inMessages.any((id) => !shown.contains(id));
-      _inMessages = shown;
-      if (left) _recountSoon();
-    }
+    _inMessages = plan.shown;
+    if (plan.recount) _recountSoon();
   }
 
   /// The app or its window was left, or come back to. Left: the rows held where they were go to their own places
@@ -592,22 +587,22 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   void _archivedIs(int n) {
     if (!mounted) return;
     if (n != _archived) setState(() => _archived = n);
-    final held = [for (final c in _all ?? const <Conversation>[]) if (c.archived) c.id];
-    if (held.length <= n) return;
-    for (final id in held) {
+    final rows = _all ?? const <Conversation>[];
+    for (final id in core.listRecheckArchive(ids: [for (final c in rows) c.id], archived: [for (final c in rows) c.archived], total: n)) {
       _feed.refresh(id);
     }
   }
 
   /// What Messages showed at the last reading, to tell when one leaves it ([_fed]).
-  Set<int> _inMessages = const {};
+  List<int> _inMessages = const [];
 
   /// The archive counted again a moment after the last of a run of changes ([_countArchived]); not on its own page.
   Timer? _recount;
   void _recountSoon() {
-    if (widget.archived) return;
+    final delay = core.listRecountAfter(widget.archived);
+    if (delay == null) return;
     _recount?.cancel();
-    _recount = Timer(const Duration(milliseconds: 600), _countArchived);
+    _recount = Timer(Duration(milliseconds: delay), _countArchived);
   }
 
   /// Who is blocked, whose words are summed up on no row.
@@ -617,7 +612,9 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   Timer? _midnight;
   void _untilMidnight() {
     final now = AppCore.clock();
-    _midnight = Timer(DateTime(now.year, now.month, now.day + 1).difference(now) + const Duration(seconds: 1), () {
+    final next = DateTime(now.year, now.month, now.day + 1);
+    final delay = core.listRedrawAtMidnight(now.microsecondsSinceEpoch, next.microsecondsSinceEpoch);
+    _midnight = Timer(Duration(microseconds: delay), () {
       _untilMidnight();
       _summed();
     });
@@ -672,12 +669,19 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   /// And what tells nothing here, which any word of a space drew: the day, by which every row says its time (after a
   /// sleep such a word may come before the timer, [_untilMidnight]), and what friends are called and look like.
   late final Look _spoken;
+  Iterable<Buddy> _orderedContacts() sync* {
+    final all = Buddies.instance.all;
+    for (final i in core.listContactOrder([for (final b in all) b.id])) {
+      yield all[i];
+    }
+  }
+
   List<Object?> _spokenNow() {
     final v = Voice.instance, tab = _section == circlesTab;
     return [
       AppCore.clock().day,
       // By their ids: whoever was heard from last is put at the end of the friends.
-      for (final b in [...Buddies.instance.all]..sort((a, b) => a.id.compareTo(b.id))) (b.id, b.state, b.name, b.username, b.picture),
+      for (final b in _orderedContacts()) (b.id, b.state, b.name, b.username, b.picture),
       ...Groups.instance.all,
       if (!_railed) for (final c in Circles.instance.all) Circles.instance.liveSpaces(c).isNotEmpty,
       for (final c in [...v.channels, if (tab) for (final c in Circles.instance.all) ...c.channels])
@@ -692,9 +696,15 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     ];
   }
 
+  List<VoiceChannel> _standaloneSpaces() {
+    final channels = Voice.instance.channels;
+    final rows = core.listSpaceRows([for (final c in channels) (hangout: c.hangout, circle: c.circle != null)]);
+    return [for (final i in rows) channels[i]];
+  }
+
   /// The spaces a row here says something of: those that stand by themselves, and every circle's in the Circles tab.
   Iterable<VoiceChannel> _spacesHere() => [
-        for (final c in Voice.instance.channels) if (c.hangout && c.circle == null) c,
+        ..._standaloneSpaces(),
         if (_section == circlesTab) for (final c in Circles.instance.all) ...c.channels,
       ];
 
@@ -821,7 +831,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
         else ?_plugins.sectionOfChat('${c.network}:${c.id}')?.id,
       ],
       networks: sources,
-      spaces: Voice.instance.channels.where((c) => c.hangout && c.circle == null),
+      spaces: _standaloneSpaces(),
     );
   }
 
@@ -853,15 +863,6 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     ]);
   }
 
-  /// When [v] last had anything happen: now while anyone is in its call, else its newest message or its call's last.
-  DateTime _spaceDate(VoiceChannel v) {
-    final voice = Voice.instance;
-    if (voice.live(v)) return DateTime.now();
-    final said = voice.loadingHistory(v) ? 0 : voice.lastMessage(v)?.at ?? 0;
-    final active = voice.lastActive(v)?.millisecondsSinceEpoch ?? 0;
-    return DateTime.fromMillisecondsSinceEpoch(said > active ? said : active);
-  }
-
   /// Which chat [row] is, and what moves it in the list ([RefreshableList.rowOf]).
   ({String key, Object? news})? _rowIn(Object row) => switch (row) {
         Conversation() || InboxChat() || VoiceChannel() => _list.placeOf(row),
@@ -873,7 +874,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   static int _inCall(VoiceChannel v) {
     final voice = Voice.instance;
     final here = voice.session?.channel.room == v.room;
-    return here ? 1 + voice.session!.members.length : voice.inChannel(v).length;
+    return core.listCallSize(here ? voice.session!.members.length : null, here ? 0 : voice.inChannel(v).length);
   }
 
   /// How many are in the call of the group of friends whose conversation [c] is; null where it is not one.
@@ -898,10 +899,14 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     } else {
       snippet = loading ? '' : voice.heldHangout(v)?.historyUnavailable == true ? 'Waiting for the relay server…'.t : 'No messages yet';
     }
-    final unread = loading ? 0 : voice.unreadIn(v);
+    final activity = core.listSpaceActivity((
+      live: voice.live(v), loading: loading, message: last?.at, last: voice.lastActive(v)?.millisecondsSinceEpoch,
+      unread: loading ? 0 : voice.unreadIn(v), mentions: loading ? 0 : voice.mentionsIn(v), now: DateTime.now().millisecondsSinceEpoch,
+    ));
+    final unread = activity.unread;
     final c = Conversation(
       id: -(v.seed.hashCode & 0x3fffffff) - 1,
-      date: _spaceDate(v),
+      date: DateTime.fromMillisecondsSinceEpoch(activity.at),
       people: [Person(address: 'space:${v.seed}', name: v.name)],
       snippet: snippet,
       unread: unread > 0,
@@ -914,9 +919,9 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
       conversation: c,
       typing: SidebarTyping.space(v),
       loadingPreview: loading,
-      timed: last != null || voice.lastActive(v) != null,
+      timed: activity.timed,
       unreadCount: unread,
-      mentioned: !loading && voice.mentionsIn(v) > 0,
+      mentioned: activity.mentioned,
       selected: selected,
       live: inCall,
       // Its kind's mark: headphones, a speech bubble for texting, a folder for files (lib/ui/circles/circle_face.dart).
@@ -1188,7 +1193,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     return _plugins.registry.plugins.any((p) => p.source == PluginSource.dev && _plugins.registry.isOn(p, store));
   }
 
-  bool _hasNetworkTab(InboxNetwork n) => !n.soon && n.enabled;
+  bool _hasNetworkTab(InboxNetwork n) => core.listServiceTab(n.soon, n.enabled);
 
   /// The row under the search field: the sections' toggle and the plugins' kinds; null where there is neither.
   Widget? _tabsRow(Tokens t) {
@@ -1205,14 +1210,18 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
       for (final n in services) (id: inboxTab(n), icon: Lucide.messageSquare, label: n.name, count: 0),
       // Counted by how many circles have anyone in voice now, and the invites not yet answered or put off. Not under
       // the rail, which shows the circles itself; their invites are then atop Messages.
-      if (!AppShell.railOf(context)) (id: circlesTab, icon: Lucide.circleDot, label: 'Circles', count: Circles.instance.all.where((c) => Circles.instance.liveSpaces(c).isNotEmpty).length + Circles.instance.invites.where((i) => !i.later).length + Circles.instance.blends.offers.where((o) => !o.later).length),
+      if (!AppShell.railOf(context)) (id: circlesTab, icon: Lucide.circleDot, label: 'Circles', count: core.listCircleCount(
+        live: [for (final c in Circles.instance.all) Circles.instance.liveSpaces(c).isNotEmpty],
+        invites: [for (final i in Circles.instance.invites) i.later],
+        offers: [for (final o in Circles.instance.blends.offers) o.later],
+      )),
     ]);
     final kinds = _plugins.kinds;
     // The chats the Human check holds, a line in the filter's menu (lib/plugins/human_check.dart): the button is there
     // for them even where no plugin has a kind.
     final held = heldCount(Inbox.instance);
     if (tabs == null && kinds.isEmpty && held == 0) return null;
-    final only = _section != null && (_section == ListPlugins.hiddenView || kinds.any((k) => k.id == _section));
+    final only = core.listOnlySection(section: _section, hidden: ListPlugins.hiddenView, kinds: [for (final k in kinds) k.id]);
     return Padding(
       // From the search field's edge, which is the cards' edge too.
       padding: t.graphite ? const EdgeInsets.symmetric(horizontal: 10) : EdgeInsetsDirectional.fromSTEB(t.space(2), 0, t.space(2), t.space(2)),
@@ -1275,7 +1284,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     final t = context.tokens;
     bool on(PluginSection k) => ListPlugins.kindShown(app, k);
     final others = ListPlugins.othersShownFor(app);
-    final all = others && kinds.every(on);
+    final all = core.listAllKinds(others, [for (final k in kinds) on(k)]);
     Widget tick(bool shown) => shown ? AppIcon(Lucide.check, size: 16, color: t.color('app-ink')) : const SizedBox(width: 16, height: 16);
     Widget row(String label, int n, bool shown) => Opacity(
           opacity: shown ? 1 : 0.5,
@@ -1732,29 +1741,24 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     // read and is the only one to count a friend's chat where the list leaves the archived out (a computer with no
     // phone, an iPhone, the web), or the list's own where it is more (one archived here a moment ago). The spaces put
     // away are in the archive too, and counted with the rest: beside the rail its row is the way to them.
-    final listedArchived = (_all ?? const <Conversation>[]).where((c) => c.archived).length;
-    final archivedCount = widget.archived
-        ? 0
-        : (_archived > listedArchived ? _archived : listedArchived) +
-            Inbox.instance.ready.fold<int>(0, (n, net) => n + net.archivedChats.length) +
-            Voice.instance.channels.where((v) => v.hangout && v.circle == null && Voice.instance.archived(v)).length;
-    // Older conversations still arriving: said at the foot of the list, and in place of "Nothing found".
-    final texts = _section != circlesTab && inbox == null;
-    final more = texts && _more && !widget.archived;
-    // Another network still starting (signed in, its chats not listed yet: Telegram takes seconds as the app opens):
-    // its chats are coming, and the list says so with a few rows in bones at its foot, as it does for older texts.
-    // They used to arrive into a list that looked complete.
-    bool starting(InboxNetwork n) => !n.soon && n.state == InboxState.signingIn && n.step == InboxStep.none;
-    final netsComing = !widget.archived && _query.isEmpty && !_selecting && (inbox != null ? starting(inbox) : (_section == null && Inbox.instance.networks.any(starting)));
-    final coming = more || netsComing;
+    core.ListStartup startup(InboxNetwork n) => (soon: n.soon, signingIn: n.state == InboxState.signingIn, waiting: n.step == InboxStep.none);
+    final surface = core.listIndicators((
+      archive: widget.archived,
+      listed: [for (final c in _all ?? const <Conversation>[]) c.archived],
+      fromPhone: _archived,
+      linked: [for (final net in Inbox.instance.ready) net.archivedChats.length],
+      channels: [for (final v in Voice.instance.channels) (hangout: v.hangout, circle: v.circle != null, archived: Voice.instance.archived(v))],
+      main: _section == null,
+      circles: _section == circlesTab,
+      network: inbox == null ? null : startup(inbox),
+      services: [for (final n in Inbox.instance.networks) startup(n)],
+      hasMore: _more, searching: _query.isNotEmpty, selecting: _selecting, beside: _beside,
+      likely: _arriving.rcsLikely, explain: app.flag('rcs_notice'), secure: secureReminderDue(app), partial: app.flag('history_partial', fallback: false),
+    ));
+    final archivedCount = surface.archived, texts = surface.texts, more = surface.more;
+    final netsComing = surface.starting, coming = surface.coming;
+    final notice = surface.notice, wordsDue = surface.words, partDue = surface.partial;
     final gutter = t.space(4);
-    // Texts from people who use RCS may still be going to the app this one replaced: said until it is dismissed.
-    final notice = !widget.archived && _query.isEmpty && !_selecting && _section == null && _arriving.rcsLikely && !_beside && app.flag('rcs_notice');
-    // An account with neither its recovery words backed up nor a password (lib/ui/account/secure_reminder.dart): reminded
-    // here when it is due.
-    final wordsDue = !widget.archived && _query.isEmpty && !_selecting && _section == null && secureReminderDue(app);
-    // The conversations another device handed over were cut short: said once, here.
-    final partDue = !widget.archived && _query.isEmpty && !_selecting && _section == null && app.flag('history_partial', fallback: false);
     // The conversation open in the pane, and whether that is beside the list: its row is marked for it there.
     final open = AppShell.threadOf(context);
     // Noted for when it gives way (_back): one opened into an empty pane closes nothing, so nothing else says it.
@@ -2641,69 +2645,33 @@ class _RcsNotice extends StatelessWidget {
 /// What Notes' row says to a screen reader for its preview (which says nothing itself): the note's first words with
 /// their Markdown marks off, a heading's hashes, a list's bullets and boxes, a quote's bar, emphasis.
 String notePreviewWords(String note, {int most = 200}) {
-  // Line by line, and no further than the words it says: a row reads this at every key typed in the note.
-  String? words;
-  for (var from = 0; from < note.length && (words?.length ?? 0) <= most;) {
-    final end = note.indexOf('\n', from);
-    final line = note.substring(from, end < 0 ? note.length : end);
-    from += line.length + 1;
-    assert(() {
-      notePreviewRead += line.length;
-      return true;
-    }());
-    final w = line.replaceFirst(_noteLead, '').trim();
-    if (w.isEmpty || w.startsWith('```') || _noteRule.hasMatch(w)) continue;
-    final plain = MessageFormat.plain(w);
-    words = (words == null ? plain : '$words $plain').replaceAll(_noteSpaces, ' ');
-  }
-  if (words == null) return '';
-  return words.length <= most ? words : '${words.substring(0, most).trimRight()}…';
+  final result = _preview(note, most);
+  assert(() {
+    notePreviewRead += result.read;
+    return true;
+  }());
+  final cut = result.end;
+  return cut == null ? result.words : '${result.words.substring(0, cut)}…';
 }
 
-final _noteLead = RegExp(r'^\s*(#{1,6}\s+|[-*+]\s+(\[[ xX]\]\s+)?|\d+[.)]\s+|>\s*)+');
-final _noteRule = RegExp(r'^[-|: ]+$');
-final _noteSpaces = RegExp(r'\s+');
-
-/// How many characters of notes [notePreviewWords] has read: for a test to count, in debug builds alone.
 @visibleForTesting
 int notePreviewRead = 0;
 
-/// As much of [note] as Notes' row draws, of which [ConversationRow.notePeekLines] lines show: its first forty lines
-/// (front matter is never longer), and on from there to the first at which whatever stands above it is over: a blank
-/// one, a heading, an item of a list. So nothing below the cut has a say in how what is above it is drawn. The whole
-/// note where there is no such line by the sixty-fifth, and where a block that runs on over blank lines is in the way:
-/// a code block still open there, and any formula on lines of its own, HTML, or code block in a quote or a list.
-///
-/// The whole of a note was parsed and laid out here at every key typed on the page beside the list (the sixth
-/// performance audit, list22): a key typed below the cut now leaves the row the words it has drawn.
-String notePreviewHead(String note) {
-  const least = 40, most = 64;
-  // The marks the code block at this line was opened with.
-  String? fence;
-  for (var from = 0, n = 0; n <= most; n++) {
-    final end = note.indexOf('\n', from);
-    final line = note.substring(from, end < 0 ? note.length : end);
-    // Another way to end a line, which the note's drawing knows and this does not.
-    if (line.contains('\r')) return note;
-    if (fence != null) {
-      if (_noteFenceEnd.firstMatch(line)?[1]?.startsWith(fence) ?? false) fence = null;
-    } else if (n >= least && _noteBreak.hasMatch(line)) {
-      return note.substring(0, from - 1);
-    } else if (_noteFence.firstMatch(line) case final open?) {
-      fence = open[1];
-    } else if (_noteRunsOn.hasMatch(line)) {
-      return note;
-    }
-    if (end < 0) return note;
-    from = end + 1;
+/// Give the core a bounded prefix. The same note can be several megabytes long.
+core.NoteSlice _preview(String note, int? most) {
+  var amount = 512;
+  while (true) {
+    final whole = note.length <= amount;
+    final result = core.listNoteSlice(note: whole ? note : note.substring(0, amount), whole: whole, most: most);
+    if (!result.more) return result;
+    amount *= 2;
   }
-  return note;
 }
 
-final _noteBreak = RegExp(r'^[ \t]*$|^ {0,3}(#{1,6}( |$)|[-+*][ \t]+[^\s|:-])');
-final _noteFence = RegExp(r'^(`{3,}(?=[^`]*$)|~{3,})');
-final _noteFenceEnd = RegExp(r'^ {0,3}(`{3,}|~{3,})[ \t]*$');
-final _noteRunsOn = RegExp(r'^[\s>*+\-\d.)]*(<|```|~~~)|^\s*\$\$\s*$');
+String notePreviewHead(String note) {
+  final cut = _preview(note, null).end;
+  return cut == null ? note : note.substring(0, cut);
+}
 
 /// What a conversation's row says of its newest message, from its [snippet]: a reaction in words, a card without the
 /// line that is the app's, the marks of formatting gone, all on one line.
@@ -2747,7 +2715,9 @@ class ConversationRow extends StatelessWidget {
 
   /// Texts to this number go sealed (Uplink's own encryption), as those to most numbers don't. What is written to a
   /// username or a group of friends always is, and has no mark for it.
-  bool get _sealedTexts => conversation.encrypted && conversation.groupId == null && !conversation.people.any((p) => p.address.startsWith('@'));
+  bool get _sealedTexts => core.listSealedTexts(
+    encrypted: conversation.encrypted, group: conversation.groupId != null, addresses: [for (final p in conversation.people) p.address],
+  );
 
   /// How many of the note's lines its preview may be tall: Ghost.md's dense card's (its own default is 6.2).
   static const double notePeekLines = 4.2;

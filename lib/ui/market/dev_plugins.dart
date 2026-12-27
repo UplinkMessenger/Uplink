@@ -7,8 +7,8 @@
 /// conversations list says while one is (lib/ui/chat/conversations.dart).
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -54,18 +54,19 @@ GhostPlugin? _plugin(String packId, PluginRegistry registry) => registry.plugins
 String devPackState(DevPack d, PluginRegistry registry, PluginStore store) {
   final (problems, warnings) = devPackCounts(d);
   final plugin = _plugin(d.id, registry);
-  final state = switch (d) {
-    _ when d.pack == null && d.plugin == null && plugin == null => null,
-    _ when d.problem == 'paused' => 'paused',
-    _ when d.needsConsent => 'needs your OK',
-    _ when plugin != null && registry.isOn(plugin, store) => 'running',
-    _ => 'off',
-  };
+  final status = core.pluginDevStatus(
+    pack: d.pack != null, draft: d.plugin != null, present: plugin != null, problem: d.problem,
+    consent: d.needsConsent, running: plugin != null && registry.isOn(plugin, store),
+  );
+  final state = status == 'consent' ? 'needs your OK' : status;
   return [?state, if (problems > 0) '$problems ${problems == 1 ? 'problem' : 'problems'}', if (warnings > 0) '$warnings ${warnings == 1 ? 'warning' : 'warnings'}'].join(' · ');
 }
 
 /// A dev pack's problems (its newest copy's errors, and what it threw or was refused while running) and its warnings.
-(int, int) devPackCounts(DevPack d) => (d.issues.where((i) => i.isError).length + d.errors.length, d.issues.where((i) => !i.isError).length);
+(int, int) devPackCounts(DevPack d) {
+  final counts = core.pluginIssues([for (final i in d.issues) i.isError], d.errors.length);
+  return (counts.problems, counts.warnings);
+}
 
 /// Settings › Developer's Plugins in development, from the app's choices and the packs on this device alone (a search
 /// builds the page with no app round it), of plain rows so Settings' search finds each. Nothing at all in an App Store
@@ -92,8 +93,9 @@ List<Widget> devPluginsPane(BuildContext context, AppState app, {PluginRegistry?
           label: 'Load a plugin from a link',
           hint: const Tr('https, or http://127.0.0.1 with adb reverse. Reload fetches it again.'),
           onPress: () => askCircleWords(context, title: 'Load a plugin from a link', hint: 'Its address: https, or http://127.0.0.1 with adb reverse.', then: (words) {
-            final url = Uri.tryParse(words.trim());
-            if (words.trim().isEmpty) return;
+            final text = core.authorText(words);
+            if (text.isEmpty) return;
+            final url = Uri.tryParse(text);
             if (url == null || !url.hasScheme) return toast(context, 'That isn\'t an address.', tone: GlacierToastTone.danger);
             unawaited(loadDevPlugin(context, () => here.loadDevFromLink(url)));
           }),
@@ -141,10 +143,10 @@ Future<void> _fromFile(BuildContext context) async {
 /// Loads a plugin in development from the words on the clipboard.
 Future<void> _pasted(BuildContext context) async {
   final data = await Clipboard.getData('text/plain');
-  final text = data?.text?.trim() ?? '';
+  final bytes = core.authorPaste(data?.text);
   if (!context.mounted) return;
-  if (text.isEmpty) return toast(context, 'Copy the plugin\'s words first, then paste them here.');
-  await loadDevPlugin(context, () => InstalledPlugins.instance.loadDev(utf8.encode(text), const DevSource('paste')));
+  if (bytes == null) return toast(context, 'Copy the plugin\'s words first, then paste them here.');
+  await loadDevPlugin(context, () => InstalledPlugins.instance.loadDev(bytes, const DevSource('paste')));
 }
 
 /// A .uplinkplugin shared in from another app on Android with developer mode on (lib/files/ui/share_in.dart):
@@ -198,15 +200,16 @@ Future<void> loadDevPlugin(BuildContext context, Future<PackOutcome> Function() 
     // line is said whatever it warns of. "1 problem: see its row" was all the docs' own Parcels was told (review,
     // 2026-11-20).
     final name = out.plugin?.name ?? 'The plugin';
-    final warnings = out.issues.where((i) => !i.isError).length;
+    final warnings = core.pluginIssues([for (final i in out.issues) i.isError], 0).warnings;
     final loaded = out.needsConsent ? '$name loaded. Switch it on to agree to what it can do now.' : '$name loaded';
     // A sentence of its own after "Bills loaded", which has no full stop where no consent is asked ("Parcels loaded One
     // warning", review, 2026-11-20).
     toast(context, warnings == 0 ? loaded : '${out.needsConsent ? loaded : '$loaded.'} ${warnings == 1 ? 'One warning' : '$warnings warnings'}: see its row.', tone: GlacierToastTone.success);
     return;
   }
-  final kept = here.dev.any((d) => before[d.id] == null || before[d.id] != d.loadedAt);
-  if (out.code == 'invalid' && problems > 0) return kept ? toast(context, words) : showDevProblems(context, out.issues);
+  final issue = core.authorFailure(code: out.code, issues: problems, original: [for (final d in here.dev) before[d.id] == d.loadedAt]);
+  if (issue == 'row') return toast(context, words);
+  if (issue == 'issues') return showDevProblems(context, out.issues);
   toast(context, out.message, tone: GlacierToastTone.danger);
 }
 

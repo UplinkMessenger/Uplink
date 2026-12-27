@@ -3,6 +3,7 @@
 /// (lib/desktop/ui/desk_title_bar.dart) reads [WindowTitle.now]. Nothing reads it on a phone, which has no title bar.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/widgets.dart';
 
 /// [child] is the page of the circle or conversation called [name]: while it is on the screen the window is named
@@ -26,18 +27,9 @@ class WindowTitle extends StatefulWidget {
   static final List<_WindowTitleState> _named = [];
   static bool _due = false;
 
-  static String? _pick() {
-    String? of(bool circle) {
-      for (final s in _named.reversed) {
-        if (s.widget.circle != circle || !s._shown) continue;
-        final name = s.widget.name.trim();
-        if (name.isNotEmpty) return name;
-      }
-      return null;
-    }
-
-    return of(true) ?? of(false);
-  }
+  static String? _pick() => core.windowTitle([
+    for (final s in _named) (circle: s.widget.circle, shown: s._shown, name: s.widget.name),
+  ]);
 
   /// A page came, went or changed its name. Worked out once the frame is drawn: this is told while pages are being
   /// built and thrown away, when the title bar may not be built again.

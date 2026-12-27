@@ -7,6 +7,7 @@
 /// chat draws a message (SpaceLine, lib/ui/calls/hangout_screen.dart): its files, reactions, mentions and edits with it.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import '../../topics/chat_map_data.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -118,7 +119,10 @@ class _SpaceThreadViewState extends State<SpaceThreadView> {
   ChatUploads get _uploads => widget.uploads ?? FilesStore.instance;
 
   /// The thread's replies with files still on their way up, oldest first.
-  List<OutgoingMessage> get _going => [for (final o in widget.room.outgoing) if (o.thread == widget.root.id) o];
+  List<OutgoingMessage> get _going {
+    final outgoing = widget.room.outgoing;
+    return [for (final i in core.pageThreadOutgoing([for (final o in outgoing) o.thread], widget.root.id)) outgoing[i]];
+  }
 
   @override
   void initState() {
@@ -127,7 +131,7 @@ class _SpaceThreadViewState extends State<SpaceThreadView> {
     _had = widget.room.threadOf(widget.root.id).length + _going.length;
     // Its newest reply first: drawn from its foot up (ThreadList), a thread opens at what was said last.
     widget.room.addListener(_roomChanged);
-    _blocks = Look(Buddies.instance, () => ChatMapData.blockedIds().toList()..sort(), () => setState(() {}));
+    _blocks = Look(Buddies.instance, () => core.windowIds(ChatMapData.blockedIds().toList()), () => setState(() {}));
   }
 
   @override
@@ -171,15 +175,15 @@ class _SpaceThreadViewState extends State<SpaceThreadView> {
   void _roomChanged() {
     final replies = widget.room.threadOf(widget.root.id);
     final going = _going.length;
-    final more = replies.length + going > _had;
-    final mine = more && (going > 0 || replies.last.from == widget.room.me);
-    _had = replies.length + going;
-    // The reply being changed has gone: the box is its own again.
     final editing = _composer.currentState?.editing;
-    if (editing != null && !replies.any((m) => m.id == editing.id)) _composer.currentState?.stopEditing();
-    if (!more || !_scroll.hasClients) return;
-    if (!ThreadList.atFoot(_scroll) && !mine) return;
-    ThreadList.follow(_scroll, this);
+    final plan = core.pageThread(
+      previous: _had, going: going, replies: replies.length, last: replies.lastOrNull?.from, me: widget.room.me,
+      editing: editing?.id, ids: [if (editing != null) for (final m in replies) m.id],
+      foot: _scroll.hasClients && ThreadList.atFoot(_scroll),
+    );
+    _had = plan.count;
+    if (plan.stopEditing) _composer.currentState?.stopEditing();
+    if (plan.follow && _scroll.hasClients) ThreadList.follow(_scroll, this);
   }
 
   @override
@@ -190,7 +194,8 @@ class _SpaceThreadViewState extends State<SpaceThreadView> {
       listenable: room,
       builder: (context, _) {
         // The message as it is now (edited since), or as it was opened where it has gone.
-        final root = room.messages.where((m) => m.id == widget.root.id).firstOrNull ?? widget.root;
+        final index = core.pageItem([for (final m in room.messages) m.id], widget.root.id);
+        final root = index == null ? widget.root : room.messages[index];
         final replies = room.threadOf(root.id);
         final now = SpaceLine.rulesNow(room);
         // Kept while there is nothing new to say in it, as the chat's lines are.

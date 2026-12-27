@@ -31,7 +31,6 @@ import '../../voice/voice_changer.dart';
 import '../../app/finding.dart' show Writing;
 import '../../app_state.dart';
 import '../../chat/reaction_usage.dart';
-import '../../chat/reactions.dart' show bareEmoji;
 import '../../art/app_icon.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_plugin_sdk/plugin_icon.dart';
@@ -40,7 +39,6 @@ import '../../inbox/bluesky.dart';
 import '../../inbox/alerts.dart';
 import '../../claude/claude_network.dart' show ClaudeNetwork;
 import '../../work/work_from_card.dart' show workLinkOf;
-import '../../work/work_link.dart' show WorkLink;
 import '../../inbox/helper_store.dart';
 import '../../inbox/inbox.dart';
 import '../../inbox/workspaces.dart' show InboxWorkspace, WorkspaceFeature, WorkspaceMember, workspacesOf;
@@ -863,7 +861,8 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                   ? _workRuns.of(list, from: newAt, alone: (m) => m.via == 'sms' || _poofing.containsKey(m.id) || threads.lineOf(m.id) != null || _n is AccountHelper && (_n as AccountHelper).childThread(widget.chatId, m.id) != null)
                   : const <String, WorkPosts>{};
               // Which person here is oneself, as the network knows them: the face by one's own lines, and who a mention means.
-              final myId = (_n is AccountHelper ? (_n as AccountHelper).selfFor(widget.chatId) : null) ?? (flat ? list.where((m) => m.mine && m.senderId.isNotEmpty).firstOrNull?.senderId ?? '' : '');
+              final senders = core.inboxSenders([for (final m in list) (id: m.senderId, mine: m.mine)]);
+              final myId = (_n is AccountHelper ? (_n as AccountHelper).selfFor(widget.chatId) : null) ?? (flat ? senders.author : '');
               final (mineBg, mineInk) = myBubble(t, app);
               // One of the chat's own messages, in bones, while they are read.
               Widget bone(BuildContext context, StandIn b) {
@@ -888,7 +887,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
               : JumpToLatest(
                   controller: _scroll,
                   chat: _spot,
-                  incoming: list.where((m) => !m.mine).map((m) => m.id),
+                  incoming: senders.incoming.map((i) => list[i].id),
                   // Left of the map's gutter, level with the bubbles' edge: at the list's own edge it stood over the
                   // map's foot and took the presses meant for its lowest lines.
                   inset: EdgeInsets.only(
@@ -1157,12 +1156,12 @@ Future<void> deleteInboxMessage(BuildContext context, InboxNetwork network, Stri
 /// Puts [emoji] on [m], or takes it off where it is this account's already; says why where the network refuses.
 Future<void> inboxReact(BuildContext context, InboxNetwork network, String chatId, InboxMessage m, String emoji) async {
   // Taken off as the network has it, which may write the same emoji otherwise.
-  final given = m.reactions.where((r) => r.mine && bareEmoji(r.emoji) == bareEmoji(emoji)).firstOrNull;
+  final given = core.inboxReaction([for (final r in m.reactions) if (r.mine) r.emoji], emoji);
   final remove = given != null;
   // Counted, so the reactions given most are offered first (GMFB-175); taking one off is not.
   if (!remove) ReactionUsage.note(AppState.of(context), emoji);
   try {
-    await network.react(chatId, m.id, given?.emoji ?? emoji, remove: remove);
+    await network.react(chatId, m.id, given ?? emoji, remove: remove);
   } catch (e) {
     if (context.mounted) toast(context, 'Couldn\'t react: ${'$e'.replaceFirst(RegExp(r'^(Bad state|StateError|Unsupported operation): '), '')}', tone: GlacierToastTone.danger);
   }
@@ -1172,8 +1171,18 @@ Future<void> inboxReact(BuildContext context, InboxNetwork network, String chatI
 /// see what it said before, translate, or delete it. [onThread] where a reply goes into the message's thread (the
 /// chat has threads: Slack's, Google Chat's), in place of [onReply], a reply that quotes; neither where the network
 /// takes no replies. [onDelete] is told whether it goes for everyone.
-bool inboxMessageSent(InboxMessage message) =>
-    message.state != 'sending' && message.state != 'failed';
+bool inboxMessageSent(InboxMessage message) => _lineOf(message).stage == core.Stage.sent;
+
+// A single immutable message can appear in a chat, a thread, and several menus.
+final _lines = Expando<core.InboxLine>();
+core.InboxLine _lineOf(InboxMessage m) => _lines[m] ??= core.inboxLine((
+  mine: m.mine, event: m.event, state: m.state, text: m.text, shown: m.shownText.isNotEmpty,
+  sender: m.sender, id: m.senderId, reply: m.replyTo != null,
+  media: [
+    for (final item in m.media)
+      (kind: item.kind, local: item.path != null, thumbnail: item.thumbPath != null, requested: item.thumbId != null),
+  ],
+));
 
 /// Rows of an open inbox or thread change together.
 void prepareInboxWords(InboxNetwork network, Iterable<InboxMessage> messages) =>
@@ -1182,9 +1191,7 @@ void prepareInboxWords(InboxNetwork network, Iterable<InboxMessage> messages) =>
 core.MessageFacts _inboxMessageFacts(InboxNetwork network, String chatId, InboxMessage m, {
   required bool writable, required bool reply, required bool thread, required bool edit,
 }) => (
-    stage: switch (m.state) {
-      'failed' => core.Stage.failed, 'sending' => core.Stage.sending, _ => core.Stage.sent,
-    },
+    stage: _lineOf(m).stage,
     facts: [
       if (!writable) core.MessageFact.readOnly,
       if (network.canReact) core.MessageFact.react,
@@ -1213,7 +1220,7 @@ void showInboxMessageMenu(
 }) {
   HapticFeedback.mediumImpact();
   late final choices = ReactionUsage.ordered(AppState.of(context), network.reactionChoices, any: network.anyReaction);
-  final given = {for (final r in m.reactions) if (r.mine) bareEmoji(r.emoji)};
+  final given = [for (final r in m.reactions) if (r.mine) r.emoji];
   final actions = menu ?? core.messageMenu(core.ChatKind.network, _inboxMessageFacts(
     network, chatId, m, writable: workspaceCanWrite(network, chatId),
     reply: onReply != null, thread: onThread != null, edit: onEdit != null,
@@ -1222,7 +1229,7 @@ void showInboxMessageMenu(
   showMessageChoices(context, header: offers(core.MessageAction.react)
       ? InboxReactionRow(
           choices: choices,
-          mine: {for (final e in choices) if (given.contains(bareEmoji(e))) e},
+          mine: core.inboxReactions(given, choices).toSet(),
           onPick: (emoji) {
             Navigator.of(context, rootNavigator: true).pop();
             inboxReact(context, network, chatId, m, emoji);
@@ -1259,11 +1266,14 @@ void showInboxMessageMenu(
 /// Slack can supply previews that a public link fetch cannot reproduce.
 List<Widget> _linkCards(BuildContext context, InboxMessage message, {VoidCallback? onMenu}) {
   // A page or an issue its card is about is that card's to draw, however either writes the address.
-  final work = {for (final card in message.cards) ?workLinkOf(card)?.key};
+  final work = [for (final card in message.cards) ?workLinkOf(card)?.key];
+  final addresses = <String>[
+    for (final card in message.cards) ...[?card.source, ?card.link, for (final image in card.images) image.url],
+  ];
   return linkCardsUnder(
     context,
     message.shownText,
-    skip: (url) => message.cards.any((card) => card.source == url || card.link == url || card.images.any((image) => image.url == url)) || work.isNotEmpty && work.contains(WorkLink.parse(url)?.key),
+    skip: (url) => core.workAttached(url: url, addresses: addresses, subjects: work),
     onMenu: onMenu,
   );
 }
@@ -1271,12 +1281,12 @@ List<Widget> _linkCards(BuildContext context, InboxMessage message, {VoidCallbac
 /// The facts a plugin that shows a message's words otherwise is asked by (the Translate plugin,
 /// lib/plugins/translate.dart): none for the person's own, or one still going.
 MessageFacts? inboxFacts(InboxNetwork network, String chatId, InboxMessage m) {
-  if (m.mine || m.event || m.state == 'sending' || m.state == 'failed' || m.shownText.trim().isEmpty) return null;
+  if (!_lineOf(m).facts) return null;
   return MessageFacts(thread: -1, senders: [m.sender], text: m.text, contact: false, outgoing: false, date: m.date, id: '${network.id}:$chatId:${m.id}', network: network.id);
 }
 
 /// Who wrote [m], by anything that tells one writer from another.
-String _whoOf(InboxMessage m) => m.mine ? 'me' : (m.senderId.isNotEmpty ? m.senderId : m.sender);
+String _whoOf(InboxMessage m) => _lineOf(m).author;
 
 /// Who wrote [m] in a group, as its line says it: "You" for yourself, as in a circle.
 String _nameIn(InboxMessage m, {String? unnamed}) => m.mine ? 'You' : (m.sender.isEmpty ? (unnamed ?? 'Someone') : m.sender);
@@ -1354,38 +1364,42 @@ void _quoteJump(BuildContext context,InboxNetwork n,String chat,String id) {
 }
 
 List<Mention> _mentionsIn(InboxMessage m, String text, InboxNetwork n) {
-  if (n is AccountHelper && n.workspaceMessaging || m.via == 'discord' || m.via == 'slack') {
-    return [
-      if (text == m.text)
-        for (final e in m.mentions) Mention(e.start, e.length, 'n:${e.user}'),
-    ];
-  }
-  return text == m.text && m.mentions.isNotEmpty ? inboxMentions(m) : handleMentions(text);
+  final source = core.inboxMentions(
+    workspace: n is AccountHelper && n.workspaceMessaging,
+    via: m.via, original: text == m.text, explicit: m.mentions.isNotEmpty,
+  );
+  return switch (source) {
+    core.InboxMentions.none => const [],
+    core.InboxMentions.provider => [for (final e in m.mentions) Mention(e.start, e.length, 'n:${e.user}')],
+    core.InboxMentions.explicit => inboxMentions(m),
+    core.InboxMentions.handles => handleMentions(text),
+  };
 }
 
 void _openMention(BuildContext context, InboxNetwork n, String chat, Mention x, String words) {
   if (n is AccountHelper && n.workspaceMessaging) {
     final ws = n.workspaceOf(chat);
-    if (ws == null || !ws.connected || !n.synced(ws.id) || n.hidden(ws.id)) return;
-    final user = x.id.substring(2);
-    if (user.startsWith('channel:')) {
-      final id = user.substring(8);
-      final address = n.id == 'discord' ? 'guild:${ws.id}:$id' : '${ws.id}-$id';
+    if (ws == null) return;
+    final target = core.inboxMentionTarget(
+      network: n.id, team: ws.id, id: x.id, connected: ws.connected, synced: n.synced(ws.id), hidden: n.hidden(ws.id),
+    );
+    if (target == null) return;
+    if (target.channel case final address?) {
       final c = n.chatById(address);
       if (c != null && n.channelOf(address)?.member == true) {
         openInboxChat(context, n, c);
       } else {
         toast(context, 'Channel unavailable');
       }
-    } else if (!user.startsWith('role:')) {
+    } else {
       openWorkspacePage(
         context,
         WorkspaceProfilePage(
           network: n,
           workspace: ws.id,
-          member: WorkspaceMember(id: user, name: words.substring(1)),
+          member: WorkspaceMember(id: target.user, name: words.substring(1)),
         ),
-        'profile:${ws.id}:$user',
+        target.path,
       );
     }
     return;
@@ -1408,14 +1422,7 @@ class InboxSaid {
   /// Whether something for it is asked for as its line is built, so that one is built at each event as ever: a picture
   /// still to come, and so asked for again where it failed ([InboxMediaView], [InboxSticker]), or what GitHub says of a
   /// link, asked for again once that is old (lib/ui/work/work_watch.dart).
-  bool get _asks =>
-      m.text.contains(_github) ||
-      m.media.any((x) => switch (x.kind) {
-        'photo' || 'sticker' => x.path == null,
-        'video' => x.thumbPath == null && x.thumbId != null,
-        _ => false,
-      });
-  static final _github = RegExp('github', caseSensitive: false);
+  bool get _asks => _lineOf(m).refresh;
 
   @override
   bool operator ==(Object other) =>
@@ -1469,12 +1476,10 @@ class InboxLine extends StatelessWidget {
   final VoidCallback onEditedTap;
 
   /// Someone else's message that mentions you: by your id on the network, or the username the account here goes by.
-  bool get _mentionsMe {
-    if (message.mine) return false;
-    final account = (network.account ?? '').toLowerCase();
-    bool me(String id) => id.startsWith('n:') ? myId.isNotEmpty && id == 'n:$myId' : account.startsWith('@') && id == 'u:${account.substring(1)}';
-    return message.mentioned || _mentionsIn(message, message.text,network).any((x) => me(x.id.startsWith('u:') ? x.id.toLowerCase() : x.id));
-  }
+  bool get _mentionsMe => core.inboxPing(
+    mine: message.mine, mentioned: message.mentioned, me: myId, account: network.account,
+    ids: [for (final mention in _mentionsIn(message, message.text, network)) mention.id],
+  );
 
   @override
   Widget build(BuildContext context) => ShownWords(facts: inboxFacts(network, chatId, message), builder: _build);
@@ -1482,14 +1487,14 @@ class InboxLine extends StatelessWidget {
   Widget _build(BuildContext context, ShownView? shown) {
     final t = context.tokens;
     final m = message;
-    final going = m.state == 'sending', failed = m.state == 'failed';
+    final going = _lineOf(m).stage == core.Stage.sending, failed = _lineOf(m).stage == core.Stage.failed;
     final react = network.canReact && inboxMessageSent(m);
     final name = _nameIn(m, unnamed: unnamed);
     // A card where the network says something of its people (InboxNetwork.hasProfiles); elsewhere a press does nothing.
-    final who = m.mine || m.senderId.isEmpty || !network.hasProfiles ? null : ProfileSubject.on(network, id: m.senderId, name: name);
+    final who = _lineOf(m).profile && network.hasProfiles ? ProfileSubject.on(network, id: m.senderId, name: name) : null;
     return FlatLine(
       name: name,
-      hasPhotos: m.media.any((x) => x.kind == 'photo'),
+      hasPhotos: _lineOf(m).photos.isNotEmpty,
       at: m.date,
       first: first,
       face: (size) => InboxFace(network: network, chat: chatId, id: m.mine ? myId : m.senderId, name: name, mine: m.mine, size: size),
@@ -2535,14 +2540,14 @@ class _FilesStrip extends StatelessWidget {
 /// Keep the stack at the first photo's position. Stickers and playable media
 /// retain their own controls even when they arrive with a group of pictures.
 List<Widget> _inboxMedia(InboxNetwork network, InboxMessage m, Color ink, {bool card = false}) {
-  final photos = m.media.where((x) => x.kind == 'photo').toList();
+  final line = _lineOf(m);
   return [
-    for (final item in m.media)
-      if (item.kind != 'photo')
-        InboxMediaView(network: network, media: item, mine: m.mine, ink: ink, card: card)
-      else if (item == photos.first)
+    for (final i in line.media)
+      if (i != line.photos.firstOrNull)
+        InboxMediaView(network: network, media: m.media[i], mine: m.mine, ink: ink, card: card)
+      else
         PhotoStack(key: ValueKey(m.rowId), photos: [
-          for (final photo in photos)
+          for (final photo in line.photos.map((index) => m.media[index]))
             ChatPhoto(
               name: photo.name, width: photo.width, height: photo.height,
               preview: switch (photo.thumbPath ?? photo.path) {
@@ -2736,7 +2741,7 @@ class _ComingPictureState extends State<_ComingPicture> {
 }
 
 /// [m] is a sticker and nothing else: drawn with no bubble round it.
-bool isStickerAlone(InboxMessage m) => m.media.length == 1 && m.media.single.kind == 'sticker' && m.text.trim().isEmpty && m.replyTo == null;
+bool isStickerAlone(InboxMessage m) => _lineOf(m).sticker;
 
 /// A sticker in a chat: at most 9rem a side in its own shape, contained, nothing
 /// behind it; a soft square while it comes down.
@@ -2958,37 +2963,28 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     _query = next;
     _channelQuery = hash;
     if (mounted) setState(() => _people = const []);
-    if (next == null || value.substring(0, next.start).split(String.fromCharCode(96)).length.isEven) {
+    final delay = next == null ? null : core.panelMentionDelay(value.substring(0, next.start));
+    if (next == null || delay == null) {
       _query = null;
       return;
     }
     final scope = _suggestionScope = _currentScope;
-    _debounce = Timer(const Duration(milliseconds: 180), () async {
+    _debounce = Timer(Duration(milliseconds: delay), () async {
       try {
         final found = <MentionPerson>[];
         if (hash) {
           for (final c in await h.channels(team.id)) {
-            if (!c.member || c.archived || c.thread) continue;
-            final id = c.chatId.split(h.id == 'discord' ? ':' : '-').last;
-            found.add(MentionPerson(id: 'channel:$id', name: c.name, username: null));
+            final id = core.panelChannelMention(network: h.id, chat: c.chatId, member: c.member, archived: c.archived, thread: c.thread);
+            if (id != null) found.add(MentionPerson(id: id, name: c.name, username: null));
           }
         } else {
           final people = await h.members(team.id, query: next.text);
-          final recent = {
-            for (final m in h.shownMessages(widget.chatId))
-              if (!m.event && m.senderId.isNotEmpty) m.senderId: m.date.millisecondsSinceEpoch,
-          };
-          for (final p in people) {
-            if (h.isBlocked(p.id) || p.id.isEmpty || p.name.isEmpty) continue;
-            found.add(
-              MentionPerson(
-                id: p.id,
-                name: p.name,
-                username: p.handle.isEmpty ? p.id : p.handle,
-                here: recent.containsKey(p.id),
-                last: recent[p.id] ?? 0,
-              ),
-            );
+          final suggestions = core.panelSuggestions(
+            [for (final p in people) (id: p.id, name: p.name, handle: p.handle, blocked: h.isBlocked(p.id))],
+            [for (final m in h.shownMessages(widget.chatId)) (id: m.senderId, event: m.event, at: m.date.millisecondsSinceEpoch)],
+          );
+          for (final p in suggestions) {
+            found.add(MentionPerson(id: p.id, name: p.name, username: p.username, here: p.last != null, last: p.last ?? 0));
           }
         }
         if (!mounted || lookup != _lookup || scope != _currentScope || _query != next || hash != _channelQuery) return;
@@ -3563,16 +3559,17 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
         return;
       }
       // Saved on the network; unchanged words just stop the editing.
-      if (text.trim().isEmpty || text == editing.text && _helper == null) {
+      final words = core.inboxEditWords(text: text, original: editing.text, helper: _helper != null);
+      if (words == null) {
         _finishEdit();
         return;
       }
       _savingEdit = true;
       try {
         if (_helper case final h?) {
-          await h.editMessage(widget.chatId, editing.id, text.trim(), entities: entities);
+          await h.editMessage(widget.chatId, editing.id, words, entities: entities);
         } else {
-          await _n.editMessage(widget.chatId, editing.id, text);
+          await _n.editMessage(widget.chatId, editing.id, words);
         }
         if (mounted && _editing == editing && _text.text == text) _finishEdit();
       } catch (e) {
@@ -3605,7 +3602,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     }
 
     final files = List.of(_files);
-    if (files.isEmpty && text.trim().isEmpty) return;
+    if (!core.inboxComposer(text: text, editing: false, files: files.isNotEmpty, sending: false, later: false).enabled) return;
     if (target != null) {
       try {
         verify();
@@ -3632,13 +3629,22 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     final revision = _draftRevision;
     final composer = (_n, widget.chatId, widget.thread);
     final sentTo = _mediaDestination;
-    if (files.any((path) => _generated.containsKey(path) && _generated[path]!.destination != sentTo)) {
+    final uploads = core.inboxUploads(
+      files: [
+        for (final path in files)
+          if (_generated[path] case final generated?)
+            (same: generated.destination == sentTo, image: generated.kind == McpImageKind.image)
+          else
+            null,
+      ],
+      text: text, target: target != null, stickers: network.canSendStickers, notify: notify, replying: replying != null,
+    );
+    if (uploads.stale) {
       toast(context, 'The destination changed. Return to the original chat or remove the generated picture.');
       return;
     }
-    final sticker = files.length == 1 && _generated.containsKey(files.single) &&
-        _generated[files.single]!.kind != McpImageKind.image && target == null && text.trim().isEmpty && network.canSendStickers;
-    _uploading.addAll(files.where(_generated.containsKey));
+    final sticker = uploads.sticker;
+    _uploading.addAll([for (final i in uploads.track) files[i]]);
     final trackFiles = plan.trackFiles;
     core.NoWay? failure;
     var done = 0;
@@ -3660,7 +3666,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
           if (plan.going.step == core.SendStep.network) {
             if (network is AccountHelper && network.workspaceMessaging) {
               return network.compose(chat, text, target: original, entities: entities,
-                  notify: notify && replying != null, broadcast: broadcast);
+                  notify: uploads.notify, broadcast: broadcast);
             }
             if (original == null) return network.send(chat, text);
             return inThread ? network.replyInThread(chat, original, text) : network.reply(chat, original, text);
@@ -3672,7 +3678,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
               caption: plan.body,
               sticker: sticker,
               entities: entities,
-              notify: notify && replying != null,
+              notify: uploads.notify,
               target: original,
               verify: target == null ? null : verify,
               acceptedFile: () => done++,
@@ -3794,7 +3800,10 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
         final route = _replying == null ? _n : _bound?.$1;
         final offers = _controls(_facts(route)).buttons.contains;
         final files = offers(core.ChatButton.attach);
-        final canSend = (_text.text.trim().isNotEmpty || (_editing == null && _files.isNotEmpty)) && !_sendingFiles;
+        final availability = core.inboxComposer(
+          text: _text.text, editing: _editing != null, files: _files.isNotEmpty, sending: _sendingFiles, later: offers(core.ChatButton.later),
+        );
+        final canSend = availability.enabled;
         // The phone's microphone, or a computer's own (GMFB-32).
         final voice = offers(core.ChatButton.voice);
         if (_recording != null) {
@@ -3838,7 +3847,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
           onEmoji: emoji,
           // Send later (lib/ui/chat/schedule_ui.dart): words alone, as a new message in this chat.
           // To the chat itself only: a message kept for later is sent as one of the chat's, in no thread.
-          onSendMenu: !offers(core.ChatButton.later) || _text.text.trim().isEmpty ? null : () {
+          onSendMenu: !availability.schedule ? null : () {
             openSendMenu(context, to: schedule, text: _text.text, onScheduled: () {
               _text.clear();
               setState(() => _replying = null);

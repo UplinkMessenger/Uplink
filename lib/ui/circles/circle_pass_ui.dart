@@ -182,7 +182,7 @@ class _WatchAccessState extends State<_WatchAccess> {
   @override
   void initState() {
     super.initState();
-    _timer = Timer.periodic(const Duration(minutes: 1), (_) => setState(() {}));
+    _timer = Timer.periodic(Duration(milliseconds: core.screenTimers().minute), (_) => setState(() {}));
   }
 
   @override
@@ -211,7 +211,7 @@ class CircleChatAccess extends StatelessWidget {
     circles: circles,
     builder: (context) {
       final circle = circles.circleOf(channel), me = circles.signer?.id;
-      if (circle == null || me == null || channel.blend || !circle.manifest.asksPay) return composer(context);
+      if (circle == null || me == null || !core.screenCircleCharge(channel.blend, circle.manifest.asksPay)) return composer(context);
       final t = context.tokens;
       final pass = _MemberPass(circle, circles, me, channel: channel);
       final pay = pass.pay;
@@ -278,9 +278,10 @@ class CircleChatAccess extends StatelessWidget {
   );
 }
 
-bool get hasCirclePasses =>
-    !StoreBuild.on &&
-    (Circles.instance.all.any((c) => c.manifest.asksPay) || Circles.instance.invites.any((i) => i.circle.manifest.asksPay));
+bool get hasCirclePasses => core.screenCirclePasses(
+  store: StoreBuild.on, member: [for (final c in Circles.instance.all) c.manifest.asksPay],
+  invites: [for (final i in Circles.instance.invites) i.circle.manifest.asksPay],
+);
 
 /// Avoid polling the entire roster on the conversations screen. We only load
 /// the details when the member opens this destination.

@@ -9,6 +9,7 @@ part of 'circles.dart';
 class CircleRelays extends ChangeNotifier {
   CircleRelays._(this._c);
   final Circles _c;
+  final _keeperViews = KeeperViews();
 
   /// Goes up as a circle's room can carry what is said of its relays again.
   final ValueNotifier<int> ready = ValueNotifier(0);
@@ -67,7 +68,7 @@ class CircleRelays extends ChangeNotifier {
   Future<Map<String, Object?>?> keeperCard(String relay, Map<String, Object?>? had) async {
     final (:did, :said) = await _c._do((it, work) => it.circleKeeperCard(work: work, relay: relay, had: had == null ? null : jsonEncode(had)));
     return switch (did) {
-      core.CircleDid.done => jsonDecode(said) as Map<String, Object?>,
+      core.CircleDid.done => _keeperViews.read(relay, said),
       core.CircleDid.same => had,
       core.CircleDid.refused => null,
     };

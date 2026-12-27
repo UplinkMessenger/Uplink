@@ -185,11 +185,13 @@ class _WeekViewState extends State<_WeekView> {
   Widget _progress(BuildContext context, bool compact) {
     final t = context.tokens;
     final accent = _accent(t, TldrKind.circle);
-    final total = week.collecting ? 0 : week.total;
-    final done = total == 0 ? 0 : week.summarized;
-    final share = total == 0 ? 0.0 : done / total;
-    final percent = total == 0 ? null : '${done == total ? 100 : (share * 100).round().clamp(0, 99)}%';
-    final issue = week.gaps.isNotEmpty || Qwen.instance.summaryFailure != null || week.unavailable && done < total;
+    final progress = core.tileWeek(
+      collecting: week.collecting, total: week.total, done: week.summarized, gaps: week.gaps.isNotEmpty,
+      failure: Qwen.instance.summaryFailure != null, unavailable: week.unavailable,
+    );
+    final share = progress.share;
+    final percent = progress.percent == null ? null : '${progress.percent}%';
+    final issue = progress.issue;
     final activity = SummaryPacer.instance.activity.value;
     final label = week.running && activity.waitingForCpu ? 'Waiting for lower CPU use'.t
         : week.collecting ? 'Reading history…'.t
@@ -236,11 +238,12 @@ class _WeekViewState extends State<_WeekView> {
           );
         },
       ),
-      child: _progressPanel(context, total, done, share),
+      child: _progressPanel(context, progress),
     );
   }
 
-  Widget _progressPanel(BuildContext context, int total, int done, double share) {
+  Widget _progressPanel(BuildContext context, core.TileWeek progress) {
+    final total = progress.total, done = progress.done, share = progress.share;
     final t = context.tokens;
     final muted = pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'));
     final accent = _accent(t, TldrKind.circle);
@@ -266,7 +269,7 @@ class _WeekViewState extends State<_WeekView> {
         if (week.stopped) Text('Stopped. Resummarize to check the full week.'.t, style: muted),
         if (Qwen.instance.summaryFailure case final failure?)
           Text(failure.t, style: muted.copyWith(color: warning))
-        else if (week.unavailable && total > done)
+        else if (progress.unavailable)
           Text('Local AI is unavailable. Matching desktop summaries and source messages are shown.'.t, style: muted),
         if (week.gaps.isNotEmpty) ...[
           _Action(icon: Lucide.circleAlert, words: 'Incomplete history · {n} sources'.tf({'n': week.gaps.length}),
@@ -326,13 +329,14 @@ class _WeekViewState extends State<_WeekView> {
     final card = chat.card;
     final open = expanded == chat;
     final muted = pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'));
-    final preview = chat.batches.reversed.where((b) => b.summary != null).firstOrNull;
+    final batch = core.windowLast([for (final b in chat.batches) b.summary != null]);
+    final preview = batch == null ? null : chat.batches[batch];
     final workspace = card.circle?.name ?? card.where;
     final title = workspace == null ? card.title : '$workspace · ${card.title}';
     final details = [
       chat.source,
       if (open && workspace == null && chat.location.isNotEmpty) ownWords(chat.location),
-      if (chat.summarized > 0 && chat.summarized < card.count)
+      if (core.tilePartial(chat.summarized, card.count))
         '{done} of {n} summarized'.tf({'done': chat.summarized, 'n': card.count})
       else _messages(card.count),
       if (!open && preview == null) _fallback(chat.batches.last),

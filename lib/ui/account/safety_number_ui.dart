@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter/widgets.dart';
@@ -74,7 +75,7 @@ Future<void> showFriendSafetyNumber(BuildContext context, Buddy friend, {VoidCal
 }
 
 /// Whether this device can scan the other phone's code: Android's camera screen, the one pairing a computer uses.
-bool get canScanSafetyCode => !kIsWeb && defaultTargetPlatform == TargetPlatform.android && Sms.can('deskScan');
+bool get canScanSafetyCode => core.accountSafetyCamera(web: kIsWeb, android: defaultTargetPlatform == TargetPlatform.android, scan: Sms.can('deskScan'));
 
 /// The sixty digits in three rows of four groups, large enough to read aloud, their QR code, and what to do with them.
 class FriendSafetyNumber extends StatelessWidget {

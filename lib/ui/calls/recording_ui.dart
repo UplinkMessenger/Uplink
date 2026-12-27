@@ -4,6 +4,7 @@
 /// whether their voice may be in it; until they say yes it is not.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
@@ -114,7 +115,7 @@ class RecordingBanner extends StatefulWidget {
   static const red = Color(0xFFDD3A30);
 
   /// Whether there is anything to show for [s].
-  static bool shows(VoiceSession s) => s.recording != null || s.recordingsByOthers.isNotEmpty || CallRecorder.instance.finishing;
+  static bool shows(VoiceSession s) => core.controlsBanner(own: s.recording != null, others: s.recordingsByOthers.isNotEmpty, finishing: CallRecorder.instance.finishing);
 
   @override
   State<RecordingBanner> createState() => _RecordingBannerState();
@@ -155,7 +156,7 @@ class _RecordingBannerState extends State<RecordingBanner> {
   void _changed() {
     final on = CallRecorder.instance.since != null;
     if (on) {
-      _tick ??= Timer.periodic(const Duration(seconds: 1), (_) => mounted ? setState(() {}) : null);
+      _tick ??= Timer.periodic(Duration(milliseconds: core.controlsTiming().clock), (_) => mounted ? setState(() {}) : null);
     } else {
       _tick?.cancel();
       _tick = null;
@@ -277,7 +278,8 @@ class _RecordingBannerState extends State<RecordingBanner> {
           // A recording that takes pictures asks for both at once, and says both afterwards (GMFB-42); the yes covers
           // the picture only where this was the question (VoiceSession.pictured).
           final video = s.takesVideo(e.key);
-          final what = (yes ? s.pictured.contains(e.key) : video) ? 'voice and video' : 'voice';
+          final consent = core.controlsConsent(agreed: yes, declined: no, pictured: s.pictured.contains(e.key), video: video);
+          final what = consent.video ? 'voice and video' : 'voice';
           final are = what == 'voice' ? 'is' : 'are', not = what == 'voice' ? 'isn\'t' : 'aren\'t';
           final destination = s.destinationOf(e.key);
           final sharing = destination == null
@@ -286,7 +288,7 @@ class _RecordingBannerState extends State<RecordingBanner> {
                   ? 'Saved on the recorder’s device only.'
                   : 'The recording may be shared with current and future circle members in $destination.';
           final prompt = yes ? '$who is recording · your $what $are in it' : no ? '$who is recording · your $what $not in it. $sharing' : '$who is recording this call. $sharing Include your $what?';
-          final ask = !yes && !no;
+          final ask = consent.ask;
           lines.insert(consentIndex++, Semantics(liveRegion: true, child: Container(
             key: ValueKey('recording-${ask ? 'ask' : 'other'}-${e.key}'),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -294,10 +296,14 @@ class _RecordingBannerState extends State<RecordingBanner> {
                   style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: ink)),
               const SizedBox(height: 8),
               wrap([
-                if (!no) button('Leave me out', Lucide.x, () => s.answerRecording(e.key, false)),
-                if (!yes) button('Include me', Lucide.check, () {
+                if (consent.exclude) button('Leave me out', Lucide.x, () => s.answerRecording(e.key, false)),
+                if (consent.include) button('Include me', Lucide.check, () {
                   // Require a fresh prompt if the audience or the media changed while answering.
-                  if (s.destinationOf(e.key) == destination && s.takesVideo(e.key) == video) s.answerRecording(e.key, true);
+                  if (core.controlsSameRequest(
+                    destination: destination, current: s.destinationOf(e.key), video: video, now: s.takesVideo(e.key),
+                  )) {
+                    s.answerRecording(e.key, true);
+                  }
                 }),
               ]),
             ]),
@@ -385,20 +391,26 @@ class RecordingsScreen extends StatelessWidget implements UsagePage {
 
   /// A recording pressed: what can be done with it.
   static void _actions(BuildContext context, Recording r) {
-    final name = 'Recording ${r.space.isEmpty ? '' : '${r.space} '}${r.at.toIso8601String().substring(0, 16).replaceAll(':', '.')}.mp4';
-    final space = [for (final c in Voice.instance.channels) if (c.seed == r.seed) c].firstOrNull;
+    final channels = Voice.instance.channels;
+    final index = core.pageItem([for (final c in channels) c.seed], r.seed);
+    final space = index == null ? null : channels[index];
     final room = space == null ? null : Voice.instance.hangoutFor(space);
+    final actions = core.controlsRecording(
+      space: r.space, iso: r.at.toIso8601String(), video: r.video, people: r.people.length, words: CallScribe.instance.of(r) != null,
+      scribe: ScribePlugin.onFor(r), working: CallScribe.instance.working.containsKey(r.id), writable: room?.mayWrite ?? false,
+    );
+    final name = actions.file;
     showChoices(context, title: r.space.isEmpty ? 'Recording' : r.space, choices: [
       // Every voice a track of the timeline and a strip of the mixer, to play and mix again (lib/voice/recording_playback.dart).
       // First, before the player.
       // One with video is played first, since only the player shows its picture (GMFB-42); the mixer has its voices.
-      if (r.video) Choice('Play', Lucide.play, () => push(context, (_) => VideoScreen(path: r.path, title: r.space.isEmpty ? 'Recording' : r.space))),
-      if (r.people.isNotEmpty) Choice('Open in the mixer', Lucide.slidersHorizontal, () => unawaited(showRecordingPlayback(context, r))),
-      if (!r.video) Choice('Play', Lucide.play, () => push(context, (_) => VideoScreen(path: r.path, title: r.space.isEmpty ? 'Recording' : r.space))),
+      if (actions.first) Choice('Play', Lucide.play, () => push(context, (_) => VideoScreen(path: r.path, title: r.space.isEmpty ? 'Recording' : r.space))),
+      if (actions.mixer) Choice('Open in the mixer', Lucide.slidersHorizontal, () => unawaited(showRecordingPlayback(context, r))),
+      if (!actions.first) Choice('Play', Lucide.play, () => push(context, (_) => VideoScreen(path: r.path, title: r.space.isEmpty ? 'Recording' : r.space))),
       // Scribe's (lib/plugins/scribe.dart): the words, where it is on for this recording.
-      if (CallScribe.instance.of(r) != null)
+      if (actions.read)
         Choice('Read the words', Lucide.scrollText, () => push(context, (_) => TranscriptScreen(recording: r)))
-      else if (ScribePlugin.onFor(r) && !CallScribe.instance.working.containsKey(r.id))
+      else if (actions.transcribe)
         Choice('Write out the words', Lucide.scrollText, () async {
           final (t, why) = await CallScribe.instance.transcribe(r);
           if (!context.mounted) return;
@@ -408,7 +420,7 @@ class RecordingsScreen extends StatelessWidget implements UsagePage {
             push(context, (_) => TranscriptScreen(recording: r));
           }
         }),
-      if (room != null && room.mayWrite)
+      if (room != null && actions.send)
         Choice('Send to ${r.space.isEmpty ? 'the space' : r.space}', Lucide.send, () {
           final o = room.sendFiles([(path: r.path, owned: false)], FilesStore.instance, text: 'Recording of the call, ${_clock(Duration(seconds: r.seconds))}: ${r.people.join(', ')}');
           if (context.mounted) toast(context, o == null ? 'It couldn\'t be sent there' : 'Sending to ${r.space}');
@@ -434,8 +446,14 @@ class TranscriptScreen extends StatelessWidget implements UsagePage {
     final t = context.tokens;
     final r = recording;
     final words = CallScribe.instance.of(r);
-    final space = [for (final c in Voice.instance.channels) if (c.seed == r.seed) c].firstOrNull;
+    final channels = Voice.instance.channels;
+    final index = core.pageItem([for (final c in channels) c.seed], r.seed);
+    final space = index == null ? null : channels[index];
     final room = space == null ? null : Voice.instance.hangoutFor(space);
+    final actions = core.controlsRecording(
+      space: r.space, iso: r.at.toIso8601String(), video: r.video, people: r.people.length, words: words != null,
+      scribe: false, working: false, writable: room?.mayWrite ?? false,
+    );
     return GhostPage(
       title: 'Words',
       actions: [
@@ -448,7 +466,7 @@ class TranscriptScreen extends StatelessWidget implements UsagePage {
               toast(context, 'Words copied');
             },
           ),
-        if (words != null && room != null && room.mayWrite)
+        if (actions.sendWords && words != null && room != null)
           IconTap(
             icon: Lucide.send,
             label: 'Send the words to ${r.space}',

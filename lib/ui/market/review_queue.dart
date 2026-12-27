@@ -78,7 +78,7 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
     super.initState();
     final reviewer = _api.reviewer;
     if (reviewer != null) {
-      _poll = Timer.periodic(const Duration(seconds: 40), (_) => unawaited(reviewer.roster.refresh()));
+      _poll = Timer.periodic(Duration(milliseconds: core.panelTiming().review), (_) => unawaited(reviewer.roster.refresh()));
     }
     unawaited(_read());
   }
@@ -105,7 +105,7 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
         _loading = false;
         _error = error;
         if (got != null) _queue = got;
-        if (error?.code == 'review_denied' || error?.code == 'team_unavailable') _queue = null;
+        if (core.reviewClear(error?.code)) _queue = null;
       });
     }
     return error;
@@ -114,7 +114,7 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
   /// Signed in on the sign-in drawn here: the queue read again, and said under the fields if the relay still wants one.
   Future<void> _signedIn() async {
     final still = await _read();
-    if (still?.code == 'not_admin') throw MeError(still!.message);
+    if (core.reviewRetry(still?.code)) throw MeError(still!.message);
   }
 
   core.ReviewEntry _entry(ReviewRow row) => (
@@ -188,7 +188,7 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
     }
     if (error?.code == 'no_identity') {
       children.add(MarketBlock(key: const ValueKey('market-review-who'), words: error!.message, icon: Lucide.keyRound));
-    } else if (error?.code == 'not_admin') {
+    } else if (core.reviewRetry(error?.code)) {
       children.add(KeyedSubtree(key: const ValueKey('market-review-signin'), child: AdminSignIn(ask: widget.ask, onDone: _signedIn)));
     } else if (error?.code == 'unreachable' && q == null) {
       children.add(MarketUnreachable(onRetry: () => unawaited(_read())));
@@ -243,14 +243,18 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
           gap,
         ]);
       }
-      final query = _query.trim();
+      final query = core.authorText(_query);
       final recent = rows(result.recent);
       final groups = [
         ('Waiting', rows(result.waiting)),
         ('In review', rows(result.reviewing)),
         (team ? 'Changes requested' : 'Changes asked for', rows(result.requested)),
       ];
-      if (team && _view != 'reports' && (_view == 'open' ? groups.every((g) => g.$2.isEmpty) : recent.isEmpty)) {
+      final view = core.reviewQueueView(
+        team: team, view: _view, groups: [for (final g in groups) g.$2.isNotEmpty], recent: recent.isNotEmpty,
+        trusted: team && _view == 'reports' && isReviewKey(_api.signer!.publicKey),
+      );
+      if (view.empty) {
         children.addAll([MarketBlock(key: const ValueKey('market-review-empty'),
           words: query.isNotEmpty ? 'No matching submissions.' : _view == 'open' ? 'All caught up. New submissions will appear here.' : 'No recent decisions.',
           icon: query.isEmpty ? Lucide.circleCheck : Lucide.search), gap]);
@@ -263,17 +267,17 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
           children.addAll([PaneSection(title: team ? '$title · ${rows.length}' : title, children: [for (final r in rows) row(r)]), gap]);
         }
       }
-      if (!team || _view == 'reports') {
+      if (view.reports) {
         children.addAll([
           PaneSection(children: [
             SettingRow(key: const ValueKey('market-review-reports'), icon: const AppIcon(Lucide.flag, size: 18), label: 'Reports · ${q.reports} open', onPress: () => unawaited(_openPage(ReportsScreen(api: _api, ask: widget.ask)))),
             // Reports of people and messages (GMFB-40), sealed to this device's key.
-            if (!team || isReviewKey(_api.signer!.publicKey)) SettingRow(key: const ValueKey('market-review-people-reports'), icon: const AppIcon(Lucide.userRound, size: 18), label: 'Reports of people · ${q.abuse} open', onPress: () => unawaited(_openPage(PeopleReportsScreen(api: _api, ask: widget.ask)))),
+            if (view.people) SettingRow(key: const ValueKey('market-review-people-reports'), icon: const AppIcon(Lucide.userRound, size: 18), label: 'Reports of people · ${q.abuse} open', onPress: () => unawaited(_openPage(PeopleReportsScreen(api: _api, ask: widget.ask)))),
           ]),
           gap,
         ]);
       }
-      if ((!team || _view == 'recent') && recent.isNotEmpty) children.addAll([PaneSection(title: 'Decided lately', children: [for (final r in recent) row(r, decided: true)]), gap]);
+      if (view.decided) children.addAll([PaneSection(title: 'Decided lately', children: [for (final r in recent) row(r, decided: true)]), gap]);
       if (error != null) children.insertAll(0, [PaneSection(children: [SettingRow(icon: const AppIcon(Lucide.globe, size: 18), label: error.message)]), gap]);
     }
     // The key this device signs approvals with, and its retirement, made to keep (where Settings › Admin had them).

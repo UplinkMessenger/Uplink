@@ -8,6 +8,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:glacier/glacier.dart';
 
 import '../../app_lock/app_lock.dart';
@@ -28,24 +29,22 @@ import 'start_over_screens.dart' show startOverSection;
 
 /// Whether each protection offered on this device is on: post-quantum, the address masked from friends, hidden from the
 /// relay too (not in a browser), and the app's lock (not in a browser).
-List<bool> protections({Net? net}) {
+List<bool> protections({Net? net}) => _shield(net).protections;
+
+core.ShieldSummary _shield(Net? net) {
   final n = net ?? Net.instance;
   final tu = Tunnel.instance;
-  final through = tu.on && tu.ready && tu.trouble == null && tu.torState != TorState.failed;
-  return [
-    postQuantumInUse(n),
-    // Through Tor or another relay, nothing goes to a friend's device straight either (Direct is off), as the Mac's
-    // bubble says too (IpMaskChip).
-    n.masked || through,
-    if (hideFromRelayOffered()) through,
-    if (!Sms.browser) AppLock.instance.isSet,
-  ];
+  return core.accountShield((
+    tunnel: tu.on, ready: tu.ready, problem: tu.trouble != null, failed: tu.torState == TorState.failed,
+    quantum: postQuantumInUse(n), masked: n.masked, relay: hideFromRelayOffered(),
+    lock: Sms.browser ? null : AppLock.instance.isSet,
+  ));
 }
 
 /// The Security row's line in Settings' list: how many are on.
 String securitySummary() {
-  final all = protections();
-  return '{n} of {total} on'.tf({'n': all.where((p) => p).length, 'total': all.length});
+  final status = _shield(null);
+  return '{n} of {total} on'.tf({'n': status.enabled, 'total': status.protections.length});
 }
 
 /// What everything on the page listens to.
@@ -68,8 +67,7 @@ PaneSection securitySwitches(BuildContext context, {void Function(String id, {St
   final tunnel = Tunnel.instance;
   final way = tunnel.way;
   final torOffered = tunnel.torOffered;
-  final troubled = tunnel.trouble != null || tunnel.torState == TorState.failed;
-  final through = tunnel.on && tunnel.ready && !troubled;
+  final through = _shield(net).through;
   final lock = Sms.browser ? null : AppLock.instance;
 
   Future<void> go(TunnelWay to) async {
@@ -167,9 +165,10 @@ class SecurityShield extends StatelessWidget {
     return ListenableBuilder(
       listenable: _everything(net),
       builder: (context, _) {
-        final all = protections(net: net);
-        final on = all.where((p) => p).length;
-        final whole = on == all.length;
+        final status = _shield(net);
+        final all = status.protections;
+        final on = status.enabled;
+        final whole = status.complete;
         final hue = settingsHue(t);
         if (settingsDesktop(t)) {
           return Wrap(

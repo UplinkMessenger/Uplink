@@ -10,6 +10,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:glacier/glacier.dart';
 
 import '../common/boned.dart';
@@ -71,7 +72,8 @@ Widget _icon(LucideIcon icon) => AppIcon(icon, size: 18);
 
 /// The relays to leave through: each by its city, with its ping where Uplink has one and "Full" where it has no room.
 PaneSection _relays(Vpn v, OfficialRelays relays) {
-  final chosen = v.node?.code;
+  final nodes = v.nodes;
+  final choices = [for (final n in nodes) core.vpnPlace(code: n.code, chosen: v.node?.code, full: n.full, lat: n.lat, lon: n.lon)];
   return PaneSection(
     title: 'Exit relay',
     children: [
@@ -84,28 +86,28 @@ PaneSection _relays(Vpn v, OfficialRelays relays) {
           label: 'No relays offer the VPN yet'.t,
           hint: v.problem != null ? Text(vpnProblemWords(v.problem!)) : null,
         ),
-      for (final n in v.nodes)
+      for (final (i, n) in nodes.indexed)
         SettingRow(
           key: ValueKey('vpn-node-${n.code}'),
           icon: _icon(Lucide.mapPin),
           label: n.city,
           labelAfter: n.full ? const _FullBadge() : null,
-          hint: Text(_pingWords(n, relays)),
-          disabled: n.full && n.code != chosen,
+          hint: Text(_pingWords(n, relays, choices[i].official)),
+          disabled: choices[i].disabled,
           control: Pick(
-            checked: n.code == chosen,
+            checked: choices[i].checked,
             label: 'Leave through {city}'.tf({'city': n.city}),
-            disabled: n.full && n.code != chosen,
+            disabled: choices[i].disabled,
             onPress: () => unawaited(v.choose(n.code)),
           ),
-          onPress: n.full ? null : () => unawaited(v.choose(n.code)),
+          onPress: choices[i].select ? () => unawaited(v.choose(n.code)) : null,
         ),
     ],
   );
 }
 
-String _pingWords(VpnNodeInfo n, OfficialRelays relays) {
-  final r = officialRelays.where((o) => o.code == n.code).firstOrNull;
+String _pingWords(VpnNodeInfo n, OfficialRelays relays, int? index) {
+  final r = index == null ? null : officialRelays[index];
   final s = r == null ? null : relays.statusOf(r);
   if (s == null) return n.code.toUpperCase();
   if (!s.up) return 'Not answering'.t;
@@ -175,8 +177,9 @@ PaneSection _usage(Vpn v) {
 /// More data for Stardust: a row for each size on offer, its price, and what the account has.
 Widget _buy(BuildContext context, Vpn v) {
   // Not on an iPhone, where nothing is bought with Stardust (lib/stardust/stardust_here.dart).
-  if (v.packs.isEmpty || !StardustHere.spends) return const SizedBox.shrink();
   final have = Me.instance.souls;
+  final packs = core.vpnDataChoices(spends: StardustHere.spends, packs: v.packs, perGb: v.stardustPerGb, buying: v.buying, have: have);
+  if (packs.isEmpty) return const SizedBox.shrink();
   final problem = v.buyProblem;
   return PaneSection(
     title: 'Buy more',
@@ -185,26 +188,26 @@ Widget _buy(BuildContext context, Vpn v) {
       Text('You have {n}. Bought data is used after the free data and carries over to next month.'.tf({'n': soulsWords(have)}), key: const ValueKey('vpn-stardust')),
     ]),
     children: [
-      for (final gb in v.packs)
+      for (final (:gb, :price, :disabled) in packs)
         SettingRow(
           key: ValueKey('vpn-buy-$gb'),
           icon: _icon(Lucide.gauge),
           label: '{n} GB'.tf({'n': gb}),
-          hint: Text(soulsWords(gb * v.stardustPerGb)),
-          disabled: v.buying || have < gb * v.stardustPerGb,
+          hint: Text(soulsWords(price)),
+          disabled: disabled,
           value: Text('Buy'.t),
-          onPress: v.buying || have < gb * v.stardustPerGb ? null : () => unawaited(_askBuy(context, v, gb)),
+          onPress: disabled ? null : () => unawaited(_askBuy(context, v, gb, price)),
         ),
     ],
   );
 }
 
 /// Asked before Stardust is spent.
-Future<void> _askBuy(BuildContext context, Vpn v, int gb) async {
+Future<void> _askBuy(BuildContext context, Vpn v, int gb, int price) async {
   var yes = false;
   await showChoices(
     context,
-    title: 'Buy {n} GB of VPN data for {price}?'.tf({'n': gb, 'price': soulsWords(gb * v.stardustPerGb)}),
+    title: 'Buy {n} GB of VPN data for {price}?'.tf({'n': gb, 'price': soulsWords(price)}),
     choices: [Choice('Buy', Lucide.check, () => yes = true, hint: 'Used after your free data, and kept from month to month.')],
   );
   if (!yes) return;
@@ -258,12 +261,12 @@ class _VpnWalletState extends State<_VpnWallet> {
     final v = widget.vpn;
     final s = w.session;
     final own = w.usingOwn;
-    final chain = w.chains.firstOrNull;
-    final address = chain == null ? null : w.addressOn(chain);
-    final again = !own && (v.problem?.reconnect ?? false);
+    final page = core.vpnWalletPage(addresses: [for (final chain in w.chains) w.addressOn(chain)], own: own, reconnect: v.problem?.reconnect ?? false, ready: w.ready, setup: w.setUp);
+    final address = page.address;
+    final again = page.again;
     final ownAddress = own ? w.own?.address : null;
-    final uri = w.ready ? null : w.connectUri;
-    final problem = w.ready ? null : w.connectProblem;
+    final uri = page.showCode ? w.connectUri : null;
+    final problem = page.showCode ? w.connectProblem : null;
     final test = OwnChain.chain == WalletChain.monadTestnet;
     final corners = isBevelChrome(t) ? 0.0 : 14.0;
     return PaneSection(
@@ -313,7 +316,7 @@ class _VpnWalletState extends State<_VpnWallet> {
             onPress: () => walletCopy(context, uri, 'Link copied.'.t),
           ),
           SettingRow(key: const ValueKey('vpn-connect-cancel'), icon: _icon(Lucide.x), label: 'Cancel', onPress: w.cancelConnecting),
-        ] else if (!w.ready && w.setUp)
+        ] else if (page.connect)
           SettingRow(
             key: const ValueKey('vpn-connect'),
             icon: _icon(LucideMore.qrCode),

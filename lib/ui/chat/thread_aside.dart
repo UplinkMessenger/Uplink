@@ -9,6 +9,7 @@
 ///   ([BesideThread]).
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
@@ -244,12 +245,12 @@ class _Initial extends StatelessWidget {
 /// How long ago [d] was, shortly: "now", "5m", "3h", "2d", or the day.
 String ago(DateTime d, [DateTime? now]) {
   final n = now ?? DateTime.now();
-  final s = n.difference(d);
-  if (s.inMinutes < 1) return 'now';
-  if (s.inHours < 1) return '${s.inMinutes}m';
-  if (s.inDays < 1) return '${s.inHours}h';
-  if (s.inDays < 7) return '${s.inDays}d';
-  return dayHeading(d, n);
+  final age = core.chatAgo(d.millisecondsSinceEpoch, n.millisecondsSinceEpoch);
+  return switch (age.unit) {
+    'now' => 'now',
+    'date' => dayHeading(d, n),
+    _ => '${age.count}${age.unit}',
+  };
 }
 
 /// "2 replies" and a rule across: between the message a thread hangs from and its replies.

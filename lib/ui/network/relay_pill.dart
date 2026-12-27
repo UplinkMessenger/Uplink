@@ -245,7 +245,7 @@ class _RelayPillState extends State<RelayPill> {
         final shieldWords = stuck ? (tunnelStatusWords(_tunnel) ?? 'Not masked'.t) : shielded ? (through ? (tunnelStatusWords(_tunnel) ?? 'Masked'.t) : 'Masked'.t) : 'Not masked'.t;
         final here = officialRelayAt(hub);
         // A relay added by hand is timed as the official ones are, while the pill is shown.
-        final added = here == null ? _added.urls.where((u) => u == hub || u == relayTidy(hub)).firstOrNull : null;
+        final added = here == null ? routeAdded(hub, _added.urls) : null;
         final status = here != null ? _relays.statusOf(here) : (added != null ? _added.statusOf(added) : null);
         // On a circle's relays while none of Uplink's answers (docs/network/circle-relays.md, section 6): said, in the colour of
         // a warning, as "On Book club's relays".

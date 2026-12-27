@@ -272,7 +272,7 @@ class _RecordingMixerDrawerState extends State<RecordingMixerDrawer> {
     // Opened with nothing recorded on this device (another's recording, or it ended as it opened): closed again.
     WidgetsBinding.instance.addPostFrameCallback((_) => _changed());
     // The time moves on even when nobody speaks.
-    _clock = Timer.periodic(const Duration(seconds: 1), (_) => mounted ? setState(() {}) : null);
+    _clock = Timer.periodic(Duration(milliseconds: core.controlsTiming().clock), (_) => mounted ? setState(() {}) : null);
   }
 
   @override
@@ -286,8 +286,8 @@ class _RecordingMixerDrawerState extends State<RecordingMixerDrawer> {
   void _changed() {
     final r = widget.recorder;
     // Ended, from here or anywhere (the call left, someone else's Stop): closed a moment later.
-    if (r.recording == null && !r.finishing) {
-      _closing ??= Timer(const Duration(milliseconds: 900), _close);
+    if (core.controlsClosing(r.recording != null, r.finishing) case final delay?) {
+      _closing ??= Timer(Duration(milliseconds: delay), _close);
     }
     if (mounted) setState(() {});
   }

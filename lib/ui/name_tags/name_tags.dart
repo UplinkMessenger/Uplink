@@ -12,6 +12,7 @@
 /// - the name, heavy and leaning, in capitals, in the plate's own ink with a dark edge so it reads on the panel.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -38,6 +39,18 @@ part 'name_tag_galaxy.dart';
 part 'name_tag_fx.dart';
 part 'name_tag_avatar_frames.dart';
 part 'name_tag_profile_frames.dart';
+
+// Only keep the last painted id per family. Animating a frame should not
+// repeatedly cross the native boundary or grow a cache of unknown ids.
+final _lastTag = <String, (String, core.ScreenTagStyle)>{};
+core.ScreenTagStyle _tagStyle(String family, String id) {
+  final last = _lastTag[family];
+  if (last != null && last.$1 == id) return last.$2;
+  final style = core.screenTagStyle(family, id);
+  _lastTag[family] = (id, style);
+  return style;
+}
+
 
 /// One layer of an emblem: a path on the 64 grid, filled (one colour, or [fill] to [fill2] from [begin] to [end] over
 /// the path's bounds) and or stroked, at [opacity], moved by [matrix] (a, b, c, d, e, f) where given.

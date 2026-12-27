@@ -2143,14 +2143,13 @@ List<AvatarFrame> _wrapSet() {
 /// How many levels the Lotus frame has.
 const lotusTop = 5;
 
-final _lotusShape = RegExp(r'^lotus-([1-5])-(prismatic|moonfae)$');
 final _lotusMade = <String, AvatarFrame>{};
 
 /// The Lotus frame [worn] names: `lotus-<level>-<wings>`; the top level with Prismatic's wings for plain 'lotus' (what
 /// it is shown as before it is bought) or anything else of its.
 AvatarFrame lotusFrameOf(String worn) {
-  final m = _lotusShape.firstMatch(worn);
-  return lotusFrame(m == null ? lotusTop : int.parse(m.group(1)!), moonfae: m?.group(2) == 'moonfae');
+  final style = _tagStyle('lotus', worn);
+  return lotusFrame(style.level, moonfae: style.moonfae);
 }
 
 /// The Lotus frame at [level] (1 to [lotusTop]) with Moonfae's wings or Prismatic's, made once and kept.

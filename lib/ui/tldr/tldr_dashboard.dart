@@ -88,6 +88,17 @@ part 'tldr_plots.dart';
 part 'tldr_moments.dart';
 part 'tldr_front_page.dart';
 
+TldrSlot? _tileSlot(TldrLayout layout, TldrWidget id) {
+  final i = core.pageItem([for (final slot in layout.slots) slot.id.name], id.name);
+  return i == null ? null : layout.slots[i];
+}
+
+List<T> _tileRows<T>(Iterable<T> input, bool Function(T) matches) {
+  final rows = input.toList(growable: false);
+  final indexes = core.windowIndexes([for (final row in rows) matches(row)]);
+  return [for (final i in indexes) rows[i]];
+}
+
 /// The idle conversation pane shows TL;DR until the person switches back to the logo.
 const tldrChoice = 'tldr_dashboard';
 
@@ -157,7 +168,11 @@ class _TldrDashboardState extends State<TldrDashboard> {
   // filters, selection, drafts and scroll position in place.
   void _progress() {
     final week = _week;
-    final needsScan = week == null || (!week.running && week.until.isBefore((widget.clock ?? DateTime.now)().subtract(const Duration(days: 1))));
+    final needsScan = core.tileWeekly(
+      running: week?.running ?? false,
+      until: week?.until.microsecondsSinceEpoch,
+      now: (widget.clock ?? DateTime.now)().microsecondsSinceEpoch,
+    );
     // Checking background work must never start an unrelated weekly scan.
     showChoices(context, title: 'Summary progress'.t, header: _SummaryStatus(day: _day, week: week), choices: [
       Choice(needsScan ? 'Start weekly catch-up'.t : 'Weekly catch-up'.t, Lucide.calendarDays, () {
@@ -206,10 +221,19 @@ class _TldrDashboardState extends State<TldrDashboard> {
     if (mounted && card != null) openTldrCard(context, card);
   }
 
-  TldrKind? _source;
-  bool _unreadOnly = false;
+  core.DashboardSelection _selection = (source: null, unreadOnly: false, picked: null, missed: false, browseMentions: false);
+  TldrKind? get _source => _selection.source == null ? null : TldrKind.values.byName(_selection.source!);
+  bool get _unreadOnly => _selection.unreadOnly;
   bool _marking = false;
-  ({String key, bool missed})? _picked;
+
+  void _select(core.TileAction action, {TldrKind? source, TldrCard? card, bool? missed, bool unread = false, TldrLayout? layout}) {
+    _selection = core.tileSelect(
+      action: action, selection: _selection, source: source?.name ?? card?.kind.name,
+      picked: card?.key, missed: missed ?? card?.missed, unread: unread,
+      parts: [if (layout != null) for (final slot in layout.slots) slot.id.name],
+    );
+  }
+
   final _spotlight = GlobalKey();
 
   /// A message to read has been on it since it opened, so nothing left is news.
@@ -219,7 +243,6 @@ class _TldrDashboardState extends State<TldrDashboard> {
   TldrLayout? _editing;
   late core.DashboardEditor _editor;
   String? _added;
-  bool _browseMentions = false;
   String? _saved;
   TldrLayout _layout = TldrLayout.daily;
   final _projections = _ProjectionCache();
@@ -268,8 +291,7 @@ class _TldrDashboardState extends State<TldrDashboard> {
       _layout = TldrLayout.decode(value);
       _saved = value;
       AppState.of(context).set(next.preference, value);
-      if (!_layout.has(TldrWidget.unread)) _source = null;
-      if (!_layout.has(TldrWidget.mentions)) _unreadOnly = false;
+      _select(core.TileAction.layout, layout: _layout);
     }
     _updateEditor(next);
   }
@@ -327,12 +349,12 @@ class _TldrDashboardState extends State<TldrDashboard> {
   }
 
   void _pick(TldrCard card, {bool reveal = false}) {
-    final brief = _layout.slots.where((s)=>s.id==TldrWidget.brief).firstOrNull;
+    final brief = _tileSlot(_layout, TldrWidget.brief);
     if (brief==null || !DashboardFilter(brief.options, _day!.now).accepts(card)) {
-      openTldrCard(context, card, write: _drafts.remove(card.replyKey)?.trim());
+      openTldrCard(context, card, write: core.tileTrim(_drafts.remove(card.replyKey)));
       return;
     }
-    setState(() => _picked = (key: card.key, missed: card.missed));
+    setState(() => _select(core.TileAction.pick, card: card));
     if (reveal) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         final target = _spotlight.currentContext;
@@ -343,20 +365,21 @@ class _TldrDashboardState extends State<TldrDashboard> {
 
   Future<void> _mark(List<TldrCard> cards, TldrCard? selected, List<TldrCard> unread) async {
     if (_marking) return;
-    final picked = _picked;
-    final source = _source;
+    final start = _selection;
     setState(() => _marking = true);
     final ok = await _day!.markRead(cards);
     if (!mounted) return;
     setState(() {
       _marking = false;
-      if (_source != source || _picked != picked || !cards.contains(selected)) return;
-      if (ok && cards.length == 1 && unread.length > 1) {
-        final next = unread[(unread.indexOf(cards.single) + 1) % unread.length];
-        _picked = (key: next.key, missed: true);
-      } else {
-        _picked = null;
-      }
+      final result = core.tileMark(
+        sameSource: _selection.source == start.source,
+        samePick: (_selection.picked, _selection.missed) == (start.picked, start.missed),
+        selected: cards.contains(selected), ok: ok,
+        marked: cards.length, unread: unread.length, position: cards.isEmpty ? -1 : unread.indexOf(cards.first),
+      );
+      if (!result.apply) return;
+      final next = result.next;
+      _select(core.TileAction.pick, card: next == null ? null : unread[next], missed: true);
     });
     if (!ok) toast(context, 'Couldn’t mark all selected conversations as read.'.t, tone: GlacierToastTone.danger);
   }
@@ -456,24 +479,17 @@ class _TldrDashboardState extends State<TldrDashboard> {
     );
   }
 
-  void _selectSource(TldrKind? value) => setState(() {
-    _source = value;
-    _picked = null;
-    _browseMentions = true;
-  });
+  void _selectSource(TldrKind? value) => setState(() => _select(core.TileAction.source, source: value));
 
   void _pickConversation(TldrCard card) {
-    setState(() {
-      if (_source != card.kind) _source = null;
-      if (!card.missed) _unreadOnly = false;
-    });
+    setState(() => _select(core.TileAction.conversation, card: card));
     _pick(card, reveal: true);
   }
 
   Widget _panels(BuildContext context, List<TldrCard> cards, TldrLayout layout) {
     final t = context.tokens;
     final day = _day!;
-    day.clockSensitive = layout.slots.any((s) => s.options.hours > 0 || s.id == TldrWidget.activity || s.id == TldrWidget.topicTides);
+    day.clockSensitive = core.panelClock([for (final s in layout.slots) (id: s.id.name, hours: s.options.hours)]);
     if (layout.slots.isEmpty) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 40),
@@ -484,9 +500,9 @@ class _TldrDashboardState extends State<TldrDashboard> {
       );
     }
     List<TldrCard> filtered(TldrWidget id) {
-      final options = layout.slots.where((s) => s.id == id).firstOrNull?.options;
+      final options = _tileSlot(layout, id)?.options;
       if (options == null) return cards;
-      return cards.where(DashboardFilter(options, day.now).accepts).toList();
+      return _tileRows(cards, DashboardFilter(options, day.now).accepts);
     }
     final index = {for (final c in cards) c.key: c};
     List<TldrCard> ofKeys(List<String> keys) => [for (final k in keys) ?index[k]];
@@ -496,7 +512,7 @@ class _TldrDashboardState extends State<TldrDashboard> {
         'last': c.last.millisecondsSinceEpoch, 'unread': c.unread, 'mentioned': c.mentioned,
       }]),
       layout: layout.encode(),
-      selection: (source: _source?.name, unreadOnly: _unreadOnly, picked: _picked?.key, missed: _picked?.missed ?? false, browseMentions: _browseMentions),
+      selection: _selection,
       now: day.now.millisecondsSinceEpoch,
     )!;
     final scope = ofKeys(view.all);
@@ -506,15 +522,7 @@ class _TldrDashboardState extends State<TldrDashboard> {
     if (_editing == null && layout.has(TldrWidget.brief) && TickerMode.valuesOf(context).enabled) day.focusReplies(selected);
     final queue = ofKeys(view.queue);
     void mark(List<TldrCard> items) => unawaited(_mark(items, selected, unread));
-    void browse() => setState(() {
-      _unreadOnly = false;
-      if (_source != null) {
-        _source = null;
-        _picked = null;
-      } else if (scope.isNotEmpty) {
-        _picked = (key: scope.first.key, missed: scope.first.missed);
-      }
-    });
+    void browse() => setState(() => _select(core.TileAction.browse, card: scope.firstOrNull));
     Widget brief(TldrSlot slot) {
       final quiet = cards.isEmpty
           ? _Empty(day: day)
@@ -544,7 +552,7 @@ class _TldrDashboardState extends State<TldrDashboard> {
                     if (value == null) {
                       _drafts.remove(selected.replyKey);
                     } else {
-                      _picked = (key: selected.key, missed: selected.missed);
+                      _select(core.TileAction.pick, card: selected);
                       _drafts[selected.replyKey] = value;
                     }
                   }),
@@ -566,7 +574,7 @@ class _TldrDashboardState extends State<TldrDashboard> {
           iconOnly: compact,
           icon: onlyMentions ? Lucide.messageSquare : Lucide.atSign,
           words: onlyMentions ? 'All threads'.t : 'Mentions'.t,
-          onPressed: () => setState(() => _browseMentions = !_browseMentions),
+          onPressed: () => setState(() => _select(core.TileAction.mentions)),
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           if (!onlyMentions && scope.isNotEmpty)
@@ -574,10 +582,7 @@ class _TldrDashboardState extends State<TldrDashboard> {
               padding: const EdgeInsets.symmetric(horizontal: 10),
               child: _Filters(
                 all: scope.length, unread: unread.length, unreadOnly: _unreadOnly,
-                onChanged: (value) => setState(() {
-                  _unreadOnly = value;
-                  if (value && selected?.missed == false) _picked = null;
-                }),
+                onChanged: (value) => setState(() => _select(core.TileAction.filter, unread: value, card: selected)),
                 onMark: _marking ? null : () => mark(unread),
               ),
             ),
@@ -597,7 +602,7 @@ class _TldrDashboardState extends State<TldrDashboard> {
                       draft: _drafts[c.replyKey],
                       onPick: () => _pick(c, reveal: true),
                       onContinue: () {
-                        openTldrCard(context, c, write: _drafts[c.replyKey]?.trim());
+                        openTldrCard(context, c, write: core.tileTrim(_drafts[c.replyKey]));
                         setState(() => _drafts.remove(c.replyKey));
                       },
                       onMark: _marking ? null : () => mark([c]),
@@ -648,7 +653,7 @@ class _TldrDashboardState extends State<TldrDashboard> {
         TldrWidget.topicTides => projected(slot, (rows) => _topicTides(context, rows.tides(slot), day.now)),
         TldrWidget.favorites => _favoritesPanel(day, filter, options, () => _configure(slot)),
         TldrWidget.drafts => _Drafts(
-          day.conversations.where(filter.accepts).toList(),
+          _tileRows(day.conversations, filter.accepts),
           _drafts,
           (key) => setState(() => _drafts.remove(key)),
           options,
@@ -683,7 +688,10 @@ class _TldrDashboardState extends State<TldrDashboard> {
           onChanged: _editing == null ? null : _change,
           reveal: _added,
         ),
-        if (_editing == null && visible.any((c) => day.summaryOf(c) != null) && (layout.has(TldrWidget.brief) || layout.has(TldrWidget.mentions)))
+        if (core.tileSummary(
+          editing: _editing != null, visible: [for (final c in visible) day.summaryOf(c) != null],
+          brief: layout.has(TldrWidget.brief), mentions: layout.has(TldrWidget.mentions),
+        ))
           Padding(
             padding: EdgeInsetsDirectional.only(start: t.space(1), top: t.space(3)),
             child: Row(
@@ -723,8 +731,9 @@ Color _accent(Tokens t, TldrKind kind) => switch (kind) {
 };
 
 // A connected account may supply a count for messages it has not downloaded yet.
-int _total(List<TldrCard> cards) => cards.fold(0, (n, c) => n + math.max(c.count, c.unread));
-int _missed(List<TldrCard> cards) => cards.fold(0, (n, c) => n + c.unread);
+List<core.PanelCard> _panelCards(List<TldrCard> cards) => [
+  for (final c in cards) (kind: c.kind.name, count: c.count, unread: c.unread, missed: c.missed, last: c.last.microsecondsSinceEpoch),
+];
 String _messages(int n) => n == 1 ? '1 message'.t : '{n} messages'.tf({'n': n});
 
 // A new message changes the contents of both panes. Keep the scrolling,
@@ -775,9 +784,11 @@ class _ThreadsState extends State<_Threads> {
   }
 
   void _look() {
-    final before = _missed;
-    _missed = {for (final row in widget.rows) if (row.card.missed) row.card.key};
-    _ticked.addAll(widget.rows.map((row) => row.card.key).where((key) => before.contains(key) && !_missed.contains(key)));
+    final changes = core.tileTicks(_missed.toList(), [
+      for (final row in widget.rows) (key: row.card.key, missed: row.card.missed),
+    ]);
+    _missed = changes.missed.toSet();
+    _ticked.addAll(changes.ticked);
     if (_ticked.isNotEmpty) WidgetsBinding.instance.addPostFrameCallback((_) => _ticked.clear());
   }
 
@@ -872,7 +883,7 @@ class _Head extends StatelessWidget {
           if (scope != null && day.sources.isNotEmpty) ...[
             _Action(key: const ValueKey('tldr-sources'), icon: Lucide.listFilter, words: 'Sources'.t,
               iconOnly: box.maxWidth < 540,
-              color: day.sources.every(day.shown) ? null : _accent(t, TldrKind.circle),
+              color: core.tileSources(day.sources.map(day.shown).toList()).all ? null : _accent(t, TldrKind.circle),
               onPressed: () => showMembersDrawer(context, title: 'Include in TL;DR'.t, subtitle: scope.name,
                   list: (_) => _Sources(day: day))),
             if (box.maxWidth >= 540) SizedBox(width: t.space(3)),
@@ -962,12 +973,17 @@ void _cardMenu(BuildContext context, TldrCard card, VoidCallback? mark, VoidCall
   // What is chosen goes by the dashboard: the thread may be read on another device meanwhile, and be too far down the
   // list to be there still ([_Threads]).
   final page = context.findAncestorStateOfType<_TldrDashboardState>()?.context ?? context;
+  final events = card.messages.toList();
+  final followUp = core.tileReminder(
+    [for (final m in events) m.id != null],
+    [for (final m in events) m.line == card.replyLines.lastOrNull],
+  );
   showChoices(
     context,
     choices: [
       Choice('Open thread', Lucide.messageSquare, () => openTldrCard(page, card)),
-      if (card.messages.where((m) => m.id != null && m.line == card.replyLines.lastOrNull).lastOrNull case final event?)
-        Choice('Follow up', Lucide.bell, () => _remind(page, (card: card, event: event))),
+      if (followUp != null)
+        Choice('Follow up', Lucide.bell, () => _remind(page, (card: card, event: events[followUp]))),
       if (resume != null) Choice('Continue draft', Lucide.penLine, resume),
       if (card.missed && mark != null) Choice('Mark as read', Lucide.checkCheck, mark),
     ],
@@ -1082,8 +1098,7 @@ class _Feature extends StatelessWidget {
     final secondary = t.color('app-ink-2');
     void open([String? submitted]) {
       // The keyboard can submit the last edit before onDraft has rebuilt this card.
-      final words = (submitted ?? draft)?.trim();
-      openTldrCard(context, c, write: words == null || words.isEmpty ? null : words);
+      openTldrCard(context, c, write: core.spaceNonempty(submitted ?? draft ?? ''));
       if (draft != null) onDraft(null);
     }
 
@@ -1093,12 +1108,12 @@ class _Feature extends StatelessWidget {
         key: ValueKey(delta < 0 ? 'tldr-previous' : 'tldr-next'),
         icon: (delta < 0) != rtl ? Lucide.chevronLeft : Lucide.chevronRight,
         label: delta < 0 ? 'Previous'.t : 'Next'.t, size: 17, box: 36, color: ink,
-        onPressed: () => onPick?.call(queue[(index + delta) % queue.length]),
+        onPressed: () => onPick?.call(queue[core.tileStep(position: index, delta: delta, count: queue.length)]),
       ),
     ));
 
     return MenuTarget(
-      open: () => _cardMenu(context, c, onMark, draft?.trim().isNotEmpty == true ? open : null),
+      open: () => _cardMenu(context, c, onMark, core.spaceNonempty(draft ?? '') != null ? open : null),
       child: LayoutBuilder(builder: (context, box) {
         final accent = style.options.tone == WidgetTone.auto ? _accent(t, c.kind) : style.options.ink(t);
         final side = (box.maxWidth * .05).clamp(12.0, 24.0);
@@ -1202,11 +1217,11 @@ class _Draft extends StatelessWidget {
         defaultValue: words, autoFocus: true,
         placeholder: 'Write a reply'.t, ariaLabel: 'Write a reply'.t,
         onChange: onChanged,
-        onSubmitted: (value) { if (value.trim().isNotEmpty) onContinue(value); },
+        onSubmitted: (value) { if (core.spaceNonempty(value) != null) onContinue(value); },
       )),
       IconTap(icon: Lucide.x, size: 17, box: 36, color: ink, label: 'Discard draft', onPressed: () => onChanged(null)),
       IconTap(key: const ValueKey('tldr-continue'), icon: rtl ? Lucide.arrowLeft : Lucide.arrowRight, size: 18, box: 36, color: ink,
-          label: 'Continue in thread', onPressed: words.trim().isEmpty ? null : () => onContinue(words)),
+          label: 'Continue in thread', onPressed: core.spaceNonempty(words) == null ? null : () => onContinue(words)),
     ]);
   }
 }
@@ -1306,7 +1321,7 @@ class TldrCardView extends StatelessWidget {
       child: GlacierPressable(
         key: ValueKey('tldr-card-${c.key}'),
         onPressed: onPick, selected: selected, semanticLabel: label,
-        onLongPress: () => _cardMenu(context, c, onMark, draft?.trim().isNotEmpty == true ? onContinue : null),
+        onLongPress: () => _cardMenu(context, c, onMark, core.spaceNonempty(draft ?? '') != null ? onContinue : null),
         builder: (context, state) => HoverShape.none(child: Builder(builder: (context) => Container(
           // The ring is the row's own: not while the focus is on the button in it.
           foregroundDecoration: state.focused && Focus.of(context).hasPrimaryFocus ? BoxDecoration(border: Border.all(color: accent), borderRadius: radius) : null,
@@ -1518,7 +1533,7 @@ class _Empty extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final excluded = day.sources.isNotEmpty && !day.sources.any(day.shown);
+    final excluded = core.tileSources(day.sources.map(day.shown).toList()).excluded;
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: t.space(4)),
       child: Center(child: SingleChildScrollView(primary: false, child: Column(children: [
@@ -1658,13 +1673,16 @@ class _SummaryProgress extends StatelessWidget {
         final activity = SummaryPacer.instance.activity.value;
         final task = visible ? activity.task : null;
         if (task != null) words = _summaryStatus(activity);
-        if (task == ProfileTask.prefetch || task == ProfileTask.map || task == ProfileTask.unread || task == ProfileTask.manual || task == ProfileTask.trial) {
+        final source = core.tileSummarySource(
+          task: task?.name, thinking: thinking != null, visible: visible, running: scan?.running ?? false,
+        );
+        if (source == 'task') {
           count = _taskName(task);
-        } else if (thinking != null && task != ProfileTask.week) {
+        } else if (source == 'day' && thinking != null) {
           words ??= 'Daily brief'.t;
           count = '{n} of {total}'.tf({'n': thinking.done + 1, 'total': thinking.of});
           share = thinking.done / thinking.of;
-        } else if (visible && scan != null && scan.running) {
+        } else if (source == 'week' && scan != null) {
           words ??= 'Weekly catch-up'.t;
           final total = scan.collecting ? 0 : scan.total;
           if (total > 0) {

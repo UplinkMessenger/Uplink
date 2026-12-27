@@ -167,7 +167,7 @@ class Vpn extends ChangeNotifier {
        _stardust = stardust,
        _onStardust = onStardust ?? Me.instance.soulsNow,
        _askStardust = askStardust ?? Me.instance.askSouls,
-       authority = authority ?? Uri.parse('$backendUrl/vpn'),
+       authority = authority ?? Uri.parse(rust.vpnAuthority(backendUrl)),
        _tunnel = tunnel,
        _wallet = wallet,
        _signer = signer ?? (() => Net.instance.hub?.signer),
@@ -223,19 +223,22 @@ class Vpn extends ChangeNotifier {
   ];
   bool get nodesAsked => _view?.nodesAsked ?? false;
   String? get chosen => _view?.chosen;
-  VpnNodeInfo? get node => nodes.where((item) => item.code == _view?.node).firstOrNull;
+  VpnNodeInfo? get node => switch (_view?.selected) {
+    null => null,
+    final index => nodes[index],
+  };
   VpnUsage? get usage => switch (_view?.usage) {
     null => null,
     final u => VpnUsage._(u),
   };
   VpnPhase get phase => _view?.phase ?? VpnPhase.off;
   VpnError? get problem => _error(_view?.problem);
-  bool get on => phase == VpnPhase.on;
+  bool get on => rust.vpnFollow(phase);
   bool get wanted => _view?.wanted ?? false;
   @visibleForTesting
   String? get held => _view?.lease;
   int get stardustPerGb => _view?.perGb ?? 0;
-  List<int> get packs => [for (final pack in _view?.packs ?? const <rust.VpnPack>[]) pack.gb];
+  List<int> get packs => _view?.sizes ?? const [];
   bool get buying => _view?.buying ?? false;
   VpnError? get buyProblem => _error(_view?.buyProblem);
   VpnError? _error(rust.VpnProblem? p) => p == null ? null : VpnError(p.code, message: p.message, reconnect: p.reconnect);
@@ -308,7 +311,10 @@ class Vpn extends ChangeNotifier {
   Future<void> _resume() async {
     var up = false;
     try {
-      if (rust.vpnResumeCheck(offered, wanted)) up = await tunnel.state() == VpnTunnelState.on;
+      if (rust.vpnResumeCheck(offered, wanted)) {
+        final state = await tunnel.state();
+        up = rust.vpnDeviceUp(rust.VpnDeviceState.values.byName(state.name));
+      }
     } catch (_) {}
     await _ask((n) => _core.vpnResume(n, up));
   }
@@ -343,21 +349,22 @@ class Vpn extends ChangeNotifier {
   static Future<({int status, Map<String, String> headers, Uint8List body})> _http(String method, Uri url, Map<String, String> headers, List<int> body, {required int most}) async {
     // Never through the VPN itself: what asks for a lease, or moves to another node, must reach them while the one in
     // use has stopped answering.
+    final plan = rust.vpnTransportPlan(method);
     final client = HttpClient()
-      ..connectionTimeout = Duration(milliseconds: rust.vpnTimers().connectMs)
-      ..connectionFactory = (uri, _, _) => Tunnel.instance.connect(uri, vpn: false);
+      ..connectionTimeout = Duration(milliseconds: plan.connectMs)
+      ..connectionFactory = (uri, _, _) => Tunnel.instance.connect(uri, vpn: plan.tunnel);
     try {
       final req = await client.openUrl(method, url);
       headers.forEach(req.headers.set);
-      if (method != 'GET') {
+      if (plan.body) {
         req.contentLength = body.length;
         req.add(body);
       }
       final res = await req.close();
       final read = BytesBuilder(copy: false);
       await for (final piece in res) {
+        if (!rust.vpnAcceptChunk(read: read.length, piece: piece.length, most: most)) throw const FormatException('too long');
         read.add(piece);
-        if (read.length > most) throw const FormatException('too long');
       }
       return (status: res.statusCode, headers: const <String, String>{}, body: read.takeBytes());
     } finally {
@@ -374,11 +381,11 @@ mixin VpnHost implements rust.Host {
   @override
   Future<String> vpnPrepare() async {
     try {
-      return await _vpn!.tunnel.prepare() ? '' : 'permission';
+      return rust.vpnPrepared(await _vpn!.tunnel.prepare(), null);
     } on PlatformException catch (e) {
-      return e.code;
+      return rust.vpnPrepared(null, e.code);
     } catch (_) {
-      return 'tunnel';
+      return rust.vpnPrepared(null, null);
     }
   }
 
@@ -420,9 +427,7 @@ mixin VpnHost implements rust.Host {
   Future<rust.VpnSigned> vpnWallet() async {
     final wallet = _vpn!.wallet;
     await wallet.load();
-    if (!wallet.ready) return (value: '', problem: (code: 'no_wallet', message: null, reconnect: false));
-    final chain = wallet.chains.firstOrNull;
-    return (value: chain == null ? '' : wallet.addressOn(chain) ?? '', problem: null);
+    return rust.vpnAccount(wallet.ready, [if (wallet.ready) for (final chain in wallet.chains) wallet.addressOn(chain)]);
   }
 
   @override
@@ -433,9 +438,9 @@ mixin VpnHost implements rust.Host {
       final signed = await vpn.wallet.signMessage(words);
       reply = (value: signed.signature, problem: null);
     } on WalletError catch (e) {
-      reply = (value: '', problem: (code: 'wallet', message: e.message, reconnect: e.reconnect));
+      reply = rust.vpnWalletFailure(e.message, e.reconnect);
     } catch (_) {
-      reply = (value: '', problem: (code: 'wallet', message: null, reconnect: false));
+      reply = rust.vpnWalletFailure(null, false);
     }
     if (_vpn == vpn) await running.vpnSigned(ticket, reply);
   }
@@ -450,9 +455,9 @@ mixin VpnHost implements rust.Host {
     try {
       await vpn.stardust.buyVpn(gb, price, id);
     } on StardustSpendError catch (e) {
-      problem = (code: e.code, message: e.message, reconnect: false);
+      problem = rust.vpnSpendFailure(e.code, e.message);
     } catch (_) {
-      problem = (code: 'stardust', message: null, reconnect: false);
+      problem = rust.vpnSpendFailure(null, null);
     }
     if (_vpn == vpn) await running.vpnSpent(id, problem);
   }

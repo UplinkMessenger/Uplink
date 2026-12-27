@@ -8,6 +8,7 @@
 /// cropped or mirrored.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -40,7 +41,7 @@ import '../../l10n/words.dart';
 /// Opening Discord is also available on devices without Uplink screen capture.
 bool canOfferScreenShare(VoiceSession s) {
   final route = s.route;
-  return s.canShareScreen || (route is DiscordVoiceRoute && !route.stage);
+  return core.controlsOffer(s.canShareScreen, route is DiscordVoiceRoute ? route.stage : null);
 }
 
 /// What the button says: "Share screen", or "Stop sharing" while this device shares.
@@ -189,12 +190,12 @@ class ScreenChoices extends StatefulWidget {
 
   /// How many times an empty answer is asked again before saying nothing was found, and how long between: the
   /// system's list can come a moment after it is first asked for (flutter_webrtc reports screens as it finds them).
-  static const tries = 4;
-  static const soon = Duration(milliseconds: 500);
+  static final tries = core.filmLimits().tries;
+  static final soon = Duration(milliseconds: core.filmLimits().soon);
 
   /// How often the list is asked for again while the sheet is open: a window opened since, a picture that was not
   /// ready the first time, the permission just given.
-  static const again = Duration(seconds: 2);
+  static final again = Duration(milliseconds: core.filmLimits().again);
 
   @override
   State<ScreenChoices> createState() => _ScreenChoicesState();
@@ -249,13 +250,10 @@ class _ScreenChoicesState extends State<ScreenChoices> {
     }
     _asking = false;
     if (!mounted) return;
-    _asked++;
-    // An empty answer is not believed until it has been given [ScreenChoices.tries] times.
-    final sure = list.isNotEmpty || _asked >= ScreenChoices.tries;
-    // Once something was found, a later empty answer (a list asked for mid-change) does not blank the sheet.
-    final keep = list.isEmpty && (_found?.isNotEmpty ?? false);
-    if (sure && !keep) setState(() => _found = list);
-    _next = Timer(sure ? ScreenChoices.again : ScreenChoices.soon, () => unawaited(_look()));
+    final next = core.filmSources(previous: _asked, nonempty: list.isNotEmpty, held: _found?.isNotEmpty ?? false);
+    _asked = next.asked;
+    if (next.update) setState(() => _found = list);
+    _next = Timer(Duration(milliseconds: next.wait), () => unawaited(_look()));
   }
 
   void _retry() {
@@ -408,10 +406,11 @@ class _SourceTile extends StatelessWidget {
 /// have started, as the members are listed.
 ({String id, String name, MediaStream? stream})? sharerIn(VoiceSession s) {
   final v = Voice.instance;
-  for (final m in s.members.values) {
-    if (m.screen) return (id: m.id, name: v.nameOf(m.id), stream: v.media?.remote.value[m.id]);
-  }
-  return null;
+  final members = s.members.values.toList();
+  final i = core.pageFirst([for (final m in members) m.screen]);
+  if (i == null) return null;
+  final m = members[i];
+  return (id: m.id, name: v.nameOf(m.id), stream: v.media?.remote.value[m.id]);
 }
 
 /// Whose picture this device keeps large in a call (GMFB-27: "Viewers see the share as its own large tile, can pin
@@ -431,8 +430,7 @@ abstract final class CallPin {
 
   /// Whether [id] has a picture in [s] to keep large: their camera or their screen.
   static bool canPin(VoiceSession s, String id) {
-    if (id == 'me') return s.video || s.screen;
-    return s.members[id]?.video ?? false;
+    return core.pagePinnable(id: id, video: s.video, screen: s.screen, remote: s.members[id]?.video);
   }
 }
 
@@ -443,15 +441,19 @@ abstract final class CallPin {
   final v = Voice.instance;
   final media = v.media;
   final pin = CallPin.inCall(s);
-  if (pin == 'me' && CallPin.canPin(s, 'me')) {
+  final members = s.members.values.toList();
+  final plan = core.pageStage(
+    items: [for (final m in members) (id: m.id, screen: m.screen, video: m.video)],
+    pin: pin, putAway: putAway, local: CallPin.canPin(s, 'me'),
+  );
+  if (plan.local) {
     final screen = media?.localScreen.value;
     return (id: 'me', name: 'You', stream: screen ?? media?.localVideo.value, screen: s.screen, pinned: true, mirror: !s.screen && !s.backCamera);
   }
-  final m = pin == null ? null : s.members[pin];
-  if (m != null && m.video) return (id: m.id, name: v.nameOf(m.id), stream: media?.remote.value[m.id], screen: m.screen, pinned: true, mirror: false);
-  final sharer = sharerIn(s);
-  if (sharer == null || sharer.id == putAway) return null;
-  return (id: sharer.id, name: sharer.name, stream: sharer.stream, screen: true, pinned: false, mirror: false);
+  final i = plan.remote;
+  if (i == null) return null;
+  final m = members[i];
+  return (id: m.id, name: v.nameOf(m.id), stream: media?.remote.value[m.id], screen: m.screen, pinned: plan.pinned, mirror: false);
 }
 
 /// Someone's screen, large: the whole of it on black, their name over it, and a way back to the call. A camera kept
@@ -492,7 +494,7 @@ class ScreenStage extends StatefulWidget {
   final Widget? picture;
 
   /// How long the mouse is still over the screen before the bar over it goes (GMFB-104).
-  static const barStays = Duration(milliseconds: 2500);
+  static final barStays = Duration(milliseconds: core.pageTimers().stage);
 
   @override
   State<ScreenStage> createState() => _ScreenStageState();
@@ -832,7 +834,7 @@ class ScreenShareBanner extends StatelessWidget {
   final VoidCallback? onView;
 
   /// Whether there is anything to say: this device shares, or someone else does and can be viewed.
-  static bool shows(VoiceSession s, {bool viewing = false}) => s.screen || (!viewing && sharerIn(s) != null);
+  static bool shows(VoiceSession s, {bool viewing = false}) => core.pageShared(screen: s.screen, viewing: viewing, other: sharerIn(s) != null);
 
   @override
   Widget build(BuildContext context) {

@@ -93,7 +93,8 @@ String packSummary(PluginPack p) {
   if (p.mcp != null) return '${p.id} · ${p.version} · MCP images';
   if (p.core != null) return '${p.id} · ${p.version} · Built-in ${p.name} feature';
   String n(int count, String one, String many) => '$count ${count == 1 ? one : many}';
-  final tabs = p.rules.sections.where((s) => s.kind == 'tab').length, kinds = p.rules.sections.length - tabs;
+  final sections = marketTabs(p);
+  final tabs = sections.tabs, kinds = sections.kinds;
   return [
     '${p.id} · ${p.version}',
     if (p.form case final form?) n(form.fields.length, 'form field', 'form fields')
@@ -252,10 +253,10 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
   void _changedLater() {
     if (!mounted) return;
     final pack = _pack, current = _current;
-    final bump = pack != null && current != null && !_changed.contains('version') && needsVersionBump(_version.text.trim(), current);
-    if (bump) _version.text = nextVersion(current);
+    final bump = core.authorBump(loaded: pack != null, current: current, changed: _changed.toList(), value: _version.text);
+    if (bump != null) _version.text = bump;
     setState(_reparse);
-    if (bump) {
+    if (bump != null) {
       _keep();
       unawaited(_maybeCheck());
     }
@@ -337,12 +338,10 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
   /// A kept screenshot's thumbnail: route 12 for an earlier submission that holds it, shown only where its bytes are it.
   Future<void> _thumbOf(_Shot s) async {
     final holders = [?widget.from, ...?_market.mine?.submissions];
-    for (final h in holders) {
-      final n = h.shots.indexOf(s.sha);
-      if (n < 0) continue;
+    for (final location in core.authorPictures(s.sha, [for (final h in holders) h.shots])) {
       try {
-        final bytes = await _api.submissionShot(h.sid, n);
-        if (sha256Hex(bytes) != s.sha || !mounted) continue;
+        final bytes = await _api.submissionShot(holders[location.submission].sid, location.shot);
+        if (!core.marketMatches(s.sha, bytes) || !mounted) continue;
         setState(() => s.bytes = bytes);
         return;
       } catch (_) {}
@@ -402,10 +401,10 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
 
   Future<void> _pasted() async {
     final data = await Clipboard.getData('text/plain');
-    final text = data?.text?.trim() ?? '';
+    final bytes = core.authorPaste(data?.text);
     if (!mounted) return;
-    if (text.isEmpty) return toast(context, 'Copy the plugin\'s words first, then paste them here.');
-    await _loadBytes(utf8.encode(text));
+    if (bytes == null) return toast(context, 'Copy the plugin\'s words first, then paste them here.');
+    await _loadBytes(bytes);
   }
 
   void _fromDev() {
@@ -459,7 +458,10 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
 
   bool get _serverOther => marketHubIsOther(widget.hub);
 
-  bool get _ready => _authorForm?.ready == true && !_sending && !_sent && _check == null && _parse?.ok == true && !_serverOther && _api.signer != null;
+  bool get _ready => core.authorReady(
+    ready: _authorForm?.ready == true, sending: _sending, sent: _sent, refused: _check != null,
+    valid: _parse?.ok == true, other: _serverOther, identity: _api.signer != null,
+  );
 
   /// A field the person changed: kept as theirs, the form checked again, and the Marketplace asked again where it was
   /// the version.
@@ -481,22 +483,23 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
   Future<void> _maybeCheck({bool force = false}) async {
     final parse = _parse;
     final bytes = parse?.canonical;
-    if (_pack == null || bytes == null || _api.signer == null || _serverOther) return;
-    final version = _version.text.trim();
-    if (!packVersionPattern.hasMatch(version)) return;
-    final sha = sha256Hex(bytes);
-    final sentAlready = _check?.code == 'duplicate' && sha != _checkedSha;
-    final again = (_checkWasIncomplete && parse!.errors.isEmpty) || sentAlready || force;
-    if (_checkedVersion == version && !again) return;
-    _checkedVersion = version;
+    if (bytes == null) return;
+    final sha = _authorForm!.check.sha256!;
+    final plan = core.authorProbe(
+      loaded: _pack != null, identity: _api.signer != null, other: _serverOther,
+      value: _version.text, previous: _checkedVersion, hash: sha, checkedHash: _checkedSha,
+      refusal: _check?.code, incomplete: _checkWasIncomplete, clean: parse!.errors.isEmpty, force: force,
+    );
+    if (plan == null) return;
+    _checkedVersion = plan.version;
     _checkedSha = sha;
     _checkWasIncomplete = false;
     final mine = ++_checks;
     setState(() {
       _checking = true;
       // Not these bytes' refusal any more: Send is the Marketplace's to judge again.
-      if (sentAlready || force) _check = null;
-      if (force) _unreachable = false;
+      if (plan.clearRefusal) _check = null;
+      if (plan.clearOffline) _unreachable = false;
     });
     // One at a time, the newest only: two at once ("1.0.1", then "1.0.10"), the Marketplace answers the second
     // rate_limited where the plugin is large (one large body at a time from one key), and that one is the answer kept
@@ -521,18 +524,11 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
     if (!mounted || mine != _checks) return;
     setState(() {
       _checking = false;
-      // What the form says itself (its problems) isn't the check's to repeat: the check is for what only the
-      // Marketplace knows. Unreachable says so, and holds nothing back.
-      final incomplete = refused != null && (refused.code == 'invalid_package' || refused.code == 'not_canonical' || refused.code == 'bad_shot');
-      // A Marketplace too busy to ask, or broken (503, 500, a proxy's 502), didn't judge the plugin at all: it is as if
-      // it couldn't be reached, which holds nothing back, since Send is checked in full anyway. Its "Too much at once.
-      // Try again in a minute." held Send back for good over a form with nothing to try again with (review,
-      // 2026-11-20). rate_limited stays a refusal: the day's submissions answer the check with it as well.
-      final transient = refused != null && (refused.code == 'unreachable' || refused.code == 'busy' || refused.code == 'broken' || refused.status >= 500);
-      _checkWasIncomplete = incomplete;
-      _check = refused == null || incomplete || transient || refused.code == 'no_identity' ? null : refused;
-      _checked = refused == null || !(incomplete || transient);
-      _unreachable = transient;
+      final answer = core.authorAnswer(refused?.code, refused?.status ?? 0);
+      _checkWasIncomplete = answer.incomplete;
+      _check = answer.refused ? refused : null;
+      _checked = answer.checked;
+      _unreachable = answer.offline;
     });
   }
 
@@ -585,7 +581,7 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
 
   /// Adds the picture [get] gives as a screenshot, up to [PackLimits.shots] of them and never the same one twice.
   Future<void> _shotFrom(Future<Uint8List?> Function() get) async {
-    if (_busy || _shots.length >= PackLimits.shots) return;
+    if (!core.authorShot(busy: _busy, hashes: [for (final s in _shots) s.sha])) return;
     setState(() => _busy = true);
     try {
       final bytes = await get();
@@ -594,7 +590,7 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
       final png = await (widget.shotOf ?? shrinkScreenshot)(bytes);
       if (!mounted) return;
       if (png == null) return toast(context, 'Couldn\'t use that picture: a screenshot is 64 to 2,400 pixels a side.', tone: GlacierToastTone.danger);
-      if (_shots.any((s) => s.sha == sha256Hex(png))) return toast(context, 'That screenshot is in already.');
+      if (!core.authorShot(busy: false, hashes: [for (final s in _shots) s.sha], incoming: sha256Hex(png))) return toast(context, 'That screenshot is in already.');
       _shots = [..._shots, _Shot.fresh(png)];
       _edited('shots');
       _keep(toDisk: true);
@@ -654,12 +650,9 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
   }
 
   void _label(String wire) {
-    if (_labels.contains(wire)) {
-      _labels = [..._labels]..remove(wire);
-    } else {
-      if (_labels.length >= PackLimits.labels) return toast(context, 'Up to ${PackLimits.labels} tags.');
-      _labels = [..._labels, wire];
-    }
+    final labels = core.authorLabel(_labels, wire);
+    if (labels == null) return toast(context, 'Up to ${PackLimits.labels} tags.');
+    _labels = labels;
     _edited('labels');
   }
 
@@ -788,7 +781,9 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
     final face = pack == null ? null : MarketFace(id: pack.registryId, name: _name.text.ifEmpty(pack.name), symbol: pack.symbol, hue: _hue, iconPng: _iconBytes);
     final current = _current;
     final who = _username ?? '';
-    final ownerOff = pack != null && (_market.mine?.plugins.any((p) => p.id == pack.id && p.listing == 'unlisted' && p.by == 'owner') ?? false);
+    final ownerOff = core.authorUnlisted(pack?.id, [
+      for (final p in _market.mine?.plugins ?? const <PluginState>[]) (id: p.id, listing: p.listing, by: p.by),
+    ]);
     final checkLine = _checking
         ? 'Asking the Marketplace whether it can take it…'
         : _check != null
@@ -912,7 +907,7 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
           footer: _issuesUnder(t, under('shots')) ?? Text('Up to ${PackLimits.shots}.'),
           children: [
             if (_shots.isNotEmpty) SettingRowBox(child: Wrap(spacing: t.space(3), runSpacing: t.space(3), children: [for (final (i, s) in _shots.indexed) _thumb(t, i, s)])),
-            if (_shots.length < PackLimits.shots) ...[
+            if (core.authorShot(busy: false, hashes: [for (final s in _shots) s.sha])) ...[
               if (_canChoosePicture) SettingRow(key: const ValueKey('market-submit-shot-add'), icon: const AppIcon(Lucide.imagePlus, size: 18), label: _busy ? 'Adding…' : 'Add a screenshot', disabled: _sending || _busy, onPress: () => unawaited(_shotFrom(_choose))),
               if (_computer) SettingRow(key: const ValueKey('market-submit-shot-paste'), icon: const AppIcon(Lucide.clipboardPaste, size: 18), label: 'Paste a picture', disabled: _sending || _busy, onPress: () => unawaited(_shotFrom(widget.pastePicture ?? pastePicture))),
               SettingRow(key: const ValueKey('market-submit-shot-samples'), icon: const AppIcon(Lucide.listChecks, size: 18), label: 'Add a picture of the samples', hint: const Tr('The list\'s rows for the sample texts it sorts: made-up texts, safe to show.'), disabled: _sending || _busy, onPress: () => unawaited(_samples())),

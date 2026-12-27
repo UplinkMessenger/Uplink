@@ -123,19 +123,13 @@ class _SendCoinsScreenState extends State<SendCoinsScreen> with WidgetsBindingOb
     spends: false,
   ));
   Iterable<WalletAsset> get _available => wallet.chains.expand(wallet.assetsOn);
-  List<WalletChain> get _chains {
-    final page = _page;
-    return wallet.chains.where((it) => page.chains.contains(it.id)).toList();
-  }
+  List<WalletChain> get _chains => [for (final id in _page.chains) ?WalletChain.of(id)];
 
-  List<WalletAsset> get _assets {
-    final page = _page;
-    return _available.where((it) => page.coins.contains(it.id)).toList();
-  }
+  List<WalletAsset> _assetsOn(WalletChain c) => [for (final id in core.walletCoinsOn(_page.coins, c.id)) ?WalletAsset.ofId(id)];
 
   WalletAsset? get _asset {
     final chosen = _page.chosen;
-    return _available.where((it) => it.id == chosen).firstOrNull;
+    return chosen == null ? null : WalletAsset.ofId(chosen);
   }
 
   core.PayReview _review(WalletAsset asset, String to, BigInt value) => (
@@ -303,7 +297,7 @@ class _SendCoinsScreenState extends State<SendCoinsScreen> with WidgetsBindingOb
           PaneSection(
             title: 'On ${c.name}',
             children: [
-              for (final a in _assets.where((asset) => asset.chain == c))
+              for (final a in _assetsOn(c))
                 SettingRow(
                   key: ValueKey('send-coins-asset-${a.id}'),
                   icon: CoinIcon(a, size: 22),
@@ -403,7 +397,7 @@ class _SendCoinsScreenState extends State<SendCoinsScreen> with WidgetsBindingOb
 }
 
 /// The same token on other networks.
-Iterable<WalletAsset> _alike(WalletAsset a) => WalletAsset.known.where((it) => it.symbol == a.symbol && it.chain != a.chain);
+Iterable<WalletAsset> _alike(WalletAsset a) => [for (final id in core.walletOtherTokens(a.id)) ?WalletAsset.ofId(id)];
 
 /// The hint under a token to send: what it is and on which network, and, where the same token is offered on another
 /// network too, that it is not that one.

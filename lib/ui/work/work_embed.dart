@@ -51,27 +51,30 @@ class _WorkEmbedsState extends State<WorkEmbeds> {
   Widget build(BuildContext context) {
     final app = AppState.of(context);
     // Only an account of the person's has to be known of first.
-    if (PlatformInfo.isWeb || widget.entries.every((e) => e.link.service == WorkService.github || e.still)) return _build(context, app);
+    final plan = core.workEmbedPlan(PlatformInfo.isWeb, [
+      for (final e in widget.entries) (service: e.link.service.name, still: e.still, copy: e.copy != null, supplied: e.from != null),
+    ]);
+    if (!plan.observe) return _build(context, app, plan);
     final work = WorkHere.of(app);
     // Read by the first message with such a link, and every one is told.
     if (!work.loaded) work.load().ignore();
-    return ListenableBuilder(listenable: work, builder: (context, _) => _build(context, app));
+    return ListenableBuilder(listenable: work, builder: (context, _) => _build(context, app, plan));
   }
 
-  Widget _build(BuildContext context, AppState app) {
+  Widget _build(BuildContext context, AppState app, core.WorkEmbedPlan plan) {
     final shown = <WorkEntry>[], rest = <Widget>[];
     final plain = <int, Widget>{};
     final entries = <core.WorkOfferRow>[];
     for (final (i, e) in widget.entries.indexed) {
       final s = e.link.service;
-      final reads = !e.still && e.copy == null && e.from == null && WorkHere.reads(app, s);
+      final reads = plan.readers.contains(i) && WorkHere.reads(app, s);
       if (widget.plain?.call(e.link) case final card?) plain[i] = card;
       entries.add((service: s.name, host: Uri.parse(e.link.source).host, unsure: e.link.unsure,
           still: e.still, copy: e.copy != null, supplied: e.from != null, reads: reads, open: _open.contains(e.key),
           skipped: WorkPrefs.skips(app, s), plain: plain.containsKey(i)));
     }
     final rows = core.workCardRows(entries: entries, offer: widget.offer, web: PlatformInfo.isWeb,
-        loaded: !PlatformInfo.isWeb && entries.any((e) => !e.still && !e.copy && !e.supplied) && WorkHere.of(app).loaded);
+        loaded: plan.checkLoaded && WorkHere.of(app).loaded);
     for (final row in rows) {
       final e = widget.entries[row.index];
       switch (row.kind) {

@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
@@ -67,8 +68,10 @@ class _UsernameFriendsState extends State<UsernameFriends> {
       builder: (context, _) {
         final b = _buddies;
         // A request paid to reach this account is at the top of Messages instead ([PaidRequests]; GMFB-161).
-        final paid = _pay.paid(b.requests).toSet();
-        final unpaid = [for (final r in b.requests) if (!paid.contains(r)) r];
+        final requests = b.requests;
+        final paid = _pay.paid(requests).toSet();
+        final rows = core.screenCircleRows([for (final r in requests) paid.contains(r)], false);
+        final unpaid = [for (final i in rows) requests[i]];
         Widget heading(String words) => Padding(
               padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(4), t.space(4), t.space(1)),
               child: Text(words, style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: t.color('app-ink-3'))),

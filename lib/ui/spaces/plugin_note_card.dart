@@ -5,6 +5,7 @@
 /// is shown as its words.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -22,9 +23,14 @@ import '../plugins_page/plugin_art.dart' show PluginHues;
   if (note == null) return null;
   // A plugin that ships with the app draws its card where the registry has none of them too (the browser's page starts
   // with an empty one, and showed the words with their emoji, GMFB-43): a card is how a note looks, not a feature.
-  final plugin = (registry ?? PluginRegistry.instance).plugins.where((p) => p.id == note.plugin).firstOrNull ??
-      (registry == null ? shippedPlugins.where((p) => p.id == note.plugin).firstOrNull : null);
-  if (plugin == null) return null;
+  final available = (registry ?? PluginRegistry.instance).plugins;
+  final shipped = registry == null ? shippedPlugins : const <GhostPlugin>[];
+  final index = core.pageNotePlugin(
+    id: note.plugin, available: [for (final p in available) p.id],
+    shipped: [for (final p in shipped) p.id], custom: registry != null,
+  );
+  if (index == null) return null;
+  final plugin = [...available, ...shipped][index];
   try {
     final card = plugin.card(note, mine: mine);
     return card == null ? null : (card: card, plugin: plugin);

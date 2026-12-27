@@ -40,7 +40,7 @@ import 'circle.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
 
 /// At most this many circles share one blend, the host among them.
-const blendCirclesMax = 8;
+final blendCirclesMax = core.blendLimits().circles;
 
 /// The id a guest circle has in its blend: a few bytes of the hash of the secret the host made for it.
 String blendIdOf(String secret) => core.blendIdentity(secret);
@@ -50,7 +50,7 @@ const blendHostId = 'h';
 
 /// How long an invite nobody took up stays good: after it, the
 /// host takes it back and makes a new key, since whoever holds the invite could read the blend with it.
-const blendInviteLasts = Duration(days: 7);
+final blendInviteLasts = Duration(milliseconds: core.blendLimits().invite);
 
 Map<String, Object> _record(String text) => (jsonDecode(text) as Map).cast<String, Object>();
 
@@ -140,7 +140,7 @@ class BlendHost {
   List<BlendCircle> get waiting => core.blendSeated(_rows, true).map(BlendCircle.of).toList();
 
   int get room => core.blendRoomLeft(circles.length);
-  bool get roomForMore => room > 0;
+  bool get roomForMore => core.screenBlendRoom(circles.length);
 
   BlendCircle? byId(String id) {
     final i = core.blendSeatAt(id, [for (final c in circles) c.secret]);
@@ -450,7 +450,7 @@ class BlendKeys {
   Map<String, core.BlendRing> _rows = const {};
 
   /// How long after a new key came something under the one before is still taken: what was on its way.
-  static const grace = Duration(minutes: 2);
+  static final grace = Duration(milliseconds: core.blendLimits().grace);
 
   int Function() clock = () => DateTime.now().millisecondsSinceEpoch;
 
@@ -475,8 +475,9 @@ class BlendKeys {
 
   Uint8List? keyOf(String seed, int epoch) {
     final row = _rows[seed];
-    final i = row?.epochs.indexOf(epoch) ?? -1;
-    return i < 0 ? null : row!.keys[i];
+    if (row == null) return null;
+    final i = core.screenBlendEpoch(row.epochs, epoch);
+    return i == null ? null : row.keys[i];
   }
 
   final _replaced = StreamController<String>.broadcast();

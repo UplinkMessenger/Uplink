@@ -95,7 +95,10 @@ class RelayWeb extends StatelessWidget {
         final placed = mine.placed;
         final circled = theirs.placed;
         final hub = relayTidy(n.hubUrl) ?? n.hubUrl;
-        final links = rs.links;
+        final plotted = routeMap(
+          codes: [for (final relay in officialRelays) relay.code], here: here?.code, small: _small, links: rs.links,
+        );
+        final labels = [for (final i in plotted.labels) officialRelays[i]];
         bool tall(double width) => !_small && !trueShape && width < 520;
         final map = Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -128,8 +131,7 @@ class RelayWeb extends StatelessWidget {
                             key: const ValueKey('relay-web-lines'),
                             painter: _WebPainter(
                               links: [
-                                for (final l in links)
-                                  if (!_small || l.a == here?.code || l.b == here?.code) (a: of(_byCode(l.a)), b: of(_byCode(l.b)), up: l.up),
+                                for (final l in plotted.links) (a: of(officialRelays[l.a]), b: of(officialRelays[l.b]), up: l.up),
                               ],
                               line: overview ? const Color(0xff6dd3ff) : t.color('app-ink-3'),
                               down: t.danger,
@@ -138,22 +140,21 @@ class RelayWeb extends StatelessWidget {
                         ),
                         if (overview) ...[
                           Positioned.fill(child: IgnorePointer(child: LayoutBuilder(
-                            builder: (context, box) => _cityLabels(context, box.biggest, of, here),
+                            builder: (context, box) => _cityLabels(context, box.biggest, of, here, labels),
                           ))),
-                          for (final r in officialRelays)
-                            if (r != here) _pin(context, r, of(r), rs.statusOf(r), false),
-                          if (here != null) _pin(context, here, of(here), rs.statusOf(here), true),
+                          for (final i in plotted.pins)
+                            _pin(context, officialRelays[i], of(officialRelays[i]), rs.statusOf(officialRelays[i]), officialRelays[i] == here),
                         ] else if (_small)
                           for (final r in officialRelays) _dot(context, r, of(r), rs.statusOf(r), r == here)
                         else ...() {
-                          final named = _named(context, of, here, rs);
+                          final named = _named(context, of, here, rs, labels);
                           return [for (final r in officialRelays) _node(context, r, of(r), rs.statusOf(r), r == here, n, named: named.contains(r.code))];
                         }(),
                         // The relays added by hand that say where they are: diamonds, over Uplink's own.
                         ...() {
                           final taken = [for (final r in officialRelays) Rect.fromCenter(center: of(r), width: 12, height: 12)];
                           // Clear of Uplink's relays' names as well as their dots.
-                          if (!_small) _named(context, of, here, rs, rects: taken);
+                          if (!_small) _named(context, of, here, rs, labels, rects: taken);
                           return [
                             for (final a in placed)
                               _diamond(context, a.url, a.place, at(a.place.lon, a.place.lat), mine.statusOf(a.url), a.url == hub, n, taken: taken),
@@ -191,11 +192,9 @@ class RelayWeb extends StatelessWidget {
     );
   }
 
-  static OfficialRelay _byCode(String code) => officialRelays.firstWhere((r) => r.code == code);
-
   // Place the selected city first, then use the space between markers for
   // labels. Recalculate at each zoom so dense regions gain names naturally.
-  Widget _cityLabels(BuildContext context, Size size, Offset Function(OfficialRelay) of, OfficialRelay? here) {
+  Widget _cityLabels(BuildContext context, Size size, Offset Function(OfficialRelay) of, OfficialRelay? here, List<OfficialRelay> order) {
     final t = context.tokens;
     final viewport = (Offset.zero & size).deflate(5);
     final taken = [
@@ -203,7 +202,7 @@ class RelayWeb extends StatelessWidget {
       Rect.fromLTWH(Directionality.of(context) == TextDirection.ltr ? size.width - 46 : 0, 0, 46, 112),
     ];
     final labels = <Widget>[];
-    for (final relay in [?here, ...officialRelays.where((r) => r != here)]) {
+    for (final relay in order) {
       final center = of(relay);
       if (!viewport.contains(center)) continue;
       final style = pageText(t, relay == here ? 12 : 11, weight: relay == here ? 'bold' : 'medium',
@@ -273,7 +272,7 @@ class RelayWeb extends StatelessWidget {
   /// it would cover a name already placed or another relay's dot, the one in use placed first. In Europe on a phone
   /// six relays sit within a finger's width; those left unnamed keep their dot, are pressed as before and are read by
   /// a screen reader with their names.
-  Set<String> _named(BuildContext context, Offset Function(OfficialRelay) of, OfficialRelay? here, OfficialRelays rs, {List<Rect>? rects}) {
+  Set<String> _named(BuildContext context, Offset Function(OfficialRelay) of, OfficialRelay? here, OfficialRelays rs, List<OfficialRelay> order, {List<Rect>? rects}) {
     final t = context.tokens;
     final scaler = MediaQuery.textScalerOf(context);
     double widthOf(String s, TextStyle style) => TextPainter.computeWidth(
@@ -303,7 +302,7 @@ class RelayWeb extends StatelessWidget {
 
     final placed = <Rect>[];
     final named = <String>{};
-    for (final r in [?here, ...officialRelays.where((o) => o != here)]) {
+    for (final r in order) {
       // The lines' boxes are a little taller than their letters, so a near miss of a couple of points still reads.
       final rect = nameRect(r).deflate(2);
       final covers = placed.any(rect.overlaps) || officialRelays.any((o) => o != r && rect.overlaps(dotRect(o)));

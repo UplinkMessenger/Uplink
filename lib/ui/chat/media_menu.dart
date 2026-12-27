@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/foundation.dart' show Uint8List, kIsWeb;
 import 'package:flutter/widgets.dart';
 
@@ -110,14 +111,14 @@ Widget stickerTarget(BuildContext context, {required String name, required Futur
 }
 
 Widget draftAttachment(BuildContext context, String path, VoidCallback remove, Widget child) {
-  final content = path.startsWith('content:');
-  final picture = content || FileKind.mimeOf(path).startsWith('image/');
+  final route = core.chatFileRoute(path: path, mime: FileKind.mimeOf(path), open: FilePlatform.canOpen);
+  final content = route.content, picture = route.picture;
   return MenuTarget(
     focusable: true,
     open: () => showChoices(
       context,
       choices: [
-        if (picture || FilePlatform.canOpen)
+        if (route.preview)
           Choice('Preview', Lucide.eye, () async {
             if (content) {
               await _preview(context, () => Sms.instance.photo(path));

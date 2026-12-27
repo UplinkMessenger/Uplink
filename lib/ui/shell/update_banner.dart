@@ -93,7 +93,7 @@ class UpdateNotice extends ChangeNotifier with WidgetsBindingObserver {
   void dismiss(AppState app) => app.set('update_dismissed', _update.available ?? '');
 
   /// Whether there is something to say that hasn't been put away, and has come in ([tell]).
-  bool shownIn(AppState app) => _stands = updateWords(_update) != null && _told == _update.available && app.choice('update_dismissed', '') != _update.available;
+  bool shownIn(AppState app) => _stands = core.windowBanner(visible: updateWords(_update) != null, told: _told, available: _update.available, dismissed: app.choice('update_dismissed', ''));
 
   /// Update now, or Relaunch now once it is in place.
   void act() => _update.phase == 'ready' ? Sms.instance.updateInstall() : Sms.instance.updateCheck(install: true);

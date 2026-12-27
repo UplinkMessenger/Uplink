@@ -488,10 +488,12 @@ class _AppLockScreenState extends State<AppLockScreen> {
   }
 
   void _watchWait() {
-    if (widget.lock.wait <= Duration.zero || _tick != null) return;
-    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+    if (_tick != null) return;
+    final refresh = core.accountLockRefresh(widget.lock.wait.inMicroseconds);
+    if (refresh == null) return;
+    _tick = Timer.periodic(Duration(milliseconds: refresh), (_) {
       if (!mounted) return;
-      if (widget.lock.wait <= Duration.zero) {
+      if (core.accountLockRefresh(widget.lock.wait.inMicroseconds) == null) {
         _tick?.cancel();
         _tick = null;
       }
@@ -1044,7 +1046,7 @@ class _AppLockPaneState extends State<AppLockPane> {
                   key: const ValueKey('lock-after'),
                   fullWidth: true,
                   value: '${lock.after}',
-                  onValueChange: (v) => _saveSetting(() => lock.setAfter(int.tryParse(v) ?? 60)),
+                  onValueChange: (v) => _saveSetting(() => lock.setAfter(core.accountLockInterval(v))),
                   ariaLabel: 'Lock after',
                   options: const [
                     GlacierSegmentedOption(value: '0', label: Tr('At once')),
@@ -1145,10 +1147,12 @@ class _PinSetScreenState extends State<PinSetScreen> {
 
   /// Draws the wait's line again each second while one runs.
   void _watchWait() {
-    if (widget.lock.wait <= Duration.zero || _tick != null) return;
-    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+    if (_tick != null) return;
+    final refresh = core.accountLockRefresh(widget.lock.wait.inMicroseconds);
+    if (refresh == null) return;
+    _tick = Timer.periodic(Duration(milliseconds: refresh), (_) {
       if (!mounted) return;
-      if (widget.lock.wait <= Duration.zero) {
+      if (core.accountLockRefresh(widget.lock.wait.inMicroseconds) == null) {
         _tick?.cancel();
         _tick = null;
       }
@@ -1378,8 +1382,8 @@ class _SecurityKeyNameScreenState extends State<SecurityKeyNameScreen> {
   }
 
   Future<void> _go() async {
-    final name = _name.text.trim();
-    if (_busy || name.isEmpty) return;
+    final name = core.accountKeyName(_name.text);
+    if (_busy || name == null) return;
     setState(() {
       _busy = true;
       _problem = null;

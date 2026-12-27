@@ -2,6 +2,7 @@
 /// over the call saying what plays ([MusicLine]) and a song's cover ([SongCover]).
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 
 import 'package:flutter/services.dart' show TextCapitalization;
@@ -79,12 +80,12 @@ class _EachSecondState extends State<_EachSecond> {
   }
 
   void _run() {
-    final on = SpotifyMusic.instance.state?.playing ?? false;
-    if (on && _tick == null) {
-      _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+    final period = core.panelMusicTick(SpotifyMusic.instance.state?.playing ?? false);
+    if (period != null && _tick == null) {
+      _tick = Timer.periodic(Duration(milliseconds: period), (_) {
         if (mounted) setState(() {});
       });
-    } else if (!on) {
+    } else if (period == null) {
       _tick?.cancel();
       _tick = null;
     }

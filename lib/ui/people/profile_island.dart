@@ -154,12 +154,10 @@ class _IslandState extends State<_Island> with SingleTickerProviderStateMixin {
   /// and as the island draws back.
   void _saveStatus() {
     final me = Me.instance;
-    final words = _status.text.trim().replaceAll(RegExp(r'\s+'), ' ');
-    // Focus alone is not an edit. On blur, catch up with any newer status
-    // that arrived while we were leaving the field alone.
-    if (words == _savedStatus || words == me.status) return _followStatus();
-    _savedStatus = words;
-    me.setProfile(status: words);
+    final edit = core.screenStatus((text: _status.text, saved: _savedStatus, current: me.status));
+    if (!edit.send) return _followStatus();
+    _savedStatus = edit.words;
+    me.setProfile(status: edit.words);
   }
 
   /// MessageBanner clears the shared notice when it expires or is read.

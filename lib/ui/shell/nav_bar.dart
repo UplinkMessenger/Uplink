@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -549,7 +550,7 @@ class _HoverTipState extends State<HoverTip> {
 
   void _enter() {
     _waiting?.cancel();
-    _waiting = Timer(const Duration(milliseconds: 450), () {
+    _waiting = Timer(Duration(milliseconds: core.pageTimers().hold), () {
       if (mounted && widget.message.trim().isNotEmpty && Overlay.maybeOf(context) != null) _portal.show();
     });
   }

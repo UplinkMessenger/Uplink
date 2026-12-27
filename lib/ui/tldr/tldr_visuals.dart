@@ -13,8 +13,8 @@ _Mark _messageMark(BuildContext context, Rect rect, DashboardMessage m, String t
     _Mark(rect, title, _line(m.event.line), () => _openEvent(context, m));
 
 String? _address(TldrCard card) => switch (card.opens) {
-  InboxChat c when !c.group => ChatLinks.chat(c.network, c.id),
-  Conversation c when !c.group && c.people.length == 1 => ChatLinks.text(c.people.single.address),
+  InboxChat c when core.tileDirect(c.group, null) => ChatLinks.chat(c.network, c.id),
+  Conversation c when core.tileDirect(c.group, c.people.length) => ChatLinks.text(c.people.single.address),
   _ => null,
 };
 
@@ -33,14 +33,9 @@ List<_PlotPage> _handoffsPages(BuildContext context, List<DashboardMessage> item
   }, (card) => MergedChats.viaOf(_address(card)!));
   final pages = <_PlotPage>[];
   for (final run in runs) {
-    // Collapse consecutive messages on one network into a stop. Keep
-    // the last line of each exchange and overlap adjacent pages by one.
-    final stops = <DashboardMessage>[];
-    for (final m in run.items) {
-      if (stops.isEmpty || MergedChats.viaOf(_address(m.card)!) != MergedChats.viaOf(_address(stops.last.card)!)) stops.add(m);
-    }
-    for (var i = 0; i < stops.length - 1; i += 4) {
-      final visible = stops.skip(i).take(5).toList().reversed.toList();
+    final stops = core.liveHandoffs([for (final m in run.items) MergedChats.viaOf(_address(m.card)!)]);
+    for (final page in stops) {
+      final visible = [for (final i in page) run.items[i]];
       final labels = visible.map((m) => MergedChats.placeName(_address(m.card)!)).toList();
       final lanes = labels.toSet().toList();
       final n = visible.length;
@@ -80,7 +75,8 @@ Widget _buriedMentions(BuildContext context, List<DashboardMessage> items) =>
     _Pictures([items], (context) => _buriedMentionsPages(context, items), 'No mentions'.t);
 
 List<_PlotPage> _buriedMentionsPages(BuildContext context, List<DashboardMessage> items) {
-  final runs = mentionRuns(items)..sort((a, b) => b.index.compareTo(a.index));
+  final mentions = mentionRuns(items);
+  final runs = [for (final i in core.tileDepth([for (final r in mentions) r.index])) mentions[i]];
   final deepest = math.max(1, runs.firstOrNull?.index ?? 0);
   final pages = <_PlotPage>[];
   for (final group in _chunks(runs, 5)) {
@@ -117,8 +113,11 @@ Widget _linkEchoes(BuildContext context, List<MessageGroup> items) =>
 List<_PlotPage> _linkEchoesPages(BuildContext context, List<MessageGroup> items) {
   final pages = <_PlotPage>[];
   for (final group in items) {
-    final bySource = <String, DashboardMessage>{for (final m in group.items) visualSource(m): m};
-    final rooms = bySource.values.toList()..sort((a, b) => a.event.line.at.compareTo(b.event.line.at));
+    final order = core.liveEchoes(
+      group.items.map(visualSource).toList(),
+      [for (final m in group.items) m.event.line.at.microsecondsSinceEpoch],
+    );
+    final rooms = [for (final i in order) group.items[i]];
     for (final list in _chunks(rooms, 5)) {
       const targets = [
         Rect.fromLTWH(0, 0, .34, .45),
@@ -205,7 +204,7 @@ List<_PlotPage> _seatingChartPages(BuildContext context, List<_LiveRoom> rooms, 
           }
           g.text(room.title, x, .91, .94 / n, c, bold: i == s);
         }
-      }, initial: math.max(0, list.indexWhere((r) => r.streaming))),
+      }, initial: core.pageFirst([for (final room in list) room.streaming]) ?? 0),
     );
   }
   return pages;
@@ -221,8 +220,9 @@ List<_PlotPage> _replyBranchesPages(BuildContext context, List<ReplyTree> items)
     final title = visualTitle(tree.root);
     for (final group in _chunks(tree.branches, 3)) {
       final marks = <_Mark>[];
+      final pings = [for (final run in group) core.pageFirst(run.map(isPing).toList())];
       for (final (i, run) in group.indexed) {
-        final first = run.where(isPing).firstOrNull ?? run.first;
+        final first = run[pings[i] ?? 0];
         marks.add(
           _Mark(
             _row(i, group.length),
@@ -245,7 +245,7 @@ List<_PlotPage> _replyBranchesPages(BuildContext context, List<ReplyTree> items)
               g.dot(.22 + .43 * j / 8, y, 3.8, c);
             }
             final who = run.last.event.line.who;
-            g.text('${run.any(isPing) ? '@ ' : ''}${run.length} · $who', .84, y, .30, c, bold: i == s);
+            g.text('${pings[i] != null ? '@ ' : ''}${run.length} · $who', .84, y, .30, c, bold: i == s);
           }
           g.focus(.05, .5, g.accent);
         }),
@@ -313,33 +313,14 @@ List<_PlotPage> _topicTidesPages(BuildContext context, List<Tide> items, DateTim
   final start = now.subtract(Duration(hours: hours));
   final pages = <_PlotPage>[];
   for (final tide in items) {
-    final series = <String, List<int>>{}, labels = <String, String>{};
-    for (final (i, bucket) in tide.buckets.indexed) {
-      for (final m in bucket) {
-        final k = visualSource(m);
-        labels[k] = visualTitle(m);
-        (series[k] ??= List.filled(24, 0))[i]++;
-      }
-    }
-    final keys = series.keys.toList()..sort((a, b) => series[b]!.reduce((a, b) => a + b).compareTo(series[a]!.reduce((a, b) => a + b)));
-    final high = series.values.expand((counts) => counts).reduce(math.max);
-    for (final rows in _chunks(keys, 4)) {
+    final messages = tide.buckets.expand((b) => b).toList();
+    final groups = core.liveTides([for (final bucket in tide.buckets) bucket.map(visualSource).toList()]);
+    for (final page in groups) {
+      final rows = page.rows;
       final marks = <_Mark>[];
-      var peak = 0, best = 0;
-      for (var i = 0; i < 6; i++) {
-        final slice = tide.buckets
-            .skip(i * 4)
-            .take(4)
-            .expand((b) => b)
-            .where((m) => rows.contains(visualSource(m)))
-            .toList()
-            .reversed
-            .toList();
-        final n = slice.map(visualSource).toSet().length;
-        if (n > best) {
-          best = n;
-          peak = i;
-        }
+      for (final (i, part) in page.slices.indexed) {
+        final slice = [for (final index in part.messages) messages[index]];
+        final n = part.count;
         final range = '${_hhmm(start.add(step * i))} – ${_hhmm(start.add(step * (i + 1)))}';
         marks.add(
           _Mark(
@@ -350,17 +331,16 @@ List<_PlotPage> _topicTidesPages(BuildContext context, List<Tide> items, DateTim
           ),
         );
       }
-      if (best == 0) continue;
       pages.add(
         _PlotPage(tide.name, marks, (g, s) {
           g.rect(Rect.fromLTWH(.22 + s * .13, .02, .13, .81), g.accent.withValues(alpha: .10));
-          for (final (i, key) in rows.indexed) {
+          for (final (i, row) in rows.indexed) {
             final y = .82 * (i + 1) / rows.length;
-            final values = series[key]!;
-            g.text(labels[key]!, .10, y - .25 / rows.length, .19, g.muted, bold: true);
+            final values = row.values;
+            g.text(visualTitle(messages[row.label]), .10, y - .25 / rows.length, .19, g.muted, bold: true);
             g.line(.22, y, 1, y, g.rule);
             double x(int j) => .22 + .78 * (j + .5) / 24;
-            double height(int j) => y - .65 * values[j] / high / rows.length;
+            double height(int j) => y - .65 * values[j] / page.high / rows.length;
             for (var j = 0; j < 24; j++) {
               final on = j ~/ 4 == s;
               final c = on ? g.accent : g.accent.withValues(alpha: .48);
@@ -375,7 +355,7 @@ List<_PlotPage> _topicTidesPages(BuildContext context, List<Tide> items, DateTim
               g.text(label, .22 + .13 * i + .065, .925, g.w < 316 && hours == 1 ? .21 : .13, i == s ? g.accent : g.muted, bold: i == s);
             }
           }
-        }, initial: peak),
+        }, initial: page.peak),
       );
     }
   }

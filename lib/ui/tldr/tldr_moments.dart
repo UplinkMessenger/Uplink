@@ -43,8 +43,13 @@ class _PlanChangesState extends State<_PlanChanges> {
       builder: (context, _) {
         final empty = 'No confirmed changes in followed topics'.t;
         final store = FollowedTopics(widget.day.app);
-        final topics = store.all.where((t) => t.change != null).toList();
-        if (widget.day.scope != null || topics.isEmpty || widget.items.isEmpty) {
+        final followed = store.all;
+        final indexes = core.tileChanges(
+          scoped: widget.day.scope != null, items: widget.items.isNotEmpty,
+          changed: [for (final topic in followed) topic.change != null],
+        );
+        final topics = [for (final i in indexes) followed[i]];
+        if (topics.isEmpty) {
           _usesCalls = false;
           input = read = null;
           return _Plots(const [], empty);
@@ -66,20 +71,16 @@ class _PlanChangesState extends State<_PlanChanges> {
                   ('text', '${chat.id}', id),
           };
           final spaces = widget.items.map((m) => m.event.space?.seed).whereType<String>().toSet();
-          _usesCalls = spaces.isNotEmpty && CallRecorder.supported && topics.any((topic) => topic.refs.any((ref) => ref.provider == 'call'));
-          final calls = {
-            if (_usesCalls)
-              for (final r in CallRecorder.instance.kept)
-                if (spaces.contains(r.seed)) r.id,
-          };
-          final since = widget.day.now.subtract(Duration(hours: slot.options.hours == 0 ? 24 : slot.options.hours));
-          read = store.resolveAll([
-            for (final topic in topics)
-              for (final ref in topic.refs)
-                if (allowed.contains((ref.provider, ref.chat, ref.message)) ||
-                    ref.provider == 'call' && calls.contains(ref.chat) && ref.at >= since.millisecondsSinceEpoch)
-                  ref,
-          ]);
+          final refs = [for (final topic in topics) ...topic.refs];
+          final plan = core.panelReferencePlan(
+            allowed: [for (final a in allowed) (provider: a.$1, chat: a.$2, message: a.$3, at: 0)],
+            references: [for (final r in refs) (provider: r.provider, chat: r.chat, message: r.message, at: r.at)],
+            spaces: spaces.toList(), supported: CallRecorder.supported,
+            recordings: [if (CallRecorder.supported) for (final r in CallRecorder.instance.kept) (id: r.id, room: r.seed)],
+            now: widget.day.now.millisecondsSinceEpoch, hours: slot.options.hours,
+          );
+          _usesCalls = plan.listen;
+          read = store.resolveAll([for (final i in plan.selected) refs[i]]);
         }
         return FutureBuilder<Map<String, TopicSource?>>(
           future: read,
@@ -89,24 +90,27 @@ class _PlanChangesState extends State<_PlanChanges> {
             final sources = result.data!;
             final pages = <_PlotPage>[];
             for (final topic in topics) {
-              final valid = <String, TopicSource>{
-                for (final ref in topic.refs)
-                  if (sources[ref.id] case final s? when s.ref.version == ref.version) ref.version: s,
-              };
-              final before = valid[topic.change!.earlier], after = valid[topic.change!.later];
-              if (before == null || after == null) continue;
-              final earlier = <(String, String), TopicSource>{
-                for (final s in valid.values)
-                  if (s.canDraft && s.ref.at < after.ref.at) (s.ref.provider, s.ref.chat): s,
-              };
-              final recipients = earlier.isEmpty ? [before] : earlier.values.toList();
+              final matches = [for (final ref in topic.refs) sources[ref.id]];
+              final plan = core.tileChange(
+                versions: [for (final ref in topic.refs) ref.version],
+                sources: [
+                  for (final s in matches)
+                    s == null ? null : (
+                      version: s.ref.version, provider: s.ref.provider, chat: s.ref.chat, at: s.ref.at, draft: s.canDraft,
+                    ),
+                ],
+                earlier: topic.change!.earlier, later: topic.change!.later,
+              );
+              if (plan == null) continue;
+              final before = matches[plan.before]!, after = matches[plan.after]!;
+              final recipients = [for (final i in plan.recipients) matches[i]!];
               for (final rows in _chunks(recipients, 3)) {
                 final marks = [
                   for (final (i, r) in rows.indexed)
                     _Mark(
                       _row(i, rows.length, left: .48),
                       r.destination,
-                      '${earlier.isEmpty ? 'Earlier'.t : 'Earlier DM'.t} · ${messageWhen(DateTime.fromMillisecondsSinceEpoch(r.ref.at))}',
+                      '${plan.fallback ? 'Earlier'.t : 'Earlier DM'.t} · ${messageWhen(DateTime.fromMillisecondsSinceEpoch(r.ref.at))}',
                       () {
                         if (store.active && store.named(topic.name)?.change == topic.change) {
                           openFollowedTopics(context, store: store, name: topic.name);
@@ -143,6 +147,11 @@ class _PlanChangesState extends State<_PlanChanges> {
     );
   }
 }
+
+bool _tileCanPlay(String? owner, Recording recording) => core.tilePlayback(
+  owner: FollowedTopics.owner == owner, available: CallRecorder.instance.kept.contains(recording),
+  reader: TopicSource.transcriptReader(recording) != null,
+);
 
 class _CallRewind extends StatefulWidget {
   const _CallRewind(this.day, this.items);
@@ -192,7 +201,11 @@ class _CallRewindState extends State<_CallRewind> {
   void _written() {
     final had = _working, now = _working = {...scribe.working};
     // Only how far one has come. Where it is all as it was, words were forgotten ([CallScribe.forget]).
-    if (now.length == had.length && now.keys.every(had.containsKey) && now.keys.any((id) => now[id] != had[id])) return;
+    if (core.tileProgressOnly(had.length, [
+      for (final id in now.keys) (known: had.containsKey(id), changed: now[id] != had[id]),
+    ])) {
+      return;
+    }
     _invalidate();
   }
 
@@ -225,26 +238,29 @@ class _CallRewindState extends State<_CallRewind> {
     final empty = 'No saved transcripts with shared files'.t;
     final current = owner;
     if (!CallRecorder.supported) return _Plots(const [], 'Call rewind needs a device that supports call recording.'.t);
-    if (current == null || widget.day.scope?.network != null) return _Plots(const [], empty);
-    final files = <String, List<DashboardMessage>>{};
-    for (final m in widget.items) {
-      final space = m.event.space;
-      if (space != null && m.event.assets.isNotEmpty) (files[space.seed] ??= []).add(m);
-    }
-    if (files.isEmpty) return _Plots(const [], empty);
+    if (!core.tileRewind(current != null, widget.day.scope?.network != null)) return _Plots(const [], empty);
+    final files = [
+      for (final m in widget.items) (room: m.event.space?.seed, files: m.event.assets.isNotEmpty, time: m.event.line.at.microsecondsSinceEpoch),
+    ];
     List<DashboardMessage> during(Recording r) => [
-      for (final m in files[r.seed] ?? const <DashboardMessage>[])
-        if (!m.event.line.at.isBefore(r.at) && m.event.line.at.isBefore(r.at.add(Duration(seconds: r.seconds)))) m,
+      for (final i in core.panelDuring(files: files, room: r.seed, start: r.at.microsecondsSinceEpoch, seconds: r.seconds)) widget.items[i],
     ];
     final key = (widget.day.cards, _WidgetStyle.of(context).options, current);
     if (input != key) {
       input = key;
-      final kept = (_kept = recorder.kept)
-          .where((r) => r.mixedFrom == null && during(r).isNotEmpty && TopicSource.transcriptReader(r) != null)
-          .toSet();
+      final recordings = recorder.kept;
+      _kept = recordings;
+      final indexes = core.tileRecordings([
+        for (final r in recordings)
+          (mixed: r.mixedFrom != null, files: during(r).isNotEmpty, reader: TopicSource.transcriptReader(r) != null),
+      ]);
+      final kept = {for (final i in indexes) recordings[i]};
       transcripts.removeWhere((r, _) => !kept.contains(r));
-      Future<List<SaidLine>> said(Recording r) async =>
-          (await scribe.readSaved(r))?.lines.where(TopicSource.quotable).toList() ?? const [];
+      Future<List<SaidLine>> said(Recording r) async {
+        final saved = await scribe.readSaved(r);
+        if (saved == null) return const [];
+        return _tileRows(saved.lines, TopicSource.quotable);
+      }
       read = Future.wait([
         for (final r in kept) transcripts.putIfAbsent(r, () => said(r)).then((lines) => (recording: r, lines: lines)),
       ]);
@@ -257,7 +273,10 @@ class _CallRewindState extends State<_CallRewind> {
         final open = [
           if (result.connectionState == ConnectionState.done)
             for (final saved in result.data ?? const <({Recording recording, List<SaidLine> lines})>[])
-              if (saved.lines.isNotEmpty && TopicSource.transcriptReader(saved.recording) != null) saved,
+              if (core.tilePlayback(
+                owner: FollowedTopics.owner == current, available: saved.lines.isNotEmpty,
+                reader: TopicSource.transcriptReader(saved.recording) != null,
+              )) saved,
         ];
         return _Pictures([widget.items, current, for (final saved in open) ...[saved.recording, saved.lines]], (context) {
           final pages = <_PlotPage>[];
@@ -266,8 +285,12 @@ class _CallRewindState extends State<_CallRewind> {
               final list = group.reversed.toList();
               final marks = <_Mark>[];
               final offsets = list.map((m) => m.event.line.at.difference(r.at)).toList();
+              final speakers = <List<core.TileSpeaker>>[];
               for (final (i, m) in list.indexed) {
                 final offset = offsets[i], line = speakingAt(lines, offset);
+                speakers.add(core.tileSpeakers(line?.who, [
+                  for (final l in lines) (who: l.who, start: l.start.inMicroseconds, end: l.end.inMicroseconds),
+                ]));
                 final asset = m.event.assets.first;
                 final additional = m.event.assets.length - 1;
                 marks.add(
@@ -276,9 +299,7 @@ class _CallRewindState extends State<_CallRewind> {
                     '${Transcript.clock(offset)} · ${asset.label.isEmpty ? asset.kind : asset.label}${additional > 0 ? ' +$additional' : ''}',
                     line == null ? 'No speech at this point'.t : '${line.who}: ${line.text}',
                     () {
-                      if (FollowedTopics.owner == current &&
-                          CallRecorder.instance.kept.contains(r) &&
-                          TopicSource.transcriptReader(r) != null) {
+                      if (_tileCanPlay(current, r)) {
                         showRecordingPlayback(context, r, start: offset);
                       }
                     },
@@ -291,13 +312,14 @@ class _CallRewindState extends State<_CallRewind> {
                 _PlotPage('${r.space} · ${messageWhen(r.at)}', marks, (g, s) {
                   final at = offsets[s];
                   final active = speakingAt(lines, at);
-                  final voices = <String>{if (active != null) active.who, ...lines.map((l) => l.who)}.take(3).toList();
+                  final voices = speakers[s];
                   double x(Duration d) => .23 + .75 * (d.inMilliseconds / (1000 * r.seconds)).clamp(0.0, 1.0);
-                  for (final (i, name) in voices.indexed) {
+                  for (final (i, speaker) in voices.indexed) {
                     final y = .55 * (i + .5) / voices.length;
-                    g.text(name, .10, y, .20, g.muted);
+                    g.text(speaker.name, .10, y, .20, g.muted);
                     g.line(.23, y, .98, y, g.rule);
-                    for (final l in lines.where((l) => l.who == name && l.start < l.end)) {
+                    for (final j in speaker.lines) {
+                      final l = lines[j];
                       g.rect(
                         Rect.fromLTWH(x(l.start), y - .04, math.max(1 / g.w, x(l.end) - x(l.start)), .08),
                         g.color(i).withValues(alpha: l == active ? 1 : .48),

@@ -97,10 +97,7 @@ class _StardustMoveScreenState extends State<StardustMoveScreen> {
     });
   }
 
-  int? get _n {
-    final n = int.tryParse(_amount.text.trim());
-    return n == null || n <= 0 ? null : n;
-  }
+  int? get _n => core.panelAmount(_amount.text, true);
 
   Future<void> _run(Future<String?> Function() job) async {
     if (_busy) return;
@@ -130,7 +127,7 @@ class _StardustMoveScreenState extends State<StardustMoveScreen> {
 
   Future<void> _link() => _run(() async {
     final (:ready, moved: _) = await _stardust.link();
-    return DateTime.fromMillisecondsSinceEpoch(ready).isAfter(DateTime.now()) ? 'Linked. Stardust can be withdrawn to it from {date}.'.tf({'date': dayWords(ready)}) : 'Linked.'.t;
+    return core.stardustPending(ready, DateTime.now().millisecondsSinceEpoch) ? 'Linked. Stardust can be withdrawn to it from {date}.'.tf({'date': dayWords(ready)}) : 'Linked.'.t;
   });
 
   /// Sends one transaction, keeps it for its page on the explorer, and gives what to say of it.
@@ -159,8 +156,10 @@ class _StardustMoveScreenState extends State<StardustMoveScreen> {
     final deposit = widget.deposit;
     final style = pageText(t, t.fontSize('sm'), weight: 'medium', color: t.color('app-ink-2'));
     final s = _standing;
-    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-    final open = [for (final it in s?.open ?? const <core.VoucherSeen>[]) if (it.until > now) it];
+    final vouchers = s?.open ?? const <core.VoucherSeen>[];
+    final valid = core.panelVouchers([for (final v in vouchers) v.until], DateTime.now().millisecondsSinceEpoch);
+    final open = [for (final i in valid) vouchers[i]];
+    final actions = core.stardustClaims(deposit: deposit, standing: s != null, linked: _stardust.linkedHere, vouchers: open.isNotEmpty);
     final why = _why();
     final n = _n;
     return [
@@ -189,7 +188,7 @@ class _StardustMoveScreenState extends State<StardustMoveScreen> {
           ),
         ],
       ),
-      if (!deposit && s != null && !_stardust.linkedHere) ...[
+      if (actions.link && s != null) ...[
         gap,
         PaneSection(
           children: [
@@ -208,7 +207,7 @@ class _StardustMoveScreenState extends State<StardustMoveScreen> {
           ],
         ),
       ],
-      if (!deposit && open.isNotEmpty) ...[
+      if (actions.claims) ...[
         gap,
         PaneSection(
           title: 'Waiting to be claimed',

@@ -107,13 +107,13 @@ class CallPictures extends ChangeNotifier {
     return [
       if (mine != null) CallPicture(id: 'me', name: s.name.isEmpty ? 'You' : s.name, stream: mine, me: true, screen: media?.localScreen.value != null, muted: s.muted || s.deafened),
       for (final m in s.members.values)
-        if (m.video && media?.remote.value[m.id] != null)
+        if (core.controlsStream(m.video, media?.remote.value[m.id] != null))
           CallPicture(
             id: m.id,
             name: v.nameOf(m.id),
             stream: media!.remote.value[m.id]!,
             screen: m.screen,
-            muted: m.muted || v.silenced(m.id) || (room != null && !room.heard(m.id)),
+            muted: core.pageCallMuted(muted: m.muted, heard: room?.heard(m.id), silenced: v.silenced(m.id)),
             mark: mutedMark(all: room?.mutedForAll(m.id) ?? false, mine: v.silenced(m.id)),
           ),
     ];
@@ -203,12 +203,15 @@ class CallPictures extends ChangeNotifier {
       return _set(null);
     }
     final all = of(s, _m);
-    final keys = {for (final p in all) p.key};
-    _order.removeWhere((k, _) => !keys.contains(k));
-    for (final p in all) {
-      _order.putIfAbsent(p.key, () => ++_next);
-    }
-    if (_talker != null && !all.any((p) => p.id == _talker && !p.screen)) _talker = null;
+    final order = core.controlsOrder(
+      items: [for (final p in all) (key: p.key, id: p.id, screen: p.screen, before: _order[p.key])],
+      next: _next, talker: _talker,
+    );
+    _order
+      ..clear()
+      ..addAll({for (final (i, p) in all.indexed) p.key: order.ranks[i]});
+    _talker = order.talker;
+    _next = order.next;
     _all = all;
     _set(pickPicture(all, talker: _talker, order: _order, screensOnly: OpenSpaces.isCall(s)));
   }
@@ -257,7 +260,9 @@ class CallFloat extends ChangeNotifier {
   CallPicture? get picture => _shown ? _picture : null;
 
   /// Closed for the call there is now, with a picture to bring back: the call's bar offers Pop out.
-  bool get canPopOut => !_shown && Voice.instance.session != null && _closed == Voice.instance.session?.channel.room && CallPictures.instance.current != null;
+  bool get canPopOut => core.controlsReopen(
+    room: Voice.instance.session?.channel.room, closed: _closed, shown: _shown, picture: CallPictures.instance.current != null,
+  );
 
   /// A call's page is on the screen ([on]) or not, as [who] says.
   void page(Object who, bool on) {
@@ -306,12 +311,14 @@ class CallFloat extends ChangeNotifier {
     final s = Voice.instance.session;
     final room = s?.channel.room;
     // A call of its own: closed in the last one is not closed in this.
-    if (room != _room) {
-      _room = room;
-      if (_closed != room) _closed = null;
-    }
     final p = s == null ? null : CallPictures.instance.current;
-    final show = s != null && p != null && _pages.isEmpty && _closed != room && AppSeen.now.value && !CallPip.instance.inPip.value;
+    final plan = core.controlsFloat(
+      room: room, before: _room, closed: _closed, picture: p != null, page: _pages.isNotEmpty,
+      seen: AppSeen.now.value, pip: CallPip.instance.inPip.value,
+    );
+    _room = room;
+    _closed = plan.closed;
+    final show = plan.show;
     final was = _picture;
     if (show == _shown && (p == null ? was == null : p.sameAs(was))) return;
     _shown = show;
@@ -483,7 +490,7 @@ class _FloatState extends State<_Float> {
     _hide?.cancel();
     setState(() => _tapped = !_tapped);
     if (_tapped) {
-      _hide = Timer(const Duration(seconds: 4), () {
+      _hide = Timer(Duration(milliseconds: core.controlsTiming().hide), () {
         if (mounted) setState(() => _tapped = false);
       });
     }

@@ -160,11 +160,11 @@ class _SyncWatchState extends State<_SyncWatch> {
     _packets = widget.packets.listen((_) => _received++);
     WidgetsBinding.instance.addTimingsCallback(_timings);
     _tick = Timer.periodic(
-      const Duration(milliseconds: 200),
+      Duration(milliseconds: core.panelTiming().status),
       (timer) {
         // Fast feedback on opening, then one update a second for long runs.
-        if (timer.tick <= 5 || timer.tick % 5 == 0) {
-          setState(() => _seconds = timer.tick ~/ 5);
+        if (core.panelSyncTick(timer.tick) case final seconds?) {
+          setState(() => _seconds = seconds);
         }
       },
     );

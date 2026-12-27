@@ -144,7 +144,7 @@ class _LinkRowState extends State<_LinkRow> {
   @override
   void initState() {
     super.initState();
-    _passing = Timer.periodic(const Duration(seconds: 30), (_) => setState(() {}));
+    _passing = Timer.periodic(Duration(milliseconds: core.panelTiming().connection), (_) => setState(() {}));
     // After this frame: being asked is told to whoever listens, and they are being built.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) unawaited(widget.ask());

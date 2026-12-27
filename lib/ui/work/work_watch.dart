@@ -8,7 +8,6 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../app_state.dart';
-import '../../work/work.dart';
 import '../../work/work_item.dart';
 import '../../work/work_link.dart';
 import '../../work/work_net.dart';
@@ -155,7 +154,7 @@ class _WorkWatchState extends State<WorkWatch> {
         });
       }
       _tell();
-      if (item.moving) _again = Timer(Work.again, () => mounted ? _ask() : null);
+      if (core.workPanelRefresh(item.moving) case final delay?) _again = Timer(Duration(milliseconds: delay), () => mounted ? _ask() : null);
     }, onError: (Object e) {
       final error = e is WorkError ? e : const WorkError(WorkTrouble.odd);
       if (!current() || error.trouble == WorkTrouble.cancelled) return;

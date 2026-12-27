@@ -4,7 +4,7 @@ import 'dart:convert';
 import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey, TextCapitalization;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
-import 'package:uplink_core/uplink_core.dart' show NameStands;
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../../analytics/analytics.dart';
 import '../../art/app_icon.dart';
@@ -13,7 +13,6 @@ import '../../kit/settings_kit.dart';
 import '../../inbox/inbox.dart' show InboxPresence;
 import '../../me/me.dart';
 import '../../me/picture_make.dart';
-import '../../me/pictures.dart';
 import '../circles/circle_picture.dart' show pickProfilePicture;
 import '../dialup/bevel.dart' show isBevelChrome;
 import 'add_me.dart';
@@ -237,7 +236,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       _suggestion = p.username.isEmpty ? null : tidyHandle(p.username);
       if (p.name.isNotEmpty) _name.text = p.name;
       if (p.status.isNotEmpty) _status.text = p.status;
-      if (p.bio.isNotEmpty && _bio.text.trim().isEmpty) _bio.text = p.bio;
+      if (p.bio.isNotEmpty && core.spaceNonempty(_bio.text) == null) _bio.text = p.bio;
     });
     if (p.picture != null) Me.instance.setPicture(p.picture);
     _save();
@@ -249,12 +248,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final me = Me.instance;
     // Apply only fields edited here. Another device can update the rest
     // while this editor is open, including a status set from the rail.
-    String? change(String input, String saved, String current) => input == saved || input == current ? null : input;
-    final name = change(nameField.trim(), _savedName, me.displayName);
-    final bio = change(bioField.trim(), _savedBio, me.bio);
-    final status = change(statusField.trim().replaceAll(RegExp(r'\s+'), ' '), _savedStatus, me.status);
-    if (name == null && bio == null && status == null) return false;
-    await me.setProfile(displayName: name, bio: bio, status: status);
+    final edit = core.screenProfileChange(
+      name: (text: nameField, saved: _savedName, current: me.displayName),
+      bio: (text: bioField, saved: _savedBio, current: me.bio),
+      status: (text: statusField, saved: _savedStatus, current: me.status),
+    );
+    if (edit == null) return false;
+    await me.setProfile(displayName: edit.name, bio: edit.bio, status: edit.status);
     return true;
   }
 
@@ -629,8 +629,8 @@ class _BuddiesScreenState extends State<BuddiesScreen> {
 String usernameWords(String? username, {({String name, String relay})? taken}) {
   if (username != null) return 'People add you as @$username.';
   if (taken == null) return 'How people find you to add you as a friend. Nobody sees your number.';
-  final u = Uri.tryParse(taken.relay);
-  final host = u == null || u.host.isEmpty ? 'this relay' : u.host;
+  final relay = core.screenTakenRelay(taken.relay);
+  final host = relay.isEmpty ? 'this relay' : relay;
   return '@${taken.name} belongs to someone else on $host, so you have no username on this relay yet: choose one for it here. On the relay you came from you are still @${taken.name}.';
 }
 
@@ -685,7 +685,7 @@ class PastPictures extends StatelessWidget {
       return;
     }
     // What friends are sent is made from it again; this person's own screens keep it as it was.
-    await Me.instance.setPicture(ProfilePicture(sharp: made.sharp, small: made.small, full: kept.length <= ProfilePictures.fullMost ? kept : made.full));
+    await Me.instance.setPicture(ProfilePicture(sharp: made.sharp, small: made.small, full: core.screenProfilePicture(kept.length) ? kept : made.full));
     if (context.mounted) toast(context, 'Your earlier picture is back. Your friends will see it.');
   }
 
@@ -762,6 +762,6 @@ String chainWords(String state) => switch (state) {
 /// Says so where Monad named another key for [name] than the relay did: the chain wins, and its key is the one the
 /// friend request went to (lib/me/me.dart, _chainWins).
 void chainWarning(BuildContext context, String name) {
-  if (Me.instance.chainSaid(name)?.stands != NameStands.differs) return;
+  if (Me.instance.chainSaid(name)?.stands != core.NameStands.differs) return;
   toast(context, 'Uplink\'s relay and Monad disagree about who @{name} is. Uplink uses the key on Monad.'.tf({'name': tidyHandle(name)}), tone: GlacierToastTone.warning);
 }

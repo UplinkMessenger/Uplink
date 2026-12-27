@@ -136,7 +136,7 @@ class _TipScreenState extends State<TipScreen> {
   }
 
   int get _have => Me.instance.souls;
-  int? get _n => _picked ?? int.tryParse(_other.text.trim());
+  int? get _n => _picked ?? core.panelAmount(_other.text, false);
 
   String? get _why {
     final h = _v2.hold;
@@ -302,26 +302,26 @@ Future<void> showTippers(
   required String Function(String id) nameOf,
   bool Function(String, String)? same,
 }) {
-  final by = <String, int>{};
+  final payments = <core.PanelTip>[];
   final book = TipBook.instance;
   for (final claim in said) {
     // A receipt can be real but belong to another conversation. Apply the same
     // author, sender and message checks as the badge before showing its value.
     final p = book.paid(claim.id);
     if (p == null || book.tally([claim], author: author, hashOf: hashOf, same: same).isEmpty) continue;
-    by[p.from] = (by[p.from] ?? 0) + p.count;
+    payments.add((sender: p.from, count: p.count));
   }
-  final rows = by.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+  final rows = core.panelTipRows(payments);
   return showChoices(context, title: 'Tips'.t, choices: [
-    for (final r in rows) Choice('{name} · {n} stardust'.tf({'name': nameOf(r.key), 'n': soulsCount(r.value)}), Lucide.sparkles, () {}, mark: const StardustIcon()),
+    for (final r in rows) Choice('{name} · {n} stardust'.tf({'name': nameOf(r.sender), 'n': soulsCount(r.count)}), Lucide.sparkles, () {}, mark: const StardustIcon()),
   ]);
 }
 
 /// The prices someone may ask of someone new (Settings › Privacy › Pay to DM me); the relay takes 5 to 1,000.
-const payToDmChoices = [0, 5, 25, 100, 250];
+final payToDmChoices = core.firstMessageChoices();
 
 /// Whether Pay to DM me is offered on this device: not on an iPhone, nor in a store build.
-bool get payToDmHere => StardustHere.spends && !StoreBuild.on;
+bool get payToDmHere => core.panelPayEnabled(StardustHere.spends, StoreBuild.on);
 
 /// What Settings' list says of Pay to DM me.
 String payToDmSummary() {
@@ -372,7 +372,7 @@ class _PayToDmPaneState extends State<PayToDmPane> {
         listenable: _pay,
         builder: (context, _) {
           final price = _pay.price;
-          final shown = payToDmChoices.contains(price) ? price : payToDmChoices.reduce((a, b) => (a - price).abs() <= (b - price).abs() ? a : b);
+          final shown = core.panelFirstAmount(price);
           return PaneSection(
             footer: const Tr('Friend requests from someone new come as before. One who pays your price lands at the top of Messages instead. Answer it and the stardust goes back to them; block them and you keep it, less Uplink\'s 5%. Unanswered, it goes back after 7 days.'),
             children: [
@@ -387,7 +387,7 @@ class _PayToDmPaneState extends State<PayToDmPane> {
                   key: const ValueKey('pay-to-dm-price'),
                   fullWidth: true,
                   value: '$shown',
-                  onValueChange: (v) => unawaited(_set(int.tryParse(v) ?? 0)),
+                  onValueChange: (v) => unawaited(_set(core.panelAmount(v, false) ?? 0)),
                   ariaLabel: 'Pay to DM me',
                   options: [
                     for (final n in payToDmChoices) GlacierSegmentedOption(value: '$n', label: n == 0 ? const Tr('Off') : Text('$n')),

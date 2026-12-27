@@ -96,7 +96,8 @@ class _AddFriendDrawerState extends State<AddFriendDrawer> {
   /// the relay holds payments.
   String? _pricedId;
   core.RequestChoice _choice(String name, {bool reading = false}) {
-    final known = _buddies.all.where((b) => b.username == name).firstOrNull;
+    final i = core.screenPersonIndex([for (final b in _buddies.all) b.username], name);
+    final known = i == null ? null : _buddies.all[i];
     return core.friendRequestChoice((
       found: _found?.name ?? '',
       known: known?.state,
@@ -311,6 +312,7 @@ class _AddFriendDrawerState extends State<AddFriendDrawer> {
     Widget? result;
     if (name != null) {
       final choice = _choice(name);
+      final relay = core.screenUsernameRelay(name);
       final (sub, action) = switch (choice.action) {
         'looking' => ('Looking…', null),
         'nobody' => ('Nobody has this username', null),
@@ -321,9 +323,9 @@ class _AddFriendDrawerState extends State<AddFriendDrawer> {
         'accept' => ('Asked to be your friend', _Button(key: const ValueKey('add-found'), label: 'Accept', filled: true, onPress: _busy ? null : () => _add(name))),
         _ => (
           choice.action == 'elsewhere'
-              ? 'On ${name.substring(name.indexOf('@') + 1)}: Add asks that relay'
-              : name.contains('@')
-              ? 'On ${name.substring(name.indexOf('@') + 1)}'
+              ? 'On ${relay ?? name}: Add asks that relay'
+              : relay != null
+              ? 'On $relay'
               : 'On Uplink',
           _Button(key: const ValueKey('add-found'), label: _busy ? 'Asking…' : 'Add', icon: Lucide.userPlus, filled: true, onPress: _busy ? null : () => _add(name)),
         ),
@@ -376,6 +378,10 @@ class _AddFriendDrawerState extends State<AddFriendDrawer> {
         );
       }
     }
+    final alternatives = core.screenAlternatives(
+      text: _field.text, nobody: _found == BuddyLookup.nobody, available: _buddies.introductions.available,
+      friends: _buddies.friends.isNotEmpty, store: StoreBuild.on,
+    );
     return Column(key: const ValueKey('find-friend'), mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       _title(t, 'Add a friend', addFriendWords()),
       GlacierSearchField(
@@ -392,19 +398,17 @@ class _AddFriendDrawerState extends State<AddFriendDrawer> {
       ?_problemLine(t),
       // The other ways to a friend, for whoever has no username to look up. Gone from the first letter, so that they
       // don't come back at every pause in the typing.
-      if (_field.text.trim().isEmpty || _found == BuddyLookup.nobody) ...[
-        if (_buddies.introductions.available && _buddies.friends.isNotEmpty)
-          Padding(
-            padding: EdgeInsets.only(top: t.space(2)),
-            child: IntroductionsRow(buddies: _buddies, onPress: () => Navigator.of(context).pop(true)),
-          ),
-        if (!StoreBuild.on)
-          InviteCodeCard(onOpenPass: () {
-            final nav = Navigator.of(context);
-            nav.pop();
-            unawaited(pushOn<void>(nav, nav.context, (_) => const ReferralPage()));
-          }),
-      ],
+      if (alternatives.introductions)
+        Padding(
+          padding: EdgeInsets.only(top: t.space(2)),
+          child: IntroductionsRow(buddies: _buddies, onPress: () => Navigator.of(context).pop(true)),
+        ),
+      if (alternatives.referral)
+        InviteCodeCard(onOpenPass: () {
+          final nav = Navigator.of(context);
+          nav.pop();
+          unawaited(pushOn<void>(nav, nav.context, (_) => const ReferralPage()));
+        }),
     ]);
   }
 }

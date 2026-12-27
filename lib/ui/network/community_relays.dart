@@ -6,6 +6,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:glacier/glacier.dart';
 
 import '../common/boned.dart';
@@ -72,7 +73,7 @@ class _CommunityRelaysScreenState extends State<CommunityRelaysScreen> {
     if (_claiming) return;
     final signer = _signer;
     if (signer == null) return toast(context, 'Sign in first.'.t);
-    if (_hub.text.trim().isEmpty) return toast(context, 'Your relay\'s address first, like wss://relay.example.com/hub.'.t);
+    if (core.routePhrase(_hub.text) == null) return toast(context, 'Your relay\'s address first, like wss://relay.example.com/hub.'.t);
     final address = _hub.text;
     setState(() => _claiming = true);
     try {

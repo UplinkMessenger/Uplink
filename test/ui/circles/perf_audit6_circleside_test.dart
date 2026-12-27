@@ -308,13 +308,19 @@ void main() {
       final me = Voice.instance.me!;
       Circles.instance.noteSeen(circle, {'sam': 'Sam'});
       final call = VoiceSession(channel: channel, route: route, media: FakeMedia(), name: 'Me')..members['sam'] = const VoiceMember('sam');
-      Voice.instance.session = call;
+      // Joining emits Voice.shape in the app. Setting the test session alone
+      // cannot tell the circle which call this device joined.
+      Voice.instance
+        ..session = call
+        ..putLook(channel.room, const ['sam']);
+      await Circles.instance.settled;
       await pumpScreen(tester, await loadSheet(tester), CircleMembersAside(seed: circle.seed, onClose: () {}), AppState(), size: const Size(268, 628), platform: 'desktop');
       Finder mark(String state, String id) => _key('circle-member-$state-$id');
       expect(mark('mic', 'sam'), findsOneWidget);
       expect(mark('mic', me), findsOneWidget);
       Future<void> told() async {
         Voice.instance.putLook('elsewhere', const []);
+        await Circles.instance.settled;
         await tester.pump();
       }
 
@@ -341,11 +347,13 @@ void main() {
       Voice.instance
         ..session = null
         ..putLook(channel.room, const ['sam']);
+      await Circles.instance.settled;
       await tester.pump();
       expect(find.text('In Lounge'), findsOneWidget);
       expect(mark('mic', 'sam'), findsNothing);
       expect(mark('speaking', 'sam'), findsNothing);
       Voice.instance.putLook(channel.room, const []);
+      await Circles.instance.settled;
       await tester.pump();
       expect(find.text('In Lounge'), findsNothing);
     });

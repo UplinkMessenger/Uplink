@@ -34,6 +34,7 @@ import 'blend.dart';
 import 'circle.dart';
 import 'circle_keys.dart';
 import 'invite_word.dart';
+import 'keeper_views.dart';
 import 'paid_circle.dart';
 import 'sms_space.dart' show smsTexterOf;
 import 'welcome.dart';
@@ -214,6 +215,7 @@ class Circles extends ChangeNotifier {
   void _signIn(core.Core it) {
     final me = signer, name = _name ?? Voice.instance.myName;
     if (_told == (me?.id, name)) return;
+    if (_told?.$1 != me?.id) relays._keeperViews.clear();
     _told = (me?.id, name);
     unawaited(it.circlesSignIn(me?.publicKey, name).catchError(_missed));
   }
@@ -353,12 +355,15 @@ class Circles extends ChangeNotifier {
     if (seat == null || _part == null || _given) return;
     final voice = Voice.instance, session = voice.session;
     final spaces = <core.CircleCompany>[];
-    for (final c in _all) {
-      for (final s in c.channels) {
-        if (!s.hasVoice) continue;
-        final joined = session != null && session.channel.room == s.room;
-        spaces.add((space: s.seed, joined: joined, voices: joined ? session.members.keys.toList() : voice.inChannel(s).toList()));
-      }
+    final channels = [for (final c in _all) ...c.channels];
+    final rooms = core.circleVoiceRooms(
+      voice: [for (final s in channels) s.hasVoice],
+      rooms: [for (final s in channels) s.room],
+      active: session?.channel.room,
+    );
+    for (final (:index, :joined) in rooms) {
+      final s = channels[index];
+      spaces.add((space: s.seed, joined: joined, voices: joined ? session!.members.keys.toList() : voice.inChannel(s).toList()));
     }
     final ids = {for (final rows in _rows.values) ...rows.keys};
     final names = <core.CircleAuthor>[for (final id in ids) (id: id, name: voice.nameOf(id))];
@@ -417,6 +422,7 @@ class Circles extends ChangeNotifier {
     _outside.removeListener(_company);
     _orders.clear();
     _rows.clear();
+    relays._keeperViews.clear();
     unawaited(_shown?.cancel());
     _shown = null;
     if (_part case final part?) _seat?.running.remove(part);
@@ -660,7 +666,8 @@ class Circles extends ChangeNotifier {
 
   void forgetSeen(Circle c, Iterable<String> ids) {
     final people = _about[c.seed]?.people;
-    final gone = [for (final id in ids) if (people?.containsKey(id) ?? false) id];
+    final asked = ids.toList();
+    final gone = core.circleForgetKnown(asked, [for (final id in asked) people?.containsKey(id) ?? false]);
     if (gone.isNotEmpty) _ask((it) => it.circleForgetPeople(c.seed, gone));
   }
 
@@ -677,9 +684,6 @@ class Circles extends ChangeNotifier {
   /// What happened in it, and who came since this device did.
   List<CircleSystemNote> systemNotesIn(Circle c) => _about[c.seed]?.notes ?? const [];
   List<CircleSystemNote> greetingsIn(Circle c) => _about[c.seed]?.greetings ?? const [];
-
-  /// How long someone counts as new.
-  static const joinNews = Duration(days: 3);
 
   Stream<CircleJoin> get joined => _joined.stream;
   final _joined = StreamController<CircleJoin>.broadcast();
@@ -721,12 +725,14 @@ class Circles extends ChangeNotifier {
     bool isCircleAssistant = false,
   }) {
     final c = circleOf(space);
-    if (c == null || space.blend) return true;
+    final route = core.circlePostRoute(circle: c != null, blend: space.blend, history: isHistory, at: messageAt);
+    if (!route.check) return true;
+    final current = c!;
     return core.circlePost((
-      record: c.manifest.said, circle: c.seed, space: space.seed, id: id, same: sameAs(id), assistant: isCircleAssistant,
+      record: current.manifest.said, circle: current.seed, space: space.seed, id: id, same: sameAs(id), assistant: isCircleAssistant,
       proof: agent == null ? null : jsonEncode(agent.toJson()), principal: agent == null ? '' : sameAs(agent.principalId),
-      out: agent != null && (isOut(c, id) || isOut(c, agent.principalId)),
-      revoked: agent != null && AgentsManager.instance.isRevoked(id, principalId: agent.principalId, at: isHistory ? messageAt : null),
+      out: agent == null ? const [] : current.line.out, actor: agent?.principalId,
+      revoked: agent != null && AgentsManager.instance.isRevoked(id, principalId: agent.principalId, at: route.at),
       history: isHistory, at: messageAt, room: chatRoom ?? space.chatRoom, message: messageId, now: DateTime.now().millisecondsSinceEpoch,
     ));
   }

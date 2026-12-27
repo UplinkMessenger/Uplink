@@ -9,6 +9,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../../art/app_icon.dart';
 import '../../kit/semantic_colors.dart';
@@ -86,7 +87,7 @@ class _ChainStardustCardState extends State<ChainStardustCard> {
     final small = pageText(t, t.fontSize('sm'), color: t.color('app-ink-2'), height: 1.4);
     final strong = pageText(t, t.fontSize('md'), weight: 'bold', color: t.color('app-ink'));
     final other = _v2.otherLinked;
-    final canLink = _v2.own != null && (c.wallet == null || other);
+    final canLink = core.stardustLinkable(own: _v2.own != null, linked: c.wallet != null, other: other);
     Widget line(Key key, LucideIcon icon, String words, {Color? color, TextStyle? style}) => Padding(
       padding: EdgeInsets.only(top: t.space(2)),
       child: Row(key: key, crossAxisAlignment: CrossAxisAlignment.start, children: [

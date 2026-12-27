@@ -197,7 +197,7 @@ class _TldrGridState extends State<_TldrGrid> {
 
   int _steps(TldrSlot s, double distance) {
     final list = widget.layout.slots;
-    final start = list.indexWhere((b) => b.key == s.key);
+    final start = core.pageItem([for (final b in list) b.key], s.key) ?? -1;
     final direction = distance.sign.toInt();
     var offset = distance.abs();
     var steps = 0;
@@ -280,7 +280,11 @@ class _TldrGridState extends State<_TldrGrid> {
 
   void _options(TldrSlot slot) {
     final layout = widget.layout;
-    final index = layout.slots.indexOf(slot);
+    final controls = core.tileControls(
+      stacked: _stacked, rtl: _rtl, index: layout.slots.indexOf(slot), count: layout.slots.length,
+      x: slot.x, y: slot.y, width: slot.w, height: slot.h, minWidth: _minWidth,
+      minHeight: slot.id.minimum, maxHeight: TldrLayout.maxHeight,
+    );
     void apply(TldrLayout next) {
       if (mounted && widget.layout == layout) widget.onChanged?.call(next);
     }
@@ -288,14 +292,14 @@ class _TldrGridState extends State<_TldrGrid> {
     void move(int dx, int dy) => apply(layout.move(slot, dx, dy, stacked: _stacked));
     showChoices(context, title: slot.title, choices: [
       Choice('Widget settings', Lucide.settings, () { if (mounted) widget.configure(slot); }),
-      if (_stacked ? index > 0 : slot.y > 0) Choice('Move up', Lucide.arrowUp, () => move(0, -1)),
-      if (!_stacked || index < layout.slots.length - 1) Choice('Move down', Lucide.arrowDown, () => move(0, 1)),
-      if (!_stacked && (_rtl ? slot.end < 12 : slot.x > 0)) Choice('Move left', Lucide.arrowLeft, () => move(_rtl ? 1 : -1, 0)),
-      if (!_stacked && (_rtl ? slot.x > 0 : slot.end < 12)) Choice('Move right', Lucide.arrowRight, () => move(_rtl ? -1 : 1, 0)),
-      if (!_stacked && slot.w < 12) Choice('Wider', Lucide.plus, () => size(1, 0)),
-      if (!_stacked && slot.w > _minWidth) Choice('Narrower', Lucide.minus, () => size(-1, 0)),
-      if (slot.h < TldrLayout.maxHeight) Choice('Taller', Lucide.plus, () => size(0, 1)),
-      if (slot.h > slot.id.minimum) Choice('Shorter', Lucide.minus, () => size(0, -1)),
+      if (controls.up) Choice('Move up', Lucide.arrowUp, () => move(0, -1)),
+      if (controls.down) Choice('Move down', Lucide.arrowDown, () => move(0, 1)),
+      if (controls.left) Choice('Move left', Lucide.arrowLeft, () => move(_rtl ? 1 : -1, 0)),
+      if (controls.right) Choice('Move right', Lucide.arrowRight, () => move(_rtl ? -1 : 1, 0)),
+      if (controls.wider) Choice('Wider', Lucide.plus, () => size(1, 0)),
+      if (controls.narrower) Choice('Narrower', Lucide.minus, () => size(-1, 0)),
+      if (controls.taller) Choice('Taller', Lucide.plus, () => size(0, 1)),
+      if (controls.shorter) Choice('Shorter', Lucide.minus, () => size(0, -1)),
     ]);
   }
 
@@ -392,8 +396,9 @@ class _TldrGridState extends State<_TldrGrid> {
     final children = <Widget>[];
     var cursor = 0;
     Widget? front;
+    final byKey = {for (final b in widget.layout.slots) b.key: b};
     for (final s in display.slots) {
-      final slot = widget.layout.slots.firstWhere((b) => b.key == s.key);
+      final slot = byKey[s.key]!;
       final held = drag?.slot.key == s.key && drag?.preview != null;
       final w = _stacked ? width : s.w * _pitch - gap;
       final h = s.h * row - gap;

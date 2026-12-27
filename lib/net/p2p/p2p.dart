@@ -173,7 +173,7 @@ class DirectNode extends P2p {
   }
 
   void _changed() {
-    if (_attached && node.state.value == P2pState.down) _core.directDown(generation).ignore();
+    if (rust.directDownEvent(_attached, node.state.value.name)) _core.directDown(generation).ignore();
   }
 
   void attach(Switchboard board) {
@@ -193,8 +193,14 @@ class DirectNode extends P2p {
     _reading = null;
   });
   Future<bool> _read() async {
-    if (!_attached) return false;
-    if (loaded) return true;
+    switch (rust.directLoad(_attached, loaded)) {
+      case rust.DirectLoad.stop:
+        return false;
+      case rust.DirectLoad.ready:
+        return true;
+      case rust.DirectLoad.read:
+        break;
+    }
     try {
       final key = await _secrets.read(P2p.keyName) ?? '';
       final places = await _secrets.read(P2p.whereName) ?? '';

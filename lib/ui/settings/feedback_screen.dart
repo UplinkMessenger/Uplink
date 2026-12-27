@@ -12,7 +12,6 @@ import 'package:glacier/glacier.dart';
 import '../look/interaction_motion.dart';
 import '../../art/app_icon.dart';
 import '../../feedback/feedback_api.dart';
-import '../../files/file_kinds.dart';
 import '../../kit/semantic_colors.dart';
 import '../../kit/settings_kit.dart';
 import '../../me/me.dart';
@@ -154,7 +153,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
   final _textField = GlobalKey<EditableTextState>();
   var _type = FeedbackType.bug;
   final _shots = <FeedbackShot>[];
-  late bool _withName = (_username ?? '').isNotEmpty;
+  late bool _withName = _username != null;
   bool _sending = false;
   bool _picking = false;
 
@@ -192,7 +191,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
     final out = <({String name, Uint8List bytes})>[];
     for (final picked in await Sms.instance.pickImages()) {
       final path = await Sms.instance.cacheCopy(picked);
-      out.add((name: path.split(RegExp(r'[/\\]')).last, bytes: await File(path).readAsBytes()));
+      out.add((name: core.feedbackFilename(path), bytes: await File(path).readAsBytes()));
     }
     return out;
   }
@@ -207,7 +206,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
       var refused = false, left = false;
       for (final p in picked) {
         if (!mounted) return;
-        if (_shots.length >= FeedbackReport.mostShots) {
+        if (!_plan.room) {
           left = true;
           break;
         }
@@ -234,9 +233,8 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
   /// [bytes] as a screenshot the relay takes: as it is where it is a kind it takes and small enough, else drawn
   /// smaller as a PNG until it fits. Null where it isn't a picture.
   static Future<FeedbackShot?> _shotOf(String name, Uint8List bytes) async {
-    final mime = FileKind.mimeOf(name.toLowerCase());
-    final plan = core.feedbackShot(name: name, mime: mime, size: bytes.length);
-    if (plan.keep) return FeedbackShot(name: name, mime: mime, bytes: bytes);
+    final plan = core.feedbackPicture(name, bytes.length);
+    if (plan.keep) return FeedbackShot(name: name, mime: plan.mime, bytes: bytes);
     ui.Image? image;
     try {
       final codec = await ui.instantiateImageCodec(bytes);
@@ -245,10 +243,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
       } finally {
         codec.dispose();
       }
-      final long = math.max(image.width, image.height);
-      for (final most in plan.resize) {
-        final k = math.min(1.0, most / long);
-        final w = math.max(1, (image.width * k).round()), h = math.max(1, (image.height * k).round());
+      for (final (width: w, height: h) in core.feedbackDimensions(image.width, image.height)) {
         final recorder = ui.PictureRecorder();
         ui.Canvas(recorder).drawImageRect(image, Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()), Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble()), Paint()..filterQuality = FilterQuality.medium);
         final picture = recorder.endRecording();
@@ -265,7 +260,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
         }
         if (png == null) continue;
         final out = png.buffer.asUint8List(png.offsetInBytes, png.lengthInBytes);
-        if (out.length <= plan.most) return FeedbackShot(name: plan.name, mime: 'image/png', bytes: out);
+        if (core.feedbackPng(out.length)) return FeedbackShot(name: plan.name, mime: 'image/png', bytes: out);
       }
       return null;
     } catch (_) {
@@ -279,11 +274,12 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
   /// ticket's id where the relay gave one, and closes the form.
   Future<void> _send() async {
     if (!_ready) return;
+    final draft = core.feedbackDraft(title: _title.text, text: _text.text, username: _username, include: _withName);
     final report = FeedbackReport(
       type: _type,
-      title: _title.text.trim(),
-      text: _text.text.trim(),
-      username: _withName ? _username : null,
+      title: draft.title,
+      text: draft.text,
+      username: draft.username,
       platform: FeedbackReport.thisPlatform,
       version: FeedbackReport.thisVersion(appVersion),
       shots: List.of(_shots),
@@ -430,14 +426,14 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                       label: 'Not from a browser yet',
                       hint: const Tr('Say what you saw in words, or send screenshots from the app on your phone or computer.'),
                     )
-                  else if (_shots.length < FeedbackReport.mostShots)
+                  else if (_plan.room)
                     SettingRow(
                       key: const ValueKey('feedback-add-shot'),
                       icon: AppIcon(Lucide.imagePlus, size: 18),
                       iconWash: _iconWash(t),
                       label: _picking ? 'Adding…' : 'Add a screenshot',
-                      disabled: _sending || _picking,
-                      onPress: _sending || _picking ? null : _addShot,
+                      disabled: !_plan.choose,
+                      onPress: _plan.choose ? _addShot : null,
                     ),
                 ],
               ),
@@ -465,7 +461,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                   icon: AppIcon(Lucide.send, size: 18),
                   iconWash: _iconWash(t),
                   label: _sending ? 'Sending…' : 'Send',
-                  hint: Text(_text.text.trim().isEmpty ? 'Say what happened first.' : feedbackGoesWords(Net.instance.hubUrl)),
+                  hint: Text(!_plan.words ? 'Say what happened first.' : feedbackGoesWords(Net.instance.hubUrl)),
                   disabled: !_ready,
                   onPress: _ready ? _send : null,
                 ),

@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -150,7 +151,7 @@ class _OpenSpaceViewState extends State<OpenSpaceView> with SingleTickerProvider
     _focus.addListener(_focusChanged);
     widget.floor.addListener(_wake);
     _wake();
-    _payLook = Timer.periodic(const Duration(minutes: 1), (_) {
+    _payLook = Timer.periodic(Duration(milliseconds: core.pageFloorRefresh()), (_) {
       final me = Circles.instance.signer?.id;
       if (me != null && Circles.instance.billsIn(widget.session.channel, me) != null) setState(() {});
     });
@@ -290,7 +291,7 @@ class _OpenSpaceViewState extends State<OpenSpaceView> with SingleTickerProvider
   /// New group pressed: a few ready names, or one of your own; made round where this device stands.
   void _newGroup() {
     final floor = widget.floor;
-    if (floor.groups.length >= OpenWorld.mostGroups) {
+    if (!core.floorCanAddGroup(floor.groups.length)) {
       toast(context, 'This space has all the groups it can hold.');
       return;
     }
@@ -392,7 +393,7 @@ class _OpenSpaceViewState extends State<OpenSpaceView> with SingleTickerProvider
                     );
                   }(),
                 // Everyone, this device last so it is on top.
-                for (final id in [...people.where((id) => id != OpenSpace.meId), OpenSpace.meId])
+                for (final id in core.floorPeopleOrder(people.toList(), OpenSpace.meId))
                   () {
                     final mine = id == OpenSpace.meId;
                     final place = floor.placeOf(id);
@@ -494,15 +495,15 @@ class _OpenSpaceViewState extends State<OpenSpaceView> with SingleTickerProvider
                       listenable: _saying,
                       builder: (context, _) {
                         void say() {
-                          final words = _saying.text.trim();
-                          if (words.isEmpty) return;
+                          final words = core.spaceNonempty(_saying.text);
+                          if (words == null) return;
                           _saying.clear();
                           unawaited(room.sendWith(text: words).then((went) {
-                            if (!went && mounted && _saying.text.isEmpty) _saying.text = words;
+                            if (mounted && core.pageFloorRestore(went, _saying.text.isEmpty)) _saying.text = words;
                           }));
                         }
 
-                        final has = _saying.text.trim().isNotEmpty;
+                        final has = core.spaceNonempty(_saying.text) != null;
                         final buttons = composerButtons(t, hasSomething: has, onAttach: null, onSticker: null, onRecord: null, onSend: has ? say : null);
                         return ComposerBox(asksFeedback: true, draft: (_saying, _sayFocus),
                           key: const ValueKey('open-say'),
@@ -798,8 +799,7 @@ class _NameGroupPageState extends State<_NameGroupPage> {
   }
 
   void _done() {
-    final words = _name.text.trim();
-    Navigator.of(context).pop(words.isEmpty ? null : words);
+    Navigator.of(context).pop(core.spaceNonempty(_name.text));
   }
 
   @override

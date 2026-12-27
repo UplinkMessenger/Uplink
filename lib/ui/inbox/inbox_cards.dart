@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../../inbox/inbox.dart';
 import '../../app_state.dart';
@@ -24,21 +25,21 @@ import '../work/work_watch.dart' show WorkEntry;
 /// open their address. Nothing on one answers back to the app; that is Slack's own to do.
 List<Widget> inboxCards(BuildContext context, InboxMessage m, {VoidCallback? onMenu}) {
   if (m.cards.isEmpty) return const [];
-  final work = <WorkEntry>[], out = <Widget>[];
   final redraw = AppState.maybeOf(context)?.flag(WorkPrefs.posts) ?? false;
   final alone = m.shownText.isEmpty && m.media.isEmpty;
-  int? place;
-  for (final (i, c) in m.cards.indexed) {
-    // The Claude chat's own are its tasks, whatever they link to.
-    final item = !redraw || c is AssistantTaskCard ? null : workFromCard(c, said: m.shownText, at: m.date);
-    if (item == null) {
-      out.add(InboxCardView(key: ValueKey('card-${m.id}-$i'), card: c));
-    } else if (!work.any((e) => e.key == item.link.key)) {
-      place ??= out.length;
-      work.add(WorkEntry(item.link, copy: item, onMenu: onMenu));
-    }
+  // Assistant task cards have their own controls, whatever they link to.
+  final items = [
+    for (final c in m.cards)
+      !redraw || c is AssistantTaskCard ? null : workFromCard(c, said: m.shownText, at: m.date),
+  ];
+  final order = core.workInboxOrder([for (final item in items) item?.link.key]);
+  final out = <Widget>[
+    for (final i in order.plain) InboxCardView(key: ValueKey('card-${m.id}-$i'), card: m.cards[i]),
+  ];
+  if (order.work.isNotEmpty) {
+    final work = [for (final i in order.work) WorkEntry(items[i]!.link, copy: items[i], onMenu: onMenu)];
+    out.insert(order.place, WorkEmbeds(key: ValueKey('work-${m.id}'), entries: work));
   }
-  if (work.isNotEmpty) out.insert(place!, WorkEmbeds(key: ValueKey('work-${m.id}'), entries: work));
   final gap = context.tokens.space(1);
   return [for (final (i, card) in out.indexed) Padding(padding: EdgeInsets.only(top: i == 0 && alone ? 0 : gap), child: card)];
 }

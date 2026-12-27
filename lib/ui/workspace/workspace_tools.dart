@@ -1,6 +1,8 @@
 /// Uplink hosts these controls. A form is inert data and sees only its own inputs.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
+
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -49,9 +51,10 @@ List<Choice> sourceChoices(BuildContext context, InboxNetwork n, String chat, In
   }
 
   final app = AppState.of(context);
+  final packs = spacePacks(app).toList();
+  final pinners = [for (final i in core.workspacePinners([for (final p in packs) p.pack.spaces.toList()])) packs[i]];
   return [
-    for (final p in spacePacks(app))
-      if (p.pack.spaces.contains('pins'))
+    for (final p in pinners)
         Choice('Pin to ${p.name}', p.icon, () {
           if (!context.mounted) return;
           final allowed = PluginRegistry.instance.authorize(p, AppStore(app));
@@ -304,8 +307,9 @@ class WorkspaceForms extends StatelessWidget {
     return ListenableBuilder(
       listenable: registry,
       builder: (context, _) {
-        bool enabled(PackPlugin p) => p.pack.form != null && !p.paused && registry.isOn(p, store);
-        final forms = registry.plugins.whereType<PackPlugin>().where(enabled);
+        core.WorkspacePlugin pluginStatus(PackPlugin p) => (form: p.pack.form != null, paused: p.paused, enabled: registry.isOn(p, store));
+        final packs = registry.plugins.whereType<PackPlugin>().toList();
+        final forms = [for (final i in core.workspaceForms(packs.map(pluginStatus).toList())) packs[i]];
         if (forms.isEmpty) return const SizedBox.shrink();
         final ref = WorkspaceRef.capture(network, chat, root: root);
         if (ref == null) return const SizedBox.shrink();
@@ -334,7 +338,7 @@ class WorkspaceForms extends StatelessWidget {
                 helper?.accessEpoch == epoch &&
                 identical(registry, PluginRegistry.instance) &&
                 authorized() &&
-                enabled(p),
+                core.workspaceForms([pluginStatus(p)]).isNotEmpty,
           );
           push<void>(
             context,

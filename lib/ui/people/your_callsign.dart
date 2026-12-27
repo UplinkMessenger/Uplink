@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -119,8 +120,7 @@ class _RevealState extends State<_Reveal> with TickerProviderStateMixin {
   late final _clock = AnimationController(vsync: this, duration: _duration);
   Duration get _duration => Duration(milliseconds: (_sign.length * 1000).round());
   final _owner = _callsignOwner;
-  final _history = <CallSign>[];
-  final _random = math.Random();
+  final _history = <String>[];
   late final _dust = AnimationController(vsync: this, duration: const Duration(seconds: 48));
   ({Uint8List phrase, List<Uint8List> strikes})? _audio;
   int? _solo;
@@ -187,19 +187,10 @@ class _RevealState extends State<_Reveal> with TickerProviderStateMixin {
   bool get _ownsSign => _owner == _callsignOwner && myCallsignKey == _sign.name;
 
   void _change({bool undo = false}) {
-    if (!_ready || !_ownsSign || (undo && _history.isEmpty)) return;
-    late CallSign next;
-    if (undo) {
-      next = _history.removeLast();
-    } else {
-      // A different seed can yield the same melody. Require a pitch change.
-      do {
-        next = CallSign('orbit-${_random.nextInt(1 << 30)}');
-      } while (next.notes.indexed.every((pair) => pair.$2.step == _sign.notes[pair.$1].step));
-      if (_history.length >= 20) _history.removeAt(0);
-      _history.add(_sign);
-    }
-    _replaceSign(next, local: true);
+    final change = core.screenSignChange(current: _sign.name, history: _history, undo: undo, ready: _ready, owns: _ownsSign);
+    if (change == null) return;
+    _history..clear()..addAll(change.history);
+    _replaceSign(CallSign(change.next), local: true);
   }
 
   void _syncSign() {

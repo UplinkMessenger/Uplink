@@ -94,8 +94,12 @@ List<MarketSection> marketSectionsNow(AppState app, {String? current}) => [
     case 'added':
       // What its page lists: every plugin added here, those for circles too, and those from other developers that are
       // here but don't run (review, 2026-11-20: the row said "1 added" over a page that said "Nothing added yet.").
-      final n = registry.plugins.where((p) => !p.home.inSettings && !p.circleOnly && registry.isOn(p, store)).length;
-      final stuck = marketOnIphone ? 0 : InstalledPlugins.instance.store.where((p) => !p.running).length;
+      final counts = core.pluginAdded(
+        plugins: [for (final p in registry.plugins) (setting: p.home.inSettings, circle: p.circleOnly, enabled: registry.isOn(p, store))],
+        running: [for (final p in InstalledPlugins.instance.store) p.running],
+        iphone: marketOnIphone,
+      );
+      final n = counts.added, stuck = counts.stuck;
       return (text: n == 0 && stuck == 0 ? 'None yet' : [if (n > 0) '$n added', if (stuck > 0) '$stuck not running'].join(' · '), danger: false);
     case 'updates':
       final n = m.updates.length;
@@ -104,8 +108,8 @@ List<MarketSection> marketSectionsNow(AppState app, {String? current}) => [
       return (text: 'Send one you made for review', danger: false);
     case 'mine':
       final subs = m.mine?.submissions ?? const [];
-      final changes = subs.where((s) => s.status == 'changes_requested').length;
-      final waiting = subs.where((s) => s.status == 'submitted' || s.status == 'in_review').length;
+      final counts = core.authorCounts([for (final s in subs) s.status]);
+      final changes = counts.changes, waiting = counts.waiting;
       if (changes > 0) return (text: '$changes ${changes == 1 ? 'needs' : 'need'} changes${waiting > 0 ? ' · $waiting waiting for review' : ''}', danger: true);
       if (waiting > 0) return (text: '$waiting waiting for review', danger: false);
       return (text: 'None yet', danger: false);
@@ -113,7 +117,7 @@ List<MarketSection> marketSectionsNow(AppState app, {String? current}) => [
       // As its page lists them: those that run, and those whose copy doesn't (review, 2026-11-20: the row said
       // "1 loaded" over a page that said "Nothing loaded yet.").
       final dev = InstalledPlugins.instance.dev;
-      final off = dev.where((d) => !d.running).length;
+      final off = core.authorDisabled([for (final d in dev) d.running]);
       return (text: [if (dev.length > off || off == 0) '${dev.length - off} loaded', if (off > 0) '$off not loading'].join(' · '), danger: false);
     case 'review':
       final n = m.reviewWaiting;
@@ -244,7 +248,7 @@ class _PluginSettingsState extends State<_PluginSettings> {
   void initState() {
     super.initState();
     unawaited(_check());
-    _timer = Timer.periodic(const Duration(seconds: 45), (_) => unawaited(_check()));
+    _timer = Timer.periodic(Duration(milliseconds: core.panelTiming().team), (_) => unawaited(_check()));
   }
 
   Future<void> _check() async {

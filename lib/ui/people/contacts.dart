@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
@@ -33,6 +34,10 @@ import 'username_friends.dart';
 import '../motion/motion.dart';
 
 part 'contact_views.dart';
+
+core.ScreenContact _contactFacts(Someone s) => (
+  friend: s.friend, inPhone: s.inPhone, routes: [for (final r in s.reaches) r.kind],
+);
 
 /// One query and one network selection across all three views.
 class ContactsScreen extends StatefulWidget implements UsagePage {
@@ -108,7 +113,7 @@ class _ContactsScreenState extends State<ContactsScreen> {
       unawaited(_openOn(c));
     } else {
       // A friend by username's name is theirs, not a contact's, and goes with them.
-      unawaited(_open(Person(address: r.address!, name: s.inPhone || r.address!.startsWith('@') ? s.name : null, photo: s.photo)));
+      unawaited(_open(Person(address: r.address!, name: core.screenContactName(s.inPhone, r.address!) ? s.name : null, photo: s.photo)));
     }
   }
 
@@ -127,10 +132,8 @@ class _ContactsScreenState extends State<ContactsScreen> {
   /// A selected service is an explicit choice of where to write.
   /// Long-press still offers all the routes.
   List<Reach> _routes(Someone s) {
-    final ways = [for (final r in s.reaches) if (r.contact != null || s.friend || _search.hasPhone) r];
-    if (_search.filter == 'all') return ways;
-    final kind = _search.filter == 'friends' ? 'phone' : _search.filter;
-    return ways.where((r) => r.kind == kind).toList();
+    final rows = core.screenRoutes(person: _contactFacts(s), filter: _search.filter, phone: _search.hasPhone);
+    return [for (final i in rows) s.reaches[i]];
   }
 
   /// A line for each way to write to [s], with the way's own mark.
@@ -182,7 +185,7 @@ class _ContactsScreenState extends State<ContactsScreen> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final app = AppState.of(context);
-    final view = _ContactView.values.where((v) => v.name == app.choice('contacts_view', '')).firstOrNull ?? _ContactView.directory;
+    final view = _ContactView.values.byName(core.screenContactView(app.choice('contacts_view', '')));
     return LayoutBuilder(builder: (context, bounds) {
       final wide = bounds.maxWidth >= 760;
       return GhostPage(

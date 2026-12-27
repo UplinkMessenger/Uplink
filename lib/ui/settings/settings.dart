@@ -154,15 +154,16 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
       listenable: _watched!,
       builder: (context, _) {
         final all = [for (final s in settingsSections) if (s.when?.call(model) ?? true) s];
-        final sections = [for (final s in all) if (s.listed) s];
-        final query = _query.trim();
+        final plan = core.settingsListPlan([for (final s in all) (id: s.id, group: s.group, listed: s.listed)], _query);
+        final sections = [for (final i in plan.rows) all[i]];
+        final query = plan.query;
         final hits = query.isEmpty ? const <SettingsHit>[] : _find(query, model, all);
         // A part open beside the list marks the section whose page it is on.
         final open = beside ? shell.settingsSection.value : null;
         final chosen = settingsOwner(all, open);
-        final catalog = sections.where((s) => s.id == 'plugins').firstOrNull;
+        final catalog = plan.catalog == null ? null : all[plan.catalog!];
         // Beside the pane there is always a section in it: the first (settingsFirst), until another is pressed.
-        final first = settingsFirst(sections);
+        final first = plan.first == null ? null : all[plan.first!];
         if (beside && chosen == null && first != null) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted && shell.settingsOpen && shell.wide && shell.settingsSection.value == null) shell.settings(first.id);
@@ -193,7 +194,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                   keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                   children: [
                     if (query.isEmpty)
-                      SettingsList(model: model, sections: sections.where((s) => s.id != 'plugins').toList(), chosen: chosen, beside: beside, onOpen: _open)
+                      SettingsList(model: model, sections: sections, chosen: chosen, beside: beside, onOpen: _open)
                     else if (hits.isEmpty)
                       Padding(
                         padding: EdgeInsets.all(t.space(4)),

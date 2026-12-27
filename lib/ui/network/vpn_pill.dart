@@ -12,6 +12,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:glacier/glacier.dart';
 
 import '../common/boned.dart';
@@ -37,13 +38,15 @@ import '../motion/motion.dart';
 const _world = WorldBox(west: -168, east: 180, north: 74, south: -50);
 
 /// The country a VPN place is in, by its relay's code; empty where it isn't one of Uplink's relays.
-String vpnCountryOf(VpnNodeInfo n) => officialRelayByCode(n.code)?.country ?? '';
+String vpnCountryOf(VpnNodeInfo n) => _placeState(n).country;
+
+core.VpnPlaceState _placeState(VpnNodeInfo n, [String? chosen]) =>
+    core.vpnPlace(code: n.code, chosen: chosen, full: n.full, lat: n.lat, lon: n.lon);
 
 /// Where a VPN place is on the map: its own place where the authority says it, else its relay's.
 ({double lon, double lat})? vpnPlaceOf(VpnNodeInfo n) {
-  if (n.lon != null && n.lat != null) return (lon: n.lon!, lat: n.lat!);
-  final r = officialRelayByCode(n.code);
-  return r == null ? null : (lon: r.lon, lat: r.lat);
+  final place = _placeState(n);
+  return place.lon == null ? null : (lon: place.lon!, lat: place.lat!);
 }
 
 /// The face flags are drawn in: the emoji set chosen, and where that is the computer's own on Windows, whose emoji have
@@ -394,15 +397,16 @@ class VpnCard extends StatelessWidget {
   /// chosen. Pressed, it is chosen (and while on, the connection moves there).
   Widget _place(BuildContext context, Vpn v, VpnNodeInfo n, String? family) {
     final t = context.tokens;
-    final chosen = v.node?.code == n.code;
-    final relay = officialRelayByCode(n.code);
+    final place = _placeState(n, v.node?.code);
+    final chosen = place.checked;
+    final relay = place.official == null ? null : officialRelays[place.official!];
     final status = relay == null ? null : relays.statusOf(relay);
     final ping = relay == null ? '' : pingWords(status);
-    final flag = countryFlag(vpnCountryOf(n));
+    final flag = countryFlag(place.country);
     return GlacierPressable(
       key: ValueKey('vpn-place-${n.code}'),
       semanticLabel: [n.city, if (ping.isNotEmpty) ping, if (n.full) 'Full'.t, if (chosen) 'chosen'.t].join(', '),
-      onPressed: chosen || n.full ? null : () => unawaited(v.choose(n.code)),
+      onPressed: place.quick ? () => unawaited(v.choose(n.code)) : null,
       builder: (context, press) => Container(
         color: press.pressed ? t.color('app-paper-2') : null,
         padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1) + 2),

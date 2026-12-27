@@ -6,6 +6,7 @@
 /// Marketplace › Review queue › Reports of people.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
@@ -166,8 +167,10 @@ class _PeopleReportsScreenState extends State<PeopleReportsScreen> {
     final t = context.tokens;
     final reports = _reports;
     final error = _error;
-    final open = [for (final r in reports ?? const <PeopleReport>[]) if (!r.row.done) r];
-    final done = [for (final r in reports ?? const <PeopleReport>[]) if (r.row.done) r];
+    final source = reports ?? const <PeopleReport>[];
+    final grouped = core.panelReports([for (final r in source) r.row.done]);
+    final open = [for (final i in grouped.open) source[i]];
+    final done = [for (final i in grouped.done) source[i]];
     return GhostPage(
       key: const ValueKey('people-reports'),
       title: 'Reports of people',
@@ -175,7 +178,7 @@ class _PeopleReportsScreenState extends State<PeopleReportsScreen> {
       body: ListView(
         padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(2), t.space(4), t.space(8) + MediaQuery.paddingOf(context).bottom),
         children: [
-          if (error?.code == 'not_admin')
+          if (core.reviewRetry(error?.code))
             KeyedSubtree(key: const ValueKey('people-reports-signin'), child: AdminSignIn(ask: widget.ask, onDone: _read))
           else if (_keyError != null)
             MarketBlock(words: _keyError!)

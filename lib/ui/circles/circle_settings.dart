@@ -37,7 +37,6 @@ import '../../sms.dart' show Sms;
 import '../../files/files_model.dart' show SpaceFile;
 import '../../files/ui/file_actions.dart' show askFileWords;
 import '../../voice/channels.dart';
-import '../../voice/voice.dart' show SpaceKind;
 import '../common/common.dart';
 import '../common/agent_badge.dart' show spaceAgentModeIcon;
 import '../dialup/bevel.dart';
@@ -85,12 +84,8 @@ enum CircleSettingsSection {
   };
   final LucideIcon icon;
 
-  CircleSettingsSection get home => switch (this) {
-    paid => overview,
-    roles => members,
-    welcome => invite,
-    _ => this,
-  };
+  core.CircleSection get value => core.CircleSection.values.byName(name);
+  CircleSettingsSection get home => CircleSettingsSection.values.byName(core.screenCircleHome(value).name);
 
 }
 
@@ -104,8 +99,27 @@ List<CircleSettingsSection> circleSettingsShown(Circle c) => [
 
 /// The first allowed view is the landing page. A member with only one
 /// permission gets that view's name and no redundant switcher.
-List<CircleSettingsSection> _views(Circle c, CircleSettingsSection section) =>
-    circleSettingsShown(c).where((s) => s.home == section.home).toList();
+core.ScreenCircleSettings _sections(List<CircleSettingsSection> shown, CircleSettingsSection target) =>
+    core.screenCircleSettings([for (final s in shown) s.value], target.value);
+
+List<CircleSettingsSection> _views(Circle c, CircleSettingsSection section) => [
+  for (final s in _sections(circleSettingsShown(c), section).views) CircleSettingsSection.values.byName(s.name),
+];
+
+CircleRole? _roleOf(CircleManifest m, String id) {
+  final i = core.screenPersonIndex([for (final role in m.roles) role.id], id);
+  return i == null ? null : m.roles[i];
+}
+
+CirclePerson? _memberOf(List<CirclePerson> people, String id) {
+  final i = core.screenPersonIndex([for (final p in people) p.id], id);
+  return i == null ? null : people[i];
+}
+
+CirclePerson? _firstPerson(List<CirclePerson> people, bool Function(CirclePerson) test) {
+  final i = core.screenCircleFirst([for (final p in people) test(p)]);
+  return i == null ? null : people[i];
+}
 
 String _title(Circle c, CircleSettingsSection section) {
   if (_views(c, section).length == 1) return section.label;
@@ -194,7 +208,7 @@ class _CircleSettingsPageState extends State<CircleSettingsPage> {
           final narrow = box.maxWidth < circleSettingsWideAt;
           if (!_placed && narrow && !widget.embedded && (widget.qr || widget.section != CircleSettingsSection.overview)) {
             final target = widget.qr ? CircleSettingsSection.invite : widget.section;
-            if (sections.contains(target)) {
+            if (_sections(sections, target).keep) {
               WidgetsBinding.instance.addPostFrameCallback((_) {
                 if (mounted && context.mounted) push<void>(context, (_) => _SectionPage(seed: c.seed, section: target, qr: widget.qr));
               });
@@ -210,10 +224,11 @@ class _CircleSettingsPageState extends State<CircleSettingsPage> {
             ));
           }
           final t = context.tokens;
-          final open = sections.contains(_section) ? _open : null;
+          final selected = _sections(sections, _section);
+          final open = selected.keep ? _open : null;
           final shown = open == null ? null : _openTitle(c, open);
           // A section not shown (its permission not had, or taken away while open): the first that is, or none.
-          final CircleSettingsSection? section = sections.contains(_section) ? _section : sections.firstOrNull;
+          final section = selected.active == null ? null : CircleSettingsSection.values.byName(selected.active!.name);
           return ColoredBox(
             color: t.color('glacier-bg'),
             child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -279,12 +294,12 @@ class _CircleSettingsPageState extends State<CircleSettingsPage> {
 
 /// The title of what [o] opens; null where it is gone (a role deleted, a space taken out).
 String? _openTitle(Circle c, _Open o) {
-  final required = o.kind == 'space' ? CirclePerm.spaces : CirclePerm.roles;
-  if (!_isOwner(c) && !Circles.instance.can(c, required)) return null;
+  final circles = Circles.instance;
+  if (!core.screenCircleMayOpen(kind: o.kind, owner: _isOwner(c), spaces: circles.can(c, CirclePerm.spaces), roles: circles.can(c, CirclePerm.roles))) return null;
   return switch (o.kind) {
-      'role' || 'holders' => o.id == CircleManifest.everyoneId ? '@everyone' : c.manifest.roles.where((r) => r.id == o.id).firstOrNull?.name,
+      'role' || 'holders' => o.id == CircleManifest.everyoneId ? '@everyone' : _roleOf(c.manifest, o.id)?.name,
       'space' => c.space(o.id)?.name,
-      _ => circlePeople(c).where((p) => p.id == o.id).firstOrNull?.name,
+      _ => _memberOf(circlePeople(c), o.id)?.name,
     };
 }
 
@@ -301,10 +316,10 @@ class _Sidebar extends StatelessWidget {
     final t = context.tokens;
     final c = circle;
     final owner = _isOwner(c);
-    final groups = <CircleSettingsSection, CircleSettingsSection>{};
-    for (final section in circleSettingsShown(c)) {
-      groups.putIfAbsent(section.home, () => section);
-    }
+    final groups = _sections(circleSettingsShown(c), CircleSettingsSection.overview).groups.map((s) {
+      final first = CircleSettingsSection.values.byName(s.name);
+      return MapEntry(first.home, first);
+    });
     return TravelScope(child: ListView(
       primary: false,
       padding: EdgeInsetsDirectional.fromSTEB(9, 6, 9, t.space(5) + MediaQuery.paddingOf(context).bottom),
@@ -315,7 +330,7 @@ class _Sidebar extends StatelessWidget {
           Expanded(child: Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, 14, weight: 'semibold'))),
         ])),
         const SizedBox(height: 16),
-        for (final MapEntry(key: home, value: first) in groups.entries)
+        for (final MapEntry(key: home, value: first) in groups)
           SettingsSectionRow(
             key: ValueKey('circle-settings-tab-${home.name}'),
             flat: true, index: 0, summary: null, hue: 'graphite', accent: settingsAccent(t, home.name),
@@ -374,7 +389,7 @@ class _SectionPageState extends State<_SectionPage> {
         if (c == null) return GhostPage(title: widget.section.label, body: const Center(child: Tr('You left this circle.')));
         final views = _views(c, widget.section);
         if (views.isEmpty) return GhostPage(title: widget.section.label, body: const Center(child: Tr("Your roles don't let you change this circle's settings.")));
-        final section = views.contains(_section) ? _section : views.first;
+        final section = CircleSettingsSection.values.byName(_sections(views, _section).active!.name);
         return _CircleSurface(child: GhostPage(
           title: _title(c, section), rule: true,
           body: _SectionViews(circle: c, section: section, qr: _qr,
@@ -407,7 +422,7 @@ class _OpenPage extends StatelessWidget {
 }
 
 /// Whether this device's own key is the circle's owner's. Never true for a circle made without an owner's key.
-bool _isOwner(Circle c) => c.manifest.ownerId.isNotEmpty && Circles.instance.signer?.id == c.manifest.ownerId;
+bool _isOwner(Circle c) => core.screenCircleOwner(c.manifest.ownerId, Circles.instance.signer?.id);
 
 /// A count in words: "1 space", "3 spaces"; [many] where the plural is not the word with an s.
 String _count(int n, String one, [String? many]) => '$n ${n == 1 ? one : (many ?? '${one}s')}';
@@ -514,7 +529,7 @@ class _SectionBody extends StatelessWidget {
       CircleSettingsSection.invite => _Scroll(hue: 'graphite', children: _invites(context, c)),
       // Welcome messages, the welcome space and read-only spaces (circle_welcome.dart).
       CircleSettingsSection.welcome => _Scroll(hue: 'graphite', children: [
-        if (c.manifest.welcomeText.isNotEmpty) CircleWelcomeCard(circle: c, name: circlePeople(c).where((p) => p.me).firstOrNull?.name ?? 'You'.t),
+        if (c.manifest.welcomeText.isNotEmpty) CircleWelcomeCard(circle: c, name: _firstPerson(circlePeople(c), (p) => p.me)?.name ?? 'You'.t),
         ...circleWelcomeSection(context, c, onOpenSpace: (seed) => onOpen((kind: 'space', id: seed))),
       ]),
       CircleSettingsSection.spaces => _Scroll(hue: 'graphite', children: _spaces(context, c)),
@@ -528,7 +543,7 @@ class _SectionBody extends StatelessWidget {
     final circles = Circles.instance;
     final edit = circles.can(c, CirclePerm.circle);
     final people = circlePeople(c);
-    final owner = people.where((p) => p.owner).firstOrNull;
+    final owner = _firstPerson(people, (p) => p.owner);
     final gap = SizedBox(height: t.space(4));
     // Who owns it and how big it is, in words.
     final who = owner == null ? 'No one can change it: it was made without an owner\'s key.' : (owner.me ? 'You own this circle.' : '${owner.name} owns this circle.');
@@ -605,11 +620,12 @@ class _SectionBody extends StatelessWidget {
     final edit = circles.can(c, CirclePerm.circle);
     final list = PluginRegistry.instance.circlePlugins;
     bool enabled(GhostPlugin p) => p is PackPlugin ? p.matchesCircle(c.manifest.plugins[p.id]) : c.manifest.pluginOn(p.id) ?? false;
-    final ordered = [...list.where(enabled), ...list.where((p) => !enabled(p))];
+    final plugins = core.screenCirclePlugins([for (final p in list) enabled(p)], [for (final p in list) p is PackPlugin]);
+    final ordered = [for (final i in plugins.order) list[i]];
     return [
       PaneSection(
         title: 'For everyone in this circle',
-        description: Text(list.any((p) => p is PackPlugin)
+        description: Text(plugins.packed
             ? 'For call plugins from developers, each member must also install and enable the same file. Approve updates here.'
             : "Turned on here, a plugin works in this circle's spaces for every member, without anyone adding it.".t),
         children: [
@@ -658,13 +674,15 @@ class _SectionBody extends StatelessWidget {
   /// Where this circle's call recordings are saved: one of its Files spaces, and a folder in it.
   Widget _recordingsTo(BuildContext context, Circle c, bool edit) {
     final to = RecordCallPlugin.saveToIn(c);
-    final files = [for (final s in c.spaces) if (s.kind == SpaceKind.files) s];
+    final fileRows = core.screenCircleFiles([for (final s in c.spaces) core.SpaceKind.values.byName(s.kind.name)]);
+    final files = [for (final i in fileRows) c.spaces[i]];
     Future<void> set({String? space, String? folder}) async {
       // A second editor may have moved the recordings or disabled the plugin while the picker was open.
       final circles = Circles.instance;
       final have = circles.bySeed(c.seed);
+      final kind = space == null ? null : have?.space(space)?.kind;
       final ok = have != null &&
-          (space == null || have.space(space)?.kind == SpaceKind.files) &&
+          core.screenCircleRecording(space == null, kind == null ? null : core.SpaceKind.values.byName(kind.name)) &&
           await circles.setPlugin(have, 'recordcall',
               on: have.manifest.pluginOn('recordcall') ?? false, choices: {'space': ?space, 'folder': ?folder});
       if (!ok && context.mounted) toast(context, 'Couldn\'t change where recordings are saved');
@@ -682,7 +700,7 @@ class _SectionBody extends StatelessWidget {
             icon: AppIcon(Lucide.folderOpen, size: 18),
             label: 'Files space',
             hint: Text(to.space.name),
-            onPress: !edit || files.length < 2
+            onPress: !core.screenRecordingChoice(edit, files.length)
                 ? null
                 : () => showChoices(context, title: 'Save recordings in', choices: [
                       for (final s in files) Choice(s.name, s.seed == to.space.seed ? Lucide.check : Lucide.folderOpen, () => set(space: s.seed)),
@@ -696,7 +714,7 @@ class _SectionBody extends StatelessWidget {
             onPress: !edit
                 ? null
                 : () => askFileWords(context, title: 'Folder for recordings', initial: to.folder, hint: 'In ${to.space.name}. Use / for a folder inside another.', then: (words) {
-                      final folder = SpaceFile.cleanFolder(words.trim());
+                      final folder = SpaceFile.cleanFolder(core.screenForm(text: words, busy: false, allowEmpty: true)!);
                       if (folder == null) {
                         toast(context, 'That can\'t be a folder\'s name');
                         return;
@@ -936,7 +954,7 @@ class _CircleRoleEditorState extends State<CircleRoleEditor> {
     final circles = Circles.instance;
     final c = widget.circle;
     final m = c.manifest;
-    final r = _everyone ? null : m.roles.where((x) => x.id == widget.roleId).firstOrNull;
+    final r = _everyone ? null : _roleOf(m, widget.roleId);
     if (!_everyone && r == null) return const Center(child: Tr('This role is gone.'));
     final owner = _isOwner(c);
     final perms = _everyone ? m.everyone : r!.perms;
@@ -961,7 +979,7 @@ class _CircleRoleEditorState extends State<CircleRoleEditor> {
     Future<void> save({String? name, String? hue}) async {
       // A rename can stay open while another editor changes permissions or deletes the role.
       final have = circles.bySeed(c.seed);
-      final latest = have?.manifest.roles.where((role) => role.id == r!.id).firstOrNull;
+      final latest = have == null || r == null ? null : _roleOf(have.manifest, r.id);
       final ok = have != null && latest != null && await circles.saveRole(have, latest.copyWith(name: name, hue: hue));
       if (!ok && context.mounted) toast(context, 'Couldn\'t change the role', tone: GlacierToastTone.danger);
     }
@@ -1122,7 +1140,7 @@ class _CircleRoleEditorState extends State<CircleRoleEditor> {
 
 /// Where [roleId] stands in words: "Highest role", "Role 2 of 4".
 String _rankWords(CircleManifest m, String roleId) {
-  final at = m.roles.indexWhere((r) => r.id == roleId);
+  final at = core.screenPersonIndex([for (final r in m.roles) r.id], roleId) ?? -1;
   if (at == 0) return 'Highest role';
   return 'Role ${at + 1} of ${m.roles.length}';
 }
@@ -1210,6 +1228,10 @@ class SpaceSettingsPage extends StatelessWidget implements UsagePage {
   final circles = Circles.instance;
   final m = c.manifest;
   final edit = circles.can(c, CirclePerm.spaces);
+  final controls = core.screenSpaceControls(
+    kind: core.SpaceKind.values.byName(s.kind.name), blend: s.isBlend, mode: s.agentMode.wire,
+    mayOpen: circles.webMay(c, s), open: s.webOpen,
+  );
   return (
     name:
         SettingRow(key: const ValueKey('space-rename'), icon: AppIcon(Lucide.pencil, size: 18), label: 'Name', value: Text(s.name), onPress: edit ? () => askCircleWords(context, title: 'Rename ${s.name}', initial: s.name, then: (n) => circles.updateSpace(circles.bySeed(c.seed) ?? c, s.seed, name: n)) : null),
@@ -1249,7 +1271,7 @@ class SpaceSettingsPage extends StatelessWidget implements UsagePage {
                   ])
               : null,
         ),
-    agentMode: (s.isBlend || s.kind == SpaceKind.files)
+    agentMode: !controls.agents
         ? null
         : SettingRow(
             key: const ValueKey('space-agent-mode'),
@@ -1274,7 +1296,7 @@ class SpaceSettingsPage extends StatelessWidget implements UsagePage {
                 : null,
           ),
         // Only the owner and admins write here; the relay holds everyone else to it too (lib/circles/welcome.dart).
-    readOnly: !(s.kind != SpaceKind.files && !s.isBlend && s.agentMode != SpaceAgentMode.agents)
+    readOnly: !controls.readOnly
         ? null
         :
           SettingRow(
@@ -1293,7 +1315,7 @@ class SpaceSettingsPage extends StatelessWidget implements UsagePage {
             ),
           ),
         // Only the owner and admins come into its call; everyone else sees it with a lock by its name.
-    adminsOnly: !(s.kind.hasVoice && !s.isBlend)
+    adminsOnly: !controls.adminsOnly
         ? null
         :
           SettingRow(
@@ -1313,7 +1335,7 @@ class SpaceSettingsPage extends StatelessWidget implements UsagePage {
           ),
     // Its chat on a web page with the SDK's chat (CircleSpace.web), and the link a page is given.
     web: [
-      if (circles.webMay(c, s) || s.webOpen) ...[
+      if (controls.web) ...[
         SettingRow(
           key: const ValueKey('space-web'),
           icon: AppIcon(Lucide.globe, size: 18),
@@ -1610,9 +1632,10 @@ class _MembersState extends State<_Members> {
 
 void _reviewAdminRoles(BuildContext context, Circle c, CirclePerson person, List<String> next) {
   final circles = Circles.instance;
-  final roles = c.manifest.roles.where((r) => next.contains(r.id));
+  final plan = core.screenCircleRoleReview([for (final r in c.manifest.roles) (id: r.id, signs: r.signs)], next);
+  final roles = [for (final i in plan.roles) c.manifest.roles[i]];
   final summary = roles.isEmpty ? '@everyone' : roles.map((r) => r.name).join(', ');
-  reviewAccess(context, memberLabel(person), 'New roles · $summary\n${roles.any((r) => r.signs) ? "Includes admin signing authority." : "Removes admin signing authority."}',
+  reviewAccess(context, memberLabel(person), 'New roles · $summary\n${plan.admin ? "Includes admin signing authority." : "Removes admin signing authority."}',
       'Apply changes', () => circles.reviewedMember(c, person.id, roles: next));
 }
 
@@ -1628,7 +1651,7 @@ class _PersonRoles extends StatelessWidget {
     final t = context.tokens;
     final circles = Circles.instance;
     final c = circle;
-    final person = circlePeople(c).where((p) => p.id == personId).firstOrNull;
+    final person = _memberOf(circlePeople(c), personId);
     if (person == null || person.guest) return const Center(child: Tr('They are no longer listed.'));
     final owner = _isOwner(c);
     final mine = c.manifest.roleAssignments[person.id] ?? const [];

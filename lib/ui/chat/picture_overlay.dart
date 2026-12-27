@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 import 'dart:io';
 
@@ -212,8 +213,7 @@ class _PictureOverlayState extends State<PictureOverlay> {
     try {
       final path = await _file();
       if (path == null) return;
-      final ending = _name.split('.').last.toLowerCase();
-      final said = await FilePlatform.save(path, _name, 'image/${ending == 'jpg' ? 'jpeg' : ending}');
+      final said = await FilePlatform.save(path, _name, core.chatImageType(_name));
       if (mounted && said != null) toast(context, said);
     } catch (_) {
       if (mounted) toast(context, 'Couldn\'t save the picture', tone: GlacierToastTone.danger);
@@ -310,20 +310,9 @@ class _PictureOverlayState extends State<PictureOverlay> {
 }
 
 /// The ending a picture's [bytes] say it has: png, gif, webp or heic by their first bytes, else jpg.
-String pictureEnding(Uint8List bytes) {
-  bool starts(List<int> sig, [int at = 0]) => bytes.length >= at + sig.length && [for (var i = 0; i < sig.length; i++) bytes[at + i] == sig[i]].every((b) => b);
-  if (starts(const [0x89, 0x50, 0x4E, 0x47])) return 'png';
-  if (starts(const [0x47, 0x49, 0x46, 0x38])) return 'gif';
-  if (starts(const [0x52, 0x49, 0x46, 0x46]) && starts(const [0x57, 0x45, 0x42, 0x50], 8)) return 'webp';
-  if (starts(const [0x66, 0x74, 0x79, 0x70], 4) && (starts(const [0x68, 0x65, 0x69], 8) || starts(const [0x6D, 0x69, 0x66, 0x31], 8))) return 'heic';
-  return 'jpg';
-}
+String pictureEnding(Uint8List bytes) => core.chatImageHeader(
+  Uint8List.sublistView(bytes, 0, bytes.length < 12 ? bytes.length : 12),
+);
 
 /// A cache filename may have no extension at all.
-String pictureFileEnding(String? path) {
-  final suffix = path?.split('.').last.toLowerCase();
-  return switch (suffix) {
-    'png' || 'gif' || 'webp' || 'heic' || 'jpeg' || 'avif' => suffix!,
-    _ => 'jpg',
-  };
-}
+String pictureFileEnding(String? path) => core.chatImageSuffix(path);

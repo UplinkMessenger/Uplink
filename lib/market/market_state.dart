@@ -143,9 +143,17 @@ class MarketState extends ChangeNotifier {
   /// they were. One at a time: a second ask while one runs waits for it.
   Future<void> refresh({bool force = false}) {
     final running = _refreshing;
-    if (running != null) return running;
-    if (!core.marketRefresh(last: _last?.millisecondsSinceEpoch, now: _now().millisecondsSinceEpoch, force: force)) return Future.value();
-    return _refreshing = _refresh().whenComplete(() => _refreshing = null);
+    final step = core.marketRefreshStep(
+      running: running != null, last: _last?.millisecondsSinceEpoch, now: _now().millisecondsSinceEpoch, force: force,
+    );
+    switch (step) {
+      case core.MarketRefreshStep.join:
+        return running!;
+      case core.MarketRefreshStep.wait:
+        return Future.value();
+      case core.MarketRefreshStep.read:
+        return _refreshing = _refresh().whenComplete(() => _refreshing = null);
+    }
   }
 
   /// One refresh, in order: the catalog (a failure leaves the kept one standing), the withdrawals, the packages'

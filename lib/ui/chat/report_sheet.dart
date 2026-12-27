@@ -7,9 +7,8 @@
 /// What was reported is listed in Settings › Privacy › Reports you've made, on this device alone.
 library;
 
-import 'package:uplink_core/uplink_core.dart' show reportAvailable;
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/services.dart' show LengthLimitingTextInputFormatter, TextCapitalization, TextInputType;
 import 'package:flutter/widgets.dart';
@@ -55,7 +54,7 @@ class ReportTarget {
   /// For a message: it, marked, and what was said round it ([withContext]); empty for a person.
   final List<ReportedMessage> messages;
 
-  bool get isMessage => messages.any((m) => m.reported);
+  bool get isMessage => core.chatReportMessage([for (final m in messages) m.reported]);
 
   /// "@name", else their name.
   String get shown => username.isNotEmpty ? '@$username' : name;
@@ -78,7 +77,7 @@ Future<String> sendReportLive(AbuseReport report, {MarketApi? market}) async {
   final signer = api.signer ?? Voice.instance.signer;
   if (signer == null) throw const MarketError('no_identity', 'Reporting needs your Uplink identity on this device. Become the same you as your phone in Settings › Me.');
   final here = InstalledPlugins.instance;
-  final keys = [for (final k in here.reviewKeys) if (!here.retiredKeys.contains(k)) k];
+  final keys = core.chatReviewKeys(here.reviewKeys, here.retiredKeys.toList());
   final sealed = await sealReport(report, signer: signer, reviewKeys: keys);
   return api.reportPerson(sealed, signer: signer);
 }
@@ -88,7 +87,7 @@ Future<String> sendReportLive(AbuseReport report, {MarketApi? market}) async {
 /// build names satellite.im's hub, as app.satellite.im's does: its policy names the review's address (tool/lib/web_site.mjs),
 /// and the relay lets that page read the answer (services/relay/lib/relay.dart, GHOST_APP_ORIGIN). A page from another relay
 /// may speak to that relay alone, and its sheet says where to report from instead ([ReportForm]).
-bool reportsGoFromHere({bool? browser, String? hub}) => reportAvailable(browser ?? Sms.browser, hub ?? Net.instance.hubUrl);
+bool reportsGoFromHere({bool? browser, String? hub}) => core.reportAvailable(browser ?? Sms.browser, hub ?? Net.instance.hubUrl);
 
 /// Blocks an Uplink person: Buddies.block in the app; a test gives its own.
 typedef ReportBlock = Future<void> Function(ReportTarget target);
@@ -129,7 +128,7 @@ class _ReportFormState extends State<ReportForm> {
   ReportTarget get _t => widget.target;
 
   /// Only an Uplink person, known by their id, not already blocked, is offered Block here.
-  bool get _canBlock => _t.id.isNotEmpty && !Buddies.instance.isBlocked(_t.id);
+  bool get _canBlock => core.chatReportBlock(_t.id, Buddies.instance.isBlocked(_t.id));
 
   @override
   void dispose() {
@@ -138,7 +137,7 @@ class _ReportFormState extends State<ReportForm> {
     super.dispose();
   }
 
-  bool get _ready => !_sending && _reason != null;
+  bool get _ready => core.chatReportReady(_sending, _reason != null);
 
   /// Sends the report, then blocks them where that was asked, and keeps a line of it under [reportsMadeKey]. A block
   /// that fails leaves the report sent and says so.
@@ -149,7 +148,7 @@ class _ReportFormState extends State<ReportForm> {
     final report = AbuseReport(
       kind: _t.isMessage ? 'message' : 'person',
       reason: reason,
-      note: _note.text.trim(),
+      note: core.chatReportNote(_note.text),
       subjectId: _t.id,
       subjectUsername: _t.username,
       subjectName: _t.name,
@@ -205,7 +204,7 @@ class _ReportFormState extends State<ReportForm> {
   /// reviewer.
   Widget _notFromHere(Tokens t) {
     final gutter = DrawerHead.gutter(t);
-    final host = Uri.tryParse(Net.instance.hubUrl)?.host ?? '';
+    final host = core.chatReportHost(Net.instance.hubUrl);
     return SettingsPaneScope(
       finder: SettingsFinder(),
       child: ListView(
@@ -353,8 +352,13 @@ class _ReportFormState extends State<ReportForm> {
 /// The report sheet for [m], someone else's message in [room]'s chat, with what was said round it in the same chat (or
 /// the same thread), oldest first.
 void reportSpaceMessage(BuildContext context, HangoutRoom room, HangoutMessage m, {ReportSend? send}) {
-  final shown = [for (final x in room.messages) if (x.thread == m.thread) x]..sort((a, b) => a.at.compareTo(b.at));
-  final index = shown.indexWhere((x) => x.id == m.id);
+  final rows = room.messages;
+  final selection = core.chatReportSelection(
+    rows: [for (final x in rows) (thread: x.thread, id: x.id, at: x.at)],
+    thread: m.thread, id: m.id,
+  );
+  final shown = [for (final i in selection.rows) rows[i]];
+  final index = selection.focus;
   String words(HangoutMessage x) => x.text.isNotEmpty ? x.text : (x.sticker != null ? '(a sticker)' : (x.files.isNotEmpty ? '(${x.files.length == 1 ? 'a file' : '${x.files.length} files'})' : ''));
   ReportedMessage of(HangoutMessage x, {bool reported = false}) => ReportedMessage(from: x.from, name: x.from == room.me ? 'You' : x.name, at: x.at, text: words(x), reported: reported, mine: x.from == room.me);
   unawaited(showReportSheet(
@@ -365,7 +369,7 @@ void reportSpaceMessage(BuildContext context, HangoutRoom room, HangoutMessage m
       name: m.name,
       place: 'space',
       placeName: room.channel.name,
-      messages: index < 0 ? [of(m, reported: true)] : withContext([for (final x in shown) of(x)], index),
+      messages: index == null ? [of(m, reported: true)] : withContext([for (final x in shown) of(x)], index),
     ),
     send: send,
   ));
@@ -389,7 +393,7 @@ class ReportsMadeList extends StatelessWidget {
       description: const Tr('Kept on this device alone. Each went sealed to the Uplink reviewer; the person wasn\'t told who reported them.'),
       children: [
         if (list.isEmpty) const SettingRow(key: ValueKey('reports-made-none'), label: 'You haven\'t reported anyone'),
-        for (final r in list.take(math.min(list.length, MadeReport.most)))
+        for (final r in list.take(core.chatHistoryLimit(list.length, MadeReport.most)))
           SettingRow(
             key: ValueKey('reports-made-${r.id}'),
             icon: AppIcon(r.kind == 'message' ? Lucide.messageSquare : Lucide.userRound, size: 18),

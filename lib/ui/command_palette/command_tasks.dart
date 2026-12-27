@@ -145,8 +145,7 @@ class _PaletteTasks with WidgetsBindingObserver implements SearchSource {
     bool isOver() => !owner.mounted || _sources == null || profile != _profile;
     final aside = this.scope;
     final places = [
-      for (final it in index.destinations)
-        if (it.searchable && index.isThere(it)) (it, _place(it)),
+      for (final it in index.visiblePlaces()) (it, _place(it)),
       if (aside != null && aside.id == scope && index.at(aside.id) == null) (aside, _place(aside, isAside: true)),
     ];
     final there = {for (final (it, _) in places) it.id}, mine = files && myFilesHere();
@@ -154,7 +153,7 @@ class _PaletteTasks with WidgetsBindingObserver implements SearchSource {
     await running.searchPlaces(
       you: 'You'.t,
       blocked: [for (final n in Inbox.instance.ready) (network: n.id, who: n.localList('blocked').toList())],
-      places: [for (final (_, it) in places) it, if (mine) _myFiles],
+      places: [...core.paletteOrigins([for (final (_, it) in places) it]), if (mine) _myFiles],
     );
     var watch = owner.scanStopwatch()..start();
     final some = <core.SearchContent>[], linked = <core.SearchLinked>[];
@@ -228,10 +227,10 @@ class _PaletteTasks with WidgetsBindingObserver implements SearchSource {
     isConversation: false, isGroup: false, group: null, people: const [], tag: null, readTo: 0, unread: false, isApart: false, isAside: false,
   );
 
-  static core.SearchPlace _place(_Hit it, {bool isAside = false}) {
+  static core.PaletteDestination _place(_Hit it, {bool isAside = false}) {
     final c = it.row.conversation, space = it.row.channel, chat = it.chat, n = it.network, list = ConversationsScreen.live;
     final section = c != null ? list?.searchSection(c.id) : chat != null ? list?.chatSection('${n!.id}:${chat.id}') : null;
-    return core.paletteDestination((
+    return (
       name: it.id, title: it.title, conversation: c?.id, kept: c != null && _isKept(c),
       room: space != null && space.hangout && space.kind != SpaceKind.files ? space.chatRoom : null,
       me: space == null ? '' : Voice.instance.heldHangout(space)?.me ?? Net.instance.id ?? '',
@@ -242,7 +241,7 @@ class _PaletteTasks with WidgetsBindingObserver implements SearchSource {
       section: section?.id, sectionLabel: section?.section.label.t ?? '',
       readTo: space == null ? 0 : Voice.instance.readMarks[space.seed] ?? 0,
       unread: c?.unread ?? false, blocked: c?.blocked ?? false, service: chat?.service ?? false, aside: isAside,
-    ));
+    );
   }
 
   /// Whether it is of the core's own conversations, whose messages that has.

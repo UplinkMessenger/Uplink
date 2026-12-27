@@ -13,6 +13,8 @@ import 'browser.dart';
 /// what it keeps and for being the only tab. Nothing here is fetched from anywhere: it is all the browser's own.
 Browser browser() => _PageBrowser();
 
+final _schema = core.pageSchema();
+
 /// [Browser] by the page's own window: its address, its storage, the lock between tabs and the channel they speak on.
 class _PageBrowser implements Browser {
   @override
@@ -23,6 +25,7 @@ class _PageBrowser implements Browser {
 
   @override
   String? get unfit {
+    // webMain asks this before it can load the WebAssembly core.
     // Sealing what is kept (crypto.subtle) and the one-tab lock are given only to a page from a secure address:
     // https, or this computer itself.
     if (!web.window.isSecureContext) return 'Uplink needs a secure address to run in a browser: one that starts with https.';
@@ -53,7 +56,7 @@ class _PageBrowser implements Browser {
   // --- one tab at a time ---------------------------------------------------------------------------------------------
 
   /// What the tabs of one browser are all asking for, and where they speak to each other.
-  static String get _name => '$browserKeptName-tab';
+  static String get _name => core.pageTab(browserKeptName);
 
   /// The channel the tabs speak on, opened when first used.
   web.BroadcastChannel? _channel;
@@ -80,14 +83,14 @@ class _PageBrowser implements Browser {
       final wait = core.pageYield(mine: _mine, going: going, word: word is String ? word : '');
       if (wait == null) return;
       going = true;
-      channel.postMessage('yielding'.toJS);
+      channel.postMessage(_schema.yielding.toJS);
       final asked = _onAsked;
       // However long writing takes, the other tab waits (takeTab); ten seconds is far past any write, and a page that
       // can't finish by then lets go all the same rather than hold the app away from the other for ever.
       (asked == null ? Future<void>.value() : asked()).timeout(Duration(milliseconds: wait), onTimeout: () {}).catchError((Object _) {}).whenComplete(() {
         _mine = false;
         _held?.complete(null);
-        channel.postMessage('yielded'.toJS);
+        channel.postMessage(_schema.yielded.toJS);
         reload();
       });
     }).toJS;
@@ -104,7 +107,7 @@ class _PageBrowser implements Browser {
 
     final js = listener.toJS;
     channel.addEventListener('message', js);
-    channel.postMessage('yield'.toJS);
+    channel.postMessage(_schema.request.toJS);
     return heard.future.timeout(wait, onTimeout: () => false).whenComplete(() => channel.removeEventListener('message', js));
   }
 
@@ -144,15 +147,16 @@ class _PageBrowser implements Browser {
       (_) {},
       onError: (Object _) {
         giveUp?.cancel();
-        if (!got.isCompleted) {
-          // The wait ran out.
-          got.complete(false);
-        } else if (_mine) {
-          // Taken from this tab by another that heard nothing from it in time: nothing more is written here, and this page
-          // starts again, as the one that isn't it.
-          _mine = false;
-          _onTaken?.call();
-          reload();
+        switch (core.pageLockFailure(got.isCompleted, _mine)) {
+          case core.PageLockFailure.reject:
+            got.complete(false);
+          case core.PageLockFailure.taken:
+            // Taken by another tab. Stop writes before restarting.
+            _mine = false;
+            _onTaken?.call();
+            reload();
+          case core.PageLockFailure.ignore:
+            break;
         }
       },
     );
@@ -200,7 +204,8 @@ class _PageBrowser implements Browser {
   @override
   void reload({String? note}) {
     final here = web.window.location;
-    if (note != null && core.pageNote(note) == note) web.window.history.replaceState(null, '', '${here.pathname}${here.search}#$note');
+    final next = core.pageReloadNote(path: here.pathname, search: here.search, note: note);
+    if (next != null) web.window.history.replaceState(null, '', next);
     here.reload();
   }
 
@@ -259,7 +264,7 @@ class _PageStore extends BrowserStore {
   }
 
   static String get _dbName => browserKeptName;
-  static const _records = 'kept', _keyName = 'seal-key';
+  static final _records = _schema.records, _keyName = _schema.seal;
 
   final web.IDBDatabase _db;
 
@@ -271,7 +276,7 @@ class _PageStore extends BrowserStore {
 
   /// Opens the database, made with its one store of records where it is new, and finds or makes the key.
   static Future<_PageStore> open() async {
-    final opening = web.window.indexedDB.open(_dbName, 1);
+    final opening = web.window.indexedDB.open(_dbName, _schema.version);
     opening.onupgradeneeded = ((web.Event _) {
       final db = opening.result as web.IDBDatabase;
       if (!db.objectStoreNames.contains(_records)) db.createObjectStore(_records);
@@ -286,7 +291,7 @@ class _PageStore extends BrowserStore {
   /// asked of it, so a key is made first, and kept only where none is.
   static Future<web.CryptoKey> _keyOf(web.IDBDatabase db) async {
     final made =
-        (await web.window.crypto.subtle.generateKey(_object({'name': 'AES-GCM'.toJS, 'length': 256.toJS}), false, ['encrypt'.toJS, 'decrypt'.toJS].toJS).toDart) as web.CryptoKey;
+        (await web.window.crypto.subtle.generateKey(_object({'name': _schema.algorithm.toJS, 'length': _schema.bits.toJS}), _schema.extractable, ['encrypt'.toJS, 'decrypt'.toJS].toJS).toDart) as web.CryptoKey;
     final done = Completer<web.CryptoKey>();
     final tx = db.transaction(_records.toJS, 'readwrite');
     final store = tx.objectStore(_records);
@@ -352,7 +357,7 @@ class _PageStore extends BrowserStore {
   Future<void> delete(String name) => _write((s) => s.delete(name.toJS));
 
   /// AES-GCM under [nonce], with the record's own name bound in: one record's bytes put under another name don't open.
-  static JSObject _params(Uint8List nonce, core.PageRecord record) => _object({'name': 'AES-GCM'.toJS, 'iv': nonce.toJS, 'additionalData': record.prefix.toJS});
+  static JSObject _params(Uint8List nonce, core.PageRecord record) => _object({'name': _schema.algorithm.toJS, 'iv': nonce.toJS, 'additionalData': record.prefix.toJS});
 
   /// A plain JavaScript object of [fields], as the browser's sealing takes its settings.
   static JSObject _object(Map<String, JSAny?> fields) {
@@ -397,7 +402,7 @@ class _PageStore extends BrowserStore {
   @override
   Future<Map<String, Uint8List>> readAll(String start) async {
     if (_gone) return const {};
-    final these = web.IDBKeyRange.bound(start.toJS, '$start\uffff'.toJS), store = _db.transaction(_records.toJS).objectStore(_records);
+    final these = web.IDBKeyRange.bound(start.toJS, core.pageRangeEnd(start).toJS), store = _db.transaction(_records.toJS).objectStore(_records);
     final (names, kept) = await (_asked(store.getAllKeys(these)), _asked(store.getAll(these))).wait;
     final opened = [for (final (n, name) in (names! as JSArray<JSString>).toDart.indexed) _named(name.toDart, (kept! as JSArray<JSAny>).toDart[n])];
     return Map.fromEntries(await Future.wait(opened));
@@ -449,7 +454,7 @@ class _PageStore extends BrowserStore {
     // database's bytes, its key among them, in the profile's files until it next tidies them, and this takes them away.
     // A server that doesn't answer it leaves them; what the app says of that is in lib/web/store.dart.
     try {
-      await web.window.fetch('clear-site-data'.toJS, web.RequestInit(method: 'GET', cache: 'no-store', credentials: 'same-origin')).toDart.timeout(Duration(milliseconds: waits.siteMs));
+      await web.window.fetch(waits.path.toJS, web.RequestInit(method: waits.method, cache: waits.cache, credentials: waits.credentials)).toDart.timeout(Duration(milliseconds: waits.siteMs));
     } catch (_) {}
   }
 

@@ -6,9 +6,7 @@ import '../../app_state.dart';
 import '../../art/app_icon.dart';
 import '../../appearance/backgrounds.dart' show lookCorner;
 import '../../github/github.dart';
-import '../../github/link.dart';
 import '../../kit/settings_type.dart';
-import '../../chat/links.dart';
 import '../../me/me.dart' show networkOf;
 import '../../plugins/github.dart';
 import '../../plugins/registry.dart';
@@ -62,9 +60,9 @@ class _GitHubSuggestionState extends State<GitHubSuggestion> {
     if (!_show) {
       final part = core.workGithubInsertion(focus: widget.focus.hasFocus, collapsed: now.selection.isCollapsed,
           start: previous.selection.start, end: now.selection.start, length: now.text.length);
-      if (part == null || !MessageLink.find(now.text.substring(part.start, part.end)).any((l) => GitHubLink.parse(l.address) != null)) return;
+      if (part == null || !core.workGithubText(now.text.substring(part.start, part.end))) return;
     }
-    final show = MessageLink.find(now.text).any((l) => GitHubLink.parse(l.address) != null);
+    final show = core.workGithubText(now.text);
     if (_show != show) setState(() => _show = show);
   }
 

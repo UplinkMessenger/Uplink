@@ -180,7 +180,7 @@ List<ApiMethod> appMethods(AppState app) {
     apiMethod(
       'conversations.list',
       run: (p) async {
-        final page = await Sms.instance.conversationsPage(limit: _int(p, 'limit'), offset: _int(p, 'offset'), archived: p['archived'] == true);
+        final page = await Sms.instance.conversationsPage(limit: _int(p, 'limit'), offset: _int(p, 'offset'), archived: p['archived'] as bool);
         return {'items': [for (final c in page.items) conversationJson(c)], 'next': page.next};
       },
     ),
@@ -192,7 +192,7 @@ List<ApiMethod> appMethods(AppState app) {
       },
     ),
     apiMethod('conversations.messages', run: (p) async => [for (final m in await Sms.instance.messages(_int(p, 'thread'), limit: _int(p, 'limit'))) messageJson(m)]),
-    apiMethod('conversations.threadFor', run: (p) async => Sms.instance.threadFor([for (final a in p['addresses'] as List) '$a'])),
+    apiMethod('conversations.threadFor', run: (p) async => Sms.instance.threadFor((p['addresses'] as List).cast<String>())),
     apiMethod(
       'conversations.markRead',
       run: (p) async {
@@ -203,15 +203,15 @@ List<ApiMethod> appMethods(AppState app) {
     apiMethod(
       'conversations.archive',
       run: (p) async {
-        await Sms.instance.archive(_int(p, 'thread'), p['archived'] == true);
+        await Sms.instance.archive(_int(p, 'thread'), p['archived'] as bool);
         return null;
       },
     ),
-    for (final flag in const ['pinned', 'muted'])
+    for (final (name, flag) in const [('pin', 'pinned'), ('mute', 'muted')])
       apiMethod(
-        'conversations.${flag == 'pinned' ? 'pin' : 'mute'}',
+        'conversations.$name',
         run: (p) async {
-          await Sms.instance.threadFlag(flag, _int(p, 'thread'), p['on'] == true);
+          await Sms.instance.threadFlag(flag, _int(p, 'thread'), p['on'] as bool);
           return null;
         },
       ),
@@ -239,7 +239,7 @@ List<ApiMethod> appMethods(AppState app) {
     ),
 
     // --- sending -----------------------------------------------------------------------------------------------------
-    apiMethod('messages.send', run: (p) async => Sms.instance.send([for (final a in p['addresses'] as List) '$a'], _str(p, 'body'))),
+    apiMethod('messages.send', run: (p) async => Sms.instance.send((p['addresses'] as List).cast<String>(), _str(p, 'body'))),
     apiMethod(
       'messages.delete',
       run: (p) async {
@@ -262,7 +262,7 @@ List<ApiMethod> appMethods(AppState app) {
     apiMethod(
       'plugins.set',
       run: (p) async {
-        plugins.setOn(plugin(_str(p, 'id')), store, p['on'] == true);
+        plugins.setOn(plugin(_str(p, 'id')), store, p['on'] as bool);
         return null;
       },
     ),
@@ -278,14 +278,14 @@ List<ApiMethod> appMethods(AppState app) {
       'filters.classify',
       run: (p) async {
         // A text someone sent (outgoing: false), so plugins from other developers see it as they would theirs.
-        final facts = MessageFacts(thread: 0, senders: [_str(p, 'from')], text: _str(p, 'text'), contact: p['contact'] == true, outgoing: false);
+        final facts = MessageFacts(thread: 0, senders: [_str(p, 'from')], text: _str(p, 'text'), contact: p['contact'] as bool, outgoing: false);
         final tags = plugins.classify(facts, store);
         return {'tags': {for (final n in tags.names) n: tags.detail(n)}, 'section': plugins.sectionOf(facts, tags, store)?.id};
       },
     ),
     // Loading a plugin being made, as Settings › Developer › Plugins in development does. Never in an App
     // Store build, which has no plugins in development.
-    if (!packAppStoreBuild) ...[
+    if (core.apiPluginPlan(packAppStoreBuild, '{}').available) ...[
       apiMethod(
         'plugins.devInstall',
         run: (p) async {
@@ -299,14 +299,14 @@ List<ApiMethod> appMethods(AppState app) {
           final input = jsonDecodeObject(plan.answer!)['result'] as Map;
           final bytes = utf8.encode(input['text'] as String);
           List<Map<String, Object?>> issues(List<PackIssue> all) => [for (final i in all) i.toJson()];
-          if (p['dryRun'] == true) {
+          final options = core.apiPluginPlan(packAppStoreBuild, jsonEncode({'on': p['on'], 'dryRun': p['dryRun']}));
+          if (options.dry) {
             final parse = parsePack(bytes, appVersion: appVersion);
             final id = parse.pack?.id;
             return {'ok': parse.ok, 'id': id, 'issues': issues(parse.issues)};
           }
-          final wanted = p['on'] == true;
           final installed = InstalledPlugins.instance;
-          final outcome = await installed.loadDev(bytes, const DevSource('api'), on: wanted);
+          final outcome = await installed.loadDev(bytes, const DevSource('api'), on: options.enabled);
           final refusal = core.apiPackError(ok: outcome.ok, code: outcome.code ?? '', message: outcome.message, remove: false);
           _require(refusal);
           final plugin = outcome.plugin;
@@ -377,7 +377,7 @@ List<ApiMethod> appMethods(AppState app) {
     apiMethod(
       'networks.react',
       run: (p) async {
-        await _network(p).react(_str(p, 'chat'), _str(p, 'message'), _str(p, 'emoji'), remove: p['remove'] == true);
+        await _network(p).react(_str(p, 'chat'), _str(p, 'message'), _str(p, 'emoji'), remove: p['remove'] as bool);
         return null;
       },
     ),
@@ -413,17 +413,23 @@ List<ApiMethod> appMethods(AppState app) {
       'networks.changeGroup',
       run: (p) async {
         final c = (p['change'] as Map).cast<String, Object?>();
-        List<String> ids(String k) => [for (final x in (c[k] as List?) ?? const []) '$x'];
+        final edits = core.apiGroupEdits(jsonEncode({
+          'timer': c['timer'] as num?,
+          'add': c['add'] as List?,
+          'remove': c['remove'] as List?,
+          'admin': c['admin'] as List?,
+          'unadmin': c['unadmin'] as List?,
+        }));
         await _network(p).changeGroup(
           _str(p, 'chat'),
           GroupChange(
             title: c['title'] as String?,
             description: c['description'] as String?,
-            timer: (c['timer'] as num?)?.toInt(),
-            add: ids('add'),
-            remove: ids('remove'),
-            admin: ids('admin'),
-            unadmin: ids('unadmin'),
+            timer: edits.timer,
+            add: edits.add,
+            remove: edits.remove,
+            admin: edits.admin,
+            unadmin: edits.unadmin,
             announcementsOnly: c['announcementsOnly'] as bool?,
           ),
         );
@@ -528,7 +534,7 @@ Future<void> startAgentsGateway(AppState state, {bool applyServer = true}) async
   if (applyServer) await ApiServer.instance.apply(state);
 }
 
-Map<String, Object?> _agentRecordJson(LocalAgentRecord r, {bool includeToken = false}) => {
+Map<String, Object?> _agentRecordJson(LocalAgentRecord r) => {
       'id': r.id,
       'name': r.name,
       'kind': r.kind,
@@ -543,7 +549,6 @@ Map<String, Object?> _agentRecordJson(LocalAgentRecord r, {bool includeToken = f
       'revoked': r.revoked,
       'revokedAt': r.revokedAt,
       'lastUsedAt': r.lastUsedAt,
-      if (includeToken) 'token': r.token,
     };
 
 Map<String, Object?> _spaceMessageJson(HangoutMessage m, {required String circleSeed, required String spaceSeed, required String chatRoom}) => {
@@ -625,7 +630,7 @@ List<ApiMethod> agentApiMethods({AgentsManager? manager}) {
           rec,
           resolved!,
           limit: _int(p, 'limit'),
-          after: (p['after'] as num?)?.toInt(),
+          after: p['after'] as int?,
           afterId: p['afterId'] as String?,
           thread: p['thread'] as String?,
         );
@@ -722,7 +727,7 @@ List<ApiMethod> agentApiMethods({AgentsManager? manager}) {
             spacesScope: spacesScope,
             ttl: ttlHours != null ? Duration(hours: ttlHours) : null,
           );
-          return _agentRecordJson(rec, includeToken: true);
+          return {..._agentRecordJson(rec), 'token': rec.token};
         } on ArgumentError catch (e) {
           throw ApiError('bad_params', '${e.message ?? e}');
         }

@@ -26,11 +26,11 @@ const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 
 String scheduleWhen(DateTime d, [DateTime? now]) {
   now ??= AppCore.clock();
   final today = DateTime(now.year, now.month, now.day);
-  final ahead = DateTime(d.year, d.month, d.day).difference(today).inDays;
+  final ahead = core.chatScheduleDay(today.millisecondsSinceEpoch, DateTime(d.year, d.month, d.day).millisecondsSinceEpoch);
   final day = switch (ahead) {
-    0 => 'Today',
-    1 => 'Tomorrow',
-    < 7 when ahead > 1 => _dayNames[d.weekday - 1],
+    'today' => 'Today',
+    'tomorrow' => 'Tomorrow',
+    'week' => _dayNames[d.weekday - 1],
     _ => '${_months[d.month - 1]} ${d.day}',
   };
   return '$day, ${clock(d)}';

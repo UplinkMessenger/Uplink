@@ -305,7 +305,7 @@ class _NewCircleScreenState extends State<NewCircleScreen> {
   // The picture chosen, with the part of it cut at full size, which goes up once the circle is there to keep it.
   CirclePick? _picked;
   // The two spaces a circle starts with (Circles.make's own): one to text in, one to talk in.
-  final _spaces = [_Draft('General', SpaceKind.text), _Draft('Lounge', SpaceKind.voice)];
+  final _spaces = [for (final d in core.screenCircleStarters()) _Draft(d.name, SpaceKind.values.byName(d.kind.name))];
   // The ids of the friends ticked to bring.
   final Set<String> _with = {};
   bool _making = false;
@@ -336,7 +336,7 @@ class _NewCircleScreenState extends State<NewCircleScreen> {
       hue: _hue,
       icon: _icon,
       picture: _picture,
-      spaces: [for (final (i, d) in _spaces.indexed) CircleSpace.make(d.name.trim().isEmpty ? spaceKindTitle(d.kind) : d.name.trim(), kind: d.kind, order: i)],
+      spaces: [for (final (i, d) in _spaces.indexed) CircleSpace.make(core.screenCircleDraft(d.name, spaceKindTitle(d.kind)), kind: d.kind, order: i)],
     );
     if (!mounted) return;
     if (c == null) {
@@ -348,7 +348,9 @@ class _NewCircleScreenState extends State<NewCircleScreen> {
     // circle was made with is its picture until then (and where it doesn't go up).
     final picked = _picked;
     if (picked != null && picked.cut != null && widget.make == null) unawaited(sendCirclePicture(context, c, picked, quiet: true));
-    final friends = [for (final f in _buddies.friends) if (_with.contains(f.id)) f];
+    final available = _buddies.friends;
+    final rows = core.screenSelected([for (final f in available) f.id], _with.toList());
+    final friends = [for (final i in rows) available[i]];
     final missed = friends.isEmpty ? const <Buddy>[] : await (widget.share ?? Circles.instance.share)(c, friends);
     if (!mounted) return;
     setState(() => _making = false);
@@ -389,7 +391,7 @@ class _NewCircleScreenState extends State<NewCircleScreen> {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final name = _name.text.trim().isEmpty ? 'New circle' : _name.text.trim();
+    final name = core.screenCircleDraft(_name.text, 'New circle');
     final gap = SizedBox(height: t.space(5));
     return GhostPage(
       title: 'New circle',
@@ -495,7 +497,10 @@ class _NewCircleSpaceScreenState extends State<NewCircleSpaceScreen> {
   bool _sms = false;
 
   /// Whether this device can text for a space: an Android phone, the phone's texting app being this one.
-  bool get _canText => widget.device.canHostSms;
+  core.ScreenCircleSpace get _draft => core.screenCircleSpace(
+    kind: core.SpaceKind.values.byName(_kind.name), mode: _agentMode.wire, canText: widget.device.canHostSms,
+    checked: _sms, me: SmsSpaces.instance.me, typed: _name.text, fallback: spaceKindTitle(_kind),
+  );
 
   @override
   void initState() {
@@ -516,13 +521,12 @@ class _NewCircleSpaceScreenState extends State<NewCircleSpaceScreen> {
     if (_adding) return;
     setState(() => _adding = true);
     final circle = Circles.instance.bySeed(widget.circle.seed) ?? widget.circle;
-    final me = SmsSpaces.instance.me;
-    final sms = _sms && _kind == SpaceKind.text && _agentMode != SpaceAgentMode.agents && _canText && me != null;
+    final draft = _draft;
     final extra = <String, Object?>{
-      if (sms) 'sms': {'by': me},
-      if (_kind != SpaceKind.files && _agentMode != SpaceAgentMode.mixed) 'agm': _agentMode.wire,
+      if (draft.sms != null) 'sms': {'by': draft.sms},
+      if (draft.mode != null) 'agm': draft.mode,
     };
-    final s = await Circles.instance.addSpace(circle, _name.text.trim().isEmpty ? (sms ? 'Texts' : spaceKindTitle(_kind)) : _name.text, kind: _kind, section: _section.text, extra: extra);
+    final s = await Circles.instance.addSpace(circle, draft.name, kind: _kind, section: _section.text, extra: extra);
     if (!mounted) return;
     setState(() => _adding = false);
     if (s == null) {
@@ -536,9 +540,10 @@ class _NewCircleSpaceScreenState extends State<NewCircleSpaceScreen> {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final headings = <String>{for (final s in widget.circle.spaces) ?s.section};
+    final headings = core.screenCircleHeadings([for (final s in widget.circle.spaces) ?s.section]);
+    final draft = _draft;
     final gap = SizedBox(height: t.space(5));
-    final typed = _section.text.trim();
+    final typed = core.screenForm(text: _section.text, busy: false, allowEmpty: true)!;
     return GhostPage(
       title: 'New space',
       subtitle: widget.circle.name,
@@ -549,7 +554,7 @@ class _NewCircleSpaceScreenState extends State<NewCircleSpaceScreen> {
             SizedBox(height: t.space(2)),
             SpaceKindCards(value: _kind, onChanged: (k) => setState(() => _kind = k)),
             // A texting space may be an SMS space, texted for by this phone.
-            if (_kind == SpaceKind.text && _agentMode != SpaceAgentMode.agents && _canText) ...[
+            if (draft.offer) ...[
               gap,
               PaneSection(children: [
                 SettingRow(
@@ -598,7 +603,7 @@ class _NewCircleSpaceScreenState extends State<NewCircleSpaceScreen> {
                   ),
               ],
             ),
-            if (_kind != SpaceKind.files) ...[
+            if (draft.showMode) ...[
               gap,
               PaneSection(
                 title: 'Who can post',
@@ -616,7 +621,7 @@ class _NewCircleSpaceScreenState extends State<NewCircleSpaceScreen> {
                           mode == _agentMode ? Lucide.check : spaceAgentModeIcon(mode),
                           () => setState(() {
                             _agentMode = mode;
-                            if (mode == SpaceAgentMode.agents) _sms = false;
+                            _sms = _draft.checked;
                           }),
                           hint: mode.hint,
                         ),
@@ -811,11 +816,11 @@ class _WordsPageState extends State<_WordsPage> {
 
   void _done() {
     // Empty is an answer only where it means something ("no heading").
-    if (_words.text.trim().isEmpty && widget.hint == null) return;
+    final words = core.screenForm(text: _words.text, busy: false, allowEmpty: widget.hint != null);
+    if (words == null) return;
     // The callback can open another route immediately (a blend invitation).
     // Dismiss this form first, and ignore another submission during its exit.
     if (ModalRoute.of(context)?.isCurrent != true) return;
-    final words = _words.text.trim();
     final then = widget.then;
     Navigator.of(context).pop();
     then(words);

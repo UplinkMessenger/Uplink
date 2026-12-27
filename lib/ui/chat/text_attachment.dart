@@ -4,6 +4,7 @@
 /// reads its kind, save it, share it (lib/files/file_platform.dart).
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -22,29 +23,27 @@ import '../common/common.dart';
 import 'received_file_ui.dart';
 
 /// What a file of [type] is called where it has no name, and the ending its file goes by.
-({String label, String ending}) textFileKind(String type) => switch (type.toLowerCase().split(';').first.trim()) {
-      'text/x-vcard' || 'text/vcard' || 'text/directory' => (label: 'Contact card', ending: 'vcf'),
-      'text/calendar' || 'text/x-vcalendar' => (label: 'Calendar invitation', ending: 'ics'),
-      'application/pdf' => (label: 'PDF', ending: 'pdf'),
-      'text/markdown' || 'text/x-markdown' => (label: 'Markdown', ending: 'md'),
-      'text/plain' => (label: 'Text file', ending: 'txt'),
-      'application/zip' => (label: 'Zip file', ending: 'zip'),
-      // A picture this device can't draw, shown as its file (GMFB-60): kept under an ending another app knows it by.
-      'image/heic' || 'image/heif' => (label: 'Picture', ending: 'heic'),
-      'image/svg+xml' => (label: 'Picture', ending: 'svg'),
-      'application/msword' => (label: 'Word document', ending: 'doc'),
-      'application/vnd.openxmlformats-officedocument.wordprocessingml.document' => (label: 'Word document', ending: 'docx'),
-      'application/vnd.ms-excel' => (label: 'Spreadsheet', ending: 'xls'),
-      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' => (label: 'Spreadsheet', ending: 'xlsx'),
-      _ => (label: 'File', ending: 'bin'),
-    };
+({String label, String ending}) textFileKind(String type) {
+  final ending = core.chatTextSuffix(type);
+  final label = switch (ending) {
+    'vcf' => 'Contact card',
+    'ics' => 'Calendar invitation',
+    'pdf' => 'PDF',
+    'md' => 'Markdown',
+    'txt' => 'Text file',
+    'zip' => 'Zip file',
+    'heic' || 'svg' => 'Picture',
+    'doc' || 'docx' => 'Word document',
+    'xls' || 'xlsx' => 'Spreadsheet',
+    _ => 'File',
+  };
+  return (label: label, ending: ending);
+}
 
-/// The name [a]'s file is kept and saved under: its own, with nothing of a path in it, or its kind's.
+/// A safe leaf name for keeping a received attachment.
 String textFileName(Attachment a) {
   final kind = textFileKind(a.type);
-  final own = (a.name ?? '').split(RegExp(r'[/\\]')).last.replaceAll(RegExp(r'[\x00-\x1f:*?"<>|]'), '').trim();
-  if (own.isEmpty || own == '.' || own == '..') return '${kind.label}.${kind.ending}';
-  return own.contains('.') ? own : '$own.${kind.ending}';
+  return core.chatTextName(name: a.name, label: kind.label, ending: kind.ending);
 }
 
 class TextAttachmentPill extends StatefulWidget {

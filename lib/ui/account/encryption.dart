@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -31,13 +32,13 @@ void showEncryptionChoices(BuildContext context, Person person, E2eState state, 
     if (context.mounted) onChanged();
   }
 
-  switch (state.state) {
-    case 'on':
+  switch (core.keyExchangePane(state.state)) {
+    case core.KeyExchangePane.verify:
       showChoices(context, title: 'Texts with $name are encrypted${state.verified ? ' and verified' : ''}. Only your two phones can read them.', choices: [
         Choice(state.verified ? 'Safety number (verified)' : 'Verify safety number', Lucide.shieldCheck, () => showSafetyNumber(context, person, state, onChanged)),
         Choice('Turn off encryption', Lucide.x, off, danger: true),
       ]);
-    case 'pending':
+    case core.KeyExchangePane.accept:
       showChoices(
         context,
         title: state.changed
@@ -48,12 +49,12 @@ void showEncryptionChoices(BuildContext context, Person person, E2eState state, 
           Choice('Decline', Lucide.x, off, danger: true),
         ],
       );
-    case 'offered':
+    case core.KeyExchangePane.resend:
       showChoices(context, title: 'Your key was sent. Encryption starts when $name accepts in Uplink.', choices: [
         Choice('Send the key again', Lucide.send, offer),
         Choice('Cancel', Lucide.x, off, danger: true),
       ]);
-    default:
+    case core.KeyExchangePane.offer:
       showChoices(
         context,
         title: 'Encrypt your texts with $name so only your two phones can read them. They need Uplink too. This sends them one text with your key.',

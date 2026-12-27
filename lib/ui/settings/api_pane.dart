@@ -4,6 +4,7 @@
 library;
 
 import 'dart:convert';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import 'package:flutter/services.dart' show TextCapitalization;
 import 'package:flutter/widgets.dart';
@@ -205,11 +206,7 @@ class _ApiMethodPageState extends State<ApiMethodPage> {
   bool _running = false;
 
   /// What the parameters field starts with: the method's example, or its required parameters' examples, on one line.
-  String _start() {
-    final m = widget.method;
-    final ex = m.example ?? {for (final p in m.params) if (p.required && p.example != null) p.name: p.example};
-    return jsonEncode(jsonSafe(ex));
-  }
+  String _start() => core.panelApiExample(jsonEncode(jsonSafe(widget.method.toJson())));
 
   @override
   void dispose() {
@@ -222,9 +219,9 @@ class _ApiMethodPageState extends State<ApiMethodPage> {
   Future<void> _run() async {
     Map<String, Object?> params;
     try {
-      final text = _params.text.trim();
-      final v = text.isEmpty ? const <String, Object?>{} : (jsonDecodeObject(text));
-      params = v;
+      final text = core.panelApiParameters(_params.text);
+      if (text == null) throw const FormatException();
+      params = jsonDecodeObject(text);
     } catch (_) {
       setState(() {
         _ok = false;

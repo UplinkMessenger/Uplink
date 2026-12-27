@@ -58,7 +58,8 @@ List<HostCircle> hostCirclesNow() => [
       for (final c in Circles.instance.all)
         () {
           final people = circlePeople(c);
-          final owner = people.where((p) => p.owner).firstOrNull;
+          final index = core.pageFirst([for (final p in people) p.owner]);
+          final owner = index == null ? null : people[index];
           return HostCircle(
             room: roomHashOf(c.room),
             name: c.name,
@@ -335,9 +336,9 @@ class _HostRelayWizardState extends State<HostRelayWizard> {
       setState(() => _busy = false);
       return toast(context, problem, tone: GlacierToastTone.danger);
     }
-    final phrase = _pass.text.trim();
+    final phrase = core.routePhrase(_pass.text);
     try {
-      if (phrase.isNotEmpty) await host.setPass(phrase);
+      if (phrase != null) await host.setPass(phrase);
     } catch (_) {
       if (!mounted) return;
       setState(() => _busy = false);

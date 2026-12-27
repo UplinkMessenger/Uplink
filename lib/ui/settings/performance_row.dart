@@ -7,6 +7,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -494,16 +495,20 @@ class _ProfileTimeline extends StatefulWidget {
 }
 
 class _ProfileTimelineState extends State<_ProfileTimeline> {
-  late ProfileSample selected = widget.samples.reduce((a, b) => a.score >= b.score ? a : b);
+  core.DiagnosticsTimeline get _timeline => core.diagnosticsTimeline([
+    for (final sample in widget.samples) (lag: sample.lag, slow: sample.slow, cpu: sample.cpu),
+  ]);
+  late ProfileSample selected = widget.samples[_timeline.selected];
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     final samples = widget.samples;
-    final cpu = samples.any((s) => s.cpu != null);
+    final timeline = _timeline;
+    final cpu = timeline.cpu;
     final quiet = t.color('app-ink-2');
     final style = pageText(t, t.fontSize('xs'), color: quiet, height: 1.5);
-    final peak = samples.map((s) => cpu ? s.cpu ?? 0 : s.lag).reduce(math.max);
+    final peak = timeline.peak;
     String seconds(int ms) => '${(ms / 1000).toStringAsFixed(1)} s';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

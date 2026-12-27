@@ -38,7 +38,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show ValueListenable, listEquals, setEquals;
+import 'package:flutter/foundation.dart' show ValueListenable, setEquals;
 import 'package:flutter/gestures.dart' show Drag, GestureBinding, LongPressGestureRecognizer, PointerDeviceKind, PointerScrollEvent, PointerScrollInertiaCancelEvent, TapGestureRecognizer, VerticalDragGestureRecognizer, kPrimaryButton;
 import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/services.dart' show HapticFeedback;
@@ -88,14 +88,7 @@ class RailMark {
   /// Only actual message text is sent to the on-device summarizer.
   final String text;
   final String attachment;
-  static final _spaces = RegExp(r'\s+');
-  String get excerpt {
-    final words = text.trim();
-    if (words.isEmpty) return attachment.isEmpty ? 'Attachment' : attachment;
-    // A pasted document should cost no more to preview than a short message.
-    final head = words.length > 200 ? '${words.characters.take(200)}…' : words;
-    return head.replaceAll(_spaces, ' ');
-  }
+  String get excerpt => core.railExcerpt(text, attachment) ?? 'Attachment';
 
   /// Something that happened, not something said (a join, a pin): a faint line, and no part of a summary.
   final bool quiet;
@@ -252,12 +245,6 @@ class ChatRail extends StatefulWidget {
   /// A line's length, from one message alone to the busiest.
   static const double shortest = 8, longest = 18;
 
-  /// Messages this near in time count toward how fast the chat was going.
-  static const int near = 5 * 60 * 1000;
-
-  /// This many near a message is as fast as the map shows.
-  static const int busiest = 8;
-
   /// How long a finger is held still on the map before it takes hold of the chat. A mouse's button takes hold at once:
   /// a mouse does not scroll by dragging, so there is nothing for it to be told apart from.
   static const holdFor = Duration(milliseconds: 300);
@@ -278,42 +265,10 @@ class ChatRail extends StatefulWidget {
 
   /// The lines for [marks] (newest first) in [rows] rows, the newest first.
   static List<RailTick> ticksOf(List<RailMark> marks, int rows) {
-    final n = marks.length;
-    if (n == 0 || rows <= 0) return const [];
-    // How many others are within [near] of each: two pointers down a list in time's order (newest first).
-    final rate = List<double>.filled(n, 0);
-    var lo = 0, hi = 0;
-    for (var i = 0; i < n; i++) {
-      while (marks[lo].at - marks[i].at > near) {
-        lo++;
-      }
-      if (hi < i) hi = i;
-      while (hi + 1 < n && marks[i].at - marks[hi + 1].at <= near) {
-        hi++;
-      }
-      rate[i] = ((hi - lo) / busiest).clamp(0.0, 1.0);
-    }
-    if (n <= rows) return [for (var i = 0; i < n; i++) RailTick(who: marks[i].who, mine: marks[i].mine, rate: rate[i], quiet: marks[i].quiet)];
+    final samples = core.railSamples([for (final m in marks) (at: m.at, who: m.who, quiet: m.quiet)], rows);
     return [
-      for (var r = 0; r < rows; r++)
-        () {
-          final from = r * n ~/ rows, to = math.max(from + 1, (r + 1) * n ~/ rows);
-          final by = <String, int>{};
-          var sum = 0.0, quiet = true;
-          for (var i = from; i < to; i++) {
-            sum += rate[i];
-            if (marks[i].quiet) continue;
-            quiet = false;
-            by[marks[i].who] = (by[marks[i].who] ?? 0) + 1;
-          }
-          var who = marks[from].who;
-          var best = 0;
-          by.forEach((k, v) {
-            if (v > best) (who, best) = (k, v);
-          });
-          final of = marks.sublist(from, to).firstWhere((m) => m.who == who, orElse: () => marks[from]);
-          return RailTick(who: who, mine: of.mine, rate: sum / (to - from), quiet: quiet);
-        }(),
+      for (final s in samples)
+        RailTick(who: marks[s.author].who, mine: marks[s.author].mine, rate: s.rate, quiet: s.quiet),
     ];
   }
 
@@ -482,17 +437,28 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
     _newest = m.isEmpty ? null : m.first;
     // A line a message, however many.
     _ticks = ChatRail.ticksOf(m, m.length);
-    _others = {for (final x in m) if (!x.mine && !x.quiet) x.who}.toList()..sort();
+    _others = core.railAuthors([for (final x in m) (who: x.who, mine: x.mine, quiet: x.quiet)]);
     _collapsed.addAll(_remembered);
     _sections = ChatTopics.sectionsOf(m, turns: widget.turns, bookmarks: _bookmarks, collapsed: _collapsed);
-    if (_collapsed.isNotEmpty) {
-      final valid = {
-        for (final s in _sections)
-          if (_collapsed.containsKey(m[s.oldest].identity) && listEquals(_collapsed[m[s.oldest].identity], _ids(s))) m[s.oldest].identity,
-      };
-      _collapsed.removeWhere((id, _) => !valid.contains(id));
-    }
-    _savedMarks = {for (final s in _sections) if (_bookmarks.contains(m[s.oldest].id)) s.oldest};
+    // Object-only marks still sharing a screen can participate in a fold.
+    // Give each identity a local handle so no string can impersonate it.
+    final handles = <Object, int>{};
+    int handle(Object id) => handles.putIfAbsent(id, () => handles.length);
+    final folds = core.railFolds(
+      ids: [for (final mark in m) handle(mark.identity)],
+      quiet: [for (final mark in m) mark.quiet],
+      ranges: [
+        for (final s in _sections) (
+          oldest: s.oldest, newest: s.newest,
+          held: _collapsed[m[s.oldest].identity]?.map(handle).toList(),
+        ),
+      ],
+      bookmarks: _bookmarks.map(handle).toList(),
+    );
+    _spoken = {for (final row in folds) row.oldest: row.spoken};
+    final valid = {for (final row in folds) if (row.retained) m[row.oldest].identity};
+    _collapsed.removeWhere((id, _) => !valid.contains(id));
+    _savedMarks = {for (final row in folds) if (row.saved) row.oldest};
     // Reserve known colours first so paging in older messages cannot
     // renumber visible sections. Discard openings that have left the map.
     final groups = <int, int>{};
@@ -559,9 +525,9 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
   Map<Object, int> _slots = const {};
   int _nextSlot = 0;
 
+  Map<int, List<int>> _spoken = const {};
   List<Object> _ids(ChatSection s) => [
-    for (var i = s.oldest; i >= s.newest; i--)
-      if (!widget.marks[i].quiet) widget.marks[i].identity,
+    for (final i in _spoken[s.oldest] ?? const <int>[]) widget.marks[i].identity,
   ];
 
   bool _closed(ChatSection s) => _collapsed.containsKey(widget.marks[s.oldest].identity);
@@ -615,8 +581,8 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
         summary: _topicAt[s.oldest]?.label,
         onExpand: () => _toggle(s),
       );
-      for (var i = s.newest; i < s.oldest; i++) {
-        if (!widget.marks[i].quiet) folded[widget.lead + i] = const SizedBox.shrink();
+      for (final i in _spoken[s.oldest] ?? const <int>[]) {
+        if (i != s.oldest) folded[widget.lead + i] = const SizedBox.shrink();
       }
     }
     return folded;
@@ -750,7 +716,7 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
           final first = widget.marks[section.oldest];
           final quotes = section.excerpts(widget.marks);
           final summary = _topicAt[section.oldest]?.label;
-          final canSave = app != null && widget.chat.isNotEmpty && first.id.isNotEmpty;
+          final canSave = core.railBookmark(available: app != null, chat: widget.chat, message: first.id);
           // Move the small opacity layer with the card. Its display list can
           // be retained as the pointer moves, including during a fade.
           return RepaintBoundary(
@@ -776,7 +742,7 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
                         onToggle: section.count > 1 ? () => _toggle(section) : null,
                         saved: _bookmarks.contains(first.id),
                         follow: () => widget.follow?.call(first.id),
-                        onSave: canSave ? () => _bookmark(app, first.id) : null,
+                        onSave: canSave ? () => _bookmark(app!, first.id) : null,
                         onJump: () {
                           _showPreview(false);
                           _goTo(section.oldest.toDouble());
@@ -1340,9 +1306,9 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
           final current = _sections.where((s) => widget.marks[s.oldest].identity == identity).firstOrNull;
           if (current != null && current.count > 1 && _closed(current) == closed) _toggle(current);
         }),
-      if (app != null && widget.chat.isNotEmpty && id.isNotEmpty)
+      if (core.railBookmark(available: app != null, chat: widget.chat, message: id))
         Choice(_bookmarks.contains(id) ? 'Remove bookmark' : 'Bookmark', Lucide.bookmark, () {
-          if (mounted) _bookmark(app, id);
+          if (mounted) _bookmark(app!, id);
         }),
       ?widget.follow?.call(id),
     ]);

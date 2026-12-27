@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart' show GestureBinding, PointerDeviceKind, kSecondaryMouseButton;
@@ -82,7 +83,7 @@ Future<void> showMessageChoices(BuildContext context, {
   MessageReactions? header,
   required List<List<Choice>> sections,
 }) {
-  final groups = sections.where((section) => section.isNotEmpty).toList();
+  final groups = [for (final i in core.menuSections([for (final group in sections) group.length])) sections[i]];
   final choices = groups.expand((group) => group).toList();
   if (!RightClick.pending || RightClick.selected != null || (!context.tokens.desktopMenus && isBevelChrome(context.tokens))) {
     return showChoices(context, title: title, header: header, choices: choices);
@@ -193,7 +194,7 @@ abstract final class RightClick {
 
   static String? get selected => pending ? _selectedText : null;
   static bool get pending => _at != null && _when != null &&
-      DateTime.now().difference(_when!) <= const Duration(seconds: 2);
+      core.menuPress(false, DateTime.now().difference(_when!).inMicroseconds);
 
   /// Menu key and explicit secondary activations work even in isolated views.
   static void openAt(Offset point, VoidCallback open, {bool keyboard = false}) {
@@ -210,7 +211,7 @@ abstract final class RightClick {
   /// A keyboard command must not reuse the previous pointer position.
   static Offset? recentPress(BuildContext context) {
     if (!context.tokens.desktopMenus || _primaryWhen == null ||
-        DateTime.now().difference(_primaryWhen!) > const Duration(milliseconds: 850)) {
+        !core.menuPress(true, DateTime.now().difference(_primaryWhen!).inMicroseconds)) {
       return null;
     }
     return inOverlay(context, _primary);
@@ -254,7 +255,7 @@ abstract final class RightClick {
     _at = null;
     _selectedText = null;
     _multiple = false;
-    if (at == null || when == null || DateTime.now().difference(when) > const Duration(seconds: 2)) return null;
+    if (at == null || when == null || !core.menuPress(false, DateTime.now().difference(when).inMicroseconds)) return null;
     return at;
   }
 }
@@ -393,7 +394,7 @@ class _EditorMenuState extends State<_EditorMenu> {
       widget.close();
     } else if (key == LogicalKeyboardKey.arrowDown || key == LogicalKeyboardKey.arrowUp) {
       final down = key == LogicalKeyboardKey.arrowDown;
-      setState(() => _index = _index < 0 ? (down ? 0 : count - 1) : (_index + (down ? 1 : -1)) % count);
+      setState(() => _index = core.menuNext(index: _index, count: count, down: down));
     } else if (key == LogicalKeyboardKey.enter || key == LogicalKeyboardKey.numpadEnter) {
       if (_index >= 0 && _index < count) {
         _choose(items[_index]);
@@ -437,10 +438,14 @@ class _ChoiceMenu extends StatelessWidget implements UsagePage {
     // Embedded controls such as a screen picker or safety number need more
     // room than a list of commands. The overlay still bounds narrow windows.
     final width = t.lenOf(header != null && t.desktopMenus ? '25rem' : '18rem');
-    final initial = choices.where((c) => c.selected == true).firstOrNull ?? choices.firstOrNull;
     final groups = messageGroups;
     // An edited message may already use "Show original" for its edit history.
-    final hasHistory = groups != null && choices.any((c) => c.label == 'Show original');
+    final plan = core.menuButtons([
+      for (final c in choices)
+        (selected: c.selected == true, original: c.label == 'Show original', reminder: c.reminderAt != null),
+    ], groups != null);
+    final initial = plan.initial == null ? null : choices[plan.initial!];
+    final hasHistory = plan.history;
     Widget row(int _, Choice c) {
       final label = groups != null && !hasHistory && c.label == 'Show untranslated' ? 'Show original'.t : c.label.t;
       return UsageName(c.label, child: GlacierPressable(
@@ -480,7 +485,7 @@ class _ChoiceMenu extends StatelessWidget implements UsagePage {
 
     final menu = groups != null ? MessageActionList(
       reactions: header as MessageReactions?,
-      hasReminders: choices.any((c) => c.reminderAt != null),
+      hasReminders: plan.reminders,
       sections: [for (final group in groups) choiceRows(group, dismiss, row).toList()],
     ) : ConstrainedBox(
       constraints: BoxConstraints(minWidth: t.lenOf('12rem'), maxWidth: width),
@@ -699,19 +704,15 @@ class StardustTipChoice extends Choice {
 /// Keep consecutive reminder choices together wherever a message menu opens.
 /// Each button still runs its own plugin action with the original timestamp.
 Iterable<Widget> choiceRows(Iterable<Choice> choices, VoidCallback close, Widget Function(int, Choice) row) sync* {
-  var times = <Choice>[];
-  for (final (i, choice) in choices.indexed) {
-    if (choice.reminderAt != null) {
-      times.add(choice);
-      continue;
+  final list = choices.toList();
+  for (final part in core.menuRows([for (final c in list) c.reminderAt != null])) {
+    if (part.reminders) {
+      yield _ReminderTimes([for (final i in part.indexes) list[i]], close);
+    } else {
+      final i = part.indexes.single;
+      yield row(i, list[i]);
     }
-    if (times.isNotEmpty) {
-      yield _ReminderTimes(times, close);
-      times = [];
-    }
-    yield row(i, choice);
   }
-  if (times.isNotEmpty) yield _ReminderTimes(times, close);
 }
 
 class _ReminderTimes extends StatelessWidget {

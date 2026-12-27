@@ -4,6 +4,7 @@
 /// several lines, and a submission's tile.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:typed_data';
 
 import 'package:flutter/services.dart' show LengthLimitingTextInputFormatter, TextCapitalization, TextEditingValue, TextInputFormatter, TextInputType, TextSelection;
@@ -24,6 +25,10 @@ import 'admin_sign_in.dart' show AdminSignIn;
 import '../common/common.dart';
 import '../settings/settings.dart' show SettingsSectionScreen;
 import '../shell/shell.dart';
+
+core.AuthorSections marketTabs(PluginPack pack, [String? chosen]) => core.authorSections([
+  for (final s in pack.rules.sections) (key: s.key, kind: s.kind, leaves: s.leavesMain),
+], chosen);
 
 /// A submission's status as its developer and the reviewer read it (SPEC D.9's table).
 String submissionStatusWords(SubmissionView s) => switch (s.status) {
@@ -138,7 +143,7 @@ Future<bool> resolveMarketReport(
   try {
     await resolve();
   } on MarketError catch (e) {
-    if (e.code != 'not_admin') rethrow;
+    if (!core.reviewRetry(e.code)) rethrow;
     if (!context.mounted) return false;
     var signedIn = false;
     await pushAdminSignIn(
@@ -163,13 +168,13 @@ class MarketLengthLimit extends TextInputFormatter {
 
   @override
   TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
-    if (newValue.text.length <= most || newValue.composing.isValid) return newValue;
-    // Full already, and more typed: as it was.
-    if (oldValue.text.length == most && oldValue.selection.isCollapsed) return oldValue;
-    final last = newValue.text.codeUnitAt(most - 1);
-    final text = newValue.text.substring(0, last >= 0xD800 && last <= 0xDBFF ? most - 1 : most);
-    final at = newValue.selection.extentOffset;
-    return TextEditingValue(text: text, selection: TextSelection.collapsed(offset: at < 0 || at > text.length ? text.length : at));
+    final edit = core.marketField(
+      text: newValue.text, before: oldValue.text.length, collapsed: oldValue.selection.isCollapsed,
+      composing: newValue.composing.isValid, position: newValue.selection.extentOffset, limit: most,
+    );
+    if (edit.previous) return oldValue;
+    if (edit.cut == null) return newValue;
+    return TextEditingValue(text: newValue.text.substring(0, edit.cut), selection: TextSelection.collapsed(offset: edit.position));
   }
 }
 

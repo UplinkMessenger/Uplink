@@ -48,15 +48,16 @@ class _NewGroupState extends State<NewGroupScreen> {
 
   void _changed() {
     if (!mounted) return;
-    final keep = core
-        .friendGroupChosen([for (final e in _chosen.entries) (address: e.key, id: e.value)], [for (final f in Friends.instance.friends) (address: f.address, id: f.id)])
-        .toSet();
-    setState(() => _chosen.removeWhere((address, _) => !keep.contains(address)));
+    final keep = core.friendGroupChosen(
+      [for (final e in _chosen.entries) (address: e.key, id: e.value)], [for (final f in Friends.instance.friends) (address: f.address, id: f.id)],
+    );
+    final left = {for (final address in keep) address: _chosen[address]};
+    setState(() => _chosen..clear()..addAll(left));
   }
 
   /// Makes the group of the friends chosen and opens its conversation.
   Future<void> _make() async {
-    if (_chosen.isEmpty || _making) return;
+    if (!core.screenNewGroup(_chosen.length, _making)) return;
     setState(() => _making = true);
     try {
       final group = await Groups.instance.create(_name.text, _chosen.keys.toList());
@@ -81,7 +82,7 @@ class _NewGroupState extends State<NewGroupScreen> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final friends = Friends.instance.friends;
-    final ready = _chosen.isNotEmpty && !_making;
+    final ready = core.screenNewGroup(_chosen.length, _making);
     return GhostPage(
       title: 'New group',
       back: true,

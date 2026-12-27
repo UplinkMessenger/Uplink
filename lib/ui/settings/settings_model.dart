@@ -467,15 +467,18 @@ SettingsSection? settingsFirst(Iterable<SettingsSection> sections) {
 
 /// Whether [s] is in Settings on this device as [model] stands: for its kind of device, in this build, and its [when].
 bool settingsHere(SettingsSection s, SettingsModel model) {
-  final here = Sms.remote ? SettingsWhere.computer : SettingsWhere.phone;
-  return (s.where == SettingsWhere.everywhere || s.where == here) && !StoreBuild.leavesOutSection(s.id) && (s.when?.call(model) ?? true);
+  if (!core.settingsEligible(id: s.id, device: s.where.name, computer: Sms.remote, store: StoreBuild.on)) return false;
+  return s.when?.call(model) ?? true;
 }
 
 /// Group visible parts into one destination. A part with [SettingsSection.apart]
 /// keeps its own page and is reached through a row in the group.
 SettingsSection settingsFolded({required String id, required String label, required Widget icon, required String hue, required String group, required List<SettingsSection> parts}) {
   List<SettingsSection> present(SettingsModel m) => [for (final p in parts) if (settingsHere(p, m)) p];
-  final always = parts.isNotEmpty && parts.every((p) => p.where == SettingsWhere.everywhere && p.when == null && !StoreBuild.leavesOutSection(p.id));
+  final always = core.settingsUnconditional(
+    [for (final part in parts) (id: part.id, device: part.where.name, conditional: part.when != null)],
+    StoreBuild.on,
+  );
   return SettingsSection(
     id: id,
     label: label,

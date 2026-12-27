@@ -4,6 +4,7 @@
 /// (Me.badges), so drawing them asks the relay nothing more.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -45,10 +46,16 @@ const specialBadges = [
 ];
 
 /// The badge with this id; null for one this build doesn't know.
-SpecialBadge? specialBadge(String id) => specialBadges.where((b) => b.id == id).firstOrNull;
+SpecialBadge? specialBadge(String id) {
+  final i = core.screenPersonIndex([for (final b in specialBadges) b.id], id);
+  return i == null ? null : specialBadges[i];
+}
 
 /// [ids] in the order [specialBadges] draws them, unknown ones left out.
-List<SpecialBadge> specialBadgesOf(Iterable<String> ids) => [for (final b in specialBadges) if (ids.contains(b.id)) b];
+List<SpecialBadge> specialBadgesOf(Iterable<String> ids) {
+  final order = core.screenSelected([for (final b in specialBadges) b.id], ids.toList());
+  return [for (final i in order) specialBadges[i]];
+}
 
 /// Who has which badge, as the relay last said with its verified-number answer: by `i:<id>` and `u:<username>`.
 class SpecialBadges extends ChangeNotifier {
@@ -108,24 +115,25 @@ class SpecialBadges extends ChangeNotifier {
   /// The badge [id] (or the person with [username]) shows beside their name: the one they chose, else their highest;
   /// this person's own for [me]. Null for none.
   SpecialBadge? shownOf(String id, {String? username, bool me = false}) {
-    if (!me) {
-      final badge = VerifiedNumbers.instance.face(id, username)?.shown;
-      if (badge != null) return specialBadge(badge);
-    }
-    final all = of(id, username: username, me: me);
-    if (all.isEmpty) return null;
-    final u = username == null || username.isEmpty ? null : 'u:${username.toLowerCase()}';
-    final chosen = me ? Me.instance.showcase : (_shown['i:$id'] ?? (u == null ? null : _shown[u]));
-    return all.where((b) => b.id == chosen).firstOrNull ?? all.first;
+    final i = _badges(id, username, me).shown;
+    return i == null ? null : specialBadges[i];
   }
 
   /// The badges [id] (or the person with [username]) has, as far as is known; this person's own for [me].
-  List<SpecialBadge> of(String id, {String? username, bool me = false}) {
-    if (me) return specialBadgesOf(Me.instance.special);
-    final face = VerifiedNumbers.instance.face(id, username);
-    if (face != null && face.verified != null) return specialBadgesOf(face.badges);
-    final u = username == null || username.isEmpty ? null : 'u:${username.toLowerCase()}';
-    return specialBadgesOf({...?_known['i:$id'], if (u != null) ...?_known[u]});
+  List<SpecialBadge> of(String id, {String? username, bool me = false}) => [
+    for (final i in _badges(id, username, me).owned) specialBadges[i],
+  ];
+
+  core.ScreenBadgeSelection _badges(String id, String? username, bool me) {
+    final face = me ? null : VerifiedNumbers.instance.face(id, username);
+    core.ScreenBadgeCache cached(String key) => (key: key, badges: _known[key] ?? const [], shown: _shown[key]);
+    return core.screenBadgeSource([for (final b in specialBadges) b.id], (
+      mine: me ? (key: '', badges: Me.instance.special, shown: Me.instance.showcase) : null,
+      verified: face?.verified,
+      received: face == null ? null : (key: '', badges: face.badges, shown: face.shown),
+      id: cached('i:$id'),
+      username: username == null || username.isEmpty ? null : cached('u:${username.toLowerCase()}'),
+    ));
   }
 
   @visibleForTesting

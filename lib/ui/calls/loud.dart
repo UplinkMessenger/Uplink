@@ -5,6 +5,7 @@
 /// first reads: one from before this plays the effect and draws the words as it draws any.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -20,16 +21,12 @@ import '../../l10n/words.dart';
 import '../motion/motion.dart';
 
 /// How loud each is, of 1; nothing for the ones that are not about loudness.
-double loudness(BubbleEffect? e) => switch (e) { BubbleEffect.slam => 1, BubbleEffect.loud => .5, _ => 0 };
+double loudness(BubbleEffect? e) => core.windowLoudness(e);
 
 /// What is sent for words held to [v]. A press held a moment too long is still only a press.
-BubbleEffect? loudAs(double v) => v < .2 ? null : v < .75 ? BubbleEffect.loud : BubbleEffect.slam;
+BubbleEffect? loudAs(double v) => core.windowEffect(v);
 
-String loudWords(String words, BubbleEffect? e) => switch (e) {
-  BubbleEffect.loud => '$words (sent with Loud effect)',
-  BubbleEffect.slam => '$words (sent with Slam effect)',
-  _ => words,
-};
+String loudWords(String words, BubbleEffect? e) => core.windowEffectWords(words, e);
 
 /// How many times larger than written [words] are at [v]: a few of them a great deal, a paragraph hardly at all.
 double loudScale(String words, double v) => 1 + 1.9 * v / (1 + math.max(0, words.length - 18) / 28);
@@ -47,7 +44,8 @@ class LoudSend extends StatefulWidget {
   final Widget child;
 
   /// How long it is held before it starts, and from there until it can get no louder.
-  static const wait = Duration(milliseconds: 260), grow = Duration(milliseconds: 1400);
+  static final wait = Duration(milliseconds: core.windowHold().wait);
+  static final grow = Duration(milliseconds: core.windowHold().grow);
 
   @override
   State<LoudSend> createState() => _LoudSendState();

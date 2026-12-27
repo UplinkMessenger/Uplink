@@ -4,6 +4,7 @@
 /// press outside it, or Escape, puts it away. The data is lib/emoji/emoji_data.dart.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -131,7 +132,7 @@ class _EmojiSheetState extends State<EmojiSheet> {
     final choices = EmojiChoices(AppState.of(context));
     final screen = MediaQuery.sizeOf(context);
     final data = _data;
-    final query = _search.text.trim();
+    final query = core.chatEmojiSearch(_search.text);
     final tone = choices.tone;
     final recent = choices.recent;
     final cell = t.lenOf('2.75rem');

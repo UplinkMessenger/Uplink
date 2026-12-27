@@ -1,3 +1,5 @@
+import 'package:uplink_core/uplink_core.dart' as core;
+
 // How dates and times are written across the app: on a message, in a list, over a day and for a range.
 
 const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -42,12 +44,13 @@ String listWhen(DateTime d, [DateTime? now]) {
   now ??= DateTime.now();
   final today = DateTime(now.year, now.month, now.day);
   final day = DateTime(d.year, d.month, d.day);
-  final ago = today.difference(day).inDays;
-  if (ago <= 0) return clock(d);
-  if (ago == 1) return 'Yesterday';
-  if (ago < 7) return _days[d.weekday - 1];
-  if (d.year == now.year) return monthDay(d);
-  return '${d.month}/${d.day}/${d.year % 100}';
+  return switch (core.windowDay(day: day.millisecondsSinceEpoch, today: today.millisecondsSinceEpoch, sameYear: d.year == now.year)) {
+    core.WindowDay.today => clock(d),
+    core.WindowDay.yesterday => 'Yesterday',
+    core.WindowDay.week => _days[d.weekday - 1],
+    core.WindowDay.year => monthDay(d),
+    core.WindowDay.older => '${d.month}/${d.day}/${d.year % 100}',
+  };
 }
 
 /// The heading over a day's messages in a conversation.
@@ -55,10 +58,11 @@ String dayHeading(DateTime d, [DateTime? now]) {
   now ??= DateTime.now();
   final today = DateTime(now.year, now.month, now.day);
   final day = DateTime(d.year, d.month, d.day);
-  final ago = today.difference(day).inDays;
-  if (ago <= 0) return 'Today';
-  if (ago == 1) return 'Yesterday';
-  if (ago < 7) return _weekdays[d.weekday - 1];
-  if (d.year == now.year) return '${_days[d.weekday - 1]}, ${monthDay(d)}';
-  return '${monthDay(d)}, ${d.year}';
+  return switch (core.windowDay(day: day.millisecondsSinceEpoch, today: today.millisecondsSinceEpoch, sameYear: d.year == now.year)) {
+    core.WindowDay.today => 'Today',
+    core.WindowDay.yesterday => 'Yesterday',
+    core.WindowDay.week => _weekdays[d.weekday - 1],
+    core.WindowDay.year => '${_days[d.weekday - 1]}, ${monthDay(d)}',
+    core.WindowDay.older => '${monthDay(d)}, ${d.year}',
+  };
 }
