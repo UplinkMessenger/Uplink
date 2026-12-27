@@ -1,0 +1,83 @@
+{
+  "repo": "uplink-core",
+  "run": "52147139299",
+  "sha": "778ed42b0a24cfcf5a9b47fd2bac680bf6e4cc28",
+  "ended": "2026-12-27T17:58:52.000Z",
+  "conclusion": "cancelled",
+  "rows": [
+    {
+      "label": "macos-26",
+      "cases": [
+        {
+          "name": "cargo test --quiet --locked --all-features",
+          "state": "missing"
+        },
+        {
+          "name": "Formatting and clippy",
+          "state": "deferred"
+        },
+        {
+          "name": "subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc",
+          "state": "deferred"
+        },
+        {
+          "name": "From Dart, by the library Dart builds",
+          "state": "deferred"
+        },
+        {
+          "name": "For a browser",
+          "state": "deferred"
+        }
+      ],
+      "state": "missing"
+    },
+    {
+      "label": "ubuntu-24.04",
+      "cases": [
+        {
+          "name": "cargo test --quiet --locked --all-features",
+          "state": "passed"
+        },
+        {
+          "name": "Formatting and clippy",
+          "state": "passed"
+        },
+        {
+          "name": "From Dart, by the library Dart builds",
+          "state": "missing"
+        },
+        {
+          "name": "For a browser",
+          "state": "deferred"
+        }
+      ],
+      "state": "missing"
+    },
+    {
+      "label": "windows-latest",
+      "cases": [
+        {
+          "name": "cargo test --quiet --locked --all-features",
+          "state": "failed"
+        },
+        {
+          "name": "Formatting and clippy",
+          "state": "deferred"
+        },
+        {
+          "name": "subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc",
+          "state": "deferred"
+        },
+        {
+          "name": "From Dart, by the library Dart builds",
+          "state": "deferred"
+        },
+        {
+          "name": "For a browser",
+          "state": "deferred"
+        }
+      ],
+      "state": "failed"
+    }
+  ]
+}
