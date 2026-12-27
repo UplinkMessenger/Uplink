@@ -197,4 +197,80 @@ object Core {
         flag(stranger)
         text(text)
     }.flag()
+
+    // The order of these two enums follows notices/phone.rs. A wire enum is one byte.
+    enum class Peek { RESET, WAIT, SETTLE, FETCH }
+    enum class TextNotice { IGNORE, OPEN, CLEAR, HELD, BUBBLE, SHOW }
+
+    fun inboxTone(key: String) = Notifier.Tone.entries[ask("inbox_tone") { text(key) }.get().toInt()]
+
+    fun previews(enabled: Boolean, lock: String, unlocked: Boolean, widget: Boolean, now: Long) = ask("notice_preview") {
+        flag(enabled)
+        text(lock)
+        flag(unlocked)
+        flag(widget)
+        i64(now)
+    }.flag()
+
+    fun quiet(plugin: Boolean, hours: Boolean, everyone: Boolean, stranger: Boolean, hour: Int, words: String) = ask("quiet_text") {
+        flag(plugin)
+        flag(hours)
+        flag(everyone)
+        flag(stranger)
+        u32(hour)
+        text(words)
+    }.flag()
+
+    fun textNotice(thread: Long, open: Boolean, muted: Boolean, bubble: Boolean = false, latest: String? = null,
+                   hush: String = "", senders: List<String> = emptyList(), stranger: Boolean = false) =
+        TextNotice.entries[ask("text_notice") {
+            i64(thread)
+            flag(open)
+            flag(muted)
+            flag(bubble)
+            flag(latest != null)
+            if (latest != null) text(latest)
+            text(hush)
+            texts(senders)
+            flag(stranger)
+        }.get().toInt()]
+
+    private fun Request.lines(rows: List<Pair<String, Long>>) {
+        u32(rows.size)
+        for ((body, at) in rows) {
+            text(body)
+            i64(at)
+        }
+    }
+
+    fun recentCodes(rows: List<Pair<String, Long>>, now: Long) = ask("recent_codes") {
+        lines(rows)
+        i64(now)
+    }.run { List(int) { Codes.Held(String(bytes()), long) } }
+
+    fun phoneLines(body: String, rows: List<Pair<String, Long>>, previews: Boolean, now: Long) = ask("phone_lines") {
+        text(body)
+        lines(rows)
+        flag(previews)
+        i64(now)
+    }.run { List(int) { String(bytes()) to long } }
+
+    fun plain(words: String) = String(ask("words_plain") { text(words) }.bytes())
+
+    fun peekFriends(buddies: String) = ask("peek_friends") { text(buddies) }.flag()
+
+    fun peekAction(held: Int, told: Int, here: Boolean, running: Boolean) = Peek.entries[ask("peek_action") {
+        u32(held)
+        u32(told)
+        flag(here)
+        flag(running)
+    }.get().toInt()]
+
+    fun peekDone(elapsed: Long, since: Long, least: Long, most: Long, quiet: Long) = ask("peek_done") {
+        i64(elapsed)
+        i64(since)
+        i64(least)
+        i64(most)
+        i64(quiet)
+    }.flag()
 }

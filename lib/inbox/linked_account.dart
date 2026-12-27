@@ -555,6 +555,7 @@ abstract class LinkedAccount extends InboxNetwork {
     cold: c.cold,
     flag: flagOf(c),
     muted: c.muted,
+    listed: c.listed,
   );
 
   /// A message as the screens have it.

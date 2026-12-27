@@ -3,13 +3,9 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
-import 'package:uplink_core/uplink_core.dart' show ChatLine, messageLine;
+import 'package:uplink_core/uplink_core.dart' show ChatLine, FriendNotice, noticeWords, Turns;
 
 import '../me/call_sign.dart';
-import '../friends/file_card.dart';
-import '../chat/reactions.dart' show reactionSnippet;
-import '../souls/souls_send.dart' show SoulsCard;
-import '../wallet/pay_card.dart' show walletPreview;
 import 'chats.dart';
 
 /// A friend's notification: what it says, and when it is said.
@@ -19,7 +15,13 @@ import 'chats.dart';
 /// Notifier.chat, told by `notifyChat`: lib/standalone/overlay.dart), a Mac's (lib/desktop/notices.dart, for a Mac
 /// with friends of its own, paired or not).
 class ChatNotice {
-  ChatNotice(this.chats, {required this.say});
+  ChatNotice(this.chats, {required this.say}) {
+    chats.seat.running.friendNotices().listen((notices) {
+      for (final notice in notices) {
+        if (_session == notice.session && wanted(notice.thread) != null) _deliver(notice);
+      }
+    });
+  }
 
   /// The conversations it speaks for.
   final UsernameChats chats;
@@ -58,9 +60,6 @@ class ChatNotice {
   /// The most of a friend's unread messages one notification lists, as a text's does (android Notifier.MOST_LINES).
   static const lines = 8;
 
-  /// Conversations with a notification about to be said: what says it, and since when it has been waiting.
-  final _waiting = <int, ({Timer timer, DateTime since})>{};
-
   /// [thread]'s notification, said a moment from now and once for everything that comes in that moment. What the relay
   /// held for a closed phone is handed over all at once (android HubPeek.kt starts the app to take it): said message
   /// by message, the phone rang for each one, and Android lets an app change a notification only so many times a
@@ -68,30 +67,20 @@ class ChatNotice {
   /// message alone is said [after] after it came; a run of them, that long after its last, and never more than [most]
   /// after its first.
   void soon(int thread, String body, {Object? score}) {
-    if (after == Duration.zero) return unawaited(_now(thread, body, score));
-    final had = _waiting[thread];
-    had?.timer.cancel();
-    final since = had?.since ?? DateTime.now();
-    final left = most - DateTime.now().difference(since);
-    final wait = left < after ? (left.isNegative ? Duration.zero : left) : after;
-    // A delayed preview belongs to the notification session that received
-    // the message. A new desktop handler must never inherit a queued preview.
-    final session = _session;
-    _waiting[thread] = (
-      timer: Timer(wait, () {
-        _waiting.remove(thread);
-        if (_session == session) unawaited(_now(thread, body, score));
-      }),
-      since: since,
-    );
+    final running = chats.seat.running;
+    unawaited(running.noticeSoon(session: _session, thread: thread, score: CallSign.readScore(score), after: after.inMilliseconds, most: most.inMilliseconds));
   }
 
-  /// Says [thread]'s notification, where it is [wanted].
-  Future<void> _now(int thread, String body, Object? score) async {
-    if (wanted(thread) case final chat?) {
-      final notice = await of(chat, body);
-      if (wanted(thread) != null) say({...notice, 'score': ?CallSign.readScore(score)});
-    }
+  void _deliver(FriendNotice notice) {
+    say({
+      'thread': notice.thread,
+      'who': chats.friends.person(notice.address)['name'] as String? ?? notice.address,
+      'body': notice.lines.last.body,
+      'lines': [for (final line in notice.lines) {'body': line.body, 'at': line.at}],
+      'unread': notice.unread,
+      'picture': ?_picture(notice.address),
+      'score': ?notice.score,
+    });
   }
 
   /// The conversation, where it is still kept, still unread and not muted: read or deleted meanwhile, there is nothing
@@ -104,9 +93,16 @@ class ChatNotice {
   /// [body] as a notification says it, which is how the conversation's line in the list does (lib/ui/
   /// conversations.dart): a reply by its answer, a reaction as "Reacted ❤️ to “…”", a card of files, souls or a payment
   /// by its own words without the line that is for the app. Formatting marks are taken off where it is shown.
-  static String words(String body) {
-    final shown = messageLine(body);
-    return reactionSnippet(shown) ?? FileCard.preview(walletPreview(SoulsCard.preview(shown)));
+  static String words(String body) => noticeWords(body);
+
+  Uint8List? _picture(String address) {
+    try {
+      final kept = chats.friends.buddyAt(address)?.picture ?? '';
+      if (kept.isNotEmpty) return base64Decode(kept);
+    } catch (_) {
+      // A picture that can't be read leaves the friend's letter.
+    }
+    return null;
   }
 
   /// What a notification of [chat] says once [body] has come into it: the friend's name, each message of theirs that is
@@ -115,13 +111,7 @@ class ChatNotice {
   /// has just come, for where no line is unread.
   Future<Map<String, Object?>> of(ChatLine chat, String body) async {
     final unread = await chats.unread(chat.id, lines);
-    Uint8List? picture;
-    try {
-      final kept = chats.friends.buddyAt(chat.address)?.picture ?? '';
-      if (kept.isNotEmpty) picture = base64Decode(kept);
-    } catch (_) {
-      // A picture that can't be read: their letter.
-    }
+    final picture = _picture(chat.address);
     return {
       'thread': chat.id,
       'who': chats.friends.person(chat.address)['name'] as String? ?? chat.address,

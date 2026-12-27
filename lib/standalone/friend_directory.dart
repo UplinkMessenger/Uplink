@@ -28,6 +28,11 @@ class FriendDirectory {
   static String addressOf(String username) => '@$username';
   static bool isUsername(String address) => address.startsWith('@');
 
+  static core.DirectoryRows _rows(List<Buddy> list, [String query = '']) => core.directoryRows(
+    [for (final b in list) (state: b.state, name: b.name, username: b.username)],
+    query,
+  );
+
   List<Buddy>? _indexed;
   int _indexedCount = 0;
   final _byName = <String, Buddy>{};
@@ -40,7 +45,7 @@ class FriendDirectory {
     if (identical(_indexed, list) && list.length == _indexedCount) return;
     _byName.clear();
     _devices.clear();
-    final yes = list.where((b) => b.state == 'yes').toList();
+    final yes = [for (final i in _rows(list).friends) list[i]];
     for (final b in yes) {
       (_devices[b.username.toLowerCase()] ??= []).add(b.id);
     }
@@ -116,7 +121,8 @@ class FriendDirectory {
     _indexed = null;
     _byName.clear();
     _devices.clear();
-    final active = {for (final b in buddies()) if (_eligible(b)) (b.id, b.key)};
+    final list = buddies();
+    final active = {for (final i in _rows(list).peers) (list[i].id, list[i].key)};
     _derived.removeWhere((id, _) => !active.contains(id));
   }
 
@@ -140,7 +146,7 @@ class FriendDirectory {
     final list = buddies();
     if (identical(list, _buildingFor) && _building != null) return _building!;
     _buildingFor = list;
-    final eligible = [for (final b in list) if (_eligible(b)) b];
+    final eligible = [for (final i in _rows(list).peers) list[i]];
     final ids = {for (final b in eligible) (b.id, b.key)};
     _derived.removeWhere((id, _) => !ids.contains(id));
     final missing = ids.difference(_derived.keys.toSet()).toList();
@@ -172,8 +178,6 @@ class FriendDirectory {
     return {for (final (i, id) in public.keys.indexed) id: ?made[i]};
   }
 
-  static bool _eligible(Buddy b) => b.state == 'yes' || b.state == 'asked' || b.state == 'invited';
-
   static Uint8List? _publicKey(String id, String encoded) {
     Uint8List pub;
     try {
@@ -187,11 +191,7 @@ class FriendDirectory {
 
   /// Friends by username whose name or username has [query] in it, as the phone's contacts are searched.
   List<Map<String, String>> search(String query) {
-    final q = query.toLowerCase().replaceAll('@', '');
-    return [
-      for (final b in buddies())
-        if (b.state == 'yes' && (q.isEmpty || b.username.toLowerCase().contains(q) || b.name.toLowerCase().contains(q)))
-          {'name': b.shown, 'address': addressOf(b.username)},
-    ];
+    final list = buddies();
+    return [for (final i in _rows(list, query).friends) {'name': list[i].shown, 'address': addressOf(list[i].username)}];
   }
 }

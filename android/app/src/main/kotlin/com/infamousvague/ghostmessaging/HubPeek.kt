@@ -9,7 +9,6 @@ import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Base64
 import java.util.concurrent.CountDownLatch
@@ -76,14 +75,7 @@ object HubPeek {
     }
 
     /** Whether anyone is a friend by username: no one, nothing can be held for this phone by them. */
-    fun anyFriends(context: Context): Boolean {
-        val list = runCatching { JSONArray(Buddies.kept(context)) }.getOrNull() ?: return false
-        for (i in 0 until list.length()) {
-            val o = list.optJSONObject(i) ?: continue
-            if (o.optString("s") == "yes" || o.optString("s") == "asked" || o.optString("s") == "invited") return true
-        }
-        return false
-    }
+    fun anyFriends(context: Context): Boolean = Core.peekFriends(Buddies.kept(context))
 
     /** The hub the app uses: its own setting (lib/net/net.dart `net_hub`) or ours. */
     fun hubUrl(context: Context): String =
@@ -147,18 +139,14 @@ object HubPeek {
         val (held, here) = look(20) ?: return
         val state = context.getSharedPreferences("hub_peek", Context.MODE_PRIVATE)
         val told = state.getInt("told", 0)
-        if (held == 0) {
-            // All taken (the app opened): the next one is new again.
-            if (told != 0) state.edit().putInt("told", 0).apply()
-            return
-        }
-        if (held <= told || here) {
-            // Signed in, and the app is running here: it may be the app itself, which Android lets reach the relay
-            // only while this look runs (it is cut off seconds after it leaves the screen, and tries again the moment
-            // it is let). Left to finish taking and saying what it was handed before the look ends and it is cut off
-            // again part way.
-            if (here && MainActivity.running()) settle()
-            return
+        when (Core.peekAction(held, told, here, here && MainActivity.running())) {
+            Core.Peek.RESET -> {
+                if (told != 0) state.edit().putInt("told", 0).apply()
+                return
+            }
+            Core.Peek.WAIT -> return
+            Core.Peek.SETTLE -> return settle()
+            Core.Peek.FETCH -> Unit
         }
         state.edit().putInt("told", held).apply()
         // Each look for whether the app has them yet waits less than the first: there are many, and the job is Android's
@@ -222,8 +210,7 @@ object HubPeek {
         val began = now()
         while (true) {
             val at = now()
-            if (at - began >= most) return
-            if (at - began >= least && at - lastSaid() >= quiet) return
+            if (Core.peekDone(at - began, at - lastSaid(), least, most, quiet)) return
             pause(500)
         }
     }

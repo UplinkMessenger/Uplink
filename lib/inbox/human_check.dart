@@ -33,12 +33,13 @@
 library;
 
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_core/uplink_core.dart' show CheckKind, checkPasses, checkQuestion, checkWords;
 
 import 'alerts.dart';
+import 'scams.dart' show noticeChat;
 import 'inbox.dart';
 
 // --- the questions ---------------------------------------------------------------------------------------------------
@@ -85,34 +86,7 @@ bool passes(HumanChallenge c, String reply) =>
 // --- a chat's state --------------------------------------------------------------------------------------------------
 
 /// Where a held or decided chat stands.
-enum HoldState {
-  /// Held; its messages are being looked at, or the check is about to go.
-  checking,
-
-  /// Held; the check was sent and an answer is waited for.
-  asked,
-
-  /// Held; the check could not be sent. The person can let it in or block it.
-  unsent,
-
-  /// Held locally without sending anything to the provider.
-  manual,
-
-  /// Held for good: two wrong answers. Nothing more is sent.
-  failed,
-
-  /// Let through: the right answer.
-  passed,
-
-  /// Let in by the person, by hand or by writing in it.
-  released,
-
-  /// Blocked by the person from the held list.
-  blocked;
-
-  /// Kept out of the list.
-  bool get held => this == checking || this == asked || this == unsent || this == failed || this == manual;
-}
+typedef HoldState = core.CheckStand;
 
 /// A chat's record.
 @immutable
@@ -138,9 +112,7 @@ class HoldRecord {
   /// When its messages were last fetched to be looked at.
   final int tried;
 
-  HoldRecord copyWith({HoldState? state, HumanChallenge? challenge, int? tries, int? judged, int? tried}) =>
-      HoldRecord(state: state ?? this.state, title: title, challenge: challenge ?? this.challenge, tries: tries ?? this.tries, at: at, judged: judged ?? this.judged, tried: tried ?? this.tried);
-
+  @visibleForTesting
   Map<String, Object?> toJson() => {
         's': state.name,
         if (title.isNotEmpty) 't': title,
@@ -151,42 +123,27 @@ class HoldRecord {
         if (tried > 0) 'tr': tried,
       };
 
-  static HoldRecord? fromJson(Object? j) {
-    if (j is! Map) return null;
-    final state = HoldState.values.where((s) => s.name == j['s']).firstOrNull;
-    if (state == null) return null;
-    int n(String k) => (j[k] as num?)?.toInt() ?? 0;
-    return HoldRecord(state: state, title: '${j['t'] ?? ''}', challenge: HumanChallenge.fromJson(j['c']), tries: n('n'), at: n('at'), judged: n('j'), tried: n('tr'));
-  }
 }
 
-/// One network's kept state.
+/// The last reading, kept for synchronous access from the list and notification callbacks.
 class _NetState {
-  /// When the network was first guarded (milliseconds); null until then. Chats older than it are never held.
-  int? since;
+  _NetState(core.GuardSnapshot snapshot)
+      : since = snapshot.since,
+        held = Set.unmodifiable({for (final r in snapshot.chats) if (r.held) r.id}),
+        chats = {
+          for (final r in snapshot.chats)
+            r.id: HoldRecord(
+              title: r.title, state: r.stand, tries: r.tries, at: r.at, judged: r.judged, tried: r.tried,
+              challenge: switch (r.question) {
+                final q? => HumanChallenge(kind: q.kind.name, question: q.text, answers: q.answers),
+                null => null,
+              },
+            ),
+        };
 
-  /// Chats that were there before, or that this account wrote in: conversations already, never held.
-  final Set<String> known = {};
-
-  /// The record of each chat held or decided, by its id.
-  final Map<String, HoldRecord> chats = {};
-
-  Map<String, Object?> toJson() => {'since': since, 'known': known.toList(), 'chats': {for (final e in chats.entries) e.key: e.value.toJson()}};
-
-  static _NetState parse(String raw) {
-    final s = _NetState();
-    if (raw.isEmpty) return s;
-    try {
-      final j = jsonDecode(raw) as Map;
-      s.since = (j['since'] as num?)?.toInt();
-      s.known.addAll([for (final k in (j['known'] as List? ?? const [])) '$k']);
-      for (final e in ((j['chats'] as Map?) ?? const {}).entries) {
-        final r = HoldRecord.fromJson(e.value);
-        if (r != null) s.chats['${e.key}'] = r;
-      }
-    } catch (_) {}
-    return s;
-  }
+  final int? since;
+  final Set<String> held;
+  final Map<String, HoldRecord> chats;
 }
 
 /// What the person chose: the networks guarded, and whether groups are.
@@ -218,32 +175,45 @@ class HumanCheck extends ChangeNotifier {
   /// The app's own, once watching (lib/main.dart).
   static HumanCheck? instance;
 
-  // Each network's state once read; the chats being looked at or judged now ("network:chat"); and the set [held]
-  // last handed back for a network, with the key it was made under.
   final Map<String, _NetState> _states = {};
-  final Set<String> _busy = {};
-  final Map<String, Set<String>> _heldIds = {};
-  final Map<String, String> _heldKey = {};
+  final _pending = <String, List<core.GuardPending>>{};
+  final _kept = <String, String>{};
 
   /// How long a chat whose messages could not be fetched waits before they are asked for again.
   static const retryAfter = Duration(minutes: 1);
 
   /// The longest a fetch of a chat's messages is waited for.
-  static const fetchFor = Duration(seconds: 20);
+  static final fetchFor = Duration(milliseconds: core.guardFetchFor());
 
   /// The choice a network's state is kept under.
   static String keyOf(String network) => 'humancheck_$network';
 
-  _NetState _state(String network) => _states[network] ??= _NetState.parse(read(keyOf(network)));
+  String _record(String network) => _kept[network] ??= read(keyOf(network));
+  _NetState _state(String network) => _states[network] ??= _NetState(core.guardSnapshot(network, _record(network)));
 
   // What each network was like at the last look that found nothing to do, and when a chat it left waiting is due again.
   final Map<String, ({Object at, num due})> _still = {};
 
-  /// Keeps a network's state. Every change to its records ends here, so it is looked at again.
-  void _save(String network) {
-    write(keyOf(network), jsonEncode(_state(network).toJson()));
-    _heldKey.remove(network);
-    _still.remove(network);
+  core.GuardChange _step(InboxNetwork n, core.GuardStep step, {String chat = '', List<InboxChat> chats = const [], List<InboxMessage>? lines}) {
+    final change = core.guardStep(
+      network: n.id, kept: _record(n.id), pending: _pending[n.id] ?? const [], now: _now().millisecondsSinceEpoch,
+      step: step, chat: chat, chats: [for (final c in chats) noticeChat(c)],
+      policy: (
+        groups: choices()?.groups ?? false, marksStrangers: n.marksStrangers,
+        contacts: [for (final c in chats) if (n.hasContact(c.id)) c.id],
+        nonPersonal: [for (final c in chats) if (!n.personalCheckTarget(c.id)) c.id],
+        gone: [...n.localList('blocked'), ...n.localList('deleted')],
+      ),
+      lines: lines == null ? null : [for (final m in lines) if (!m.event) (mine: m.mine, text: m.text)],
+    );
+    _pending[n.id] = change.pending;
+    _still.remove(n.id);
+    if (change.kept case final kept?) {
+      _kept[n.id] = kept;
+      _states.remove(n.id);
+      write(keyOf(n.id), kept);
+    }
+    return change;
   }
 
   /// Watches every network: each change is looked at, and [InboxNetwork.shownChats] asks here what is held.
@@ -270,12 +240,7 @@ class HumanCheck extends ChangeNotifier {
   /// handed back until something changes, so the list's cache can tell by it.
   Set<String> held(InboxNetwork n) {
     if (!guards(n.id)) return const {};
-    final st = _state(n.id);
-    final key = '${st.chats.length}';
-    final had = _heldIds[n.id];
-    if (had != null && _heldKey[n.id] == key) return had;
-    _heldKey[n.id] = key;
-    return _heldIds[n.id] = Set.unmodifiable({for (final e in st.chats.entries) if (e.value.state.held) e.key});
+    return _state(n.id).held;
   }
 
   /// The record of [chatId] on [network], where there is one.
@@ -287,22 +252,21 @@ class HumanCheck extends ChangeNotifier {
     for (final n in inbox.networks) {
       if (n.soon || !guards(n.id)) continue;
       final byId = {for (final c in n.chats) c.id: c};
-      for (final e in _state(n.id).chats.entries) {
-        if (e.value.state.held) out.add((network: n, id: e.key, chat: byId[e.key], record: e.value));
+      final snapshot = _state(n.id);
+      for (final id in snapshot.held) {
+        out.add((network: n, id: id, chat: byId[id], record: snapshot.chats[id]!));
       }
     }
-    out.sort((a, b) => (b.chat?.date.millisecondsSinceEpoch ?? b.record.at).compareTo(a.chat?.date.millisecondsSinceEpoch ?? a.record.at));
-    return out;
+    final order = core.guardOrder([for (final it in out) it.chat?.date.millisecondsSinceEpoch ?? it.record.at]);
+    return [for (final index in order) out[index]];
   }
 
   /// Whether [c] on [n] may be held at all: one to one (or a group, where chosen), not the network's own account or a
   /// bot, and not one of the network's contacts.
-  static bool candidate(InboxNetwork n, InboxChat c, HumanCheckChoices choices) {
-    if (c.service || !n.personalCheckTarget(c.id)) return false;
-    if (c.group && !choices.groups) return false;
-    if (n.marksStrangers && !c.stranger) return false;
-    return !n.hasContact(c.id);
-  }
+  static bool candidate(InboxNetwork n, InboxChat c, HumanCheckChoices choices) => core.guardCandidate(
+    chat: noticeChat(c), groups: choices.groups, personal: n.personalCheckTarget(c.id),
+    marks: n.marksStrangers, contact: n.hasContact(c.id),
+  );
 
   /// How many chats [review] has gone over, counted in a test (test/inbox/perf_audit6_inboxcore_test.dart).
   @visibleForTesting
@@ -313,97 +277,21 @@ class HumanCheck extends ChangeNotifier {
   void review(InboxNetwork n) {
     final choice = choices();
     if (choice == null || !choice.networks.contains(n.id) || n.state != InboxState.ready) return;
-    final st = _state(n.id);
-    var changed = false;
     final now = _now().millisecondsSinceEpoch;
-    if (st.since == null) {
-      // First guarded: every chat there now was there before, and is never held.
-      st.since = now;
-      st.known.addAll([for (final c in n.chats) c.id]);
-      _save(n.id);
-      return;
-    }
-    final blocked = n.localList('blocked'), deleted = n.localList('deleted');
-    // Asked for twice at each change (by the alerts too, before they tell of it): a second look at the very same finds
-    // the same nothing. The lists are the same sets until they change.
-    final at = (n, n.stamp, choice.groups, blocked, deleted);
+    final at = (n, n.stamp, choice.groups, n.localList('blocked'), n.localList('deleted'));
     final still = _still[n.id];
     if (still != null && still.at == at && now < still.due) return;
-    num due = double.infinity;
-    var started = false;
-    final since = DateTime.fromMillisecondsSinceEpoch(st.since!);
-    final gone = {...blocked, ...deleted};
-    for (final c in n.chats) {
-      assert(() {
-        debugVisited++;
-        return true;
-      }());
-      final r = st.chats[c.id];
-      // Free channels held by earlier versions, and stop outstanding retries if
-      // the person changed the scope while the helper was loading history.
-      if (r != null && r.state.held && !candidate(n, c, choice)) {
-        st.chats.remove(c.id);
-        st.known.add(c.id);
-        changed = true;
-        continue;
-      }
-      if (r == null) {
-        if (gone.contains(c.id)) continue;
-        // Its newest message a check this account sent, from another device most often (the phone asked while the
-        // Mac was away): no sign of a conversation, so it is held and looked at, where the check is taken as this
-        // device's own ([_look]).
-        final asked = c.lastFromMe && _checkText(c.snippet);
-        if (st.known.contains(c.id)) {
-          // Taken as a conversation for that check before this was seen to: held again, where it may be.
-          if (!asked || !c.date.isAfter(since) || !candidate(n, c, choice)) continue;
-          st.known.remove(c.id);
-        } else if ((c.lastFromMe && !asked) || !c.date.isAfter(since)) {
-          // Written in by this account, or older than the guard: a conversation already.
-          st.known.add(c.id);
-          changed = true;
-          continue;
-        }
-        if (!candidate(n, c, choice)) continue;
-        st.chats[c.id] = HoldRecord(state: n.id == 'discord' ? HoldState.manual : HoldState.checking, title: c.title, at: now);
-        changed = true;
-        unawaited(_look(n, c.id));
-        continue;
-      }
-      switch (r.state) {
-        case HoldState.checking:
-          final again = r.tried + retryAfter.inMilliseconds;
-          if (now >= again) {
-            started = true;
-            unawaited(_look(n, c.id));
-          } else if (again < due) {
-            due = again;
-          }
-        case HoldState.asked:
-        case HoldState.failed:
-        case HoldState.unsent:
-        case HoldState.manual:
-          if (c.lastFromMe) {
-            // The person wrote in it themselves: let in. A check of this app's own is not that.
-            if (!_checkText(c.snippet)) {
-              st.chats[c.id] = r.copyWith(state: HoldState.released);
-              changed = true;
-            }
-          } else if (r.state == HoldState.asked && c.date.millisecondsSinceEpoch != r.judged) {
-            started = true;
-            unawaited(_judge(n, c.id, c.date.millisecondsSinceEpoch));
-          }
-        case HoldState.passed:
-        case HoldState.released:
-        case HoldState.blocked:
-          break;
-      }
+    final chats = n.chats;
+    assert(() {
+      debugVisited += chats.length;
+      return true;
+    }());
+    final result = _step(n, core.GuardStep.review, chats: chats);
+    _still[n.id] = (at: at, due: result.wake ?? double.infinity);
+    for (final chat in result.fetch) {
+      unawaited(_ask(n, chat));
     }
-    if (changed) {
-      _save(n.id);
-      notifyListeners();
-    } else if (!started) {
-      _still[n.id] = (at: at, due: due);
-    }
+    if (result.kept != null) notifyListeners();
   }
 
   /// A chat's messages, brought from the network; null where they did not come within [fetchFor].
@@ -417,124 +305,32 @@ class HumanCheck extends ChangeNotifier {
     }
   }
 
-  // Re-resolve at both send sites. A fetch may finish after a release,
-  // sign-out, group setting change or a newly discovered bot identity.
-  bool _current(InboxNetwork n, String id, HoldRecord record, String? account) {
-    final st = _state(n.id);
-    if (st.chats[id] != record || n.account != account || n.state != InboxState.ready) return false;
-    final opts = choices();
-    if (opts == null || !opts.networks.contains(n.id)) return false;
-    final c = n.chats.where((c) => c.id == id).firstOrNull;
-    if (c == null || !candidate(n, c, opts) || n.localList('blocked').contains(id) ||
-        n.localList('deleted').contains(id)) {
-      st.chats.remove(id);
-      st.known.add(id);
-    } else if (n.id == 'discord') {
-      st.chats[id] = record.copyWith(state: HoldState.manual);
-    } else {
-      return true;
+  Future<void> _ask(InboxNetwork n, String chat) async {
+    final account = n.account;
+    final lines = await _fetch(n, chat);
+    if (account != n.account || n.state != InboxState.ready || !guards(n.id)) {
+      _pending[n.id]?.removeWhere((it) => it.chat == chat);
+      _still.remove(n.id);
+      return;
     }
-    _save(n.id);
-    _changed(n);
-    return false;
-  }
-
-  /// Whether [m] is a check this account sent (from this device or another of its own).
-  static bool _isCheck(InboxMessage m) => m.mine && _checkText(m.text);
-
-  /// Whether [text] is a check's: what a check begins with.
-  static bool _checkText(String text) => text.trimLeft().startsWith(HumanChallenge.marker);
-
-  /// A held chat's messages looked at: a conversation already lets it in; else the check is sent, or one already sent
-  /// (by another device of this account) is taken as this one's.
-  Future<void> _look(InboxNetwork n, String chatId) async {
-    final busy = '${n.id}:$chatId';
-    if (!_busy.add(busy)) return;
-    try {
-      final st = _state(n.id);
-      final r = st.chats[chatId];
-      if (r == null || r.state != HoldState.checking) return;
-      final account = n.account;
-      final pending = st.chats[chatId] = r.copyWith(tried: _now().millisecondsSinceEpoch);
-      _save(n.id);
-      final messages = await _fetch(n, chatId);
-      if (messages == null || !_current(n, chatId, pending, account)) return;
-      final mine = [for (final m in messages) if (m.mine && !m.event) m];
-      if (mine.any((m) => !_isCheck(m))) {
-        st.chats.remove(chatId);
-        st.known.add(chatId);
-        _save(n.id);
-        _changed(n);
-        return;
-      }
-      final sent = mine.where(_isCheck).length;
-      if (sent > 0) {
-        // Asked already, from another device: the same question, by the chat's own seed.
-        final attempt = sent - 1;
-        st.chats[chatId] = st.chats[chatId]!.copyWith(state: attempt >= 2 ? HoldState.failed : HoldState.asked, challenge: HumanChallenge.forChat(n.id, chatId, attempt), tries: attempt);
-        _save(n.id);
-        notifyListeners();
-        return;
-      }
-      final challenge = HumanChallenge.forChat(n.id, chatId, 0);
+    final current = n.chats.where((c) => c.id == chat).toList();
+    final answer = _step(n, core.GuardStep.fetched, chat: chat, chats: current, lines: lines);
+    if (answer.say case final words?) {
+      var sent = false;
       try {
-        await n.send(chatId, challenge.message());
-        if (st.chats[chatId] != pending) return;
-        st.chats[chatId] = pending.copyWith(state: HoldState.asked, challenge: challenge);
+        await n.send(chat, words);
+        sent = true;
       } catch (e) {
-        debugPrint('humancheck: ${n.id} $chatId check not sent: $e');
-        if (st.chats[chatId] != pending) return;
-        st.chats[chatId] = pending.copyWith(state: HoldState.unsent);
+        debugPrint('humancheck: ${n.id} $chat check not sent: $e');
       }
-      _save(n.id);
-      notifyListeners();
-    } finally {
-      _busy.remove(busy);
-    }
-  }
-
-  /// The sender's messages since the last check judged: right lets the chat through; wrong asks once more, then holds
-  /// it for good.
-  Future<void> _judge(InboxNetwork n, String chatId, int date) async {
-    final busy = '${n.id}:$chatId';
-    if (!_busy.add(busy)) return;
-    try {
-      final st = _state(n.id);
-      final r = st.chats[chatId];
-      final challenge = r?.challenge;
-      if (r == null || r.state != HoldState.asked || challenge == null) return;
-      final account = n.account;
-      final messages = await _fetch(n, chatId);
-      if (messages == null || !_current(n, chatId, r, account)) return;
-      final last = messages.lastIndexWhere((m) => m.mine && !m.event);
-      final answers = [for (final m in messages.skip(last + 1)) if (!m.mine && !m.event && m.text.trim().isNotEmpty) m.text];
-      final now = st.chats[chatId] ?? r;
-      if (answers.isEmpty) {
-        st.chats[chatId] = now.copyWith(judged: date);
-      } else if (answers.any((a) => passes(challenge, a))) {
-        st.chats[chatId] = now.copyWith(state: HoldState.passed, judged: date);
-        _save(n.id);
-        _changed(n);
+      if (account != n.account) {
+        _pending[n.id]?.removeWhere((it) => it.chat == chat);
+        _still.remove(n.id);
         return;
-      } else if (now.tries + 1 >= 2) {
-        st.chats[chatId] = now.copyWith(state: HoldState.failed, tries: now.tries + 1, judged: date);
-      } else {
-        final next = HumanChallenge.forChat(n.id, chatId, now.tries + 1);
-        try {
-          await n.send(chatId, next.message(again: true));
-          if (st.chats[chatId] != now) return;
-          st.chats[chatId] = now.copyWith(challenge: next, tries: now.tries + 1, judged: date);
-        } catch (e) {
-          debugPrint('humancheck: ${n.id} $chatId second check not sent: $e');
-          if (st.chats[chatId] != now) return;
-          st.chats[chatId] = now.copyWith(state: HoldState.unsent, tries: now.tries + 1, judged: date);
-        }
       }
-      _save(n.id);
-      notifyListeners();
-    } finally {
-      _busy.remove(busy);
+      _step(n, sent ? core.GuardStep.sent : core.GuardStep.unsent, chat: chat);
     }
+    if (answer.kept != null || answer.say != null) _changed(n);
   }
 
   /// Something left the held list: drawn again, and looked at by the notifications as any change is.
@@ -545,11 +341,8 @@ class HumanCheck extends ChangeNotifier {
 
   /// Lets [chatId] in by hand: into Messages, without a notification for what it already holds.
   void release(InboxNetwork n, String chatId) {
-    final st = _state(n.id);
-    final r = st.chats[chatId];
-    if (r == null) return;
-    st.chats[chatId] = r.copyWith(state: HoldState.released);
-    _save(n.id);
+    if (recordOf(n.id, chatId) == null) return;
+    _step(n, core.GuardStep.release, chat: chatId);
     final c = n.chats.where((c) => c.id == chatId).firstOrNull;
     if (c != null) InboxAlerts.instance?.seen(n, c);
     _changed(n);
@@ -561,8 +354,7 @@ class HumanCheck extends ChangeNotifier {
     final r = st.chats[chatId];
     final name = n.chats.where((c) => c.id == chatId).firstOrNull?.title ?? r?.title ?? chatId;
     await n.block(chatId, name: name);
-    if (r != null) st.chats[chatId] = r.copyWith(state: HoldState.blocked);
-    _save(n.id);
+    if (r != null) _step(n, core.GuardStep.block, chat: chatId);
     _changed(n);
   }
 }

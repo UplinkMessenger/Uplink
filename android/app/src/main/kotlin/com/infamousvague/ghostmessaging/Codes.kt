@@ -36,16 +36,7 @@ object Codes {
      * The codes in [texts] (each a text's words and when it arrived, in milliseconds) that are still offered at
      * [now]: the newest first, the same code once, [MAX] at most.
      */
-    fun pick(texts: List<Pair<String, Long>>, now: Long): List<Held> {
-        val out = ArrayList<Held>()
-        for ((words, at) in texts.sortedByDescending { it.second }) {
-            if (now - at >= KEEP_MS || at > now + 60_000L) continue
-            val code = Core.signInCode(words) ?: continue
-            if (out.none { it.code == code }) out += Held(code, at)
-            if (out.size == MAX) break
-        }
-        return out
-    }
+    fun pick(texts: List<Pair<String, Long>>, now: Long): List<Held> = Core.recentCodes(texts, now)
 
     /** Settings › Ghost Keyboard › Offer sign-in codes: on unless switched off. */
     fun on(context: Context): Boolean = context.getSharedPreferences("ui", Context.MODE_PRIVATE).getString("kbd_codes", "on") != "off"

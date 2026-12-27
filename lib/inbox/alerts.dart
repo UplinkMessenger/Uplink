@@ -4,7 +4,7 @@ import 'human_check.dart';
 import 'account_helper.dart';
 import 'chat_links.dart';
 import 'inbox.dart';
-import 'merged_chats.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'scams.dart';
 
 /// One notification for a chat on another network.
@@ -53,22 +53,12 @@ class InboxAlerts {
 
   /// Keep both IDs so a notification can open a Slack reply after cache eviction.
   static (String, String?, String?) destination(String id) {
-    final at = id.lastIndexOf('\u001e');
-    if (at < 0) return (id, null, null);
-    final parts = id.substring(at + 1).split('\u001f');
-    return (id.substring(0, at), parts.first, parts.length > 1 ? parts.last : null);
+    final to = core.openText('inbox:$id', core.OpenFrom.notice);
+    return (to.target, to.message, to.root);
   }
 
   /// The app's own, once watching (lib/main.dart).
   static InboxAlerts? instance;
-
-  /// Whether the chat [key] is on the screen as part of its person's merged chat (`linked:<person>`;
-  /// lib/inbox/merged_chats.dart).
-  static bool _showingMerged(String key) {
-    final s = showing;
-    if (s == null || !s.startsWith('${MergedChats.networkId}:')) return false;
-    return ChatLinks.instance.personOf(key) == s.substring(MergedChats.networkId.length + 1);
-  }
 
   /// Each network's chats' unread counts at the last look, by network id then chat id: a count that rose is news.
   final _unread = <String, Map<String, int>>{};
@@ -119,30 +109,27 @@ class InboxAlerts {
     for (final c in chats) {
       // Its key is written out only for a chat there is something to say of: most looks find none.
       final was = before[c.id] ?? 0;
-      if (c.unread == 0) {
-        if (was > 0) {
-          final key = _keyOf(n, c);
-          cancel(_targets.remove(key) ?? key);
-        }
-        continue;
-      }
-      if (c.unread <= was || c.muted) continue;
+      if (c.unread == was) continue;
       final key = _keyOf(n, c);
-      final event = n is AccountHelper ? n.latestEvent(c.id) : null;
-      if ((event?.mine ?? c.lastFromMe) || !(event?.date ?? c.date).isAfter(since)) continue;
-      if (event != null && (n.isBlocked(event.senderId) || n.localList('deleted_msg_${c.id}').contains(event.id))) continue;
-      if (scamOf(c) != null) continue;
-      if (quiet?.call(n, c.id) == true) continue;
-      final inThread = event?.thread != null && event?.broadcast != true;
-      if (inFront() && (inThread ? showingThread == '$key:${event?.thread}' : showing == key || _showingMerged(key))) continue;
-      final root = event?.thread;
-      final target = event == null ? key : '$key\u001e${event.id}${root == null ? '' : '\u001f$root'}';
-      final prior = _targets[key];
-      if (prior == target) continue;
-      if (prior != null) cancel(prior);
-      if (event!=null) _targets[key]=target;
-      final body = event == null ? c.snippet : event.text.isNotEmpty ? event.text : 'A picture or file';
-      notify(InboxAlert(key: target, network: n.name, title: c.title, body: body, group: c.group, count: c.unread));
+      final event = n is AccountHelper && c.unread > was ? n.latestEvent(c.id) : null;
+      final update = core.inboxChange(
+        network: n.id, chat: noticeChat(c), was: was, since: since.millisecondsSinceEpoch, prior: _targets[key],
+        quiet: quiet?.call(n, c.id) ?? false,
+        screen: (front: inFront(), chat: showing, thread: showingThread, links: ChatLinks.instance.kept),
+        event: event == null ? null : (
+          id: event.id, thread: event.thread, broadcast: event.broadcast, mine: event.mine, at: event.date.millisecondsSinceEpoch,
+          text: event.text, blocked: n.isBlocked(event.senderId), visible: !n.localList('deleted_msg_${c.id}').contains(event.id),
+        ),
+      );
+      if (update.clear case final previous?) {
+        _targets.remove(key);
+        cancel(previous);
+      }
+      if (update.tell case final alert?) {
+        if (event != null) _targets[key] = alert.key;
+        final body = alert.said.isEmpty && event != null ? 'A picture or file' : alert.said;
+        notify(InboxAlert(key: alert.key, network: n.name, title: alert.title, body: body, group: alert.group, count: alert.count));
+      }
     }
   }
 

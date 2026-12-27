@@ -10,7 +10,7 @@ import '../inbox/alerts.dart';
 import '../inbox/inbox.dart';
 import '../app/island_notice.dart';
 import '../l10n/words.dart';
-import '../chat/message_format.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import '../platform_info.dart';
 import '../sms.dart';
 import '../app/sounds.dart';
@@ -116,19 +116,22 @@ class DeskNotices {
     final at = _clock();
     // A muted mention must never consume a message's chime.
     final previous = mention ? _lastActivity : _lastMessage;
-    if (previous != null && at.difference(previous).abs() < soundEvery) return;
-    if (mention) {
-      _lastActivity = at;
-      activity?.call();
-    } else {
-      _lastMessage = at;
-      // Hidden previews must not identify the sender by ear either.
-      final sign = CallSign.fromScore(score);
-      if (sign != null && callsign != null && words()) {
-        callsign!(sign);
-      } else {
+    final sign = mention ? null : CallSign.fromScore(score);
+    final soundToPlay = core.noticeChime(
+      now: at.millisecondsSinceEpoch, previous: previous?.millisecondsSinceEpoch, activity: mention,
+      previews: words(), score: sign != null && callsign != null,
+    );
+    switch (soundToPlay) {
+      case core.Chime.silent: return;
+      case core.Chime.activity:
+        _lastActivity = at;
+        activity?.call();
+      case core.Chime.callsign:
+        _lastMessage = at;
+        callsign!(sign!);
+      case core.Chime.message:
+        _lastMessage = at;
         sound?.call();
-      }
     }
   }
 
@@ -176,10 +179,8 @@ class DeskNotices {
   /// What a notification says for [lines], oldest first: the newest [mostLines] of them without their formatting
   /// marks, one to a line; [hidden] where the words are not to be said, or there are none to say (a picture alone).
   String bodyOf(List<String> lines) {
-    if (!words()) return hidden;
-    final shown = lines.length > mostLines ? lines.sublist(lines.length - mostLines) : lines;
-    final said = [for (final l in shown) MessageFormat.plain(l).replaceAll(RegExp(r'\s+'), ' ').trim()];
-    return said.isEmpty ? hidden : [for (final line in said) line.isEmpty ? hidden : line].join('\n');
+    final said = core.desktopLines(lines, words());
+    return [for (final line in said) line.isEmpty ? hidden : line].join('\n');
   }
 
   /// A notification was pressed: its conversation is opened.

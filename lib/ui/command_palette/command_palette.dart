@@ -455,70 +455,65 @@ class CommandPaletteState extends State<CommandPalette> {
         PaletteRow(CommandDescriptor(id: id, label: label, group: group, band: 1, detail: detail, keywords: keywords, shortcut: on == null ? null : keys.of(on)?.label, disabled: disabled), run, icon: icon);
     PaletteRow key(KeyCommand c, LucideIcon icon) => row('key:${c.name}', keyCommandLabel(c), icon, () => shell.runCommand(c), on: c);
 
-    final out = <PaletteRow>[row('do:new-message', 'New message'.t, Lucide.messageSquarePlus, shell.compose, keywords: 'New chat'.t)];
-    if (FollowedTopics.owner != null) {
-      final topics = FollowedTopics(AppState.of(context));
-      out.add(row('do:topics', 'Followed topics'.t, Lucide.bookmark, () => openFollowedTopics(shell.context, store: topics),
-          keywords: ['TL;DR', for (final t in topics.all) t.name].join(' ')));
-    }
     final unread = shell.workspaceUnread ?? list?.unreadShown;
-    if (unread != null) {
-      out.add(row('do:mark-read', 'Mark all read'.t, Lucide.checkCheck, () => shell.runCommand(KeyCommand.markRead),
-          detail: unread > 0 ? '{n} unread'.tf({'n': unread}) : null, keywords: 'Mark all as read'.t, on: KeyCommand.markRead, disabled: unread == 0));
-    }
-    if (list != null) {
-      // The plugins' rows under the list's search: the cleaner's Clean up, while there is something to clean.
-      for (final a in list.quickActions) {
-        out.add(row('do:plugin:${a.label}', a.label.t, a.icon, a.press));
-      }
-    }
-    out.add(row('do:feedback', 'Share feedback'.t, LucideMore.messageSquareWarning, () => FeedbackButton.open(shell.context)));
-
-    // The conversation open: its person rung, and it archived or muted, as its own buttons and its menu do.
     final open = list == null || shell.thread == null ? null : list.every.where((c) => c.id == shell.thread).firstOrNull;
-    if (list != null && open != null) {
-      final name = open.title;
-      final friend = Sms.callsHere ? callableFriend(open.people, group: open.group) : null;
-      if (friend != null) {
-        out.add(row('do:call', 'Call {name}'.tf({'name': name}), LucideMore.phoneCall, () => unawaited(callFriend(shell.context, friend, video: false, shell: shell)), keywords: 'Voice call'.t));
-        out.add(row('do:video-call', 'Video call {name}'.tf({'name': name}), Lucide.video, () => unawaited(callFriend(shell.context, friend, video: true, shell: shell))));
-      } else if (!Sms.remote && !open.group && open.people.isNotEmpty && !open.people.first.address.startsWith('@')) {
-        // A number, on the phone itself: its dialler, as the conversation's Call button.
-        out.add(row('do:call', 'Call {name}'.tf({'name': name}), Lucide.phone, () => unawaited(Sms.instance.dial(open.people.first.address))));
+    final friend = Sms.callsHere && open != null ? callableFriend(open.people, group: open.group) : null;
+    final choices = core.menuChoices((
+      topics: FollowedTopics.owner != null, unread: unread, list: list != null, open: open != null, callable: friend != null,
+      remote: Sms.remote, group: open?.group ?? false, address: open?.people.firstOrNull?.address, muted: open?.muted ?? false,
+      inCall: Voice.instance.session != null, tor: TorChip.offered(_tunnel), vpn: _vpn.offered, typed: typed,
+      hasChats: typed && list != null && list.order.isNotEmpty, page: shell.pageOpen, sidebar: shell.canToggleSide,
+      back: shell.history.canBack, forward: shell.history.canForward,
+    ));
+    final out = <PaletteRow>[];
+    final name = open?.title ?? '';
+    for (final choice in choices) {
+      switch (choice.action) {
+        case core.MenuAction.newMessage:
+          out.add(row('do:new-message', 'New message'.t, Lucide.messageSquarePlus, shell.compose, keywords: 'New chat'.t));
+        case core.MenuAction.topics:
+          final topics = FollowedTopics(AppState.of(context));
+          out.add(row('do:topics', 'Followed topics'.t, Lucide.bookmark, () => openFollowedTopics(shell.context, store: topics),
+              keywords: ['TL;DR', for (final t in topics.all) t.name].join(' ')));
+        case core.MenuAction.markRead:
+          out.add(row('do:mark-read', 'Mark all read'.t, Lucide.checkCheck, () => shell.runCommand(KeyCommand.markRead),
+              detail: choice.disabled ? null : '{n} unread'.tf({'n': unread!}), keywords: 'Mark all as read'.t, on: KeyCommand.markRead, disabled: choice.disabled));
+        case core.MenuAction.plugins:
+          for (final a in list!.quickActions) {
+            out.add(row('do:plugin:${a.label}', a.label.t, a.icon, a.press));
+          }
+        case core.MenuAction.feedback:
+          out.add(row('do:feedback', 'Share feedback'.t, LucideMore.messageSquareWarning, () => FeedbackButton.open(shell.context)));
+        case core.MenuAction.voiceCall:
+          out.add(row('do:call', 'Call {name}'.tf({'name': name}), LucideMore.phoneCall, () => unawaited(callFriend(shell.context, friend!, video: false, shell: shell)), keywords: 'Voice call'.t));
+        case core.MenuAction.videoCall:
+          out.add(row('do:video-call', 'Video call {name}'.tf({'name': name}), Lucide.video, () => unawaited(callFriend(shell.context, friend!, video: true, shell: shell))));
+        case core.MenuAction.dial:
+          out.add(row('do:call', 'Call {name}'.tf({'name': name}), Lucide.phone, () => unawaited(Sms.instance.dial(open!.people.first.address))));
+        case core.MenuAction.archive:
+          out.add(row('do:archive', 'Archive {name}'.tf({'name': name}), Lucide.archive, () => unawaited(list!.archive(open!))));
+        case core.MenuAction.mute:
+          out.add(row('do:mute', 'Mute {name}'.tf({'name': name}), GhostIcons.bellOff, () => unawaited(list!.mute(open!)), keywords: 'Mute notifications'.t));
+        case core.MenuAction.unmute:
+          out.add(row('do:mute', 'Unmute {name}'.tf({'name': name}), Lucide.bell, () => unawaited(list!.mute(open!))));
+        case core.MenuAction.callKeys:
+          for (final (c, icon) in const [(KeyCommand.toggleMute, Lucide.mic), (KeyCommand.toggleDeafen, LucideMore.headphoneOff), (KeyCommand.leaveCall, LucideMore.phoneOff), (KeyCommand.miniWindow, LucideMore.pictureInPicture)]) {
+            if (Keys.offered(c)) out.add(key(c, icon));
+          }
+        case core.MenuAction.tor:
+          final on = _tunnel.way == TunnelWay.tor;
+          out.add(row('do:tor', on ? 'Turn Tor off'.t : 'Turn Tor on'.t, Lucide.onion, () => unawaited(_tor(!on)), keywords: on ? 'Through Tor'.t : 'Route through Tor'.t));
+        case core.MenuAction.vpn:
+          final on = _vpn.wanted || _vpn.on;
+          out.add(row('do:vpn', on ? 'Turn the VPN off'.t : 'Turn the VPN on'.t, Lucide.globe, () => unawaited(on ? _vpn.turnOff() : _vpn.turnOn())));
+        case core.MenuAction.search: out.add(key(KeyCommand.search, Lucide.search));
+        case core.MenuAction.nextChat: out.add(key(KeyCommand.nextChat, Lucide.arrowDown));
+        case core.MenuAction.previousChat: out.add(key(KeyCommand.previousChat, Lucide.arrowUp));
+        case core.MenuAction.closePage: out.add(key(KeyCommand.closePage, Lucide.x));
+        case core.MenuAction.toggleSidebar: out.add(key(KeyCommand.toggleSidebar, Lucide.panelLeft));
+        case core.MenuAction.back: out.add(key(KeyCommand.back, Lucide.arrowLeft));
+        case core.MenuAction.forward: out.add(key(KeyCommand.forward, Lucide.arrowRight));
       }
-      out.add(row('do:archive', 'Archive {name}'.tf({'name': name}), Lucide.archive, () => unawaited(list.archive(open))));
-      out.add(open.muted
-          ? row('do:mute', 'Unmute {name}'.tf({'name': name}), Lucide.bell, () => unawaited(list.mute(open)))
-          : row('do:mute', 'Mute {name}'.tf({'name': name}), GhostIcons.bellOff, () => unawaited(list.mute(open)), keywords: 'Mute notifications'.t));
-    }
-
-    // In a call: its keys' commands.
-    if (Voice.instance.session != null) {
-      for (final (c, icon) in const [(KeyCommand.toggleMute, Lucide.mic), (KeyCommand.toggleDeafen, LucideMore.headphoneOff), (KeyCommand.leaveCall, LucideMore.phoneOff), (KeyCommand.miniWindow, LucideMore.pictureInPicture)]) {
-        if (Keys.offered(c)) out.add(key(c, icon));
-      }
-    }
-
-    // Tor and the VPN, where this device has them: each row names what choosing it changes to.
-    if (TorChip.offered(_tunnel)) {
-      final on = _tunnel.way == TunnelWay.tor;
-      out.add(row('do:tor', on ? 'Turn Tor off'.t : 'Turn Tor on'.t, Lucide.onion, () => unawaited(_tor(!on)), keywords: on ? 'Through Tor'.t : 'Route through Tor'.t));
-    }
-    if (_vpn.offered) {
-      final on = _vpn.wanted || _vpn.on;
-      out.add(row('do:vpn', on ? 'Turn the VPN off'.t : 'Turn the VPN on'.t, Lucide.globe, () => unawaited(on ? _vpn.turnOff() : _vpn.turnOn())));
-    }
-
-    if (typed) {
-      out.add(key(KeyCommand.search, Lucide.search));
-      if (list != null && list.order.isNotEmpty) {
-        out.add(key(KeyCommand.nextChat, Lucide.arrowDown));
-        out.add(key(KeyCommand.previousChat, Lucide.arrowUp));
-      }
-      if (shell.pageOpen) out.add(key(KeyCommand.closePage, Lucide.x));
-      if (shell.canToggleSide) out.add(key(KeyCommand.toggleSidebar, Lucide.panelLeft));
-      if (shell.history.canBack) out.add(key(KeyCommand.back, Lucide.arrowLeft));
-      if (shell.history.canForward) out.add(key(KeyCommand.forward, Lucide.arrowRight));
     }
     return out;
   }
@@ -619,13 +614,7 @@ class CommandPaletteState extends State<CommandPalette> {
   /// [said] on one line, begun a few words before where [query] is found in it, so a hit far into a long message is
   /// in sight on the row.
   @visibleForTesting
-  static String around(String said, String query) {
-    final flat = said.replaceAll(RegExp(r'\s+'), ' ').trim();
-    final at = fold(flat).indexOf(fold(query.trim()));
-    if (at <= 32 || at >= flat.length) return flat;
-    final from = flat.lastIndexOf(' ', at - 16);
-    return '…${flat.substring(from < 0 ? at - 16 : from + 1)}';
-  }
+  static String around(String said, String query) => core.commandContext(said, query);
 
   // --- choosing --------------------------------------------------------------------------------------------------------
 

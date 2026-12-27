@@ -46,11 +46,7 @@ object Notifier {
         }
     }
 
-    fun inboxTone(key: String) = when (key.substringBefore(':')) {
-        "space", "circle", "snooze" -> Tone.ACTIVITY
-        "account" -> Tone.PROBLEM
-        else -> Tone.MESSAGE
-    }
+    fun inboxTone(key: String): Tone = Core.inboxTone(key)
 
     private fun manager(context: Context) = context.getSystemService(NotificationManager::class.java)
 
@@ -195,15 +191,17 @@ object Notifier {
         away.making(thread, unread = { try { Store(context).unread(thread, 8) > 0 } catch (_: Exception) { true } }) { say(context, thread) }
 
     private fun say(context: Context, thread: Long): Boolean {
-        // -1 is "the list", never a conversation. A bridged conversation below that (GmBridge) is notified like any.
-        if (thread == -1L) return false
-        // Open on the screen now: nothing to notify, and nothing is missed; the message sound says it came.
-        if (MainActivity.openThread == thread && MainActivity.inFront) {
-            if (!Store(context).isMuted(thread)) Sounds.messageIn(context)
-            return true
-        }
         val store = Store(context)
-        if (store.isMuted(thread)) return true
+        val open = MainActivity.openThread == thread && MainActivity.inFront
+        when (Core.textNotice(thread, open, thread != -1L && store.isMuted(thread))) {
+            Core.TextNotice.IGNORE -> return false
+            Core.TextNotice.HELD -> return true
+            Core.TextNotice.OPEN -> {
+                Sounds.messageIn(context)
+                return true
+            }
+            else -> Unit
+        }
         // Open in its bubble (Bubbles.kt): the notification is brought up to date for the bubble, kept out of the shade
         // and without its alert, and the message sound says it came, as with the conversation open in the app.
         val inBubble = thread in Bubbles.showing
@@ -219,7 +217,9 @@ object Notifier {
         // writes what the person has chosen; before its first start nothing is held back.
         // A member of a group shown under a stand-in (Groups.memberName) is called "Someone" and is still nobody's contact.
         val strangers = people.all { val a = it["address"] as String; Groups.memberName(a) != null || store.contact(a)["name"] == null }
-        if (!inBubble && Core.hushesText(ui.getString("notify_hush", null) ?: "", thread, people.map { it["address"] as String }, people.size > 1, strangers, unread.last()["body"] as String)) return true
+        val notice = Core.textNotice(thread, open, false, inBubble, unread.last()["body"] as String,
+            ui.getString("notify_hush", null) ?: "", people.map { it["address"] as String }, strangers)
+        if (notice == Core.TextNotice.HELD) return true
         // (Nor while the app's own lock is on: AppLock.kt, GMFB-46.)
         val previews = AppLock.showWords(ui)
         // A group only the bridge has (its people named only as they write): still a group, under the name Google
@@ -324,16 +324,16 @@ object Notifier {
         return CHANNEL_QUIET
     }
 
-    private val urgent = Regex("(?i)(?<![a-z])(?:urgent|emergency|asap|911|call me|hospital|help)(?![a-z])")
-
     /// Whether a text arriving now is quiet: the Quiet hours plugin on, its hours chosen, the time between ten at night
     /// and seven in the morning, and the text from a stranger (or from anyone, where everyone was chosen and the words
     /// are not urgent).
     fun quietNow(context: Context, ui: android.content.SharedPreferences, stranger: Boolean, words: String, hour: Int = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)): Boolean {
-        if (ui.getString("plugin_quiet", "on") == "off" || ui.getString("plugin_quiet_hours", "off") != "on") return false
-        if (hour in 7..21) return false
-        if (stranger) return true
-        return ui.getString("plugin_quiet_everyone", "off") == "on" && !urgent.containsMatchIn(words)
+        return Core.quiet(
+            ui.getString("plugin_quiet", "on") != "off",
+            ui.getString("plugin_quiet_hours", "off") == "on",
+            ui.getString("plugin_quiet_everyone", "off") == "on",
+            stranger, hour, words,
+        )
     }
 
     /**
@@ -418,19 +418,11 @@ object Notifier {
         } catch (_: SecurityException) {}
     }
 
-    /** The most lines one notification lists, as a text's does. */
-    private const val MOST_LINES = 8
-
-    /**
-     * What a friend's notification lists: the newest [MOST_LINES] of [lines] (their words, when written), or [body]
-     * alone where there are none; "New message" once, at the newest one's time, where [previews] are off. Words with
-     * nothing to read in them once their formatting is off (a picture alone) are "New message" too.
-     */
-    fun chatLines(body: String, lines: List<Pair<String, Long>>, previews: Boolean, now: Long, plain: (String) -> String = MarkdownPlain::strip): List<Pair<String, Long>> {
-        val all = if (lines.isEmpty()) listOf(body to now) else lines.takeLast(MOST_LINES)
-        if (!previews) return listOf("New message" to all.last().second)
-        return all.map { (words, at) -> plain(words).ifBlank { "New message" } to at }
-    }
+    /** Hidden previews and lines without words use the same label. */
+    fun chatLines(body: String, lines: List<Pair<String, Long>>, previews: Boolean, now: Long, plain: (String) -> String = MarkdownPlain::strip): List<Pair<String, Long>> =
+        Core.phoneLines(body, lines, previews, now).map { (words, at) ->
+            (if (words.isEmpty()) "New message" else plain(words).ifBlank { "New message" }) to at
+        }
 
     /** One of a friend's notification's buttons ([chat]): [reply] takes words typed in the notification. */
     private fun chatAction(context: Context, thread: Long, action: String, label: String, icon: Int, reply: Boolean = false): Notification.Action {

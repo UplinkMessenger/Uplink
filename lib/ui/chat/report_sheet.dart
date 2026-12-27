@@ -7,6 +7,7 @@
 /// What was reported is listed in Settings › Privacy › Reports you've made, on this device alone.
 library;
 
+import 'package:uplink_core/uplink_core.dart' show reportAvailable;
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -87,7 +88,7 @@ Future<String> sendReportLive(AbuseReport report, {MarketApi? market}) async {
 /// build names satellite.im's hub, as app.satellite.im's does: its policy names the review's address (tool/lib/web_site.mjs),
 /// and the relay lets that page read the answer (services/relay/lib/relay.dart, GHOST_APP_ORIGIN). A page from another relay
 /// may speak to that relay alone, and its sheet says where to report from instead ([ReportForm]).
-bool reportsGoFromHere({bool? browser, String? hub}) => !(browser ?? Sms.browser) || marketIsOwn(hub ?? Net.instance.hubUrl);
+bool reportsGoFromHere({bool? browser, String? hub}) => reportAvailable(browser ?? Sms.browser, hub ?? Net.instance.hubUrl);
 
 /// Blocks an Uplink person: Buddies.block in the app; a test gives its own.
 typedef ReportBlock = Future<void> Function(ReportTarget target);

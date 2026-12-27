@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
-import 'package:uplink_core/uplink_core.dart' show chatsLeftOver;
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../me/call_sign.dart';
 import '../me/me.dart' show Me;
@@ -64,7 +64,7 @@ abstract class UsernameOverlay implements SmsCalls {
   String get _database => '${file.path.replaceFirst(RegExp(r'\.json$'), '')}.db';
 
   /// Whether an older version left conversations for [load] to take in, which can be long work.
-  Future<bool> leftOver() => chatsLeftOver(_database, file.path);
+  Future<bool> leftOver() => core.chatsLeftOver(_database, file.path);
 
   /// What [load] could not open them for.
   Object? shut;
@@ -124,22 +124,24 @@ abstract class UsernameOverlay implements SmsCalls {
   Future<void> chatAction(String what, int thread, String text) async {
     final chat = chats[thread];
     if (chat == null) return;
-    switch (what) {
-      case 'reply' when text.trim().isNotEmpty:
+    final press = core.noticeButton(what, text);
+    switch (press.action) {
+      case core.ButtonAction.reply:
         await chats.markRead(thread);
-        await chats.send(chat.address, text.trim(), tries: replyTries, every: replyEvery);
-      case 'read':
+        await chats.send(chat.address, press.reply, tries: press.tries, every: replyEvery ?? Duration(milliseconds: press.everyMs));
+      case core.ButtonAction.markRead:
         await chats.markRead(thread);
-      case 'mute':
+      case core.ButtonAction.mute:
         await chats.flag('muted', thread, true);
+      case core.ButtonAction.nothing:
+        return;
     }
   }
 
-  /// How often a notification's reply is offered to the routes before it is kept as not sent, and how far apart: half
-  /// a minute, where the relay is reached again in a second or two (android HubPeek.act keeps the app running so long).
-  static const replyTries = 30;
   @visibleForTesting
-  static Duration replyEvery = const Duration(seconds: 1);
+  static int get replyTries => core.noticeButton('reply', 'ok').tries;
+  @visibleForTesting
+  static Duration? replyEvery;
 
   /// A friend's notification: what it says and when ([ChatNotice]), said by [sayNotice].
   late final ChatNotice notices = ChatNotice(chats, say: (n) => unawaited(sayNotice(n).catchError((_) {})));
@@ -260,24 +262,21 @@ abstract class UsernameOverlay implements SmsCalls {
         await chats.setOpen(thread ?? -1);
         return _pass;
       case 'threadFor':
-        final addresses = ((a['addresses'] as List?) ?? const []).map((x) => '$x').toList();
-        if (addresses.length == 1 && _isName(addresses.first)) {
-          return chats.threadWith(addresses.first);
-        }
-        // A number, with texts off: said why, not Android's refusal.
-        if (Sms.textsOff) throw StateError(textsOffWords);
-        return _pass;
       case 'sendGmGroup':
-        if (Sms.textsOff) throw StateError(textsOffWords);
-        return _pass;
       case 'send':
-        final addresses = ((a['addresses'] as List?) ?? const []).map((x) => '$x').toList();
-        if (addresses.any(_isName)) {
-          if (addresses.length != 1) throw StateError('A friend by username can only be written to on their own yet');
-          return chats.send(addresses.first, '${a['body'] ?? ''}');
+        final addresses = method == 'sendGmGroup' ? <String>[] : ((a['addresses'] as List?) ?? const []).map((x) => '$x').toList();
+        final sending = method == 'send';
+        switch (core.outgoingRoute(addresses: addresses, sending: sending, textsOff: Sms.textsOff)) {
+          case core.OutgoingRoute.username:
+            if (sending) return chats.send(addresses.first, '${a['body'] ?? ''}');
+            return chats.threadWith(addresses.first);
+          case core.OutgoingRoute.usernameAlone:
+            throw StateError('A friend by username can only be written to on their own yet');
+          case core.OutgoingRoute.textsOff:
+            throw StateError(textsOffWords);
+          case core.OutgoingRoute.text:
+            return _pass;
         }
-        if (Sms.textsOff) throw StateError(textsOffWords);
-        return _pass;
     }
     return _pass;
   }

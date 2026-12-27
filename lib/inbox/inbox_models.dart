@@ -39,6 +39,7 @@ class InboxChat {
     this.cold = false,
     this.flag,
     this.muted = false,
+    this.listed = true,
   });
 
   /// [InboxNetwork.id] of the network it is on.
@@ -76,6 +77,9 @@ class InboxChat {
   /// Muted on the network itself (Telegram's own mute): no notification from Uplink either (lib/inbox/alerts.dart).
   final bool muted;
 
+  /// Whether the network lists the conversation, even when opened directly.
+  final bool listed;
+
   /// With what a new message or a read changes; the rest (pinned, muted, the stranger marks) as it is.
   InboxChat copyWith({String? title, DateTime? date, String? snippet, int? unread, String? avatar, bool? lastFromMe}) => InboxChat(
     network: network,
@@ -93,6 +97,7 @@ class InboxChat {
     cold: cold,
     flag: flag,
     muted: muted,
+    listed: listed,
   );
 }
 

@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' show composePlan;
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show listEquals;
@@ -57,8 +58,6 @@ class _ComposeScreenState extends State<ComposeScreen> {
   int _waiting = 0;
   Timer? _debounce;
 
-  /// The most people shown from one network: the list is the phone's first.
-  static const _mostEach = 6;
 
   @override
   void initState() {
@@ -101,7 +100,7 @@ class _ComposeScreenState extends State<ComposeScreen> {
   void _search(String q) {
     _debounce?.cancel();
     final asked = ++_asked;
-    _debounce = Timer(const Duration(milliseconds: 120), () async {
+    _debounce = Timer(Duration(milliseconds: composePlan(q).waitMs), () async {
       unawaited(_searchNetworks(q, asked));
       final found = await Sms.instance.searchContacts(q).catchError((Object _) => const <Map<String, String?>>[]);
       // Only the newest search's: a slow answer to an older one took its place.
@@ -117,7 +116,8 @@ class _ComposeScreenState extends State<ComposeScreen> {
   /// The people [q] finds on every network signed in, each asked on its own: one that fails or is slow holds up
   /// nobody else's. Nobody for nothing typed.
   Future<void> _searchNetworks(String q, int asked) async {
-    final networks = q.trim().isEmpty ? const <InboxNetwork>[] : Inbox.instance.ready;
+    final plan = composePlan(q);
+    final networks = plan.networks ? Inbox.instance.ready : const <InboxNetwork>[];
     // Each network's people are shown as they come, under those already there: a slow one moves nobody.
     if (mounted && asked == _asked) {
       setState(() {
@@ -127,7 +127,7 @@ class _ComposeScreenState extends State<ComposeScreen> {
     }
     await Future.wait([
       for (final n in networks)
-        n.findPeople(q).timeout(const Duration(seconds: 8)).then((list) => list.take(_mostEach).toList(), onError: (Object _) => const <InboxContact>[]).then((list) {
+        n.findPeople(q).timeout(Duration(milliseconds: plan.timeoutMs)).then((list) => list.take(plan.mostEach).toList(), onError: (Object _) => const <InboxContact>[]).then((list) {
           if (!mounted || asked != _asked) return;
           setState(() {
             _onNetworks = [..._onNetworks, ...list];
@@ -142,11 +142,7 @@ class _ComposeScreenState extends State<ComposeScreen> {
 
   /// What is typed can be written to as it stands: a phone number (three or more digits and their punctuation) or an
   /// email address.
-  bool get _typedNumber {
-    final q = _field.text.trim();
-    return (RegExp(r'^[+()\-\s0-9.]+$').hasMatch(q) && RegExp(r'\d').allMatches(q).length >= 3) ||
-        RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(q);
-  }
+  bool get _typedNumber => composePlan(_field.text).typed != null;
 
   /// Adds [p] to who it is to (once), and clears the field for the next.
   void _add(Person p) {

@@ -47,13 +47,8 @@ object AppLock {
 
     /** A launcher can keep an old RemoteViews row after this process dies. Redact its copy as soon as
      * the app goes away, so a delayed lock never relies on a callback at an exact time. */
-    internal fun previewsAllowed(enabled: Boolean, lock: String, unlocked: Boolean, widget: Boolean, now: Long): Boolean {
-        if (!enabled) return false
-        if (lock.isEmpty()) return true
-        if (lock == "open") return unlocked
-        val deadline = lock.toLongOrNull() ?: return false
-        return !widget && now < deadline
-    }
+    internal fun previewsAllowed(enabled: Boolean, lock: String, unlocked: Boolean, widget: Boolean, now: Long): Boolean =
+        Core.previews(enabled, lock, unlocked, widget, now)
 
     /** FLAG_SECURE on [activity]'s window, or off it. */
     fun secure(activity: Activity, on: Boolean) {

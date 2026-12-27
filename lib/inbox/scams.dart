@@ -46,14 +46,16 @@ String? scamOf(InboxChat chat) {
 
 final Map<String, String?> _scams = {};
 
+core.LinkedChat noticeChat(InboxChat c) => (
+  id: c.id, title: c.title, at: c.date.millisecondsSinceEpoch, said: c.snippet, kind: null,
+  unread: c.unread, group: c.group, picture: c.avatar, fromMe: c.lastFromMe, muted: c.muted,
+  pinned: c.pinned, archived: false, listed: c.listed, invite: false, service: c.service, stranger: c.stranger, cold: c.cold, flag: c.flag,
+);
+
 String? _scamOf(InboxChat chat) {
-  if (chat.group || chat.lastFromMe && chat.flag == null) return null;
-  final flag = chat.flag;
-  if (flag != null) return flag;
-  final signs = core.scamSigns(chat.title, chat.snippet);
-  // Only Telegram's real account (777000, [InboxChat.service]) may have its name.
-  if (signs.contains(core.ScamSign.telegram) && !chat.service && chat.network == 'telegram') return 'Pretends to be Telegram';
-  if (!chat.stranger) return null;
-  final shown = signs.where((s) => s != .telegram);
-  return shown.isEmpty ? null : 'Looks like a scam: ${shown.map(_says).join(', ')}';
+  final reason = core.inboxScam(chat.network, noticeChat(chat));
+  if (reason == null) return null;
+  if (reason.marked case final flag?) return flag;
+  if (reason.pretends) return 'Pretends to be Telegram';
+  return 'Looks like a scam: ${reason.signs.map(_says).join(', ')}';
 }
