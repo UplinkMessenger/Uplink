@@ -721,6 +721,7 @@ async function run(engine) {
     const hello = `Hello Sam, from ${engine}`, answer = `And hello Maya, from ${engine}`;
     await step('Maya opens Sam from Contacts and writes to him', async () => {
       await m.press(`${sam.username}, Uplink`);
+      await m.press('Open chat');
       await m.sees('Friend · encrypted');
       await m.write('Encrypted message', hello);
       await m.sees(hello);

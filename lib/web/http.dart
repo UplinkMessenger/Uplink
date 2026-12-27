@@ -1,7 +1,5 @@
-/// One request over HTTP from the page itself, for the two things the app sends from a browser: a report to Uplink's
-/// review (lib/market/market_api.dart) and feedback (lib/feedback/feedback_api.dart). Everywhere else they
-/// go with dart:io's HttpClient, which a browser hasn't got (it throws as it is made). The page's own way is in
-/// http_web.dart; anywhere else there is none (http_none.dart).
+/// Sends a report, feedback or a same-origin chain request from a browser. A page has no dart:io HttpClient.
+/// The browser implementation lives in http_web.dart. Other platforms use their native clients.
 ///
 /// Across addresses, as from app.satellite.im to satellite.im, the page's policy must name the address (tool/lib/web_site.mjs)
 /// and the relay must let that page read the answer (services/relay/lib/relay.dart, GHOST_APP_ORIGIN): a browser enforces both.

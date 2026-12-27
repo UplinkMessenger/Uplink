@@ -15,6 +15,8 @@ import 'package:uplink_core/uplink_core.dart' show CoreRefusal, WebSaid, chainRe
 
 import '../net/net.dart' show Net;
 import '../net/relay_web.dart';
+import '../platform_info.dart';
+import '../web/http.dart' show pageHttp;
 
 /// One question to a chain's server.
 typedef RpcPost = Future<WebSaid> Function(Uri server, String body);
@@ -36,6 +38,19 @@ abstract final class ChainRpc {
   static Future<WebSaid> _http(Uri url, String body, {required bool straight}) async {
     final limit = chainReadLimit(straight);
     final within = Duration(milliseconds: limit.ms);
+    if (PlatformInfo.isWeb) {
+      // The page can ask its own relay. Never send a direct lookup through that relay instead.
+      if (url.origin != Uri.base.origin) throw const CoreRefusal('Chain server outside the page origin');
+      try {
+        final said = await pageHttp('POST', url, const {'content-type': 'application/json'}, utf8.encode(body), most: limit.most)
+            .timeout(within);
+        if (said.body.length > limit.most) throw const CoreRefusal('An answer too long to read');
+        return (status: said.status, body: said.body, passed: said.headers[relayPassHeader]);
+      } on StateError {
+        // pageHttp also checks the declared length before reading the body.
+        throw const CoreRefusal('An answer too long to read');
+      }
+    }
     final client = HttpClient()..connectionTimeout = within;
     // Release the socket too when the core stops waiting, even halfway through a body.
     final close = Timer(within, () => client.close(force: true));
