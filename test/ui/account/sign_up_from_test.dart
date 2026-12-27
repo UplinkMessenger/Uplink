@@ -81,6 +81,22 @@ void main() {
     expect(me.links['discord'], 'maya', reason: 'linked, as Settings › Me links it');
   });
 
+  test('a Discord sign-in uses the wait supplied by the caller', () async {
+    final me = Me.forTest();
+    final discord = DiscordSignIn('https://example.org/link');
+    await discord.connect(me);
+    final opened = <String>[];
+    final pending = me.signInWith('discord', (url) async {
+      opened.add(url);
+      return true;
+    }, wait: Duration.zero);
+    await expectLater(
+      pending.timeout(const Duration(seconds: 5)),
+      throwsA(isA<MeError>().having((e) => e.message, 'message', 'The sign-in took too long. Try again.')),
+    );
+    expect(opened, [discord.url]);
+  });
+
   testWidgets('the choices, drawn; and what an inbox\'s account fills in', (tester) async {
     final h = await SpaceHarness.load(tester);
     Me.instance.seed(ways: {'discord': 'signin'});

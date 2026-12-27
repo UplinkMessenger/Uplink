@@ -802,7 +802,11 @@ class Me extends ChangeNotifier {
   /// later, when the sign-in is done ([links] changes).
   Future<String> signInAddress(String network) async => (await _mine.ask('link', network: network))['url'] as String;
   Future<({String handle, Map<String, String> about})?> signInWith(String network, Future<bool> Function(String url) open, {Duration wait = const Duration(minutes: 10)}) async {
-    final answer = await _mine.request('signin', network: network, open: open);
+    final answer = await _mine.send(
+      (n) => _mine.engine.handleSignIn(number: n, network: network, within: wait.inMilliseconds),
+      op: 'signin',
+      open: open,
+    );
     if (answer.isEmpty) return null;
     final got = jsonDecode(answer) as Map;
     return (handle: got['handle'] as String, about: (got['about'] as Map).cast<String, String>());

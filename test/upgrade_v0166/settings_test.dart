@@ -153,12 +153,18 @@ void main() {
       expect(await open().prefs(), choices);
       await checkSession();
     }
-    // A bad primary needs an intact copy. Opening must leave it and both
-    // overlays untouched until the snapshot can be restored.
+    // Put the unreadable snapshot aside without applying or consuming its overlays.
     final saved = file('prefs.json').readAsBytesSync();
+    final marks = file('prefs.marks.json').readAsBytesSync();
+    final activity = file('prefs.activity.json').readAsBytesSync();
     file('prefs.json').writeAsStringSync('{');
-    await expectLater(open().prefs(), throwsFormatException);
-    expect(file('prefs.json').readAsStringSync(), '{');
+    expect(await open().prefs(), isEmpty);
+    expect(file('prefs.json').existsSync(), isFalse);
+    final aside = dir.listSync().whereType<File>().singleWhere((f) => f.path.startsWith(file('prefs.json.unreadable-').path));
+    expect(aside.readAsStringSync(), '{');
+    expect(file('prefs.marks.json').readAsBytesSync(), marks);
+    expect(file('prefs.activity.json').readAsBytesSync(), activity);
+    await checkSession();
     file('prefs.json').writeAsBytesSync(saved);
     expect(await open().prefs(), choices);
   });

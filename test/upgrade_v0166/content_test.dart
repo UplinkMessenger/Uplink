@@ -117,7 +117,7 @@ void main() {
     }
   }
 
-  Future<void> messages(AppState app, int before, int after, {bool repair = false}) async {
+  Future<void> messages(AppState app, int before, int after, {bool damaged = false, bool repair = false}) async {
     final seat = AppCore();
     final db = file('rooms.sqlite').absolute.path;
     final whole = file('spaces/$space.json'), tail = file('spaces/$space.tail');
@@ -142,7 +142,11 @@ void main() {
         choices: [for (final e in app.withPrefix('hangout_$space').entries) (name: e.key, value: e.value)],
       );
       await check(after);
-      if (repair) {
+      if (damaged) {
+        // A damaged snapshot may contain messages absent from the database.
+        final out = await running.roomGiveOld(space);
+        expect(out.map((e) => e.name), isNot(contains('hangout_${space}_m')));
+      } else if (repair) {
         final out = await running.roomGiveOld(space);
         final text = out.singleWhere((e) => e.name == 'hangout_${space}_m').value;
         expect((jsonDecode(text) as List).length, 2);
@@ -247,14 +251,20 @@ void main() {
     }
   });
 
-  test('room import resumes at the journal and restores a damaged legacy file', () async {
+  test('room import preserves a damaged snapshot and replays its journal after recovery', () async {
     final tail = file('spaces/$space.tail');
     final bytes = tail.readAsBytesSync();
     tail.writeAsBytesSync(bytes.sublist(0, bytes.length ~/ 2));
     await messages(await open(), 0, 1);
     tail.writeAsBytesSync(bytes);
     await messages(await open(), 1, 2);
-    file('spaces/$space.json').writeAsStringSync('[{');
+    final whole = file('spaces/$space.json');
+    final saved = whole.readAsBytesSync();
+    whole.writeAsStringSync('[{');
+    await messages(await open(), 2, 2, damaged: true);
+    expect(whole.readAsStringSync(), '[{');
+    expect(tail.readAsBytesSync(), bytes);
+    whole.writeAsBytesSync(saved, flush: true);
     await messages(await open(), 2, 2, repair: true);
     await messages(await open(), 2, 2);
     checkFiles();
