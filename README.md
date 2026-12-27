@@ -11,7 +11,7 @@
 [![Uplink](https://uplinkmessenger.com/ci-badges/uplink.svg)](https://github.com/UplinkMessenger/Uplink/actions/workflows/pr-ci.yml?query=branch%3Amain) &nbsp; [![Live relays](https://uplinkmessenger.com/ci-badges/live-relays.svg)](https://github.com/UplinkMessenger/Uplink/actions/workflows/live-relays.yml?query=branch%3Amain)
 
 <details>
-<summary>18 more workflows and test details</summary>
+<summary>19 more workflows and test details</summary>
 
 [CI guide](docs/development/ci.md) · [All E2E cases](tool/ci/live_cases.json) · [Live results](https://uplinkmessenger.com/tests/)
 
@@ -19,7 +19,7 @@
 
 [![SDK](https://uplinkmessenger.com/ci-badges/sdk.svg)](https://github.com/UplinkMessenger/sdk/actions/workflows/test.yml?query=branch%3Amain) [![Unity](https://uplinkmessenger.com/ci-badges/unity.svg)](https://github.com/UplinkMessenger/unity/actions/workflows/ci.yml?query=branch%3Amain) [![Unreal](https://uplinkmessenger.com/ci-badges/unreal.svg)](https://github.com/UplinkMessenger/unreal/actions/workflows/ci.yml?query=branch%3Amain)
 
-[![Relay](https://uplinkmessenger.com/ci-badges/relay.svg)](https://github.com/UplinkMessenger/relay/actions/workflows/tests.yml?query=branch%3Amain) [![P2P](https://uplinkmessenger.com/ci-badges/p2p.svg)](https://github.com/UplinkMessenger/p2p/actions/workflows/test.yml?query=branch%3Amain) [![Routes](https://uplinkmessenger.com/ci-badges/routes.svg)](https://github.com/UplinkMessenger/routes/actions/workflows/test.yml?query=branch%3Amain) [![Crypto](https://uplinkmessenger.com/ci-badges/crypto.svg)](https://github.com/UplinkMessenger/crypto/actions/workflows/test.yml?query=branch%3Amain) [![Bridges](https://uplinkmessenger.com/ci-badges/bridges.svg)](https://github.com/UplinkMessenger/bridges/actions/workflows/check.yml?query=branch%3Amain)
+[![Core](https://uplinkmessenger.com/ci-badges/core.svg)](https://github.com/UplinkMessenger/core/actions/workflows/test.yml?query=branch%3Amain) [![Relay](https://uplinkmessenger.com/ci-badges/relay.svg)](https://github.com/UplinkMessenger/relay/actions/workflows/tests.yml?query=branch%3Amain) [![P2P](https://uplinkmessenger.com/ci-badges/p2p.svg)](https://github.com/UplinkMessenger/p2p/actions/workflows/test.yml?query=branch%3Amain) [![Routes](https://uplinkmessenger.com/ci-badges/routes.svg)](https://github.com/UplinkMessenger/routes/actions/workflows/test.yml?query=branch%3Amain) [![Crypto](https://uplinkmessenger.com/ci-badges/crypto.svg)](https://github.com/UplinkMessenger/crypto/actions/workflows/test.yml?query=branch%3Amain) [![Bridges](https://uplinkmessenger.com/ci-badges/bridges.svg)](https://github.com/UplinkMessenger/bridges/actions/workflows/check.yml?query=branch%3Amain)
 
 [![Glacier](https://uplinkmessenger.com/ci-badges/glacier-flutter.svg)](https://github.com/UplinkMessenger/glacier-flutter/actions/workflows/test.yml?query=branch%3Amain) [![Icons](https://uplinkmessenger.com/ci-badges/icons.svg)](https://github.com/UplinkMessenger/icons/actions/workflows/test.yml?query=branch%3Amain) [![Notes](https://uplinkmessenger.com/ci-badges/notes.svg)](https://github.com/UplinkMessenger/notes/actions/workflows/test.yml?query=branch%3Amain) [![Voice](https://uplinkmessenger.com/ci-badges/voice.svg)](https://github.com/UplinkMessenger/voice/actions/workflows/test.yml?query=branch%3Amain) [![Voice FX](https://uplinkmessenger.com/ci-badges/voicefx.svg)](https://github.com/UplinkMessenger/voicefx/actions/workflows/test.yml?query=branch%3Amain)
 
