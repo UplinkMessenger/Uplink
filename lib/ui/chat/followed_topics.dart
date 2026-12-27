@@ -4,6 +4,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
@@ -150,15 +151,21 @@ class _Note extends StatelessWidget {
   }
 }
 
-String? _status(TopicSuggestions suggestions, FollowedTopic topic) {
-  if (!topic.suggest) return 'Suggestions paused'.t;
-  final hits = suggestions.forTopic(topic.name);
-  final changes = suggestions.changesFor(topic.name);
-  if (changes == 1) return '1 possible change'.t;
-  if (changes > 1) return '{n} possible changes'.tf({'n': changes});
-  if (hits.length == 1) return '1 suggestion'.t;
-  return hits.isEmpty ? null : '{n} suggestions'.tf({'n': hits.length});
-}
+List<core.DashboardBadge> _badges(TopicSuggestions suggestions, Iterable<FollowedTopic> topics, {bool strip = false}) =>
+    core.dashboardTopics([
+      for (final topic in topics) (
+        name: topic.name, suggest: topic.suggest, changes: suggestions.changesFor(topic.name), suggestions: suggestions.forTopic(topic.name).length,
+      ),
+    ], strip);
+
+String? _label(core.DashboardBadge badge) => switch (badge.label) {
+  'paused' => 'Suggestions paused'.t,
+  'changes' => badge.count == 1 ? '1 possible change'.t : '{n} possible changes'.tf({'n': badge.count}),
+  'suggestions' => badge.count == 1 ? '1 suggestion'.t : '{n} suggestions'.tf({'n': badge.count}),
+  _ => null,
+};
+
+String? _status(TopicSuggestions suggestions, FollowedTopic topic) => _label(_badges(suggestions, [topic]).single);
 
 /// Only names and review counts belong on the dashboard. Quotes stay in the topic.
 class FollowedTopicStrip extends StatelessWidget {
@@ -180,14 +187,14 @@ class FollowedTopicStrip extends StatelessWidget {
             runSpacing: 8,
             children: [
               _Action('Followed topics'.t, () => openFollowedTopics(context), icon: Lucide.bookmark),
-              for (final topic in topics.take(3))
+              for (final topic in _badges(suggestions, topics, strip: true))
                 ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 235),
                   child: _Action(
                     topic.name,
                     () => openFollowedTopics(context, store: store, name: topic.name),
-                    detail: _status(suggestions, topic),
-                    selected: suggestions.changesFor(topic.name) > 0,
+                    detail: _label(topic),
+                    selected: topic.selected,
                   ),
                 ),
             ],

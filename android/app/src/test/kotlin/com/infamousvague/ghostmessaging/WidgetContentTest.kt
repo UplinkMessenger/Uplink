@@ -8,7 +8,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class WidgetContentTest {
-    private fun feed(kind: String): JSONObject = JSONObject().put(kind, JSONArray(
+    private fun feed(kind: String): JSONObject = JSONObject().put("generatedAt",0).put(kind, JSONArray(
         listOf("a","b","c").mapIndexed { i, tap -> JSONObject().put("tap",tap).put("at",100+i).put("count",i+1) }
     ))
 

@@ -111,12 +111,12 @@ List<_PlotPage> _buriedMentionsPages(BuildContext context, List<DashboardMessage
   return pages;
 }
 
-Widget _linkEchoes(BuildContext context, List<DashboardMessage> items) =>
+Widget _linkEchoes(BuildContext context, List<MessageGroup> items) =>
     _Pictures([items], (context) => _linkEchoesPages(context, items), 'No links shared across chats'.t);
 
-List<_PlotPage> _linkEchoesPages(BuildContext context, List<DashboardMessage> items) {
+List<_PlotPage> _linkEchoesPages(BuildContext context, List<MessageGroup> items) {
   final pages = <_PlotPage>[];
-  for (final group in repeatedLinks(items)) {
+  for (final group in items) {
     final bySource = <String, DashboardMessage>{for (final m in group.items) visualSource(m): m};
     final rooms = bySource.values.toList()..sort((a, b) => a.event.line.at.compareTo(b.event.line.at));
     for (final list in _chunks(rooms, 5)) {
@@ -211,13 +211,13 @@ List<_PlotPage> _seatingChartPages(BuildContext context, List<_LiveRoom> rooms, 
   return pages;
 }
 
-Widget _replyBranches(BuildContext context, List<DashboardMessage> items) =>
+Widget _replyBranches(BuildContext context, List<ReplyTree> items) =>
     _Pictures([items], (context) => _replyBranchesPages(context, items), 'No linked replies in these chats'.t);
 
-List<_PlotPage> _replyBranchesPages(BuildContext context, List<DashboardMessage> items) {
+List<_PlotPage> _replyBranchesPages(BuildContext context, List<ReplyTree> items) {
   final o = _WidgetStyle.of(context).options;
   final pages = <_PlotPage>[];
-  for (final tree in replyTrees(items)) {
+  for (final tree in items) {
     final title = visualTitle(tree.root);
     for (final group in _chunks(tree.branches, 3)) {
       final marks = <_Mark>[];
@@ -303,16 +303,16 @@ List<_PlotPage> _contextZoomPages(BuildContext context, List<DashboardMessage> i
 }
 
 // Its hours move on with the minute's tick, which makes a new list wherever this is placed (TldrDay.clockSensitive).
-Widget _topicTides(BuildContext context, List<DashboardMessage> items, DateTime now) =>
+Widget _topicTides(BuildContext context, List<Tide> items, DateTime now) =>
     _Pictures([items], (context) => _topicTidesPages(context, items, now), 'No shared topics in this time range'.t);
 
-List<_PlotPage> _topicTidesPages(BuildContext context, List<DashboardMessage> items, DateTime now) {
+List<_PlotPage> _topicTidesPages(BuildContext context, List<Tide> items, DateTime now) {
   final options = _WidgetStyle.of(context).options;
   final hours = options.hours == 0 ? 24 : options.hours;
   final step = Duration(minutes: hours * 10);
   final start = now.subtract(Duration(hours: hours));
   final pages = <_PlotPage>[];
-  for (final tide in topicTides(items, now, hours)) {
+  for (final tide in items) {
     final series = <String, List<int>>{}, labels = <String, String>{};
     for (final (i, bucket) in tide.buckets.indexed) {
       for (final m in bucket) {

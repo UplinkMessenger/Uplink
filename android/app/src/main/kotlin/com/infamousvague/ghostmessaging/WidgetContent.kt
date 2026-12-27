@@ -2,6 +2,10 @@
 // old to show. Nothing here needs Android, so WidgetContentTest.kt runs on a computer.
 package com.infamousvague.ghostmessaging
 
+import com.infamousvague.ghostmessaging.Core.flag
+import com.infamousvague.ghostmessaging.Core.optional
+import com.infamousvague.ghostmessaging.Core.text
+import org.json.JSONArray
 import org.json.JSONObject
 
 internal enum class WidgetSize { COMPACT, STRIP, SQUARE, FULL }
@@ -47,26 +51,34 @@ internal fun JSONObject.action() = WidgetAction(tap, listOf(name, text).filter {
 internal fun widgetRows(
     snapshot: JSONObject, kind: String, selected: String?, now: Long, permitted: Boolean
 ): List<JSONObject> {
-    if (!permitted) return emptyList()
-    val rows = snapshot.rows(kind).filter {
-        when (kind) {
-            "next" -> it.at > now
-            "lounge" -> it.count > 0 && now - snapshot.optLong("generatedAt", now) < 1_800_000L
-            else -> true
+    val rows = JSONArray(Core.ask("home_rows") {
+        text(snapshot.toString())
+        text(kind)
+        optional(selected) { text(it) }
+        i64(now)
+        flag(permitted)
+    }.text())
+    return List(rows.length()) { rows.getJSONObject(it) }
+}
+
+internal fun widgetSnapshot(payload: String?, now: Long, permitted: Boolean = true, installed: Boolean = true): String? =
+    payload?.takeIf { Core.ask("home_valid") {
+        text(it)
+        i64(now)
+        flag(permitted)
+        flag(installed)
+    }.flag() }
+
+/** Android supplies its local counts. The core can update only rows the launcher was already permitted to show. */
+internal fun widgetRefresh(data: JSONObject, now: Long, permitted: Boolean, live: List<Map<*,*>>): JSONObject? =
+    Core.ask("home_refresh") {
+        text(data.toString())
+        i64(now)
+        flag(permitted)
+        list(live.filter { it["id"] is Long }) { row ->
+            i64(row["id"] as Long)
+            flag(row["unread"] == true)
+            flag(row["archived"] == true)
+            flag(row["blocked"] == true)
         }
-    }
-    if (selected.isNullOrEmpty()) return rows
-    if (kind == "networks") {
-        val chosen = selected.split(',').mapNotNull { token -> rows.firstOrNull { it.tap == token } }
-        return chosen + rows.filterNot { it in chosen }
-    }
-    return rows.filter { it.tap == selected }
-}
-
-
-// The launcher refreshes periodically even if Uplink is no longer running.
-internal fun widgetSnapshot(payload: String?, now: Long): String? {
-    if (payload == null) return null
-    val stamp = runCatching { JSONObject(payload).getLong("generatedAt") }.getOrNull() ?: return null
-    return payload.takeIf { now - stamp in 0L until 86_400_000L }
-}
+    }.optional { JSONObject(text()) }

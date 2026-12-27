@@ -122,7 +122,15 @@ class HomeWidgets with WidgetsBindingObserver {
     );
   }
 
-  Future<void> _send(String? data) => _writes = _writes.then((_) async {
+  core.HomeAccess get _access => (
+    owner: FollowedTopics.owner,
+    generation: _generation,
+    locked: AppLock.instance.locked,
+    previews: _previews && !_disposed && _owner == FollowedTopics.owner,
+  );
+
+  Future<void> _send(String? data, [core.HomeAccess? access]) => _writes = _writes.then((_) async {
+    if (access != null && !core.homeCurrent(access, _access)) return;
     try {
       await _channel.invokeMethod<void>('homeWidgetData', data);
     } on PlatformException {
@@ -139,17 +147,10 @@ class HomeWidgets with WidgetsBindingObserver {
       while (_dirty && !_disposed && _day != null) {
         _dirty = false;
         final day = _day!;
-        final generation = _generation;
-        if (day.reading || AppLock.instance.locked || !_previews) continue;
+        final access = _access;
+        if (day.reading || !core.homeCurrent(access, _access)) continue;
         final sheet = await _launcher(day, _installed);
-        if (_disposed ||
-            generation != _generation ||
-            day != _day ||
-            !_previews ||
-            _owner != FollowedTopics.owner ||
-            AppLock.instance.locked) {
-          continue;
-        }
+        if (day != _day || !core.homeCurrent(access, _access)) continue;
         final data = jsonEncode(sheet.data);
         if (data == _last) continue;
         _last = data;
@@ -158,6 +159,7 @@ class HomeWidgets with WidgetsBindingObserver {
             ...sheet.data,
             'generatedAt': DateTime.now().millisecondsSinceEpoch,
           }),
+          access,
         );
       }
     } catch (error) {
@@ -205,15 +207,14 @@ class HomeWidgets with WidgetsBindingObserver {
       }
       if (id == 'dashboard') break;
       final day = _day;
-      if (day != null && !day.reading && !AppLock.instance.locked) {
+      final access = _access;
+      if (day != null && !day.reading && core.homeCurrent(access, _access)) {
         final sheet = await _launcher(day, _installed);
         final context = current();
         if (context == null ||
             !context.mounted ||
             _day != day ||
-            !_previews ||
-            _owner != FollowedTopics.owner ||
-            AppLock.instance.locked) {
+            !core.homeCurrent(access, _access)) {
           return;
         }
         final action = sheet.actions[id];

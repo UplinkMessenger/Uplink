@@ -76,6 +76,7 @@ import '../workspace/discord_voice_rows.dart' show joinDiscordVoice;
 
 part 'home_widgets.dart';
 part 'tldr_week_view.dart';
+part 'tldr_projection.dart';
 part 'tldr_editor.dart';
 part 'tldr_sources.dart';
 part 'tldr_widgets.dart';
@@ -216,45 +217,45 @@ class _TldrDashboardState extends State<TldrDashboard> {
   final _editorFocus = FocusNode(skipTraversal: true);
   final _drafts = <String, String>{};
   TldrLayout? _editing;
-  final _undo = <TldrLayout>[];
+  late core.DashboardEditor _editor;
   String? _added;
   bool _browseMentions = false;
   String? _saved;
   TldrLayout _layout = TldrLayout.daily;
+  final _projections = _ProjectionCache();
 
   String get _preference => widget.scope == null ? TldrLayout.preference : '${TldrLayout.preference}:${widget.scope!.key}';
   TldrLayout get _defaultLayout => widget.scope?.hasDms == false ? TldrLayout.community : TldrLayout.daily;
 
-  bool _available(TldrWidget id) => switch (id) {
-    TldrWidget.circles || TldrWidget.handoffs || TldrWidget.planChanges => widget.scope == null,
-    // A layout saved on a different platform must remain editable here.
-    TldrWidget.callRewind => widget.scope?.network == null,
-    TldrWidget.dms || TldrWidget.chats => widget.scope?.hasDms ?? true,
-    _ => true,
-  };
+  core.DashboardEditor _apply(core.DashboardAction action, {String key = '', String options = '', String? saved}) =>
+      core.dashboardEdit(
+        scope: (key: widget.scope?.key, network: widget.scope?.network != null, dms: widget.scope?.hasDms ?? true),
+        kept: saved ?? _layout.encode(),
+        previous: action == core.DashboardAction.load ? null : _editor,
+        action: action, key: key, x: 0, y: 0, narrowest: 3, options: options,
+      );
 
-  Iterable<TldrWidget> get _choices => TldrWidget.values.where(_available);
+  List<TldrWidget> get _choices => _editor.choices.map(TldrWidget.values.byName).toList();
+
+  void _updateEditor(core.DashboardEditor next) {
+    setState(() {
+      _editor = next;
+      _editing = next.editing == null ? null : TldrLayout.decode(next.editing!);
+      _added = next.reveal;
+    });
+  }
 
   void _change(TldrLayout next, {String? reveal}) {
-    if (_editing == null || listEquals(_editing!.slots, next.slots)) return;
-    setState(() {
-      if (_undo.length == 50) _undo.removeAt(0);
-      _undo.add(_editing!);
-      _editing = next;
-      _added = reveal;
-    });
+    if (_editing == null) return;
+    _updateEditor(_apply(core.DashboardAction.preview, key: reveal ?? '', options: next.encode()));
   }
 
   void _undoChange() {
-    if (_undo.isEmpty) return;
-    setState(() {
-      _editing = _undo.removeLast();
-      _added = null;
-    });
+    if (_editing != null) _updateEditor(_apply(core.DashboardAction.undo));
   }
 
   void _edit() {
-    setState(() => _editing = _layout);
+    _updateEditor(_apply(core.DashboardAction.edit));
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && _editing != null && ModalRoute.isCurrentOf(context) != false) _editorFocus.requestFocus();
     });
@@ -262,27 +263,22 @@ class _TldrDashboardState extends State<TldrDashboard> {
 
   void _finish({bool save = false}) {
     if (_editing == null) return;
-    if (save) {
-      _layout = _editing!;
-      _saved = _layout.encode();
-      AppState.of(context).set(_preference, _saved!);
+    final next = _apply(save ? core.DashboardAction.save : core.DashboardAction.cancel);
+    if (next.write case final value?) {
+      _layout = TldrLayout.decode(value);
+      _saved = value;
+      AppState.of(context).set(next.preference, value);
       if (!_layout.has(TldrWidget.unread)) _source = null;
       if (!_layout.has(TldrWidget.mentions)) _unreadOnly = false;
     }
-    setState(() {
-      _editing = null;
-      _added = null;
-      _undo.clear();
-    });
+    _updateEditor(next);
   }
 
   void _add() {
     final layout = _editing!;
-    showMembersDrawer(context, title: 'Add widget'.t, list: (_) => _WidgetPicker(_choices.where(layout.canAdd).toList(), (id) {
+    showMembersDrawer(context, title: 'Add widget'.t, list: (_) => _WidgetPicker(_choices, (id) {
       if (!mounted || _editing != layout) return;
-      final next = layout.add(id, another: true);
-      final added = next.slots.firstWhere((s) => !layout.slots.any((old) => old.key == s.key));
-      _change(next, reveal: added.key);
+      _updateEditor(_apply(core.DashboardAction.add, key: id.name));
     }));
   }
 
@@ -291,7 +287,7 @@ class _TldrDashboardState extends State<TldrDashboard> {
     final layout = _editing!;
     showMembersDrawer(context, title: 'Widget settings'.t, subtitle: slot.id.label,
       list: (_) => _WidgetSettings(slot: slot, day: _day!, apply: (options) {
-        if (mounted && _editing == layout) _change(layout.configure(slot.key, options));
+        if (mounted && _editing == layout) _updateEditor(_apply(core.DashboardAction.configure, key: slot.key, options: jsonEncode(options)));
       }));
   }
 
@@ -301,8 +297,9 @@ class _TldrDashboardState extends State<TldrDashboard> {
     final app = AppState.of(context);
     final raw = app.choice(_preference, '');
     if (_saved != raw) {
-      final layout = TldrLayout.decode(raw, fallback: _defaultLayout);
-      _layout = layout.slots.every((s) => _available(s.id)) ? layout : _defaultLayout;
+      final next = _apply(core.DashboardAction.load, saved: raw);
+      _layout = TldrLayout.decode(next.saved, fallback: _defaultLayout);
+      if (_editing == null) _editor = next;
       _saved = raw;
     }
     if (_day == null) {
@@ -382,9 +379,9 @@ class _TldrDashboardState extends State<TldrDashboard> {
               child: Center(child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 1200),
                 child: _EditBar(
-                  add: _choices.any(_editing!.canAdd) ? _add : null,
-                  undo: _undo.isEmpty ? null : _undoChange,
-                  reset: () => _change(_defaultLayout),
+                  add: _choices.isNotEmpty ? _add : null,
+                  undo: _editor.undo.isEmpty ? null : _undoChange,
+                  reset: () => _updateEditor(_apply(core.DashboardAction.reset)),
                   cancel: _finish,
                   save: () => _finish(save: true),
                 ),
@@ -491,13 +488,23 @@ class _TldrDashboardState extends State<TldrDashboard> {
       if (options == null) return cards;
       return cards.where(DashboardFilter(options, day.now).accepts).toList();
     }
-    final scope = filtered(TldrWidget.brief).where((c) => _source == null || c.kind == _source).toList();
-    final unread = scope.where((c) => c.missed).toList();
-    final visible = _unreadOnly ? unread : scope;
-    // Keep the preview anchored across arrivals and summary updates.
-    final selected = visible.where((c) => c.key == _picked?.key && c.missed == _picked?.missed).firstOrNull ?? unread.firstOrNull;
+    final index = {for (final c in cards) c.key: c};
+    List<TldrCard> ofKeys(List<String> keys) => [for (final k in keys) ?index[k]];
+    final view = core.dashboardThreads(
+      day: jsonEncode([for (final c in cards) {
+        'source': c.sourceId, 'thread': c.key, 'network': c.networkId, 'kind': c.kind.name,
+        'last': c.last.millisecondsSinceEpoch, 'unread': c.unread, 'mentioned': c.mentioned,
+      }]),
+      layout: layout.encode(),
+      selection: (source: _source?.name, unreadOnly: _unreadOnly, picked: _picked?.key, missed: _picked?.missed ?? false, browseMentions: _browseMentions),
+      now: day.now.millisecondsSinceEpoch,
+    )!;
+    final scope = ofKeys(view.all);
+    final unread = ofKeys(view.unread);
+    final visible = ofKeys(view.visible);
+    final selected = index[view.selected];
     if (_editing == null && layout.has(TldrWidget.brief) && TickerMode.valuesOf(context).enabled) day.focusReplies(selected);
-    final queue = selected?.missed == false ? scope.where((c) => !c.missed).toList() : unread;
+    final queue = ofKeys(view.queue);
     void mark(List<TldrCard> items) => unawaited(_mark(items, selected, unread));
     void browse() => setState(() {
       _unreadOnly = false;
@@ -547,17 +554,15 @@ class _TldrDashboardState extends State<TldrDashboard> {
     }
 
     Widget inbox() {
-      final scope = filtered(TldrWidget.mentions).where((c) => _source == null || c.kind == _source).toList();
-      final unread = scope.where((c) => c.missed).toList();
-      final visible = _unreadOnly ? unread : scope;
-      final mentions = scope.where((c) => c.mentioned && c.missed).toList();
-      final onlyMentions = mentions.isNotEmpty && !_browseMentions;
-      final list = onlyMentions ? mentions : visible;
+      final scope = ofKeys(view.inboxAll);
+      final unread = ofKeys(view.inboxUnread);
+      final onlyMentions = view.onlyMentions;
+      final list = ofKeys(view.inbox);
       return _Panel(
         id: TldrWidget.mentions,
         title: onlyMentions ? null : 'All threads'.t,
-        count: onlyMentions ? mentions.length : null,
-        trailing: mentions.isEmpty ? null : (compact) => _Action(
+        count: onlyMentions ? view.mentions : null,
+        trailing: view.mentions == 0 ? null : (compact) => _Action(
           iconOnly: compact,
           icon: onlyMentions ? Lucide.messageSquare : Lucide.atSign,
           words: onlyMentions ? 'All threads'.t : 'Mentions'.t,
@@ -603,6 +608,13 @@ class _TldrDashboardState extends State<TldrDashboard> {
       );
     }
 
+    late final panels = _projections.read(day.cards, layout, day.now);
+    Widget projected(TldrSlot slot, Widget Function(_PanelRows rows) show) => FutureBuilder<_PanelRows>(
+      key: ValueKey((panels, slot.key)),
+      future: panels,
+      builder: (context, result) => result.hasData ? show(result.requireData) : const Bone(height: double.infinity),
+    );
+
     Widget content(TldrSlot slot) {
       final id = slot.id;
       final options = slot.options;
@@ -631,9 +643,9 @@ class _TldrDashboardState extends State<TldrDashboard> {
         TldrWidget.handoffs => ListenableBuilder(listenable: ChatLinks.instance, builder: (context, _) => _handoffs(context, items)),
         TldrWidget.buriedMentions => Builder(builder: (context) => _buriedMentions(context, items)),
         TldrWidget.contextZoom => Builder(builder: (context) => _contextZoom(context, items)),
-        TldrWidget.linkEchoes => Builder(builder: (context) => _linkEchoes(context, items)),
-        TldrWidget.replyBranches => Builder(builder: (context) => _replyBranches(context, items)),
-        TldrWidget.topicTides => Builder(builder: (context) => _topicTides(context, items, day.now)),
+        TldrWidget.linkEchoes => projected(slot, (rows) => _linkEchoes(context, rows.links(slot))),
+        TldrWidget.replyBranches => projected(slot, (rows) => _replyBranches(context, rows.trees(slot))),
+        TldrWidget.topicTides => projected(slot, (rows) => _topicTides(context, rows.tides(slot), day.now)),
         TldrWidget.favorites => _favoritesPanel(day, filter, options, () => _configure(slot)),
         TldrWidget.drafts => _Drafts(
           day.conversations.where(filter.accepts).toList(),
@@ -641,22 +653,22 @@ class _TldrDashboardState extends State<TldrDashboard> {
           (key) => setState(() => _drafts.remove(key)),
           options,
         ),
-        TldrWidget.needsReply => _Panel(
+        TldrWidget.needsReply => projected(slot, (rows) => _Panel(
           id: id,
-          child: _Messages(needsReply(items), options, empty: 'All caught up'.t, icon: id.icon, day: editing ? null : day, compactTitle: slot.title),
-        ),
-        TldrWidget.feed => _Panel(
+          child: _Messages(rows.messages(slot), options, empty: 'All caught up'.t, icon: id.icon, day: editing ? null : day, compactTitle: slot.title),
+        )),
+        TldrWidget.feed => projected(slot, (rows) => _Panel(
           id: id,
-          child: _Messages(items, options, empty: 'No matching messages'.t, icon: id.icon, reminders: true),
-        ),
-        TldrWidget.trending => _Panel(id: id, child: _Topics(_topicCache[items] ??= dashboardTopics(items), options)),
-        TldrWidget.followUps => _FollowUps(items.where((m) => m.event.id != null).toList(), options, day),
+          child: _Messages(rows.messages(slot), options, empty: 'No matching messages'.t, icon: id.icon, reminders: true),
+        )),
+        TldrWidget.trending => projected(slot, (rows) => _Panel(id: id, child: _Topics(rows.topics(slot), options))),
+        TldrWidget.followUps => projected(slot, (rows) => _FollowUps(rows.messages(slot), options, day)),
         TldrWidget.activity => _Panel(id: id, child: _Pulse(items, day.now, options)),
         TldrWidget.decisions => _Panel(
           id: id,
           child: Builder(builder: (context) => _Decisions(day.app, items, options, !editing && Summaries.chosen(day.app) && TickerMode.valuesOf(context).enabled)),
         ),
-        TldrWidget.media => _Media(items, options),
+        TldrWidget.media => projected(slot, (rows) => _Media(rows.messages(slot), options)),
         TldrWidget.frontPage => _FrontPage(cards: filtered(id), day: day, options: options, still: editing),
       };
     }

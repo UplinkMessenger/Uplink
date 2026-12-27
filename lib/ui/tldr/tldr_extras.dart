@@ -1020,8 +1020,6 @@ class _Favorites extends StatelessWidget {
   }
 }
 
-final _topicCache = Expando<List<DashboardTopic>>();
-
 class _Topics extends StatelessWidget {
   const _Topics(this.topics, this.options);
   final List<DashboardTopic> topics;

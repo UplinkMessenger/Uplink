@@ -33,13 +33,19 @@ class _WeekViewState extends State<_WeekView> {
     messages = null;
   }
 
+  core.DashboardWeek get _view => core.dashboardWeek(
+    chats: [for (final row in week.chats) (source: row.source, direct: row.card.kind == TldrKind.dm)],
+    source: source,
+    direct: switch (kind) { _WeekFilter.all => null, _WeekFilter.direct => true, _WeekFilter.groups => false },
+  );
+
   void _filterApps(BuildContext context) {
     void apply(String? next) => setState(() {
       source = next;
       _select(null);
     });
 
-    final names = week.chats.map((c) => c.source).toSet().toList()..sort();
+    final names = _view.apps;
     showChoices(context, choices: [
       Choice('All apps'.t, Lucide.listFilter, () => apply(null), selected: source == null),
       for (final name in names)
@@ -71,15 +77,7 @@ class _WeekViewState extends State<_WeekView> {
       final pad = compact ? 14.0 : 24.0;
       return ListenableBuilder(listenable: week, builder: (context, _) {
         final enabled = Summaries.chosen(week.app);
-        final rows = week.chats.where((chat) {
-          if (source != null && source != chat.source) return false;
-          final direct = chat.card.kind == TldrKind.dm;
-          return switch (kind) {
-            _WeekFilter.all => true,
-            _WeekFilter.direct => direct,
-            _WeekFilter.groups => !direct,
-          };
-        }).toList();
+        final rows = [for (final i in _view.rows) week.chats[i]];
         final title = Text('Weekly catch-up'.t,
           style: pageText(t, t.lenOf(compact ? '1.125rem' : '1.25rem'), weight: 'bold', color: t.color('app-ink'), tracking: -.6));
         final dates = Text(shortDateRange(week.from, week.until),
