@@ -643,9 +643,9 @@ class Me extends ChangeNotifier {
   core.ProfileNow get _view => _profile?.profile ?? _defaults.now;
   core.ProfilePhotos get _photos => _profile?.pictures ?? _defaults.photos;
 
-  /// Until the core has read this install's profile, the name kept here answers, so an account is never taken for a new
-  /// one on the first frame.
-  String? get username => (_profile?.profile?.username ?? _app?.choice('me_username', '') ?? '').ifEmptyNull;
+  /// What is kept here answers: the core keeps each change before it tells of it, and has nothing to tell until it has read
+  /// the profile. An account is so never taken for a new one as the app starts.
+  String? get username => (_app?.choice('me_username', '') ?? '').ifEmptyNull;
 
   /// An account can be created after this profile started with only a username.
   Future<void> refreshCallsignOwner() async {

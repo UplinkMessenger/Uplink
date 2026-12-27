@@ -678,7 +678,7 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
     final nav = _navigator.currentState;
     final plan = core.openRequest(req.intent, (
       shell: _shell.currentState != null, navigator: nav != null, ready: _isDefault == true,
-      due: AppState.of(context).flag(accountDueKey, fallback: false), standalone: Sms.standalone, named: Me.instance.username != null,
+      due: usernameDue(AppState.of(context), named: Me.instance.username != null), standalone: Sms.standalone, named: Me.instance.username != null,
     ));
     Analytics.instance.capture(plan.notification ? UsageEvent.notificationOpened : UsageEvent.externalOpened, {'kind': plan.kind});
     switch (plan.when) {

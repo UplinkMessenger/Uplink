@@ -47,5 +47,7 @@ void passTextsBy(AppState app) => _begin(app, pass: true);
 bool appOpens(AppState app, {required bool usable}) => _begin(app, usable: usable);
 
 /// Whether the username comes before the app (lib/standalone/welcome.dart): an install marked new at its first start
-/// ([accountDueKey]) that has no username yet ([named]).
-bool usernameDue(AppState app, {required bool named}) => core.usernameDue(app.flag(accountDueKey, fallback: false), named);
+/// ([accountDueKey]) that has no username yet ([named]). The mark stays on where the name was had by another way than that
+/// page's end, so one signed in to an account isn't asked either.
+bool usernameDue(AppState app, {required bool named}) =>
+    core.usernameDue(app.flag(accountDueKey, fallback: false), named || app.choice('acct_address', '').isNotEmpty);

@@ -335,6 +335,15 @@ void main() {
     await _close(tester);
   });
 
+  testWidgets('an account kept from before opens on its chats, though the mark of a new install is still on', (tester) async {
+    state.setFlag(accountDueKey, true);
+    state.set('acct_address', '0xabc');
+    await phone.mount(tester, state);
+    expect(find.byType(StandaloneWelcome), findsNothing);
+    expect(find.byType(AppShell), findsOneWidget);
+    await _close(tester);
+  });
+
   testWidgets('a background launch delays permissions until a screen appears', (tester) async {
     _pause(tester);
     Sms.noScreen = true;
