@@ -11,6 +11,20 @@ import 'work_item.dart';
 import 'work_link.dart';
 import 'work_net.dart';
 
+// WorkState holds the English label until the card is drawn in the current language.
+WorkState? _state(core.WorkGitDetails shown) {
+  final status = shown.status;
+  if (status == null) return null;
+  final tone = WorkTone.values.byName(shown.tone!);
+  return switch (status) {
+    core.WorkGitStatus.open => WorkState('Open', tone),
+    core.WorkGitStatus.merged => WorkState('Merged', tone),
+    core.WorkGitStatus.closed => WorkState('Closed', tone),
+    core.WorkGitStatus.draft => WorkState('Draft', tone),
+    core.WorkGitStatus.archived => WorkState('Archived', tone),
+  };
+}
+
 WorkItem workOfGitHub(WorkLink link, GitHubPreview p) {
   final g = link.github!;
   final shown = core.workGitDetails(
@@ -23,7 +37,7 @@ WorkItem workOfGitHub(WorkLink link, GitHubPreview p) {
     where: shown.place,
     note: shown.note,
     words: p.summary,
-    state: shown.tone == null ? null : WorkState(p.state, WorkTone.values.byName(shown.tone!)),
+    state: _state(shown),
     facts: shown.facts,
     owner: shown.owner == null ? null : WorkPerson(shown.owner!),
     at: shown.date == null ? null : DateTime.tryParse(shown.date!),

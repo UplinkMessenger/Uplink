@@ -3,12 +3,28 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/github/link.dart' show GitHubPreview;
 import 'package:ghost_messaging/work/work.dart';
+import 'package:ghost_messaging/work/work_github.dart';
+import 'package:ghost_messaging/work/work_item.dart';
 import 'package:ghost_messaging/work/work_net.dart';
 import 'package:ghost_messaging/work/work_reader.dart';
 import 'package:ghost_messaging/work/work_link.dart';
 
 void main() {
+  test('GitHub status labels stay translatable until the preview is drawn', () {
+    final link = WorkLink.parse('https://github.com/team/repo/pull/17')!;
+    WorkState? status(String state) =>
+        workOfGitHub(link, GitHubPreview('Topic', '', const [], 'Public', state: state)).state;
+    expect(status('Open'), const WorkState('Open', WorkTone.going));
+    expect(status('Merged'), const WorkState('Merged', WorkTone.good));
+    expect(status('Closed'), const WorkState('Closed', WorkTone.quiet));
+    expect(status('Draft'), const WorkState('Draft', WorkTone.quiet));
+    expect(status('Archived'), const WorkState('Archived', WorkTone.quiet));
+    expect(status('closed'), isNull);
+    expect(status(''), isNull);
+  });
+
   test('elapsed time keeps the original whole units and minimum', () {
     expect(workSpan(Duration.zero), '1 s');
     expect(workSpan(const Duration(seconds: 59)), '59 s');
