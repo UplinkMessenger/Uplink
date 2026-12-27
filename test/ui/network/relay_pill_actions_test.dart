@@ -9,6 +9,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/net/added_relays.dart';
 import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/net/official_relays.dart';
+import 'package:ghost_messaging/net/tunnel/tor_state.dart';
 import 'package:ghost_messaging/net/tunnel/tunnel.dart';
 import 'package:ghost_messaging/ui/network/relay_pill.dart';
 import 'package:ghost_messaging/ui/network/relay_web.dart';
@@ -41,6 +42,12 @@ class _Tunnel extends Fake with ChangeNotifier implements Tunnel {
   bool get ready => false;
   @override
   String? get trouble => on ? 'Connection unavailable' : null;
+  @override
+  TorState get torState {
+    if (way != TunnelWay.tor) return TorState.off;
+    if (trouble != null) return TorState.failed;
+    return ready ? TorState.ready : TorState.starting;
+  }
   final choices = <TunnelWay>[];
   @override
   Future<String?> choose(TunnelWay way, {String? hop}) async {
