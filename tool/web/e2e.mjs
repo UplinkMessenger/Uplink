@@ -756,9 +756,9 @@ async function run(engine) {
         await m.shot(`${engine}-Maya-7c-in-call`);
         await s.shot(`${engine}-Sam-7c-in-call`);
         say(`      Maya hears Sam (${heard.bytes} bytes in ${2.5} s), Sam hears Maya (${heardBack.bytes} bytes)`);
-        await m.press('Mute', { role: 'button' });
+        await m.press('Mute', { role: 'switch' });
         await s.hearsSilence('Maya');
-        await m.press('Unmute', { role: 'button' });
+        await m.press('Unmute', { role: 'switch' });
         await s.hears('Maya again');
         await m.press('^Leave( call)?$', { like: true });
         await s.press('^Leave( call)?$', { like: true });
@@ -783,7 +783,8 @@ async function run(engine) {
       await s.press('Share feedback');
       await s.sees('Not from a browser yet');
       await s.type('What happened', `From the browser e2e run, ${engine}`);
-      await s.clickAside('Screenshots');
+      // Leave the text field by keyboard. The screenshots heading can lie outside the drawer's visible area.
+      await s.page.keyboard.press('Tab');
       await s.wheelTo('Screenshots', 'Send');
       await s.press('Send', { last: true });
       await s.sees('Feedback isn\'t set up on this server yet.', { within: 30000 });
@@ -911,7 +912,7 @@ async function run(engine) {
         await s.hears('Maya');
         await s.shot(`${engine}-Sam-12b-in-lounge`);
         // Maya's camera: Sam's connection receives her picture.
-        await m.press('^(Turn on camera|Camera|Video|Start video)$', { like: true });
+        await m.press('Turn video on', { role: 'switch' });
         const until = Date.now() + 30000;
         for (;;) {
           const frames = await s.page.evaluate(async () => {

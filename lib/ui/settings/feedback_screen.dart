@@ -270,6 +270,13 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
     }
   }
 
+  void _setSending(bool sending) {
+    // A browser's accessibility tree can detach the input while Flutter still has a text connection.
+    // End editing before readOnly changes, and keep the field from regaining focus until a refusal.
+    if (Sms.browser) _focus.canRequestFocus = !sending;
+    setState(() => _sending = sending);
+  }
+
   /// Sends the report with this platform and version, the username only where it was left ticked, thanks with the
   /// ticket's id where the relay gave one, and closes the form.
   Future<void> _send() async {
@@ -284,7 +291,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
       version: FeedbackReport.thisVersion(appVersion),
       shots: List.of(_shots),
     );
-    setState(() => _sending = true);
+    _setSending(true);
     try {
       final id = await (widget.send ?? sendFeedbackLive)(report);
       if (!mounted) return;
@@ -293,7 +300,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
       Navigator.of(context).maybePop();
     } catch (e) {
       if (!mounted) return;
-      setState(() => _sending = false);
+      _setSending(false);
       toast(context, e is FeedbackError ? e.message : 'Couldn\'t send your feedback: $e', tone: GlacierToastTone.danger);
     }
   }

@@ -26,6 +26,31 @@ void main() {
     ListPhone([]).install();
   });
 
+  testWidgets('the welcome callsign belongs to the account created after the profile opened', (tester) async {
+    final store = MemoryMeStore()..set('me_username', 'maya');
+    final me = Me.instance;
+    Future<void> start(MeStore data) => me.start(data, ValueNotifier(0), () => null);
+    await tester.runAsync(() => start(store));
+    addTearDown(() => tester.runAsync(() => start(MemoryMeStore())));
+    expect(me.callsignOwner, 'maya');
+    final sheet = await loadSheet(tester);
+    await pumpScreen(tester, sheet, const SizedBox(key: ValueKey('welcome')), AppState());
+    final nav = Navigator.of(tester.element(find.byKey(const ValueKey('welcome'))));
+    store.set('acct_address', 'Account-One');
+    unawaited(showYourCallsign(nav, welcome: true));
+    await settle(tester);
+    expect(find.byKey(const ValueKey('callsign-popup')), findsOneWidget);
+    expect(me.callsignOwner, 'account-one');
+    expect(store.kept['me_callsign_seen_account-one'], 'on');
+    expect(store.kept.containsKey('me_callsign_seen_maya'), isFalse);
+    nav.pop();
+    await settle(tester);
+    await tester.runAsync(() => start(store));
+    unawaited(showYourCallsign(nav, once: true));
+    await settle(tester);
+    expect(find.byKey(const ValueKey('callsign-popup')), findsNothing);
+  });
+
   testWidgets('a returning account gets its callsign once across shell restarts', (tester) async {
     final store = MemoryMeStore()..set('acct_address', 'ACCOUNT-One')..set('me_username', 'maya');
     Account.instance.store = store;

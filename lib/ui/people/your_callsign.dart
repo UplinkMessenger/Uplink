@@ -25,9 +25,11 @@ String get _callsignOwner => Me.instance.callsignOwner;
 String get myCallsignKey => Me.instance.callsignKey(_callsignOwner);
 
 Future<void> showYourCallsign(NavigatorState navigator, {bool welcome = false, bool once = false}) async {
+  if (!navigator.mounted) return;
+  final me = Me.instance;
+  await me.refreshCallsignOwner();
   if (!navigator.mounted || myCallsignKey.isEmpty) return;
   final key = myCallsignKey;
-  final me = Me.instance;
   final owner = _callsignOwner;
   if ((once || welcome) && me.hasSeenCallsign(owner)) return;
   final name = me.shownName.isEmpty ? me.username ?? 'You'.t : me.shownName;

@@ -478,6 +478,34 @@ void main() {
     await tester.pump(const Duration(seconds: 6));
   });
 
+  testWidgets('a browser ends editing while sending and the same draft is editable after refusal', (tester) async {
+    final was = Sms.browser;
+    addTearDown(() => Sms.browser = was);
+    Sms.browser = true;
+    final h = await SpaceHarness.load(tester);
+    final reply = Completer<String>();
+    await h.shoot(tester, FeedbackScreen(username: '', send: (_) => reply.future), 'feedback-browser-retry', size: const Size(520, 1040));
+    final text = find.descendant(of: find.byKey(const ValueKey('feedback-text')), matching: find.byType(EditableText));
+    await tester.enterText(text, 'Hello');
+    await tester.pump();
+    final focus = tester.widget<EditableText>(text).focusNode;
+    expect(focus.hasFocus, isTrue);
+    await _press(tester, 'feedback-send');
+    focus.requestFocus();
+    await tester.pump();
+    expect(focus.hasFocus, isFalse);
+    expect(tester.widget<EditableText>(text).readOnly, isTrue);
+    reply.completeError(FeedbackError('Feedback isn\'t set up on this server yet.'));
+    await tester.pump();
+    await tester.pump();
+    expect(tester.widget<EditableText>(text).readOnly, isFalse);
+    expect(tester.widget<EditableText>(text).controller.text, 'Hello');
+    await tester.enterText(text, 'Hello again');
+    expect(focus.hasFocus, isTrue);
+    expect(tester.widget<EditableText>(text).controller.text, 'Hello again');
+    await tester.pump(const Duration(seconds: 6));
+  });
+
   testWidgets('a refusal is said and the form stays', (tester) async {
     final h = await SpaceHarness.load(tester);
     await h.shoot(tester, FeedbackScreen(username: '', send: (r) async => throw FeedbackError('Feedback isn\'t set up on this server yet.')), 'feedback-refused');

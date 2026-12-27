@@ -644,6 +644,14 @@ class Me extends ChangeNotifier {
   core.ProfilePhotos get _photos => _profile?.pictures ?? _defaults.photos;
   String? get username => _view.username.ifEmptyNull;
 
+  /// An account can be created after this profile started with only a username.
+  Future<void> refreshCallsignOwner() async {
+    final mine = _profile;
+    if (mine == null) return;
+    await mine.engine.changed(mine._part, 'acct_address', _app!.choice('acct_address', ''));
+    if (mine == _profile) await mine.engine.profileRefreshOwner();
+  }
+
   /// The introduction is per local account, independent of renaming or
   /// regenerating a callsign. Merely building a profile tile does not count.
   bool hasSeenCallsign(String owner) => core.profileIntroSeen(owner: owner, current: callsignOwner, seen: _view.seen);
