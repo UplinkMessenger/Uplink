@@ -2,6 +2,7 @@
 /// choices, and the same on every device of theirs (lib/account/shared_parts.dart); the accounts are not (lib/work/work.dart).
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import '../../app_state.dart';
 import '../../work/work_link.dart';
 
@@ -14,7 +15,7 @@ enum WorkLook {
   card;
 
   static const key = 'work_look';
-  static WorkLook of(AppState app) => app.choice(key, ledger.name) == card.name ? card : ledger;
+  static WorkLook of(AppState app) => values.byName(core.workPagePreferences(look: app.choice(key, ledger.name), skipped: '', service: '').look);
 }
 
 abstract final class WorkPrefs {
@@ -27,11 +28,8 @@ abstract final class WorkPrefs {
   /// The apps the person said "not for this one" to: not offered again, and their links drawn as any other's.
   static const skipped = 'work_skipped';
 
-  static Set<String> _skips(AppState app) => {for (final s in app.choice(skipped, '').split(',')) if (WorkService.named(s) != null) s};
-  static bool skips(AppState app, WorkService s) => _skips(app).contains(s.name);
-  static void skip(AppState app, WorkService s, bool on) {
-    final now = _skips(app);
-    on ? now.add(s.name) : now.remove(s.name);
-    app.set(skipped, (now.toList()..sort()).join(','));
-  }
+  static core.WorkPagePrefs _prefs(AppState app, WorkService service, [bool? skip]) =>
+      core.workPagePreferences(look: app.choice(WorkLook.key, ''), skipped: app.choice(skipped, ''), service: service.name, skip: skip);
+  static bool skips(AppState app, WorkService s) => _prefs(app, s).skips;
+  static void skip(AppState app, WorkService s, bool on) => app.set(skipped, _prefs(app, s, on).skipped);
 }

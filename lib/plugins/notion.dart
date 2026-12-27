@@ -11,6 +11,7 @@
 /// say so, and say to share with it only what the whole circle may see.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data' show BytesBuilder;
@@ -82,11 +83,10 @@ abstract final class NotionCircle {
   /// What reads Notion for [space]: there where it is a circle's space, the circle has Notion on and holds a token,
   /// and this is not a browser (Notion's API answers no page of another site's). Null otherwise.
   static Notion? readerFor(VoiceChannel space) {
-    if (PlatformInfo.isWeb) return null;
     final c = Circles.instance.circleOf(space);
-    if (c == null || c.manifest.pluginOn(NotionPlugin.pluginId) != true) return null;
-    final token = tokenOf(c);
-    return token == null ? null : readerOf(token);
+    final token = c == null ? null : tokenOf(c);
+    final read = core.workCircleReader(web: PlatformInfo.isWeb, enabled: c?.manifest.pluginOn(NotionPlugin.pluginId) == true, token: token != null);
+    return read ? readerOf(token!) : null;
   }
 
   // One reader a token, so what one chat read of a page is there for the next.
@@ -99,10 +99,9 @@ abstract final class NotionCircle {
   // A reply or a confirmation can arrive after another device changed the integration.
   static bool _unchanged(Circle circle) {
     final current = Circles.instance.bySeed(circle.seed);
-    return current != null &&
-        current.owner == circle.owner &&
-        tokenOf(current) == tokenOf(circle) &&
-        current.manifest.pluginOn(NotionPlugin.pluginId) == circle.manifest.pluginOn(NotionPlugin.pluginId);
+    return current != null && core.workCircleCurrent(editing: true, sameOwner: current.owner == circle.owner,
+        sameToken: tokenOf(current) == tokenOf(circle), before: circle.manifest.pluginOn(NotionPlugin.pluginId),
+        now: current.manifest.pluginOn(NotionPlugin.pluginId));
   }
 
   /// Keeps [token] for [c] and turns Notion on there, once Notion has taken it: the integration's name where it was

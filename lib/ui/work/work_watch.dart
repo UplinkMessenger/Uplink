@@ -2,6 +2,7 @@
 /// it is under way. Both looks draw from this.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
@@ -118,7 +119,11 @@ class _WorkWatchState extends State<WorkWatch> {
     bool current() => mounted && mine == _asked;
     _version = from?.version;
     void now(VoidCallback set) => first ? set() : setState(set);
-    if (from == null || from.ready && !from.reads(link)) {
+    final ready = from?.ready ?? false;
+    final reads = ready && from!.reads(link);
+    final kept = ready && !reads ? null : from?.shown(link);
+    final plan = core.workWatchPlan(source: from != null, ready: ready, reads: reads, kept: kept != null, error: _error != null);
+    if (from == null || plan.next == 'stop') {
       now(() {
         _item = null;
         _error = null;
@@ -126,15 +131,14 @@ class _WorkWatchState extends State<WorkWatch> {
       });
       return;
     }
-    final kept = from.shown(link);
     now(() {
       // What was read as someone else is never kept up while the next is asked.
       _item = kept;
-      if (kept != null) _error = null;
+      if (plan.clear) _error = null;
       // Why it couldn't be read stands until there is something else to say.
-      _waiting = kept == null && _error == null;
+      _waiting = plan.waiting;
     });
-    if (!from.ready) {
+    if (plan.next == 'prepare') {
       // Where there are accounts, reading the vault says so itself. Where there are none, or it can't be read, this does.
       from.prepare().then((_) {}, onError: (_) {}).whenComplete(() {
         if (current()) from.ready ? _ask() : setState(() => _waiting = false);

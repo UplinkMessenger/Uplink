@@ -2,6 +2,7 @@
 /// theirs can, or as the post itself says; and where the app isn't connected, an offer to connect it.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -12,7 +13,6 @@ import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
 import '../../platform_info.dart';
 import '../../work/work_link.dart';
-import '../../work/work_net.dart';
 import '../common/common.dart';
 import 'work_card.dart';
 import 'work_ledger.dart';
@@ -41,11 +41,9 @@ class _WorkEmbedsState extends State<WorkEmbeds> {
   /// they get the card of any other link.
   final _open = <String>{};
 
-  static bool _public(WorkLink l) => l.unsure || l.service == WorkService.figma || l.service == WorkService.notion && Uri.parse(l.url).host.endsWith('.notion.site');
-
   void _seen(WorkEntry e, WorkSeen seen) {
-    final trouble = seen.error?.trouble;
-    final gone = seen.item == null && e.from == null && _public(e.link) && (trouble == WorkTrouble.hidden || trouble == WorkTrouble.signedOut);
+    final gone = core.workCardFallback(service: e.link.service.name, host: Uri.parse(e.link.source).host,
+        unsure: e.link.unsure, supplied: e.from != null, item: seen.item != null, trouble: seen.error?.trouble.name ?? '');
     if (gone && widget.plain?.call(e.link) != null && _open.add(e.key)) setState(() {});
   }
 
@@ -62,23 +60,34 @@ class _WorkEmbedsState extends State<WorkEmbeds> {
 
   Widget _build(BuildContext context, AppState app) {
     final shown = <WorkEntry>[], rest = <Widget>[];
-    final offered = <WorkService>{};
-    for (final e in widget.entries) {
+    final plain = <int, Widget>{};
+    final entries = <core.WorkOfferRow>[];
+    for (final (i, e) in widget.entries.indexed) {
       final s = e.link.service;
-      if (e.still || e.copy != null || e.from != null || WorkHere.reads(app, s) && !_open.contains(e.key)) {
-        shown.add(e);
-      } else if (widget.offer && !PlatformInfo.isWeb && s != WorkService.github && !_public(e.link) && !WorkPrefs.skips(app, s)) {
-        if (WorkHere.of(app).loaded && offered.add(s)) rest.add(WorkOffer(key: ValueKey('work-offer-${s.name}'), link: e.link));
-      } else if (PlatformInfo.isWeb || WorkHere.of(app).loaded) {
-        // Not before the accounts are known: one of them may open it.
-        if (widget.plain?.call(e.link) case final card?) rest.add(card);
+      final reads = !e.still && e.copy == null && e.from == null && WorkHere.reads(app, s);
+      if (widget.plain?.call(e.link) case final card?) plain[i] = card;
+      entries.add((service: s.name, host: Uri.parse(e.link.source).host, unsure: e.link.unsure,
+          still: e.still, copy: e.copy != null, supplied: e.from != null, reads: reads, open: _open.contains(e.key),
+          skipped: WorkPrefs.skips(app, s), plain: plain.containsKey(i)));
+    }
+    final rows = core.workCardRows(entries: entries, offer: widget.offer, web: PlatformInfo.isWeb,
+        loaded: !PlatformInfo.isWeb && entries.any((e) => !e.still && !e.copy && !e.supplied) && WorkHere.of(app).loaded);
+    for (final row in rows) {
+      final e = widget.entries[row.index];
+      switch (row.kind) {
+        case 'work':
+          shown.add(e);
+        case 'offer':
+          rest.add(WorkOffer(key: ValueKey('work-offer-${e.link.service.name}'), link: e.link));
+        case 'plain':
+          rest.add(plain[row.index]!);
       }
     }
     final gap = context.tokens.space(1);
     final parts = [
       if (shown.isNotEmpty && WorkLook.of(app) == WorkLook.ledger) WorkLedger(entries: shown, onSeen: _seen)
       else for (final e in shown) WorkCard(key: ValueKey('work-card-${e.key}'), entry: e, onSeen: _seen),
-      ...rest.take(2),
+      ...rest,
     ];
     if (parts.isEmpty) return const SizedBox.shrink();
     return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [

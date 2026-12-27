@@ -3,6 +3,7 @@
 /// it is set up.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/services.dart' show TextCapitalization;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -92,8 +93,9 @@ class _NotionTokenScreenState extends State<NotionTokenScreen> {
   Future<void> _save() async {
     final c = Circles.instance.bySeed(widget.seed);
     final token = _token.text.trim();
-    if (_busy || token.isEmpty || c == null) return;
-    if (!Notion.looksLikeToken(token)) {
+    final action = core.workLoginAction(service: 'notion', browser: false, input: token, busy: _busy, active: c != null);
+    if (c == null || action == 'stop' || action == 'empty') return;
+    if (action == 'refused') {
       setState(() => _problem = 'That doesn\'t look like a Notion token. One starts with ntn_ or secret_; copy it from the integration\'s page in Notion.');
       return;
     }

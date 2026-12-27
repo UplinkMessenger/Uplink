@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -59,11 +60,9 @@ class _GitHubSuggestionState extends State<GitHubSuggestion> {
     final now = _before = widget.controller.value;
     if (now.text == previous.text) return;
     if (!_show) {
-      if (!widget.focus.hasFocus || !now.selection.isValid || !now.selection.isCollapsed) return;
-      final start = previous.selection.isValid ? previous.selection.start : 0;
-      final end = now.selection.start;
-      if (end - start < 14) return;
-      if (!MessageLink.find(now.text.substring(start, end)).any((l) => GitHubLink.parse(l.address) != null)) return;
+      final part = core.workGithubInsertion(focus: widget.focus.hasFocus, collapsed: now.selection.isCollapsed,
+          start: previous.selection.start, end: now.selection.start, length: now.text.length);
+      if (part == null || !MessageLink.find(now.text.substring(part.start, part.end)).any((l) => GitHubLink.parse(l.address) != null)) return;
     }
     final show = MessageLink.find(now.text).any((l) => GitHubLink.parse(l.address) != null);
     if (_show != show) setState(() => _show = show);
@@ -75,10 +74,10 @@ class _GitHubSuggestionState extends State<GitHubSuggestion> {
     final app = AppState.maybeOf(context);
     final registry = PluginRegistry.instance;
     final plugin = registry.plugins.whereType<GitHubPlugin>().firstOrNull;
-    if (app == null || plugin == null || app.flag(GitHubSuggestion.dismissed, fallback: false)) return const SizedBox.shrink();
+    if (app == null || plugin == null) return const SizedBox.shrink();
     final store = AppStore(app);
     // Respect a previous explicit removal, including one synced from another device.
-    if (store.read(PluginRegistry.switchKey(plugin)) != null) return const SizedBox.shrink();
+    if (!core.workGithubOffer(app.flag(GitHubSuggestion.dismissed, fallback: false), store.read(PluginRegistry.switchKey(plugin)) != null)) return const SizedBox.shrink();
     final t = context.tokens;
 
     void install() {

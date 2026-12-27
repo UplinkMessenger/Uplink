@@ -3,6 +3,7 @@
 /// plain report of what came over and what didn't. The work is lib/discord_clone/cloner.dart's.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 import 'dart:io';
 
@@ -78,8 +79,9 @@ class _DiscordClonerScreenState extends State<DiscordClonerScreen> {
 
   Future<void> _choose(String server) async {
     final h = _helper;
-    if (h == null || _starting || _run != null) return;
+    if (h == null || !_selection.canRead) return;
     final request = ++_request;
+    bool current() => core.copyLayoutCurrent(mounted: mounted, asked: request, current: _request);
     setState(() {
       _server = server;
       _layout = null;
@@ -88,35 +90,35 @@ class _DiscordClonerScreenState extends State<DiscordClonerScreen> {
     });
     try {
       final l = DiscordLayout.fromJson(await h.layout(server));
-      if (!mounted || request != _request) return;
+      if (!current()) return;
       setState(() {
         _layout = l;
-        _picked = {for (final c in l.spaceChannels) if (DiscordLayout.pickedByDefault(c)) c.id};
+        _picked = {for (final c in l.spaceChannels) if (c.picked) c.id};
       });
     } catch (e) {
-      if (mounted && request == _request) setState(() => _error = e is StateError ? e.message : '$e');
+      if (current()) setState(() => _error = e is StateError ? e.message : '$e');
     } finally {
-      if (mounted && request == _request) setState(() => _reading = false);
+      if (current()) setState(() => _reading = false);
     }
   }
 
-  CloneRange get _range => switch (_span) {
-        CloneSpan.week => CloneRange.last(7),
-        CloneSpan.month => CloneRange.last(30),
-        CloneSpan.year => CloneRange.last(365),
-        CloneSpan.everything => CloneRange.everything,
-        CloneSpan.between => _first != null && _last != null ? CloneRange.between(_first!, _last!) : CloneRange.everything,
-      };
-
-  bool get _canStart => !_starting && _run == null && _layout != null && _picked.isNotEmpty &&
-      (_span != CloneSpan.between || (_first != null && _last != null));
+  core.CopySelection get _selection => core.copySelection((
+    starting: _starting, running: _run != null, layout: _layout != null, picked: _picked.toList(),
+    span: _span.name, first: _dayWords(_first), last: _dayWords(_last), files: _files, threads: _threads, fileMost: _fileMost,
+  ));
+  bool get _canStart => _selection.canStart;
 
   Future<void> _start() async {
     final h = _helper, server = _server;
     if (h == null || server == null || !_canStart) return;
     // Lock the selection before allocating scratch space. A second tap or a
     // server change must never launch a second clone or mix the two choices.
-    final choices = CloneChoices(server: server, range: _range, picked: {..._picked}, files: _files, fileMost: _fileMost, threads: _threads);
+    final selection = _selection;
+    final range = selection.days > 0 ? CloneRange.last(selection.days)
+        : selection.first == null ? CloneRange.everything
+        : CloneRange.between(DateTime.parse(selection.first!), DateTime.parse(selection.last!));
+    final choices = CloneChoices(server: server, range: range, picked: selection.picked.toSet(),
+        files: selection.files, fileMost: selection.fileMost, threads: selection.threads);
     setState(() {
       _starting = true;
       _error = null;
@@ -154,9 +156,8 @@ class _DiscordClonerScreenState extends State<DiscordClonerScreen> {
         initial: _dayWords(first ? _first : _last) ?? '',
         then: (w) {
           if (!mounted) return;
-          final day = w.trim();
-          final d = DateTime.tryParse(day);
-          // DateTime.tryParse normalizes impossible dates into another month.
+          final day = core.copyCalendarDay(w);
+          final d = day == null ? null : DateTime.tryParse(day);
           if (d == null || _dayWords(d) != day) {
             toast(context, 'Write the day as 2024-03-31.'.t, tone: GlacierToastTone.danger);
             return;
@@ -306,6 +307,10 @@ class _DiscordClonerScreenState extends State<DiscordClonerScreen> {
   List<Widget> _running(BuildContext context, ClonerRun run) {
     final t = context.tokens;
     final gap = SizedBox(height: t.space(6));
+    final progress = core.copyPageProgress(
+      over: run.over, cancelled: run.cancelled, plan: run.plan != null,
+      failed: run.step == CloneStep.failed, waiting: run.step == CloneStep.reading,
+    );
     return [
       PaneSection(
         title: switch (run.step) {
@@ -336,18 +341,18 @@ class _DiscordClonerScreenState extends State<DiscordClonerScreen> {
                       ? 'Discord asked to wait {s} s'.tf({'s': c.waiting!.toStringAsFixed(1)})
                       : '{n} messages, {f} files'.tf({'n': c.messages, 'f': c.files})),
             ),
-          if (!run.over)
+          if (progress.cancel || progress.stopping)
             SettingRow(
               key: const ValueKey('discord-cloner-cancel'),
               icon: AppIcon(Lucide.circleStop, size: 18),
-              label: run.cancelled ? 'Stopping…'.t : 'Stop'.t,
+              label: progress.stopping ? 'Stopping…'.t : 'Stop'.t,
               hint: const Tr('What came over is kept.'),
-              disabled: run.cancelled,
+              disabled: progress.stopping,
               onPress: run.cancel,
             ),
         ],
       ),
-      if (run.over && run.plan != null) ...[
+      if (progress.report) ...[
         gap,
         PaneSection(
           key: const ValueKey('discord-cloner-report'),
@@ -364,20 +369,21 @@ List<String> cloneReportLines(ClonerRun run) {
   final p = run.plan;
   if (p == null) return const [];
   final r = p.report;
-  final messages = run.channels.fold(0, (n, c) => n + c.messages);
-  final files = run.channels.fold(0, (n, c) => n + c.files);
-  String names(List<String> l) => l.length <= 6 ? l.join(', ') : '${l.take(6).join(', ')} +${l.length - 6}';
+  final summary = core.copyReportSummary(
+      channels: [for (final c in run.channels) (messages: c.messages, files: c.files, failed: c.state == ChannelState.failed)],
+      unpicked: r.notPicked, hidden: r.hiddenLeft);
+  final names = core.copyReportNames;
   return [
     '{s} spaces in {g} groupings, {r} roles'.tf({'s': p.spaces.length, 'g': p.groupings.length, 'r': p.roles.length}),
-    '{m} messages and {f} files'.tf({'m': messages, 'f': files}),
+    '{m} messages and {f} files'.tf({'m': summary.messages, 'f': summary.files}),
     if (r.threadsBrought > 0) '{n} open threads, in their channels\' archives'.tf({'n': r.threadsBrought}),
-    for (final c in run.channels)
-      if (c.state == ChannelState.failed) '#{name} failed: {why}'.tf({'name': c.name, 'why': c.error ?? ''}),
+    for (final i in summary.failed)
+      '#{name} failed: {why}'.tf({'name': run.channels[i].name, 'why': run.channels[i].error ?? ''}),
     for (final e in r.unmatched.entries) '{perm} has no match in Uplink ({roles})'.tf({'perm': discordPermName(e.key), 'roles': names(e.value)}),
     if (r.hiddenBrought.isNotEmpty) 'Closed to @everyone in Discord, open to the whole circle here: {names}'.tf({'names': names(r.hiddenBrought)}),
     if (r.hiddenLeft.isNotEmpty) 'Left out, closed to @everyone: {names}'.tf({'names': names(r.hiddenLeft)}),
-    if (r.notPicked.length > r.hiddenLeft.length) 'Not picked: {names}'.tf({'names': names([for (final n in r.notPicked) if (!r.hiddenLeft.contains(n)) n])}),
-    if (r.rolesOver.isNotEmpty) 'Past the {most} roles a circle holds: {names}'.tf({'most': 30, 'names': names(r.rolesOver)}),
+    if (summary.left.isNotEmpty) 'Not picked: {names}'.tf({'names': names(summary.left)}),
+    if (r.rolesOver.isNotEmpty) 'Past the {most} roles a circle holds: {names}'.tf({'most': summary.roles, 'names': names(r.rolesOver)}),
     if (r.rolesManaged.isNotEmpty) 'Bots\' and integrations\' roles, left out: {names}'.tf({'names': names(r.rolesManaged)}),
     if (r.memberOverwrites > 0) '{n} permissions given to one member, left out: a circle\'s are by role'.tf({'n': r.memberOverwrites}),
     if (r.kindless.isNotEmpty) 'Channels of a kind Uplink has no space for: {names}'.tf({'names': names(r.kindless)}),

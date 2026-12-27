@@ -2,6 +2,7 @@
 /// renderer per link before making requests, including for private repos.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -9,16 +10,10 @@ import '../../app_state.dart';
 import '../../platform_info.dart';
 import '../../plugins/embeds.dart';
 import '../../plugins/registry.dart';
-import '../../site.dart';
 import '../../work/work_link.dart';
 import '../work/work_embed.dart';
 import '../work/work_source.dart';
 import '../work/work_watch.dart';
-
-/// A blend's invite has a card of its own.
-final _blendLink = RegExp('$linkHostPattern/join/#b\\.');
-
-final _linkPrefix = RegExp(r'://|www\.|github\.com/', caseSensitive: false);
 
 /// What of the work apps [text] links to (lib/work/work_link.dart), drawn together in the person's own look
 /// (lib/ui/work), and a card for each of the first two other links. [work] is where a link to one is asked about, where
@@ -32,7 +27,7 @@ List<Widget> linkCardsUnder(
   WorkSource? Function(WorkLink link)? work,
   VoidCallback? onMenu,
 }) {
-  if (text.isEmpty || !text.contains('.') || !text.contains(_linkPrefix)) return const [];
+  if (!core.workMayLink(text)) return const [];
   final r = registry ?? PluginRegistry.instance;
   final app = AppState.maybeOf(context);
   if (app == null) return const [];
@@ -43,26 +38,20 @@ List<Widget> linkCardsUnder(
 
   Widget? plain(String url) => others == null || !others && EmbedService.of(url) == null ? null : EmbedCard(key: ValueKey('embed-$url'), url: url, others: others);
 
-  final seen = <String>{};
-  final cards = <Widget>[];
-  final entries = <WorkEntry>[];
-  int? place;
+  final rows = <core.WorkCardCandidate>[];
+  final items = <int, WorkEntry>{};
   for (final url in linksForCards(text)) {
-    if ((skip?.call(url) ?? false) || _blendLink.hasMatch(url)) continue;
+    if (skip?.call(url) ?? false) continue;
     final link = WorkLink.parse(url), from = link == null ? null : work?.call(link);
-    if (link != null && (from != null || (link.service == WorkService.github ? gitHub : !PlatformInfo.isWeb))) {
-      if (entries.length == 12 || !seen.add(link.key)) continue;
-      place ??= cards.length;
-      entries.add(WorkEntry(link, from: from, onMenu: onMenu));
-      continue;
-    }
-    if (cards.length == 2 || !seen.add(url)) continue;
-    final card = plain(url);
-    if (card != null) cards.add(card);
+    if (link != null) items[rows.length] = WorkEntry(link, from: from, onMenu: onMenu);
+    rows.add((url: url, key: link?.key ?? '', service: link?.service.name ?? '', supplied: from != null,
+        embed: others == false && EmbedService.of(url) != null));
   }
-  if (entries.isNotEmpty) {
-    // One of them is told by its own card's key; the whole by its place under the words.
-    cards.insert(place!, WorkEmbeds(key: const ValueKey('work-links'), entries: entries, offer: others != null, plain: (link) => plain(link.url)));
+  final order = core.workCardOrder(links: rows, web: PlatformInfo.isWeb, github: gitHub, others: others);
+  final cards = [for (final i in order.plain) plain(rows[i].url)!];
+  if (order.work.isNotEmpty) {
+    cards.insert(order.place, WorkEmbeds(key: const ValueKey('work-links'),
+        entries: [for (final i in order.work) items[i]!], offer: others != null, plain: (link) => plain(link.url)));
   }
   if (!padded) return cards;
   final gap = context.tokens.space(1);
