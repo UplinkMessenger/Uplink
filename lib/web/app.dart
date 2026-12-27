@@ -9,6 +9,7 @@ import '../ui/common/common.dart' show RightClick;
 import '../appearance/accent.dart';
 import '../account/account.dart';
 import '../app/app_seen.dart';
+import '../app_core.dart' show AppCore;
 import '../app_state.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
 import '../desktop/notices.dart';
@@ -289,7 +290,7 @@ void startBrowserServices(
   AppState state,
   Browser b, {
   Future<void> Function(AppState) connectPeople = startPeople,
-  Future<void> Function()? startFiles,
+  Future<void> Function({required AppCore seat})? startFiles,
 }) {
   _stopChecking();
   connectSoundboardFiles();
@@ -297,7 +298,10 @@ void startBrowserServices(
     debugPrint('Browser conversation startup failed: ${error.runtimeType}');
   }));
   if (webFiles) {
-    unawaited(Future<void>.sync(startFiles ?? FilesStore.instance.start).catchError((Object error) {
+    // Circles opens the page's key store asynchronously. Files must listen on
+    // that same core, including when a space opens before the keys are ready.
+    final openFiles = startFiles ?? FilesStore.instance.start;
+    unawaited(Future<void>.sync(() => openFiles(seat: AppCore.of(state))).catchError((Object error) {
       debugPrint('Browser files startup failed: ${error.runtimeType}');
     }));
   }

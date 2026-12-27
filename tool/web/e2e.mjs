@@ -5,6 +5,7 @@
  *
  *   node tool/build/build-web.mjs                 first: build/web
  *   node tool/web/e2e.mjs                   Chromium, then WebKit
+ *   node tool/web/e2e.mjs --files-only      two new accounts, a circle, then its Files space
  *   node tool/web/e2e.mjs --engine webkit   one of them
  *   node tool/web/e2e.mjs --web <folder> --shots <folder> --headed
  *                                           every build has calls and Files spaces (GMFB-30), and so the steps
@@ -40,7 +41,8 @@
  *  7b. (files) The circle is made with a Files space too. Sam puts two files in it from his browser: one by the
  *      browser's own picker (a few megabytes of random bytes: many chunks, several pieces), one dropped on the page (a
  *      few words). Maya, in hers, sees both listed, opens the words and reads them in the page, and downloads the other
- *      to her browser's downloads: the bytes she gets are the bytes Sam put up. Every request went to the relay
+ *      to her browser's downloads: the bytes she gets are the bytes Sam put up. Sam deletes that file. Both see the
+ *      words still listed and the other file gone, without reloading the page. Every request went to the relay
  *      (FilesApi over the page's fetch), every chunk sealed and opened by the browser's own AES-GCM.
  *   8. Settings call it a browser, with an About of its own and none of what a browser has nothing to set for; and
  *      Plugins are on no key (Ctrl+5), in no quick switcher, in no list of shortcuts and not in Settings.
@@ -104,6 +106,11 @@ const quick = args.includes('--quick');
 const calls = !args.includes('--no-calls');
 // A build with Files spaces (every one but tool/build/build-web.mjs --no-files): the files' steps.
 const withFiles = !args.includes('--no-files');
+const filesOnly = args.includes('--files-only');
+if (filesOnly && (quick || !withFiles)) {
+  console.error('e2e: --files-only needs Files enabled and cannot run with --quick.');
+  process.exit(2);
+}
 
 if (!existsSync(join(webDir, 'index.html'))) {
   console.error(`e2e: no built app at ${webDir}: run node tool/build/build-web.mjs first.`);
@@ -612,12 +619,12 @@ async function run(engine) {
   // their own (the press that joined is the page's; a browser with no window has no one to press).
   // Playwright's WebKit can't be given a microphone: it knows no such permission, and getUserMedia waits for a prompt
   // nobody can answer. There a build with calls is held to what it offers, and the calls themselves are Chromium's.
-  const talking = calls && engine === 'chromium';
+  const talking = !filesOnly && calls && engine === 'chromium';
   const media = talking ? ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'] : [];
   const browser = await playwright[engine].launch({ headless: !headed, args: media });
   const seats = [];
   let skipping = false;
-  // One numbered step: done, timed and said; passed over once the run is skipping to its end.
+  // A focused run passes over the steps outside its scope.
   const step = async (words, what) => {
     if (skipping) return;
     const began = Date.now();
@@ -662,7 +669,7 @@ async function run(engine) {
       const context = await browser.newContext(size);
       await context.addInitScript(copies);
       await context.addInitScript(where);
-      if (calls) {
+      if (!filesOnly && calls) {
         await context.addInitScript(connections);
         if (engine === 'chromium') await context.grantPermissions(['microphone', 'camera'], { origin });
       }
@@ -697,6 +704,8 @@ async function run(engine) {
         await seat.shot(`${engine}-${seat.name}-3-app`);
       });
     }
+    // A circle invite needs no existing friendship or call.
+    skipping = filesOnly;
     await step(`Maya adds @${sam.username} by username`, async () => {
       await m.press('More', { role: 'button' });
       await m.press('^Contacts', { like: true });
@@ -744,7 +753,7 @@ async function run(engine) {
       await m.sees(answer, { within: 20000 });
       await m.shot(`${engine}-Maya-7-answered`);
     });
-    if (calls && !talking) say(`  (calls: not tried in ${engine}, which can't be given a microphone here; what a build with calls offers is checked all the same)`);
+    if (!skipping && calls && !talking) say(`  (calls: not tried in ${engine}, which can't be given a microphone here; what a build with calls offers is checked all the same)`);
     if (talking) {
       await step('(calls) Sam rings Maya with a voice call; she answers; each hears the other, muted is silence, and both leave', async () => {
         await s.press('Voice call', { role: 'button' });
@@ -839,6 +848,7 @@ async function run(engine) {
       // From here Maya is in the tab that took over.
       m = second;
     });
+    skipping = quick;
     let link;
     await step('Sam makes a circle, Lighthouse, and copies its invite link', async () => {
       await s.press('New', { role: 'button' });
@@ -888,6 +898,7 @@ async function run(engine) {
       await s.sees(back);
       await s.sees(inSpace);
       await m.sees(back, { within: 20000 });
+      if (filesOnly) return;
       // The other space is chat and voice: in a browser without calls, its chat alone. With calls, a press on it in
       // the circle's list joins its call at once in a window this wide (GMFB-72, pressCircleSpace), as on a computer:
       // no Join voice to press, and Leave there from the start.
@@ -960,8 +971,13 @@ async function run(engine) {
       const droppedWords = `Words dropped on the page in ${engine}, sealed in the browser.`;
       await step('(files) Sam puts a file in the circle\'s Files space by the picker and another by a drop; both go up', async () => {
         await s.press('^Files, Files', { like: true });
-        await s.sees('Upload');
-        const [chooser] = await Promise.all([s.page.waitForEvent('filechooser', { timeout: 30000 }), s.press('Upload')]);
+        // The toolbar changes when the first read finishes. Wait for the
+        // empty space's own Upload button to settle before pressing it.
+        await s.sees('Sealed end to end');
+        const [chooser] = await Promise.all([
+          s.page.waitForEvent('filechooser', { timeout: 30000 }),
+          s.press('^Upload( files)?$', { like: true, last: true }),
+        ]);
         await chooser.setFiles({ name: pickedName, mimeType: 'application/octet-stream', buffer: Buffer.from(picked) });
         // A file dropped on the page: the browser's own drag and drop, with a File of the page's making.
         await s.page.evaluate(({ name, words }) => {
@@ -978,6 +994,10 @@ async function run(engine) {
         await m.press('^Files, Files', { like: true });
         await m.sees(`^${pickedName}, `, { like: true, within: 60000 });
         await m.sees(`^${droppedName}, `, { like: true });
+        // A tile opens in one press. In Column the first press might just select the file for the inspector.
+        await m.press('Grid');
+        await m.gone(`Open ${pickedName}`);
+        await m.gone(`Open ${droppedName}`);
         await m.press(`^${droppedName}, `, { like: true });
         await m.sees(droppedWords, { within: 60000 });
         await m.shot(`${engine}-Maya-12f-words`);
@@ -991,8 +1011,25 @@ async function run(engine) {
         const got = readFileSync(await download.path());
         if (!Buffer.from(picked).equals(got)) throw new Problem(`Maya downloaded ${got.length} bytes, not the ${picked.length} Sam put up${got.length === picked.length ? ' (the same length, other bytes)' : ''}.`);
         await m.shot(`${engine}-Maya-12g-downloaded`);
+        await m.press('Back', { last: true });
+        await m.sees(`^${pickedName}, `, { like: true });
+      });
+      await step('(files) Sam deletes the picked file and both see only the dropped file left', async () => {
+        // Grid shows the menu on every tile, including the one that isn't selected.
+        await s.press('Grid');
+        await s.press(`More for ${pickedName}`);
+        await s.press('Delete');
+        await s.sees(`Delete ${pickedName}? It goes for everyone in the space.`);
+        await s.press('Delete', { last: true });
+        for (const seat of [s, m]) {
+          await seat.gone(pickedName, { within: 60000 });
+          await seat.sees(`^${droppedName}, `, { like: true });
+          await seat.lacks(pickedName);
+          await seat.shot(`${engine}-${seat.name}-12h-deleted`);
+        }
       });
     }
+    skipping = quick || filesOnly;
     await step('Sam\'s Settings call this a browser, with an About of its own and none of what it has nothing to set for', async () => {
       await s.press('Settings', { role: 'button' });
       await s.sees('Appearance');
@@ -1372,7 +1409,7 @@ async function run(engine) {
         if (got.headers.get('content-security-policy') !== `${meta}; ${list.frameAncestors}`) throw new Problem(`${path}'s policy is ${got.headers.get('content-security-policy')}`);
       }
     });
-    if (!quick) say(`  ${engine}: signing in took ${(signIn / 1000).toFixed(1)} s from the press to the app, signed in (the page loads again on the way).`);
+    if (!skipping) say(`  ${engine}: signing in took ${(signIn / 1000).toFixed(1)} s from the press to the app, signed in (the page loads again on the way).`);
     if (process.env.GHOST_E2E_LOOK) {
       let x = seats[seats.length - 1];
       for (const name of process.env.GHOST_E2E_LOOK.split('>')) {

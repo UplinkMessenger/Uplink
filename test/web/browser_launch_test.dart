@@ -3,6 +3,7 @@ import 'dart:ui' show PlatformDispatcher;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/analytics/analytics.dart';
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/friends/add_link.dart';
 import 'package:ghost_messaging/friends/pending_add_link.dart';
@@ -57,6 +58,7 @@ void main() {
 
     final starts = <AppState>[];
     final services = <String>[];
+    AppCore? filesSeat;
     final onError = FlutterError.onError;
     final onPlatformError = PlatformDispatcher.instance.onError;
     await tester.pumpWidget(const SizedBox());
@@ -74,7 +76,8 @@ void main() {
                 services.add('people');
                 throw StateError('offline');
               },
-              startFiles: () async {
+              startFiles: ({required seat}) async {
+                filesSeat = seat;
                 services.add('files');
                 throw StateError('unavailable');
               },
@@ -92,6 +95,7 @@ void main() {
     }
     expect(starts, hasLength(1));
     expect(services, ['people', if (webFiles) 'files']);
+    if (webFiles) expect(filesSeat, same(AppCore.of(starts.single)));
     expect(tab.visibleWatches, 1);
     expect(starts.single.emoji, 'outline');
     expect(starts.single.choice(StandaloneCalls.noteKey, ''), 'removed');
