@@ -25,6 +25,15 @@ mixin SignInsHost implements core.Host {
   @override
   Future<core.NetworksHere> networksHere() => _signIns.here();
 
+  @override
+  Future<bool> linkAnnouncements() async => Me.instance.syncV2;
+  @override
+  void readChatLinks() {
+    if (signIns?._app case final app? when identical(KeptLists.instance.app, app)) {
+      unawaited(KeptLists.instance.syncLinks());
+    }
+  }
+
   /// On a computer that follows its phone: tells the phone of the sign-ins here and asks for its own. Nothing where it is
   /// away or too old to say.
   @override
@@ -72,24 +81,18 @@ class CurlSync {
 
   AppState? _app;
   AppCore? _seat;
-  Timer? _links;
 
   /// Nothing is read or shared before this. In the App Store build, which has none of the networks these sign-ins are for
   /// (lib/store_build.dart), what the account keeps is left as it is for its other devices.
   void begin(AppState app, {AppCore? seat}) {
     _app = app;
     final it = _seat = seat ?? AppCore.of(app);
-    if (!StoreBuild.on) {
-      it
-        ..signIns = this
-        ..running.add(core.CorePart(begin: (core) => core.signInsBegin().ignore()));
-    }
-    // A computer's window stays open for days: the linked chats are read again while the app runs, too.
-    _links?.cancel();
-    var ticks = 0;
-    _links = Timer.periodic(const Duration(minutes: 2), (_) {
-      if ((!Me.instance.syncV2 || ++ticks % 5 == 0) && identical(KeptLists.instance.app, app)) unawaited(KeptLists.instance.syncLinks());
-    });
+    it
+      ..signIns = this
+      ..running.add(core.CorePart(begin: (running) {
+        if (!StoreBuild.on) running.signInsBegin().ignore();
+        running.linksStarted().ignore();
+      }));
   }
 
   /// Brings this device and the account's others into step: every service kept for the account that this device isn't signed
@@ -165,11 +168,7 @@ class CurlSync {
               on: n.enabled,
               // Every network a device finds no session of at its first start is settled off (Inbox._startOne), which is not
               // the person's choice.
-              off: app.choice('inbox_on_${n.id}', '') != 'off'
-                  ? core.NetworkOff.no
-                  : app.choice(Inbox.offByHandKey(n.id), '') == 'hand'
-                  ? core.NetworkOff.byHand
-                  : core.NetworkOff.settled,
+              off: core.signInSwitch(app.choice('inbox_on_${n.id}', ''), app.choice(Inbox.offByHandKey(n.id), '')),
               canConnect: n.canConnect,
               passcode: n.service.passcode,
               held: switch (await n.heldSignIn()) {
@@ -190,7 +189,8 @@ class CurlSync {
     } catch (_) {
       // One that can't be fetched now is tried again at a later pull.
     }
-    if (n != null && n.state == InboxState.unavailable) {
+    final wait = core.networkListenerWait(n?.state == InboxState.unavailable);
+    if (n != null && wait != null) {
       late final Timer patience;
       void up() {
         if (n.state == InboxState.unavailable && patience.isActive) return;
@@ -199,7 +199,7 @@ class CurlSync {
         running.networksChanged().ignore();
       }
 
-      patience = Timer(const Duration(seconds: 10), up);
+      patience = Timer(Duration(milliseconds: wait), up);
       n.addListener(up);
     }
     running.networkStarted(id).ignore();

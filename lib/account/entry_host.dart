@@ -9,8 +9,7 @@ extension _EntryHost on Account {
 
   String get _profile => jsonEncode(profiles.fill(AccountBackup(words: const [], identity: '')).toJson());
 
-  Future<String> _stretch(String password, [String? settings]) async =>
-      await rust.accountStretch(password, settings) ?? (throw AccountError('That account could not be read.'));
+  Future<String> _stretch(String password, [String? settings]) async => await rust.accountStretch(password, settings) ?? (throw AccountError('That account could not be read.'));
 
   Future<rust.EntryStep?> _run(
     Future<List<rust.EntryStep>> Function(rust.Core, int) begin, {
@@ -24,7 +23,7 @@ extension _EntryHost on Account {
     final core = app.running, work = ++_number, left = _left;
     var id = identity ?? '';
     void check() {
-      if (_left != left || _leaving > 0 || (active != null && address != active) || (resuming && signedIn)) {
+      if (!rust.accountContinues(left: _left, since: left, leaving: _leaving, address: address, active: active, resuming: resuming)) {
         throw AccountError('This device is not signed in.');
       }
     }
@@ -82,7 +81,7 @@ extension _EntryHost on Account {
               if (step.yes) {
                 await SharedChoices.rest();
                 check();
-                OwnThings.moved(store, recovery?._s?['oa'] as String? ?? address ?? store.choice(OwnThings.ofKey, ''), step.name);
+                OwnThings.moved(store, recovery?._progress?._it.previous ?? address ?? store.choice(OwnThings.ofKey, ''), step.name);
               } else if (OwnThings.turnTo(store, step.name, was: address, identity: id)) {
                 KeptLists.instance.holdBack(step.name);
               }
@@ -181,11 +180,14 @@ extension _EntryHost on Account {
   Future<Map<String, dynamic>> _roster(rust.RosterRequest what, {String? number, AccountKeys? keys}) async {
     final here = address;
     if (here == null) throw AccountError('This device is not signed in.');
-    final leaving = what == rust.RosterRequest.leave || what == rust.RosterRequest.delete;
-    if (!leaving && !Account.keepsWords && keys == null) throw AccountError('Type your password first: this browser keeps nothing that can change your account.');
+    if (rust.accountRosterPassword(request: what, browser: Sms.browser, keys: keys != null)) {
+      throw AccountError('Type your password first: this browser keeps nothing that can change your account.');
+    }
     final words = keys?._words ?? await _keptWords();
     final request = await rust.rosterAsk(what: what, device: _device, words: words?.join(' '), address: here, number: number ?? device, now: _now);
-    if (request == null || address != here || (!leaving && !_in(here))) throw AccountError("This device's copy of the account can't be read. Sign in again.");
+    if (request == null || !rust.accountRosterCurrent(request: what, address: address, was: here, inFlight: _leaving)) {
+      throw AccountError("This device's copy of the account can't be read. Sign in again.");
+    }
     return relay.ask(_message(request));
   }
 

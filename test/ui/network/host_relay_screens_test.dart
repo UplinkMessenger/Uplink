@@ -291,6 +291,8 @@ void _hostControls() {
     });
     final circle = (await tester.runAsync(() => clubs.make(name: 'Book group')))!;
     actual.all = [circle];
+    // Only the core fills in a test circle's roster.
+    await tester.runAsync(() => actual.settled);
     final candidate = hostCirclesNow().single;
     expect(candidate.name, circle.name);
     expect(candidate.members, greaterThan(0));

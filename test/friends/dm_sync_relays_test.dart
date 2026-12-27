@@ -6,6 +6,7 @@
 // the computer Toronto's, as each device now moves itself to the relay nearest to it (lib/net/official_relays.dart).
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:uplink_core/uplink_core.dart' show OwnHow;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -96,10 +97,12 @@ void main() {
     final yto = net.relay('yto.test', keep: all, roomHome: boxUrl);
     await soon(() => net.feds[ewrUrl]!.roomsAway && net.feds[ytoUrl]!.roomsAway, 'both near relays linked to the box');
     final mine = NetCrypto.randomBytes(32);
-    final phoneDev = OwnDevice(net, 'matt', ewr, mine: mine, device: 'phone', pace: hello ? saysHere : saysNothing);
+    // Both cores must age the catch-up requests by the same eleven minutes that timedTest advances.
+    final now = Zone.current.bindCallback(clock.now);
+    final phoneDev = OwnDevice(net, 'matt', ewr, now: now, mine: mine, device: 'phone', pace: hello ? saysHere : saysNothing);
     devices.add(phoneDev);
     await phoneDev.open();
-    final macDev = OwnDevice(net, 'matt', yto, keys: phoneDev.keys, mine: mine, device: 'desk', pace: hello ? saysHere : saysNothing);
+    final macDev = OwnDevice(net, 'matt', yto, now: now, keys: phoneDev.keys, mine: mine, device: 'desk', pace: hello ? saysHere : saysNothing);
     devices.add(macDev);
     await macDev.open();
     if (hello) await soon(() => phoneDev.own.siblings && macDev.own.siblings, 'each heard that the account has the other');
@@ -190,7 +193,7 @@ void main() {
   timedTest('a device just signed in on has its account\'s whole history once another says it is here, with no second start', () async {
     final w = await world(hello: false, fresh: true);
     const day = 24 * 60 * 60 * 1000;
-    final old = DateTime.now().millisecondsSinceEpoch - 60 * day;
+    final old = clock.now().millisecondsSinceEpoch - 60 * day;
     // In the form from before the core kept them, which says when each was kept.
     final thread = {'id': 3, 'a': '@ben', 'rows': [{'i': 1, 'b': 'from two months ago', 't': old, 'm': 'old-1', 'k': old}]};
     await w.phone.open(record: {'threads': [thread]});
@@ -217,7 +220,7 @@ void main() {
     await soon(() => w.macApp.choice('since_by', '').contains('phone'), 'the computer in step with the phone');
     // Something the phone holds that never went to the computer as it was said: from before the room, say.
     await w.phoneDev.away();
-    await w.phone.chats.textIn('@ben', 'from before the room', DateTime.now().millisecondsSinceEpoch - 60000, fresh: false, mid: 'old-1');
+    await w.phone.chats.textIn('@ben', 'from before the room', clock.now().millisecondsSinceEpoch - 60000, fresh: false, mid: 'old-1');
     // The computer asks while the phone is away, the room keeps the asking, and the computer is closed.
     await Future<void>.delayed(const Duration(minutes: 11));
     final asked = w.mac.mineSent.where((e) => e.kind == Own.since).length;

@@ -322,7 +322,8 @@ void main() {
     final near = me.whois('maya');
     await pumpEventQueue();
     final mayaThere = NetKeys.generate(), mayaHere = NetKeys.generate(), bob = NetKeys.generate(), cara = NetKeys.generate();
-    link.tell({'dir': 'whois', 'name': 'maya', 'at': 'b.test', 'id': mayaThere.id, 'key': base64Encode(mayaThere.public)});
+    final there = await homeRecord(KeysSigner(mayaThere), addresses: ['wss://b.test/hub'], count: 1);
+    link.tell({'dir': 'whois', 'name': 'maya', 'at': 'b.test', 'id': mayaThere.id, 'key': base64Encode(mayaThere.public), 'home': there.toJson()});
     link.tell({'dir': 'whois', 'name': 'maya', 'id': mayaHere.id, 'key': base64Encode(mayaHere.public)});
     expect((await far).id, mayaThere.id);
     expect((await near)!.id, mayaHere.id, reason: 'the other relay\'s answer for the same name is not this lookup\'s');

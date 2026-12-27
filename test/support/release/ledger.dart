@@ -15,6 +15,17 @@ import 'package:ghost_messaging/net/ledger.dart' as app;
 import 'package:ghost_messaging/net/ledger.dart' show LedgerWrongKind, LedgerWrong;
 export 'package:ghost_messaging/net/ledger.dart' show LedgerWrongKind, LedgerWrong;
 
+/// Only this earlier release reads or writes ledger rows in Dart.
+extension _ReleaseWrong on LedgerWrong {
+  List<Object> toJson() => [kind.name, at, friend];
+
+  static LedgerWrong? fromJson(Object? j) {
+    if (j is! List || j.length < 3 || j[0] is! String || j[1] is! int || j[2] is! String) return null;
+    final kind = LedgerWrongKind.values.asNameMap()[j[0]];
+    return kind == null ? null : LedgerWrong(kind, j[1] as int, j[2] as String);
+  }
+}
+
 typedef LedgerTimer = Timer Function(Duration after, void Function() then);
 
 /// Something sent to a friend, as the ledger keeps it: its envelope's name, when the route whose word is kept took it,
@@ -161,7 +172,7 @@ class RelayRecord implements app.RelayRecord {
       }
     }
     for (final w in (j['w'] is List ? j['w'] as List : const [])) {
-      final x = LedgerWrong.fromJson(w);
+      final x = _ReleaseWrong.fromJson(w);
       if (x != null) r.wrong.add(x);
     }
     return r;

@@ -97,6 +97,25 @@ class _Wire implements Carrier {
   }
 }
 
+/// This group counts room packets. Connect the routes alone, without a friends list that
+/// also sends the account's home, profile and vouches to its other devices.
+class _RoomDevice extends OwnDevice {
+  _RoomDevice(super.net, super.name, super.relay, {super.keys, super.kept, super.now, required super.mine, required super.device, super.pace});
+
+  @override
+  Future<void> start() => connect();
+}
+
+/// Confirm what the core opened in the room, including what goes straight to its people engine.
+class _RoomLog implements SendLog {
+  final ids = <String>{};
+
+  @override
+  void logged(Logged what, {required String who, required String id, required String route}) {
+    if (what == Logged.came && route == OwnRoom.liveId) ids.add(id);
+  }
+}
+
 class _Book implements PeerBook {
   _Book(this.me);
   final Peer me;
@@ -269,7 +288,7 @@ void main() {
 
     /// A device of the one account these tests hold.
     OwnDevice device(RelayNet net, MemoryHub relay, String name, {Map<String, String> kept = const {}, DateTime Function()? clock, OwnPace pace = saysHere}) {
-      final d = OwnDevice(net, 'matt', relay, keys: keys, kept: kept, now: clock, mine: mine, device: name, pace: pace);
+      final d = _RoomDevice(net, 'matt', relay, keys: keys, kept: kept, now: clock, mine: mine, device: name, pace: pace);
       devices.add(d);
       return d;
     }
@@ -304,7 +323,7 @@ void main() {
       final names = _names(mine, keys.public);
       final owned = {'base': names.base, 'owner': NetCrypto.hex(keys.public), 'only': true};
       // Signed in as themselves, on one of Uplink's relays, while none of the account's devices is in the room.
-      final eve = OwnDevice(w.net, 'eve', w.yto, mine: NetCrypto.randomBytes(32), device: 'eve', pace: saysNothing);
+      final eve = _RoomDevice(w.net, 'eve', w.yto, mine: NetCrypto.randomBytes(32), device: 'eve', pace: saysNothing);
       devices.add(eve);
       await eve.open();
       Object? refused;
@@ -379,7 +398,9 @@ void main() {
 
     test('the time a join asks from moves only once everything the room kept has come: cut before that, the next join is handed it all again', () async {
       final w = clocked();
-      final phone = device(w.net, w.relay, 'phone'), desk = device(w.net, w.relay, 'desk');
+      // No inbox is open in these devices. A mine-here for the desk would wait for
+      // the inbox to read it and deliberately hold back the room's first checkpoint.
+      final phone = device(w.net, w.relay, 'phone', pace: saysNothing), desk = device(w.net, w.relay, 'desk');
       await phone.open();
       await desk.open();
       await until(() => phone.own.siblings, 'the phone never heard of the computer');
@@ -413,7 +434,7 @@ void main() {
         await _tick(5);
       }
       expect(desk.heard, ['one', 'two'], reason: 'what the room kept is handed again');
-      expect([for (final r in desk.all) if (r.envelope.kind == 'own-words') r.via], [OwnRoom.liveId, OwnRoom.liveId]);
+      expect([for (final r in desk.all) if (r.envelope.kind == RelayApp.words) r.via], [OwnRoom.liveId, OwnRoom.liveId]);
       await until(() => desk.choices[at] != '$first', 'the join that was handed everything was never said to have been');
       final second = int.parse(desk.choices[at]!);
       expect(second - first, greaterThanOrEqualTo(const Duration(minutes: 3).inMilliseconds));
@@ -746,13 +767,17 @@ void main() {
     /// The account's computer on the relay at [url]: the relay's route, a switchboard and the account's own room, as
     /// test/support/relay_app.dart's OwnDevice holds them, over a real socket. With [roomOnly], the relay's route is
     /// not among its switchboard's: it hears the account only by the room, as a computer on another relay does.
-    Future<({Switchboard board, OwnRoom own, List<Received> got, Peer me})> computer(String url, {String device = 'desk', bool roomOnly = false}) async {
+    Future<({Switchboard board, OwnRoom own, List<Received> got, Peer me})> computer(String url, {String device = 'desk', bool roomOnly = false, _RoomLog? opened}) async {
       final hub = HubCarrier(url: url, signer: KeysSigner(keys), retry: const Duration(milliseconds: 50), dial: (u) async => DeviceLink(await dialHub(u), device));
       final me = Peer(id: keys.id, key: mine);
       final board = Switchboard(me: keys.id, peers: _Book(me), carriers: [if (!roomOnly) hub], core: hub.core);
       final own = OwnRoom(hub: hub, key: mine, device: device, pace: saysNothing);
       final got = <Received>[];
       board.received.listen(got.add);
+      if (opened != null) {
+        board.log = opened;
+        await hub.core.running.peopleBegin((id: keys.id, key: base64Encode(keys.public)), '[]');
+      }
       stops.add(() async {
         own.dispose();
         await hub.stop();
@@ -832,6 +857,7 @@ void main() {
       expect(received.envelope.body['rows'], hasLength(2));
       expect(jsonEncode(received.envelope.body), isNot(contains('Are you free')));
       phone.heard(received);
+      await _until(() => phone.hasMap, 'the phone never received the summary rows from its core');
       expect(phone.lookup(SummaryKind.chatMap, lines), 'Meeting at 6.');
       expect(phone.lookup(SummaryKind.tldr, lines), 'Sam confirmed plans.');
       expect(phone.lookup(SummaryKind.chatMap, '$lines!'), isNull);
@@ -973,7 +999,8 @@ void main() {
       await _until(() => handing, 'signed in again, the room was never said to be handing over');
       await _until(() => own.joined && !own.handingOver, 'the room never finished handing over again');
       // The account's computer hears it by the room alone, as one on another relay does, and says it is here.
-      final desk = await computer(r.url, roomOnly: true);
+      final deskLog = _RoomLog();
+      final desk = await computer(r.url, roomOnly: true, opened: deskLog);
       await desk.board.send(desk.me, Envelope(kind: OwnRoom.helloKind, body: const {'d': 'desk'}, ack: false), only: const {OwnRoom.liveId});
       await _until(() => own.siblings, 'the app never heard of the account\'s computer');
 
@@ -991,8 +1018,7 @@ void main() {
       bool answered(Envelope e) => e.kind == 'voice' && e.body['t'] == 'answered' && e.body['i'] == 'call-1';
       bool muted(Envelope e) => e.kind == 'voice' && e.body['t'] == 'rcc' && e.body['to'] == 'desk' && e.body['c'] == 'mute' && e.body['v'] == true;
       Envelope? came(List<Received> got, bool Function(Envelope e) which) => got.map((x) => x.envelope).where(which).firstOrNull;
-      final all = [(Envelope e) => e.id == asked.id, (Envelope e) => e.id == gave.id, answered, muted];
-      bool heardAll() => all.every((w) => came(desk.got, w) != null);
+      bool heardAll() => [asked.id, gave.id].every(deskLog.ids.contains) && [answered, muted].every((w) => came(desk.got, w) != null);
       for (var i = 0; i < 800 && !heardAll(); i++) {
         await Future<void>.delayed(const Duration(milliseconds: 5));
       }
@@ -1002,10 +1028,12 @@ void main() {
       // and a call worked from here, which is nothing to one that comes later (it asks how a call stands as it opens).
       final ring = came(desk.got, answered)!, mute = came(desk.got, muted)!;
       await _until(() => r.hub.keptIn('ro:${own.room}') == before + 2, 'the room never kept them, and those alone');
-      final laptop = await computer(r.url, device: 'laptop', roomOnly: true);
-      await _until(() => [gave.id, ring.id].every((id) => laptop.got.any((x) => x.envelope.id == id)), 'the laptop was never handed what the room kept');
+      final laptopLog = _RoomLog();
+      final laptop = await computer(r.url, device: 'laptop', roomOnly: true, opened: laptopLog);
+      await _until(() => laptopLog.ids.contains(gave.id) && laptop.got.any((x) => x.envelope.id == ring.id), 'the laptop was never handed what the room kept');
       await Future<void>.delayed(const Duration(milliseconds: 200));
       expect(laptop.got.where((x) => x.envelope.id == mute.id || x.envelope.id == asked.id), isEmpty);
+      expect(laptopLog.ids, isNot(contains(asked.id)));
     });
 
     // How the account's other devices come to know it has this one: until one has heard of another, what it sends the

@@ -11,7 +11,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data' show BytesBuilder;
 
-import 'package:uplink_core/uplink_core.dart' show CoreRefusal, WebSaid;
+import 'package:uplink_core/uplink_core.dart' show CoreRefusal, WebSaid, chainReadLimit;
 
 import '../net/net.dart' show Net;
 import '../net/relay_web.dart';
@@ -25,16 +25,17 @@ abstract final class ChainRpc {
   static String Function() relayHub = () => Net.instance.hubUrl;
 
   static RpcPost post = (server, body) async => switch (relayHttpAt(relayHub(), '/chain', query: {'u': '$server'})) {
-    final via? => await _http(via, body, most: 256 * 1024),
+    final via? => await _http(via, body, straight: false),
     // One that is hosted in an app isn't reached the way a page is.
     null => throw const CoreRefusal('No relay to ask through'),
   };
 
   /// Whole blocks are read this way for a name's record.
-  static RpcPost straight = (server, body) => _http(server, body, most: 512 * 1024);
+  static RpcPost straight = (server, body) => _http(server, body, straight: true);
 
-  static Future<WebSaid> _http(Uri url, String body, {required int most}) async {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
+  static Future<WebSaid> _http(Uri url, String body, {required bool straight}) async {
+    final limit = chainReadLimit(straight);
+    final client = HttpClient()..connectionTimeout = Duration(milliseconds: limit.ms);
     try {
       final asked = await client.postUrl(url), bytes = utf8.encode(body);
       asked
@@ -44,7 +45,7 @@ abstract final class ChainRpc {
       final said = await asked.close(), read = BytesBuilder(copy: false);
       await for (final piece in said) {
         read.add(piece);
-        if (read.length > most) throw const CoreRefusal('An answer too long to read');
+        if (read.length > limit.most) throw const CoreRefusal('An answer too long to read');
       }
       return (status: said.statusCode, body: read.takeBytes(), passed: said.headers.value(relayPassHeader));
     } finally {

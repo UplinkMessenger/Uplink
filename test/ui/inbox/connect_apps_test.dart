@@ -307,7 +307,10 @@ void main() {
     addTearDown(() => root.deleteSync(recursive: true));
     final gate = Completer<void>();
     HelperStore.instance = HelperStore(
-      pins: const {'mac-arm64/signal': HelperPin(file: 'signal-sidecar', version: 'v', sha256: 'aa', bytes: 400)},
+      // The store validates the pin before starting a download. Pin 400 zero bytes.
+      pins: const {
+        'mac-arm64/signal': HelperPin(file: 'signal-sidecar', version: 'v', sha256: '7a12e561363385e9dfeeab326368731c030ed4b374e7f5897ac819159d2884c5', bytes: 400),
+      },
       root: root,
       platform: 'mac-arm64',
       fetch: (url, path, {most, required got, required stop}) async {

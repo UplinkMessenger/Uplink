@@ -181,7 +181,7 @@ void main() {
     Buddies.instance = Buddies(ListedFriends([
       Buddy(username: 'maya@b.example', id: maya.id, key: base64Encode(maya.publicKey), home: moved),
       Buddy(username: 'anna', id: anna.id, key: base64Encode(anna.publicKey), home: here),
-    ]));
+    ], 'alex', keys.id), seat: Net.instance.board!.core);
     addTearDown(() {
       Buddies.instance.dispose();
       Buddies.instance = null;

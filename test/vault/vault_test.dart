@@ -177,6 +177,7 @@ void main() {
       expect(parsed.canonical, bytes);
       expect(parsed.pack!.developer, 'matt');
       expect(parsed.pack!.core, CoreFeature.vault);
+      expect(parsed.pack!.permissions, isEmpty);
       expect(parsed.pack!.sortsTexts, false);
       final plugin = PackPlugin(parsed.pack!, source: PluginSource.dev);
       expect(plugin.tuned, isEmpty);

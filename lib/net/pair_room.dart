@@ -4,9 +4,13 @@ library;
 import 'dart:async';
 import 'package:uplink_core/uplink_core.dart' show Turns;
 import '../app_core.dart';
+import '../app_state.dart';
 import 'net.dart';
 
 class PairRoom {
+  PairRoom({AppState? app}) : _page = app;
+  final AppState? _page;
+
   static int _next = 0;
   static const sayAgain = Duration(seconds: 6);
   int _number = 0;
@@ -19,9 +23,11 @@ class PairRoom {
 
   Future<bool> openRoom({void Function()? onCame}) async {
     if (open) return true;
-    final app = Net.instance.app;
+    // The page can open before the network. Use its existing seat so the core
+    // can wait for the relay and report a timeout even during startup.
+    final app = Net.instance.app ?? _page;
     if (app == null || _host != null) return false;
-    final host = _host = AppCore.of(app);
+    final host = _host = AppCore.beforeStart(app);
     _number = ++_next;
     host.pairRooms[_number] = this;
     final result = _opening = Completer<bool>();

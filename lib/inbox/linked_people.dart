@@ -21,10 +21,12 @@ mixin LinkedPeople on LinkedAccount {
       InboxNetwork.debugContactLists++;
       return true;
     }());
-    return [
-      for (final it in people.values)
-        if (hasContact(it.id)) contactOf(it),
-    ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    final ids = linkedContacts(
+      rows: [for (final p in people.values) (id: p.id, name: p.name, contact: p.contact)],
+      me: myServiceId,
+      nameless: nameless,
+    );
+    return [for (final id in ids) contactOf(people[id]!)];
   }
 
   InboxContact contactOf(LinkedFace it) => InboxContact(

@@ -57,7 +57,8 @@ void main() {
   // relay itself and the app's own routes: test/support/fake_friends.dart stands in for exactly these three answers.
   // By the relay alone, as a copy went before the account's own room: what the room adds is the test after these.
   group('on one relay, the routes say of a copy to the account\'s own name', () {
-    Envelope copyOf(String words) => Envelope(kind: 'own-words', body: {'a': '@ben', 't': words, 'i': words, 'at': 1, 'o': true});
+    // The test's reader receives RelayApp.words. The core handles actual own-words in the inbox.
+    Envelope copyOf(String words) => Envelope(kind: RelayApp.words, body: {'a': '@ben', 't': words, 'i': words, 'at': 1, 'o': true});
     // Sent again under one name, as the app sends a copy again ([Friends._sendCopy]).
     Future<Delivery> sendOwn(OwnDevice d, Envelope e) => d.board!.send(d.self, Envelope(id: e.id, kind: e.kind, body: e.body, at: e.at), only: const {'hub'});
 

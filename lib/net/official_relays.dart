@@ -60,13 +60,13 @@ OfficialRelay? officialRelayAt(String hubUrl) => switch (relayOfficial(hubUrl)) 
 
 /// Where what is kept for everyone goes when the relay in use is [hubUrl]: the box's hub on any of Uplink's relays,
 /// since only the box keeps Files spaces, circle pictures and souls, and [hubUrl] itself on a relay of someone's own.
-String sharedHubFor(String hubUrl) => officialRelayAt(hubUrl) != null ? officialRelays.first.hub : hubUrl;
+String sharedHubFor(String hubUrl) => relaySharedHub(hubUrl, false);
 
 /// Where this app sends what the box keeps (Files, souls, Stardust, feedback) from the relay [hubUrl]: [sharedHubFor],
 /// except in a browser, where a page may speak only to its own relay at the address it came from (its policy's
 /// connect-src; the box at deepspaceshipping.co is not that address for the page at satellite.im/app/, and lets no
 /// other page read its answers: test/live/files_live_test.dart).
-String sharedHubHere(String hubUrl) => (sharedHubAsPage ?? PlatformInfo.isWeb) ? hubUrl : sharedHubFor(hubUrl);
+String sharedHubHere(String hubUrl) => relaySharedHub(hubUrl, sharedHubAsPage ?? PlatformInfo.isWeb);
 
 /// A test's word that this is a page in a browser (true), a phone or computer (false), or as it runs (null), for
 /// [sharedHubHere].
@@ -76,7 +76,7 @@ bool? sharedHubAsPage;
 /// Whether the app at [hubUrl] is on one of Uplink's relays other than the box: the one nearest to it, since 0.13.26.
 /// Each relay counts Stardust apart, and an account's is kept by the box (its wallet, its badges, the shop): asked of it
 /// over HTTP there (`POST /stardust/souls`, lib/me/me.dart), not taken from the relay the app is on.
-bool soulsKeptElsewhere(String hubUrl) => officialRelayAt(hubUrl)?.home == false;
+bool soulsKeptElsewhere(String hubUrl) => relayKeptElsewhere(hubUrl);
 
 /// How a relay stood when it was last asked: whether it answered, and how long that took in milliseconds.
 @immutable
@@ -178,18 +178,10 @@ class OfficialRelays extends RelaysShown {
 
   /// The links between relays as the relays said them, each pair once (by code, in [officialRelays] order): up where
   /// either end said its link was up, with the ping one of them said.
-  List<({String a, String b, bool up, int? ms})> get links {
-    final out = <({String a, String b, bool up, int? ms})>[];
-    for (var i = 0; i < officialRelays.length; i++) {
-      for (var j = i + 1; j < officialRelays.length; j++) {
-        final a = officialRelays[i].code, b = officialRelays[j].code;
-        final ab = _status[a]?.links[b], ba = _status[b]?.links[a];
-        if (ab == null && ba == null) continue;
-        out.add((a: a, b: b, up: (ab?.up ?? false) || (ba?.up ?? false), ms: ab?.ms ?? ba?.ms));
-      }
-    }
-    return out;
-  }
+  List<RelayRoad> get links => relayRoads([
+        for (final e in _status.entries)
+          for (final link in e.value.links.entries) (a: e.key, b: link.key, up: link.value.up, ms: link.value.ms),
+      ]);
 
   /// Asks the relay in use now, where anyone sees how it stands.
   void askInUse() => unawaited(core?.running.relaysAsk());
@@ -261,7 +253,7 @@ mixin RelaysHost implements Host {
 
   void _isShown(RelaysShown by, Shown shown) {
     shown == Shown.none ? _looks.remove(by) : _looks[by] = shown;
-    final all = _looks.values.fold(Shown.none, (most, it) => it.index > most.index ? it : most), was = _shown;
+    final all = relayVisibility(_looks.values.toList()), was = _shown;
     if (all == was) return;
     _shown = all;
     if (was == Shown.none) {
@@ -279,44 +271,34 @@ mixin RelaysHost implements Host {
   // Asking them.
 
   @override
-  void relaysMeasure(List<String> hubs) => unawaited(_measure(hubs));
+  void relaysMeasure(List<String> hubs) => _measure(hubs).ignore();
 
-  /// How long a whole round is given; and how long answers gather before they are told together, since each redraws the map.
-  static const _round = Duration(seconds: 12), _gather = Duration(milliseconds: 80);
-
-  /// How long each took the last time.
+  /// For the notice saying where we moved and how long the two relays took.
   final _ms = <String, int?>{};
 
   Future<void> _measure(List<String> hubs) async {
-    final asked = [for (final hub in hubs) officialRelayAt(hub)!], open = {...hubs};
-    final current = asked.indexWhere((it) => it.isAt(network.hubUrl));
-    var said = <RelayMeasured>[];
-    Timer? soon;
-    void tell() {
-      soon?.cancel();
-      soon = null;
-      if (said.isNotEmpty) unawaited(running.relaysMeasured(said));
-      said = [];
-    }
+    final using = network.hubUrl;
+    final round = await running.relayRoundBegin(hubs, using);
+    final asked = [for (final hub in hubs) officialRelayAt(hub)!];
+    final current = asked.indexWhere((it) => it.isAt(using));
 
     void took(int index, RelayAnswer? it) {
       final hub = hubs[index];
-      if (!open.remove(hub)) return;
-      _ms[hub] = it?.ms;
-      said.add((hub: hub, how: it == null ? RelayMeasure.silent : RelayMeasure.took, ms: it?.ms ?? 0, mesh: it?.mesh ?? ''));
-      index == current ? tell() : soon ??= Timer(_gather, tell);
+      final reply = (hub: hub, how: it == null ? RelayMeasure.silent : RelayMeasure.took, ms: it?.ms ?? 0, mesh: it?.mesh ?? '');
+      running.relayRoundSaid(round, reply).then((accepted) {
+        if (accepted) _ms[hub] = it?.ms;
+      }).ignore();
     }
 
     try {
       await switch (askRelay) {
         final ask? => Future.wait([for (final (i, it) in asked.indexed) ask(it).then((answer) => took(i, answer), onError: (_) => took(i, null))]),
         null => io.askRelays([for (final it in asked) it.meshUrl], current: current, onAnswer: took),
-      }.timeout(_round);
-    } catch (_) {}
-    // The end of the round says nothing of those that are still being asked.
-    said.addAll([for (final hub in open) (hub: hub, how: RelayMeasure.unknown, ms: 0, mesh: '')]);
-    open.clear();
-    tell();
+      };
+    } finally {
+      // If the transport stopped early, the core marks any missing answers unknown.
+      running.relayRoundSaid(round, null).ignore();
+    }
   }
 
   // Adding one.

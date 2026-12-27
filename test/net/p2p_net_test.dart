@@ -337,8 +337,10 @@ void main() {
 
     // Invisible: no friend's device is let in. Seen again: let in again.
     Net.instance.setMode('invisible');
+    await Net.instance.board!.core.running.settled;
     expect([p2p.mayLink(sam.id), node.allowed], [false, isEmpty]);
     Net.instance.setMode('online');
+    await Net.instance.board!.core.running.settled;
     expect([p2p.mayLink(sam.id), node.allowed.keys], [true, [theirs.nodeId]]);
 
     // Put away, and back on the screen: the direct network knows which, and the node, where it is up, looks at its
@@ -350,6 +352,7 @@ void main() {
     expect(p2p.inUse, isTrue);
     await p2p.up();
     Net.instance.resume(const Duration(minutes: 2));
+    await Net.instance.board!.core.running.settled;
     expect(node.networkChanges, 1);
 
     // The friend by number is one no longer (the phone's own record says so): not a friend to the direct route.
@@ -394,6 +397,7 @@ void main() {
     expect(node.allowed, isEmpty, reason: 'and his device is not let in');
     // Seen again: let in, and told.
     Net.instance.setMode('online');
+    await Net.instance.board!.core.running.settled;
     expect(node.allowed, hasLength(1));
     await _until(() => hub.to.contains(sam.id), 'Sam was told once the person was seen again');
   });
@@ -446,7 +450,7 @@ void main() {
     await Net.instance.start(app, carriers: [hub]);
     final p2p = Net.instance.p2p!;
     await _until(() => p2p.loaded && p2p.card != null, 'what the direct network keeps was read');
-    final chats = UsernameChats.app = UsernameChats(buddies: () => [Buddy.fromJson(buddy('sam', sam, 'yes'))!]);
+    final chats = UsernameChats.app = UsernameChats(seat: Net.instance.board!.core, buddies: () => [Buddy.fromJson(buddy('sam', sam, 'yes'))!]);
     await chats.open();
     await Friends.instance.start(app);
     addTearDown(() async {
@@ -759,6 +763,7 @@ void main() {
     expect([Net.instance.relayHelpers, Net.instance.p2p], [['https://link.one.example'], null]);
     await Net.instance.setDirect(true);
     final p2p = Net.instance.p2p!;
+    await Net.instance.board!.core.running.settled;
     expect(p2p.helpers, ['https://link.one.example'], reason: 'the relay names them only as the app signs in to it');
     await _until(() => p2p.loaded, 'read');
     await p2p.up();

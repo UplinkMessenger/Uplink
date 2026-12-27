@@ -235,13 +235,15 @@ class Device implements PeerBook {
   }
 
   /// What a frame to the relay carries (native/core/src/relays/wire.rs), where that is an envelope: `[1 or 8][number][to]
-  /// [packet]` to a name, and `[2 or 3][room][1][length][device][packet]` to the account's own room.
+  /// [packet]` to a name, and `[2 or 3][room][1][length][device][packet]` to the account's own room. For a room that
+  /// confirms keeping it, `[11][room][number]` comes before that same device header.
   Went? _read(Uint8List frame) {
     switch (frame[0]) {
       case 1 || 8:
         return opened(NetCrypto.hex(frame.sublist(5, 21)), frame.sublist(21), quiet: frame[0] == 8);
-      case 2 || 3 when NetCrypto.hex(frame.sublist(1, 17)) == own?.room:
-        return opened(id, frame.sublist(19 + frame[18]), room: frame[0] == 3 ? OwnHow.kept : OwnHow.live);
+      case 2 || 3 || 11 when NetCrypto.hex(frame.sublist(1, 17)) == own?.room:
+        final header = frame[0] == 11 ? 21 : 17;
+        return opened(id, frame.sublist(header + 2 + frame[header + 1]), room: frame[0] == 2 ? OwnHow.live : OwnHow.kept);
       default:
         return null;
     }

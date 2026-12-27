@@ -543,6 +543,9 @@ void main() {
     test('${service.id} keeps one visible row when the echo beats the send result', () async {
       final (n, wire) = await start(service);
       addTearDown(n.dispose);
+      // Finish the linked event's workspace and chat turns before observing a send.
+      // A workspace list notification has no pending message.
+      await settle();
       final chat = service == slackService ? channel : parent;
       final counts = <int>[];
       InboxMessage? first;

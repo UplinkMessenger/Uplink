@@ -11,10 +11,14 @@ import 'package:ghost_messaging/voice/friend_calls.dart';
 import 'package:ghost_messaging/voice/remote_call.dart';
 
 class _Starting extends FriendCalls {
+  final ringing = Completer<void>();
   final ready = Completer<void>();
 
   @override
-  Future<void> start() => ready.future;
+  Future<void> start() {
+    ringing.complete();
+    return ready.future;
+  }
 }
 
 void main() {
@@ -36,6 +40,10 @@ void main() {
     final starting = Voice.instance.start(app);
     try {
       final people = sharedParts(app).singleWhere((part) => part.id == 'silenced');
+      expect(people.ready, isFalse, reason: 'the list must not sync as empty while the first snapshot is pending');
+      // Voice loads the core's space list before it starts ringing.
+      await calls.ringing.future;
+      expect(calls.ready.isCompleted, isFalse);
       expect(people.ready, isTrue);
       expect(people.read(), {'ben': true});
       people.apply({'ben': true});

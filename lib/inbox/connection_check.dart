@@ -166,7 +166,15 @@ class ConnectionCheck extends ChangeNotifier {
     }
     if (!current()) return;
     final online = (answer != null && answer.connected && answer.answered) || await _online();
-    if (current()) await _help.step(core.HelpEvent.answered, number: job.number, yes: online, answer: answer?.value);
+    if (!current()) return;
+    // The answer can ask us to reconnect. Let the core record the result before the next look,
+    // even though the ping itself is no longer outstanding when _apply runs.
+    _pending.remove(job.id);
+    try {
+      await _help.step(core.HelpEvent.answered, number: job.number, yes: online, answer: answer?.value);
+    } finally {
+      pending.complete();
+    }
   }
 
   LinkState stateOf(InboxNetwork n) {

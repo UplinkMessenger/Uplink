@@ -99,7 +99,7 @@ class HelperService {
   Set<String>? get taken => network == null ? null : {...needed, ...optional};
 
   /// Which of the needed ones [cookies] hasn't got.
-  List<String> missing(Map<String, String> cookies) => [for (final it in needed) if (!cookies.containsKey(it)) it];
+  List<String> missing(Map<String, String> cookies) => linkedMissing(network, cookies.keys.toList());
 
   /// Which request to copy in the browser's developer tools, in words.
   final String copyFrom;
@@ -261,7 +261,7 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
 
   /// Not while a Discord voice channel is being heard, whose call would end with it, nor while a server is being cloned.
   @override
-  bool get isTalking => _voice.hasListener || (_cloned != null && DateTime.now().difference(_cloned!) < const Duration(minutes: 2));
+  bool get isTalking => linkedTalking(_voice.hasListener, _cloned == null ? null : DateTime.now().difference(_cloned!).inMilliseconds);
 
   /// When the Discord cloner last asked for something: it asks for a great deal, one thing after another.
   DateTime? _cloned;
@@ -302,15 +302,7 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
 
   /// The cookies in what was pasted that this service's helper takes: the needed and the optional ones, or every
   /// cookie where the service names no optional ones (LinkedIn's helper is given the whole site's).
-  Map<String, String> cookiesOf(String pasted) {
-    final cookies = {for (final it in cookiesIn(pasted, [...?service.taken])) it.name: it.value};
-    // Discord's and Slack's token is not a cookie: it is in the request itself (or in the synced entry, already there).
-    if (service.needed.contains('token') && !cookies.containsKey('token')) {
-      final token = tokenIn(pasted);
-      if (token != null) cookies['token'] = token;
-    }
-    return cookies;
-  }
+  Map<String, String> cookiesOf(String pasted) => {for (final c in linkedCookies(there, pasted)) c.name: c.value};
 
   /// Told of a sign-in the person made on this device (not one that came synced), so every device on the Uplink account is
   /// signed in too (CurlSync.share, which reads the rest of it by [heldSignIn]). Null in a test.
@@ -337,11 +329,16 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
   /// is signed in here, and one that isn't taken doesn't stop the others.
   Future<bool> signInFromPage(PageSignIn got, {String? passcode}) async {
     final agent = got.agent, site = service.page?.from ?? '';
-    if (!service.needed.contains('token')) return _signInWith(got.cookies, passcode: passcode, agent: agent, site: site);
+    final attempts = linkedPageLogins(network: there, values: got.values.values.toList(), passcode: passcode);
     var any = false;
     String? why;
-    for (final token in got.values.values) {
-      (await _signInWith({...got.cookies, 'token': token}, agent: agent, site: site)) ? any = true : why = error;
+    for (final attempt in attempts) {
+      final cookies = attempt.token == null ? got.cookies : {...got.cookies, 'token': attempt.token!};
+      if (await _signInWith(cookies, passcode: attempt.passcode, agent: agent, site: site)) {
+        any = true;
+      } else {
+        why = error;
+      }
     }
     if (any && why != null) {
       error = why;
@@ -356,8 +353,13 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
 
   Future<bool> _signInWith(Map<String, String> cookies, {String? passcode, bool share = true, String agent = '', String site = ''}) async {
     if (helper == null) return false;
-    final code = passcode?.trim() ?? '';
-    error = _lackedBy(cookies, code);
+    final login = linkedLogin(network: there, names: cookies.keys.toList(), code: passcode ?? '', ready: state == InboxState.ready);
+    error = switch (login.issue) {
+      .passcode => 'Enter your 4-digit ${service.name} Chat passcode, the one ${service.name} asks for on its messages page.',
+      .empty => 'No ${service.name} cookies in that. Copy ${service.copyFrom} as cURL, and paste all of it.',
+      .missing => 'That is missing ${login.missing.join(', ')}. Make sure you\'re signed in, then copy ${service.copyFrom} again.',
+      null => null,
+    };
     if (error != null) {
       notifyListeners();
       return false;
@@ -365,10 +367,10 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
     _isSigningIn = true;
     // Another workspace is added beside those signed in (lib/inbox/workspaces.dart): they stay so meanwhile, and after a
     // failure.
-    if (!service.workspaces || state != InboxState.ready) state = InboxState.signingIn;
+    if (!login.keepOpen) state = InboxState.signingIn;
     notifyListeners();
     final given = [for (final MapEntry(:key, :value) in cookies.entries) (name: key, value: value)];
-    final isBegun = await core.linkedSignIn(network: there!, cookies: given, passcode: code, agent: agent, site: site).catchError((_) => false);
+    final isBegun = await core.linkedSignIn(network: there!, cookies: given, passcode: login.code, agent: agent, site: site).catchError((_) => false);
     final isIn = isBegun && await untilSignedIn();
     _isSigningIn = false;
     if (state == InboxState.signingIn) state = InboxState.signedOut;
@@ -376,18 +378,6 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
     notifyListeners();
     if (isIn && share) onShare?.call(id, cookies);
     return isIn;
-  }
-
-  /// What the person is told of a sign-in that can't be made with [cookies] and [passcode].
-  String? _lackedBy(Map<String, String> cookies, String passcode) {
-    if (service.passcode && !linkedCodeValid(passcode)) {
-      return 'Enter your 4-digit ${service.name} Chat passcode, the one ${service.name} asks for on its messages page.';
-    }
-    final missing = service.missing(cookies);
-    if (missing.isEmpty) return null;
-    return cookies.isEmpty
-        ? 'No ${service.name} cookies in that. Copy ${service.copyFrom} as cURL, and paste all of it.'
-        : 'That is missing ${missing.join(', ')}. Make sure you\'re signed in, then copy ${service.copyFrom} again.';
   }
 
   /// The sign-in with a code under way, or what became of it; null where none was begun ([beginCode]).
@@ -469,7 +459,6 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
     _accessEpoch++;
     _session++;
     sources.purge();
-    _facesAsked.clear();
     _voiceChanged.clear();
     _voiceList.clear();
     return super.letGo();
@@ -481,7 +470,18 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
   void heard(String line) {
     if (!service.workspaces || sources.isEmpty || signOutWaits || !isUp) return super.heard(line);
     unawaited(passOn());
-    LinkedAccount.tell(core.linkedCame(there!, line).then((isNew) => _observe(line, isNew)));
+    final session = _session;
+    LinkedAccount.tell(core.linkedFollowed(there!, line).then((changes) {
+      if (isDisposed || session != _session) return;
+      for (final c in changes) {
+        if (c.purge) {
+          sources.purge(chat: c.chat);
+        } else {
+          sources.observe(c.chat, c.message, account: c.account, team: c.team, allowed: c.allowed,
+              change: SelectedChange.values.byName(c.change), revision: jsonDecode(c.revision));
+        }
+      }
+    }));
   }
 
   /// What the helper said of a call, or of a server that is copied.
@@ -523,41 +523,6 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
     notifyListeners();
   });
 
-  /// Looks whether [line] changed one of them. [isNew]: whether it said anything that wasn't held already.
-  void _observe(String line, bool isNew) {
-    final m = jsonDecode(line);
-    if (m is! Map) return;
-    final chat = '${m['chat'] ?? ''}', target = '${m['target'] ?? ''}';
-    switch (m['ev']) {
-      case 'message' when isNew:
-        final root = '${m['thread'] ?? (m['quote'] as Map?)?['id'] ?? ''}', reply = ['reply', m['id']];
-        if (root.isNotEmpty && root != '${m['id']}') _observed(chat, root, SelectedChange.reply, reply);
-        if (threadOrigin(chat) case (final parent, final starter)?) _observed(parent, starter, SelectedChange.reply, reply);
-      case 'edited' || 'cards' when isNew:
-        _observed(chat, target, SelectedChange.edited, [m['ev'], m['text'], m['cards'], m['preview'], m['media']]);
-      case 'reaction':
-        _observed(chat, target, SelectedChange.reaction, ['reaction', m['from'], m['emoji'], m['remove']]);
-      case 'deleted':
-        _observed(chat, target, SelectedChange.deleted, const []);
-    }
-  }
-
-  void _observed(String chat, String message, SelectedChange change, List<Object?> revision) {
-    final ws = workspaceOf(chat), channel = channelOf(chat);
-    if (ws == null) return;
-    if (channel?.member != true || !synced(ws.id)) return sources.purge(chat: chat);
-    sources.observe(
-      chat,
-      message,
-      change: change,
-      account: ws.me,
-      team: ws.id,
-      deleted: change == SelectedChange.deleted,
-      allowed: !hidden(ws.id) && !ws.mutedNow && !channel!.muted && ws.connected,
-      revision: revision,
-    );
-  }
-
   // --- what the core shows --------------------------------------------------------------------------------------------
 
   /// Whether the core has just begun with the account.
@@ -581,54 +546,38 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
 
   @override
   void take(LinkedNews it) {
-    // What the account no longer sees is no longer followed, once everything here is as it is now.
-    final ends = <void Function()>[], had = it.whole ? const <String, LinkedRow>{} : rows;
+    final access = it.refresh.access;
+    final reset = it.whole && !_isNew;
+    _accessEpoch += access.changes;
     if (it.whole) {
       _accessEpoch++;
-      if (!_isNew) ends.add(sources.purge);
       _isNew = false;
       _joined.clear();
       _workspaces = {};
     }
-    if (it.workspaces case final all?) _showWorkspaces(all, ends);
-    if (it.lost case final all?) {
-      final lost = all.toSet();
-      for (final chat in lost.difference(_lost).where(had.containsKey)) {
-        _accessEpoch++;
-        ends.add(() => sources.purge(chat: chat));
-      }
-      _lost = lost;
-    }
+    if (it.workspaces case final all?) _workspaces = {for (final team in all) team.id: _workspaceOf(team)};
+    if (it.lost case final all?) _lost = all.toSet();
     if (it.listings case final all?) _listed = {for (final one in all) one.workspace: {for (final c in one.channels) c.chat: _channelOf(c)}};
     if (it.whole || it.presence.isNotEmpty) _presence = {for (final one in it.presence) one.who: one.word};
     for (final LinkedRow(chat: LinkedChat(id: chat), :channel) in it.rows) {
-      final was = had[chat]?.channel;
-      if (was != channel) channel == null ? _joined.remove(chat) : _joined[chat] = _channelOf(channel);
-      if (was?.member == true && channel?.member == false) ends.add(() => sources.purge(chat: chat));
+      if (!it.whole && rows[chat]?.channel == channel) continue;
+      channel == null ? _joined.remove(chat) : _joined[chat] = _channelOf(channel);
     }
-    for (final chat in it.gone) {
-      _joined.remove(chat);
-      ends.add(() => sources.purge(chat: chat));
-    }
+    it.gone.forEach(_joined.remove);
     super.take(it);
-    for (final end in ends) {
-      end();
+    // Observers of the sources must see the new list.
+    if (reset) sources.purge();
+    for (final team in access.teams) {
+      sources.purge(team: team);
     }
-    // What is saved is looked up in its chat without waiting ([WorkspaceRef.check]).
+    for (final team in access.gaps) {
+      sources.gap(team);
+    }
+    for (final chat in access.chats) {
+      sources.purge(chat: chat);
+    }
     if (it.whole) sources.chats.forEach(messagesOf);
     if (it.presence.isNotEmpty) memberPresenceChanges.changed();
-  }
-
-  void _showWorkspaces(List<LinkedWorkspace> all, List<void Function()> ends) {
-    final now = {for (final it in all) it.id: _workspaceOf(it)};
-    for (final MapEntry(key: team, value: had) in _workspaces.entries) {
-      final it = now[team];
-      if (it != null && it.me == had.me && (it.connected || !had.connected)) continue;
-      _accessEpoch++;
-      // Two sign-ins to one workspace see different channels.
-      ends.add(it == null || it.me != had.me ? () => sources.purge(team: team) : () => sources.gap(team));
-    }
-    _workspaces = now;
   }
 
   // --- the chats and their messages, as the screens have them ---------------------------------------------------------
@@ -658,40 +607,13 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
       service.workspaces ? () => _reactors(chat, m.id, r.key, r.who) : null;
 
   Future<List<String>> _reactors(String chat, String message, String key, List<String> users) async {
-    final session = _session, team = _teamOf(chat);
-    bool active() => !isDisposed && session == _session && !_off.contains(team);
-    if (!active()) return const [];
+    final session = _session;
+    final end = await does((core, network, number) =>
+        core.linkedReactors(network: network, number: number, chat: chat, message: message, key: key, users: users));
+    if (isDisposed || session != _session || isOff(chat)) return const [];
     final me = selfFor(chat);
-    final people = {for (final user in users) user: nameOf(user)};
-    if (state == InboxState.ready) {
-      try {
-        if (id == 'discord') {
-          final said = await ask('reactors', {'to': chat, 'target': message, 'emoji': key});
-          for (final p in (said is List ? said : const []).whereType<Map>()) {
-            if (p['id'] is String && p['name'] is String) people[p['id']] = p['name'];
-          }
-        } else {
-          // Slack usually sends names alongside history. Resolve missing ones only on hover.
-          await Future.wait(users.where((u) => u != me && people[u]!.isEmpty).take(12).map((u) async {
-            final p = await ask('who', {'who': u, 'team': ?team}).onError((_, _) => null);
-            if (!active() || p is! Map || p['id'] != u || p['name'] is! String) return;
-            people[u] = p['name'];
-            await core.linkedMeet(there!, [(id: u, name: people[u]!, handle: '', picture: '', phone: '', contact: false)]);
-          }));
-        }
-      } catch (_) {
-        // Older helpers only know live reactions.
-      }
-    }
-    if (!active()) return const [];
-    return [
-      if (people.containsKey(me)) 'You'.t,
-      for (final e in people.entries) if (e.key != me && e.value.isNotEmpty) e.value,
-    ];
+    return [for (final p in end.people) p.id == me ? 'You'.t : p.name];
   }
-
-  /// When each picture was last asked for: again after a while.
-  final _facesAsked = <String, DateTime>{};
 
   void requestChatFace(String chat) {
     if (rows[chat]?.who case final who?) requestFace(who, chat: chat);
@@ -699,55 +621,37 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
 
   /// Someone is on screen whose picture isn't here.
   void requestFace(String who, {String? chat, String? workspace}) {
-    if (state != InboxState.ready || !service.workspaces || who.isEmpty || faceOf(who) != null) return;
-    final now = DateTime.now(), asked = _facesAsked[who];
-    if (asked != null && now.difference(asked) < const Duration(minutes: 5)) return;
-    _facesAsked[who] = now;
+    if (!isUp) return;
     LinkedAccount.tell(core.linkedWantFaces(network: there!, who: [who], workspace: workspace ?? (chat == null ? null : _teamOf(chat))));
   }
 
   // --- people to start a chat with (GMFB-61) ----------------------------------------------------------------------
 
-  static String? _handle(Object? value) {
-    if (value is! String || value.trim().isEmpty) return null;
-    final handle = value.trim();
-    return handle.startsWith('@') ? handle : '@$handle';
-  }
-
-  // Slack user IDs can occur in different workspaces. Discord DMs, on the
-  // other hand, belong to the account even if several servers know a member.
-  // Keep unavailable routes as null so a roster cannot reintroduce them.
-  Map<(String?, String), String?> get _direct {
-    final routes = linkedDirects(
-      slack: service.network == LinkedService.slack,
-      teams: [for (final w in _workspaces.values) (id: w.id, me: w.me)],
-      chats: [
-        for (final LinkedRow(chat: LinkedChat(:id), :who, :workspace) in rows.values)
-          if (who != null) (team: workspace, who: who, chat: id),
-      ],
-      hidden: hiddenFromDirectory.toList(),
-      me: myServiceId,
-    );
-    return {for (final r in routes) (r.team, r.who): r.chat};
-  }
+  RosterBook get _book => (
+    network: there!, me: myServiceId, hidden: hiddenFromDirectory.toList(),
+    teams: [for (final w in _workspaces.values) (id: w.id, me: w.me)],
+    chats: [
+      for (final LinkedRow(chat: LinkedChat(:id), :who, :workspace) in rows.values)
+        if (who != null) (team: workspace, who: who, chat: id),
+    ],
+  );
 
   @override
-  List<InboxContact> get directory {
-    if (state != InboxState.ready) return const [];
-    return [
-      for (final MapEntry(key: (team, who), value: chat) in _direct.entries)
-        if (chat == null ? null : chatById(chat) case final c?)
-          InboxContact(
-            network: id,
-            id: who,
-            name: team == null && nameOf(who).isNotEmpty ? nameOf(who) : c.title,
-            avatar: faceOf(who) ?? c.avatar,
-            handle: _handle(people[who]?.handle),
-            workspace: team,
-            workspaceName: _workspaces[team]?.name,
-          ),
-    ];
-  }
+  List<InboxContact> get directory => state != InboxState.ready ? const [] : [
+    for (final r in rosterDirects(_book))
+      if (r.chat != null ? chatById(r.chat!) : null case final c?)
+        InboxContact(
+          network: id, id: r.who, name: r.team == null && nameOf(r.who).isNotEmpty ? nameOf(r.who) : c.title,
+          avatar: faceOf(r.who) ?? c.avatar, handle: rosterHandle(people[r.who]?.handle),
+          workspace: r.team, workspaceName: _workspaces[r.team]?.name,
+        ),
+  ];
+
+  InboxContact _contact(RosterContact p, {bool lookup = false}) => InboxContact(
+    network: id, id: p.id, name: p.name, number: p.number, handle: p.handle,
+    avatar: p.avatar ?? (lookup ? null : faceOf(p.id)), workspace: p.team, workspaceName: _workspaces[p.team]?.name,
+    fromLookup: lookup,
+  );
 
   @override
   String? get lookupHint => switch (id) {
@@ -763,89 +667,38 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
 
   @override
   Future<List<InboxContact>> lookupPeople(String query, {String? scope}) async {
-    final q = query.trim().replaceFirst(RegExp('^@'), '');
-    if (state != InboxState.ready || lookupHint == null || !acceptsLookup(q)) return const [];
-    final discord = id == 'discord';
-    final slack = id == 'slack';
-    if (service.workspaces && !lookupScopes.containsKey(scope)) return const [];
-    final session = _session;
-    final result = await ask(discord ? 'people' : 'lookup', {'query': q, if (service.workspaces) 'team': scope});
-    if (isDisposed || state != InboxState.ready || session != _session) return const [];
-    if (service.workspaces && !lookupScopes.containsKey(scope)) return const [];
-    final team = slack ? scope : null;
-    final routes = _direct;
-    return [
-      for (final c in lookupResults(result, self: myServiceId))
-        if (c.id != _workspaces[team]?.me && (!routes.containsKey((team, c.id)) || routes[(team, c.id)] != null))
-          if (team == null) c else InboxContact(network: id, id: c.id, name: c.name, handle: c.handle,
-              workspace: team, workspaceName: _workspaces[team]?.name, fromLookup: true),
-    ];
+    if (state != InboxState.ready) return const [];
+    DirectoryQuery? request() => rosterLookup(network: there!, query: query, scope: scope, synced: lookupScopes.keys.toList());
+    final plan = request(), session = _session;
+    if (plan == null) return const [];
+    final rows = await askLine(plan.op, plan.args);
+    if (isDisposed || state != InboxState.ready || session != _session || request() == null) return const [];
+    return [for (final p in rosterFound(_book, (team: plan.team, rows: rows))) _contact(p, lookup: true)];
   }
 
-  /// Search each Slack roster separately. Discord's contacts op searches
-  /// members already known to the helper without sending the query to servers.
-  /// Results are scoped to this request, never added to the trusted contacts.
   @override
   Future<List<InboxContact>> findPeople(String query) async {
-    final q = query.trim();
-    if (q.isEmpty || state != InboxState.ready) return const [];
-    final requests = linkedRosters(network: service.network, teams: [for (final w in workspaces) w.id], query: q);
-    if (requests.isEmpty) return super.findPeople(q);
+    if (state != InboxState.ready) return const [];
+    final requests = rosterQueries(network: there!, teams: [for (final w in workspaces) w.id], query: query);
+    if (requests.isEmpty) return super.findPeople(query);
     final session = _session;
-    Future<List<InboxContact>> lookup(RosterAsk request) async {
-      final team = request.team;
-      try {
-        final result = await ask(request.op, {
-          'query': q,
-          if (request.op == 'contacts') 'teams': request.teams,
-          'team': ?team,
-        });
-        final found = <InboxContact>[];
-        for (final p in result as List? ?? const []) {
-          if (p is! Map || p['bot'] == true) continue;
-          final who = '${p['id'] ?? ''}';
-          final name = '${p['name'] ?? ''}'.trim();
-          if (who.isEmpty || name.isEmpty || who == myServiceId || who == _workspaces[team]?.me) continue;
-          final c = InboxContact(
-            network: id, id: who, name: name, handle: _handle(p['handle']),
-            avatar: p['avatar'] is String && p['avatar'] != '' ? p['avatar'] as String : faceOf(who),
-            workspace: team, workspaceName: _workspaces[team]?.name,
-          );
-          if (contactAnswers(c, q)) found.add(c);
-        }
-        return found;
-      } catch (_) {
-        // Older helper, or a single workspace offline. Direct chats still work.
-        return const [];
-      }
-    }
-
-    final lists = await Future.wait([
-      for (final request in requests)
-        if (request.wait case final ms?) lookup(request).timeout(Duration(milliseconds: ms), onTimeout: () => const [])
-        else lookup(request),
-    ]);
+    Future<RosterPage> lookup(DirectoryQuery r) async =>
+        (team: r.team, rows: await askLine(r.op, r.args).onError((_, _) => '[]'));
+    final pages = await Future.wait(requests.map(lookup));
     if (isDisposed || state != InboxState.ready || session != _session) return const [];
-    final routes = _direct;
-    final hidden = hiddenFromDirectory;
-    final matches = {for (final c in directory) if (contactAnswers(c, q)) c.key: c};
-    for (final c in lists.expand((list) => list)) {
-      final route = (c.workspace, c.id);
-      if (hidden.contains(c.id) || (routes.containsKey(route) && routes[route] == null)) continue;
-      if (c.workspace != null && !_workspaces.containsKey(c.workspace)) continue;
-      matches[c.key] = c;
-    }
-    return matches.values.toList()..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    final results = rosterMatches(
+      book: _book, query: query, pages: pages,
+      direct: [for (final c in directory) (id: c.id, team: c.workspace, name: c.name, handle: c.handle, avatar: c.avatar, number: c.number)],
+    );
+    return results.map(_contact).toList();
   }
 
   @override
   Future<String?> chatWith(InboxContact contact) async {
-    final team = contact.workspace, routes = _direct, key = (team, contact.id);
-    if (state != InboxState.ready || contact.network != id || hiddenFromDirectory.contains(contact.id)) return null;
-    if (team != null && !_workspaces.containsKey(team)) return null;
-    if (routes.containsKey(key)) return routes[key];
-    if (!service.people && (!contact.fromLookup || lookupHint == null)) return null;
-    final chat = await _open(team, contact.id, contact.name);
+    if (state != InboxState.ready || contact.network != id) return null;
+    final choice = rosterChoice(book: _book, team: contact.workspace, who: contact.id, lookup: contact.fromLookup);
+    if (choice == null || choice.chat != null) return choice?.chat;
+    final chat = await _open(contact.workspace, contact.id, contact.name);
     return state != InboxState.ready || hiddenFromDirectory.contains(chat) ? null : chat;
   }
 
@@ -906,7 +759,9 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
     bool broadcast = false,
   }) async {
     checkDestination(chat, target);
-    if (broadcast && (!service.threads || target == null || channelOf(chat) == null)) throw StateError('This thread cannot be shared to a channel');
+    if (broadcast && !linkedCanBroadcast(threads: service.threads, target: target, channel: channelOf(chat) != null)) {
+      throw StateError('This thread cannot be shared to a channel');
+    }
     await post(chat, LinkedAccount.wordsWith(text, target: target, mentions: entities, notify: notify, broadcast: broadcast));
   }
 
@@ -927,18 +782,17 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
     final epoch = accessEpoch;
     if (target != null && !workspaceMessaging) throw UnsupportedError('Files are unavailable for this reply');
     final root = target == null ? null : replyTarget(chatId, target);
-    for (final (i, path) in paths.indexed) {
+    final words = LinkedAccount.wordsWith(caption, target: root, mentions: entities, notify: notify);
+    for (final step in transfers(paths, words)) {
       verify?.call();
       if (epoch != accessEpoch) throw StateError('Account changed');
       if (workspaceMessaging) checkDestination(chatId, target);
-      final words = i == paths.length - 1 ? caption : '';
-      final said = LinkedAccount.wordsWith(words, target: root, mentions: words.isEmpty ? const [] : entities, notify: notify && i == 0);
-      final end = await sendFile(chatId, path, said, place: i, sticker: sticker);
+      final end = await sendFile(chatId, step, sticker: sticker);
       try {
         went(end, unknown: 'Update the helper to send this attachment');
         acceptedFile?.call();
         if (isDisposed || epoch != accessEpoch) {
-          if (i + 1 < paths.length) throw StateError('Account changed before all files were sent');
+          if (!step.last) throw StateError('Account changed before all files were sent');
           return;
         }
         error = null;
@@ -973,15 +827,9 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
     notifyListeners();
   }
 
-  DateTime? _typedAt;
-
   @override
   Future<void> typing(String chatId) async {
-    // Once in a few seconds at most, as Slack's own app says it.
-    final now = DateTime.now();
-    if (!isUp || (_typedAt != null && now.difference(_typedAt!) < const Duration(seconds: 3))) return;
-    _typedAt = now;
-    LinkedAccount.tell(core.linkedTyping(there!, chatId));
+    if (isUp) LinkedAccount.tell(core.linkedTyping(there!, chatId));
   }
 
   @override
@@ -1013,12 +861,13 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
 
   bool slackTimelineNeedsRead(String chat) => id == 'slack' && (rows[chat]?.waits ?? false);
 
-  Iterable<String> unreadInWorkspace(String team) => [
-    if (id == 'slack' && _workspaces.containsKey(team) && synced(team))
-      for (final chat in shownChats)
-        if (chat.unread > 0 && _teamOf(chat.id) == team && !accessRevoked(chat.id))
-          if (_joined[chat.id] case null || WorkspaceChannel(member: true, archived: false)) chat.id,
-  ];
+  Iterable<String> unreadInWorkspace(String team) => linkedUnreadIn(
+    network: there, team: team, active: _workspaces.containsKey(team) && synced(team), lost: _lost.toList(),
+    chats: [
+      for (final c in shownChats)
+        (id: c.id, team: _teamOf(c.id), unread: c.unread, member: _joined[c.id]?.member, archived: _joined[c.id]?.archived ?? false),
+    ],
+  );
 
   // --- workspaces (lib/inbox/workspaces.dart) ----------------------------------------------------------------------
 
@@ -1196,19 +1045,9 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
     return [for (final one in end.found) (chatId: one.chat, message: messageOf(one.chat, one.message))];
   }
 
-  final _emoji = <String, ({List<WorkspaceEmoji> list, DateTime at})>{};
-
   @override
-  Future<List<WorkspaceEmoji>> emoji(String workspace) async {
-    final had = _emoji[workspace];
-    if (had != null && DateTime.now().difference(had.at) < const Duration(minutes: 10)) return had.list;
-    final list = [
-      for (final e in await ask('emoji', {'team': workspace}) as List? ?? const [])
-        if (e is Map) (name: '${e['name'] ?? ''}', url: '${e['url'] ?? ''}', alias: '${e['alias'] ?? ''}'),
-    ];
-    _emoji[workspace] = (list: list, at: DateTime.now());
-    return list;
-  }
+  Future<List<WorkspaceEmoji>> emoji(String workspace) async =>
+      linkedWorkspaceIcons(await askLine('emoji', jsonEncode({'team': workspace})));
 
   @override
   Future<bool> addWorkspace(String pasted) => signIn(pasted);
@@ -1222,8 +1061,12 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
     if (held != null) onShare?.call(id, held.cookies);
   }
 
+  LinkedWorkspaceQueries _queries(String team) => linkedWorkspaceQueries(
+    network: there, mentions: conversationV2, synced: synced(team), hidden: hidden(team), ready: state == InboxState.ready,
+  );
+
   Future<Map<String, String>> mentionGroups(String team) async {
-    if (!workspaceMessaging || !conversationV2 || !synced(team) || hidden(team)) return const {};
+    if (!_queries(team).roles) return const {};
     final epoch = accessEpoch;
     final r = await ask('mention_roles', {'team': team});
     return isDisposed || epoch != accessEpoch || r is! Map ? const {} : r.cast<String, String>();
@@ -1232,30 +1075,35 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
   // --- Discord's threads --------------------------------------------------------------------------------------------
 
   Future<List<Map<String, Object?>>> threadDirectory(String team) async {
-    if (id != 'discord' || !conversationV2 || !synced(team) || hidden(team)) return const [];
+    if (!_queries(team).threads) return const [];
     final epoch = accessEpoch;
     final r = await ask('thread_directory', {'team': team});
-    if (isDisposed || epoch != accessEpoch || r is! List) return const [];
-    return r.whereType<Map>().where((e) => e['id'] is String).map((e) => e.cast<String, Object?>()).toList();
+    if (isDisposed || epoch != accessEpoch) return const [];
+    return [for (final row in linkedThreadDirectory(jsonEncode(r))) jsonDecode(row) as Map<String, Object?>];
   }
 
-  bool canStartThread(String chat, {bool private = false}) => switch (id == 'discord' ? channelOf(chat) : null) {
-    final ch? when ch.member && ch.canSend && !ch.thread && !ch.archived => private ? ch.canStartPrivateThread && !ch.announce : ch.canStartThread,
-    _ => false,
-  };
+  bool canStartThread(String chat, {bool private = false}) {
+    final c = channelOf(chat);
+    return c != null && linkedCanStart(
+      network: there, member: c.member, writable: c.canSend, thread: c.thread, archived: c.archived,
+      normal: c.canStartThread, restricted: c.canStartPrivateThread, announce: c.announce, private: private,
+    );
+  }
 
   /// The server of [parent], where its threads can be gone through and begun, and nothing of that changed since [epoch].
   InboxWorkspace? discordThreadWorkspace(String parent, int epoch) {
     final ws = workspaceOf(parent);
-    if (ws == null || !discordThreadActions || state != InboxState.ready || epoch != accessEpoch) return null;
-    final isIn = !accessRevoked(parent) && channelOf(parent)?.member != false;
-    return isIn && ws.me.isNotEmpty && ws.me == myServiceId && ws.connected && synced(ws.id) && !hidden(ws.id) ? ws : null;
+    if (ws == null) return null;
+    final allowed = linkedThreadAccess(
+      actions: discordThreadActions, ready: state == InboxState.ready, current: epoch == accessEpoch,
+      revoked: accessRevoked(parent), member: channelOf(parent)?.member, actor: ws.me, me: myServiceId ?? '',
+      connected: ws.connected, synced: synced(ws.id), hidden: hidden(ws.id),
+    );
+    return allowed ? ws : null;
   }
 
   InboxWorkspace _threadWorkspace(String parent, int epoch) =>
       discordThreadWorkspace(parent, epoch) ?? (throw StateError('This server or channel is no longer available.'));
-
-  static final _discordId = RegExp(r'^\d{1,20}$');
 
   Future<({List<Map<String, Object?>> threads, String next})> archivedThreads(
     String parent, {
@@ -1272,20 +1120,12 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
       if (cursor.isNotEmpty) 'cursor': cursor,
     });
     _threadWorkspace(parent, epoch);
-    if (page is! Map || page['threads'] is! List) throw StateError('Discord did not return the archive.');
-    final entries = [
-      for (final e in (page['threads'] as List).whereType<Map>())
-        if (e['kind'] == 'thread' &&
-            e['archived'] == true &&
-            (e['private'] == true) == private &&
-            e['id'] is String &&
-            _discordId.hasMatch(e['id'] as String) &&
-            'guild:${ws.id}:${e['parent']}' == parent)
-          e.cast<String, Object?>(),
-    ];
-    final next = '${page['next'] ?? ''}';
-    if (next.isNotEmpty && next == cursor) throw StateError('Discord returned the same archive page.');
-    return (threads: entries, next: next);
+    final result = linkedArchivePage(page: jsonEncode(page), team: ws.id, parent: parent, private: private, cursor: cursor);
+    return switch (result.fault) {
+      ArchiveFault.invalid => throw StateError('Discord did not return the archive.'),
+      ArchiveFault.repeated => throw StateError('Discord returned the same archive page.'),
+      null => (threads: [for (final row in result.threads) jsonDecode(row) as Map<String, Object?>], next: result.next),
+    };
   }
 
   /// Starts a thread in the channel [parent], or on a [message] of it. Gives its chat.
@@ -1336,6 +1176,11 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
   /// Whether this service's servers have voice channels the person can be in from here.
   bool get hasVoiceChannels => id == 'discord';
 
+  Future<String> _snapshotReply(SnapshotPlan plan) {
+    final query = linkedSnapshotQuery(plan);
+    return askLine(query.op, query.args);
+  }
+
   @override
   Future<Object?> askVoice(String op, Map<String, Object?> args) => ask(op, args);
 
@@ -1355,12 +1200,12 @@ class AccountHelper extends HelpedAccount implements InboxWorkspaces, WorkspaceS
 
   /// Reads [workspace]'s voice channels and who is in them (once at a time: a read under way is waited for).
   Future<void> readVoiceChannels(String workspace) {
-    if (!hasVoiceChannels || !synced(workspace) || state != InboxState.ready) return Future.value();
+    if (!_queries(workspace).voice) return Future.value();
     return _voiceReading[workspace] ??= () async {
       final session = _session;
       try {
         final r = await ask('voice_channels', {'team': workspace});
-        if (isDisposed || state != InboxState.ready || session != _session || !synced(workspace)) return;
+        if (isDisposed || session != _session || !_queries(workspace).voice) return;
         final channels = [for (final c in (r is List ? r : const [])) if (c is Map) DiscordVoiceChannel.fromJson(c.cast<String, Object?>())];
         _voiceList[workspace] = channels;
         final before = stamp;

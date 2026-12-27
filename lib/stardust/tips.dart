@@ -59,7 +59,6 @@ class TipBook extends ChangeNotifier {
 
   final StardustV2? _given;
   final _paid = <String, core.Paid>{};
-  final _shown = <String>{};
   StreamSubscription<Object?>? _hears;
 
   /// The tip [id] as paid, or null where it isn't known to be.
@@ -82,8 +81,7 @@ class TipBook extends ChangeNotifier {
     }
 
     final total = core.tipTotal(claims: said.map(claim).toList(), author: author, me: me ?? '');
-    final ask = total.ask.where(_shown.add).toList();
-    if (ask.isNotEmpty) _ask(ask);
+    if (total.ask.isNotEmpty) _ask(total.ask);
     return TipTally(total.count, total.by.length);
   }
 

@@ -377,13 +377,10 @@ void main() {
   });
 
   testWidgets('an existing standalone profile opens the app shell without the welcome or phone permission requests', (tester) async {
-    final profile = await startProfile(ProfileFriends());
+    await startProfile(ProfileFriends());
     final previous = Sms.standalone;
     Sms.standalone = true;
-    addTearDown(() {
-      Sms.standalone = previous;
-      profile.set('me_username', '');
-    });
+    addTearDown(() => Sms.standalone = previous);
     await phone.mount(tester, state);
     expect(find.byType(AppShell), findsOneWidget);
     expect(find.byType(StandaloneWelcome), findsNothing);
@@ -393,6 +390,8 @@ void main() {
   });
 
   testWidgets('standalone sign-out replaces the welcome without opening conversations', (tester) async {
+    // A profile is a core snapshot. Changing the previous test's store does not sign it out.
+    await startProfile(ProfileFriends(), name: '');
     final original = Account.instance;
     final account = _TestAccount(original);
     Sms.standalone = true;

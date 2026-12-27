@@ -189,11 +189,7 @@ class AgentDelegation {
   }
 
   /// Whether this delegation is expired at [at] (defaults to now).
-  bool isExpired({int? at}) {
-    final exp = expiresAt;
-    if (exp == null) return false;
-    return (at ?? DateTime.now().millisecondsSinceEpoch) >= exp;
-  }
+  bool isExpired({int? at}) => core.agentExpired(expiresAt, at ?? DateTime.now().millisecondsSinceEpoch);
 
   bool covers({required String circleSeed, required String spaceSeed}) => core.agentCovers(text: jsonEncode(toJson()), circle: circleSeed, space: spaceSeed);
 
@@ -225,6 +221,9 @@ class AgentDelegation {
       return null;
     }
   }
+
+  /// A paper already read and checked by the core.
+  static AgentDelegation fromPaper(String text) => _read(jsonDecode(text) as Map<String, dynamic>);
 
   static AgentDelegation _read(Map<String, dynamic> j) => AgentDelegation(
     agentId: j['aid'],
@@ -302,11 +301,7 @@ class AgentAttribution {
 
   /// Wire fallback display name placed in `HangoutMessage.name` (`n`) so older
   /// builds that do not understand `ag` still clearly show delegation.
-  static String fallbackDisplayName(String agentName, String principalName) {
-    final a = agentName.trim().isEmpty ? 'Agent' : agentName.trim();
-    final p = principalName.trim();
-    return p.isEmpty ? '$a (Agent)' : '$a (via $p)';
-  }
+  static String fallbackDisplayName(String agentName, String principalName) => core.agentDisplay(agentName, principalName);
 
   /// Verifies that this attribution legitimately authorizes [from] to speak on
   /// behalf of [principalId] in ([circleSeed], [spaceSeed]) at timestamp [at].

@@ -40,11 +40,15 @@ abstract class P2p extends ChangeNotifier {
   Future<void> up();
   void busy(bool yes);
   static Future<void> forget(FsStore secrets, FsStore plain) async {
-    for (final name in secretNames) {
-      await secrets.write(name, '');
-    }
-    for (final name in keptNames) {
-      await plain.write(name, '');
+    for (final (store, names) in [(secrets, secretNames), (plain, keptNames)]) {
+      for (final name in names) {
+        // Avoid creating entries on a device that never ran Direct. An unreadable
+        // key can still exist, so a read error must not suppress the erase.
+        try {
+          if ((await store.read(name) ?? '').isEmpty) continue;
+        } catch (_) {}
+        await store.write(name, '');
+      }
     }
   }
 }

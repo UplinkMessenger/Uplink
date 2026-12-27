@@ -88,11 +88,12 @@ void main() {
     live = null;
   });
   Future<(Me, AppState, Future<void> Function() back, HubCarrier Function() hub)> device({Map<String, String> had = const {}}) async {
+    final me = Me.forTest();
     late HubCarrier hub;
     Future<void> connect() async {
       // The one before lets go first: left connected, it would come back by itself and put this one off in turn.
       await live?.stop();
-      live = hub = HubCarrier(url: 'ws://127.0.0.1:$port/hub', signer: KeysSigner(keys));
+      live = hub = HubCarrier(url: 'ws://127.0.0.1:$port/hub', signer: KeysSigner(keys), now: () => me.curlNow());
       await hub.start();
       await _until(() => hub.state.value == CarrierState.up, reason: hub.problem);
     }
@@ -101,7 +102,6 @@ void main() {
     final routes = ValueNotifier(0);
     final app = AppState()..set('acct_address', 'acct-1');
     had.forEach(app.set);
-    final me = Me.forTest();
     await me.start(AppMeStore(app), routes, () => hub);
     addTearDown(() => me.seat.running.end());
     return (

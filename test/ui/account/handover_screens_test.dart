@@ -161,8 +161,9 @@ void main() {
   testWidgets('a code nobody scanned in two minutes is replaced by a new one; one a phone answered runs out', (tester) async {
     await showPanel(tester);
     final first = shownCode(tester);
+    // Advance both clocks. The core now sets one alarm for expiry instead of ticking each second.
     clock = clock.add(Handover.lifetime);
-    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(Handover.lifetime);
     await settle(tester);
     final second = shownCode(tester);
     expect(second, isNot(first));
@@ -173,7 +174,7 @@ void main() {
     await phone.start();
     await settle(tester);
     clock = clock.add(Handover.lifetime);
-    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(Handover.lifetime);
     await settle(tester);
     expect(find.text('That code ran out'), findsOneWidget);
     expect(find.byKey(const ValueKey('handover-qr')), findsNothing);
@@ -384,7 +385,7 @@ void main() {
         await tester.tap(find.text('Cancel'));
       } else {
         clock = clock.add(Handover.lifetime);
-        await tester.pump(const Duration(seconds: 1));
+        await tester.pump(Handover.lifetime);
       }
       await settle(tester);
       expect(first.phase, cancel ? HandoverPhase.refused : HandoverPhase.expired);

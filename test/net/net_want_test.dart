@@ -137,6 +137,7 @@ void main() {
     await first.start(store, ChangeNotifier(), () => null, needHub: asked.add);
     expect(asked, isEmpty, reason: 'nothing has been said to the relay server yet: it is not dialled for this');
     first.wake();
+    await first.seat.running.settled;
     expect(asked, [true], reason: 'the page was opened');
 
     // Once anything has been linked or watched, it is asked for as the app starts.

@@ -78,6 +78,16 @@ mixin PeopleHost implements core.Host {
   void nameNotice(core.NameChange change) => Buddies._nameNotices.add(change);
 
   @override
+  void friendMoveProgress({required int number, String? id, required int told, required int of}) {
+    final moving = people?._moving;
+    if (id != null) {
+      moving?[number]?.done.add(id);
+    } else {
+      moving?.remove(number)?.finish.complete((told: told, of: of));
+    }
+  }
+
+  @override
   void friendDid(int number, core.Did did) => people?._doing.remove(number)?.complete(did);
 }
 

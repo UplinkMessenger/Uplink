@@ -15,6 +15,7 @@ import 'package:ghost_messaging/ui/account/sign_up_from.dart';
 
 import '../../support/list_harness.dart';
 import '../../support/settings_actions.dart';
+import 'discord_sign_in.dart';
 
 class _PhotoResponse extends Stream<List<int>> implements HttpClientResponse {
   _PhotoResponse(this.statusCode, this.parts);
@@ -106,7 +107,6 @@ void main() {
     await me.start(MemoryMeStore(), routes, () => null);
     me.ready = true;
     me.ways = {'discord': 'signin'};
-    me.asking = (request) async => {'dir': 'link', 'p': 'discord', 'url': 'https://fixture.invalid/discord'};
     telegram = _Telegram();
     signal = _Signal();
     Inbox.instance = Inbox.of([telegram, signal]);
@@ -173,8 +173,18 @@ void main() {
       expect(client.asked, [Uri.parse(url)]);
     }
   });
+  Future<void> waitForProfile(WidgetTester tester, bool Function() ready) async {
+    for (var i = 0; i < 500 && !ready(); i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    expect(ready(), isTrue);
+  }
+
   for (final opens in [true, false]) {
     testWidgets('Discord only fills the form after the associated sign-in (browser opened: $opens)', (tester) async {
+      final discord = DiscordSignIn('https://fixture.invalid/discord');
+      await tester.runAsync(() => discord.connect(me));
       final urls = <String>[];
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async {
         if (call.method == 'openLink') {
@@ -185,9 +195,11 @@ void main() {
       });
       await show(tester);
       await start(tester, 'discord');
+      await waitForProfile(tester, () => urls.isNotEmpty);
       expect(urls, ['https://fixture.invalid/discord']);
       expect(filled, isEmpty);
       if (!opens) {
+        await waitForProfile(tester, () => find.text('No browser could be opened.').evaluate().isNotEmpty);
         expect(find.text('No browser could be opened.'), findsOneWidget);
         await start(tester, 'telegram');
         expect(filled.single.username, 'robin_42');
@@ -195,14 +207,8 @@ void main() {
         return;
       }
       expect(find.textContaining('Finish signing in'), findsOneWidget);
-      me.hear({
-        'dir': 'linked',
-        'p': 'discord',
-        'k': 'local',
-        'handle': 'Riley.82',
-        'about': {'name': 'Riley'},
-      });
-      await settle(tester);
+      discord.completeLink(handle: 'Riley.82', key: 'local', about: {'name': 'Riley'});
+      await waitForProfile(tester, () => filled.isNotEmpty);
       expect((filled.single.username, filled.single.name), ('riley.82', 'Riley'));
     });
   }

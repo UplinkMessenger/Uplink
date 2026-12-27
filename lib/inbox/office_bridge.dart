@@ -3,12 +3,13 @@
 library;
 
 import 'dart:async';
-import 'package:uplink_core/uplink_core.dart' show helperRestart;
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import '../app/app_seen.dart';
+import '../app_core.dart';
 import '../files/received_file.dart';
 import '../platform_info.dart';
 import 'helper_store.dart';
@@ -16,51 +17,29 @@ import 'helper_watch.dart';
 import 'office_flutter.dart';
 import 'office_wire.dart';
 
-abstract class OfficeBridge extends InboxNetwork {
+abstract class OfficeBridge extends InboxNetwork with OfficeQueries {
   OfficeBridge(this.id, this.name, this.clientId);
   @override
   final String id;
   @override
   final String name;
+  @override
   final String clientId;
   @override
   String get helperName => id;
-  String get _key => '${id}_session';
+  String get _key => plan.key;
   @override
-  Future<bool> keptHere(AppState app) async => app.choice(_key, '').isNotEmpty;
+  Future<bool> keptHere(AppState app) async => core.officeSaved(app.choice(_key, ''));
   @override
-  bool get wanting => clientId.isNotEmpty && super.wanting;
-  @override
-  InboxState get state => _state;
-  InboxState _state = InboxState.unavailable;
-  @override
-  InboxStep get step => _step;
-  InboxStep _step = InboxStep.none;
+  bool get wanting => plan.available && super.wanting;
   String? _error;
+  @override
+  String? get error => !plan.available ? 'This build has no $name app ID.' : _error ?? view.fault ?? HelperStore.instance.error(id);
 
-  /// What the adapter itself said was wrong with the service, last; [_error] may also be of one question asked of it.
-  String? _fault;
-  @override
-  String? get error => clientId.isEmpty ? 'This build has no $name app ID.' : _error ?? HelperStore.instance.error(id);
-  @override
-  String? get account => _account;
-  final _faces = <String, String>{};
-  @override
-  String? faceOf(String user) => _faces[user];
-  String? _account, portableAccountId;
-  TeamsCode? code;
-  @override
-  List<InboxChat> get chats => _chats;
-  List<InboxChat> _chats = const [];
-  final _messages = <String, List<InboxMessage>>{};
-  @override
-  List<InboxMessage> messagesOf(String chatId) => _messages[chatId] ?? const [];
   Process? _child;
-  int _serial = 0;
+  OfficeChannel? _channel;
   AppState? _store;
-  final _waiting = <int, Completer<Object?>>{};
   bool _disposed = false;
-  String? _folder;
 
   /// The next start of one that stopped by itself, how many times in a row it has, and when it was last started.
   Timer? _again;
@@ -84,7 +63,7 @@ abstract class OfficeBridge extends InboxNetwork {
     if (_child != null || _disposed) return;
     _again?.cancel();
     _store = app;
-    if (clientId.isEmpty) return;
+    if (!plan.available) return;
     _error = null;
     final run = _run;
     // Let go of, or switched off, while the adapter was fetched and begun.
@@ -111,39 +90,24 @@ abstract class OfficeBridge extends InboxNetwork {
       _child = begun = child;
       _up = DateTime.now();
       child.stderr.drain<void>();
-      child.stdout
-          .transform(utf8.decoder)
-          .transform(const LineSplitter())
-          .listen(
-            (line) {
-              if (_child != child) return;
-              try {
-                _event(jsonDecode(line) as Map);
-              } catch (_) {
-                _close(failed: true);
-              }
-            },
-            onDone: () {
-              if (_child == child) _close(failed: true);
-            },
-            onError: (Object e) {
-              if (_child == child) _close(failed: true);
-            },
-          );
+      void lost() {
+        if (_child == child) _close(failed: true);
+      }
+
+      final channel = _channel = OfficeChannel(AppCore.of(app).running, child.stdin.writeln, _event, lost);
+      child.stdout.transform(utf8.decoder).transform(const LineSplitter()).listen(channel.input, onDone: lost, onError: (Object e) => lost());
       AppSeen.follow();
       AppSeen.now.addListener(_visible);
-      if (id == 'teams') _folder = '${Directory.systemTemp.path}/ghost-teams';
-      final version = await _ask('start', {
-        'version': OfficeWire.version,
+      final version = await request('start', {
+        'version': plan.version,
         'provider': id,
         'session': app.choice(_key, ''),
         'clientId': clientId,
-        if (id == 'googlechat') 'clientSecret': const String.fromEnvironment('GHOST_GCHAT_CLIENT_SECRET'),
-        if (_folder != null) 'folder': _folder,
+        if (plan.google) 'clientSecret': const String.fromEnvironment('GHOST_GCHAT_CLIENT_SECRET'),
+        if (plan.folder != null) 'folder': plan.folder,
         'visible': AppSeen.now.value,
-      }).timeout(const Duration(seconds: 10));
-      // One that ended meanwhile has been seen to by then.
-      if (version != OfficeWire.version && _child == child) _close(failed: true);
+      });
+      if (version != plan.version && _child == child) _close(failed: true);
     } catch (_) {
       if (!dropped() && _child == begun) _close(failed: true);
     }
@@ -152,156 +116,76 @@ abstract class OfficeBridge extends InboxNetwork {
   void _event(Map event) {
     if (event.containsKey('session')) {
       _store?.set(_key, event['session']);
-    } else if (event.containsKey('reply')) {
-      final completer = _waiting.remove(event['reply']);
-      if (event['permission'] is String) {
-        completer?.completeError(LookupPermission(event['permission']));
-      } else if (event['failed'] == true) {
-        completer?.completeError(StateError('The $name request failed.'));
-      } else {
-        completer?.complete(event['result']);
-        // One question went wrong, and one since has not.
-        if (_error == _askFailed) {
-          _error = _fault;
-          notifyListeners();
-        }
-      }
     } else {
-      _state = InboxState.values.byName(event['state']);
-      _step = InboxStep.values.byName(event['step']);
-      _account = event['account'];
-      portableAccountId = event['identity'];
-      _error = _fault = event['error'];
-      final c = event['code'];
-      code = c == null ? null : TeamsCode(user: c['user'], page: c['page'], until: DateTime.fromMillisecondsSinceEpoch(c['until']));
-      if (event['chats'] != null) {
-        _chats = [for (final c in event['chats']) OfficeWire.conversation(id, c)];
-        final live = _chats.map((c) => c.id).toSet();
-        _messages.removeWhere((chat, _) => !live.contains(chat));
-      }
-      for (final entry in ((event['messages'] as Map?) ?? const {}).entries) {
-        _messages[entry.key] = [for (final m in entry.value) OfficeWire.decode(m)];
-      }
-      if (event['faces'] is Map) _faces.addAll(Map<String, String>.from(event['faces']));
-      if (_state != InboxState.ready) {
-        _messages.clear();
-        _faces.clear();
-      }
+      view.show(id, event);
+      _error = null;
       notifyListeners();
     }
   }
 
-  String get _askFailed => 'Could not complete the request to $name.';
+  /// A successful reply, including a probe, ends the last request failure.
+  /// The service fault is held separately in the view until the provider clears it.
+  void _answered(OfficeChannel channel) {
+    if (channel != _channel || _error == null) return;
+    _error = null;
+    notifyListeners();
+  }
 
-  /// Whether the adapter still hears what it is told: one that hangs says nothing, and looks as well as ever.
+  /// The helper can still be running but have stopped reading the pipe.
   Future<bool> _hears() async {
-    final child = _child;
-    if (child == null) return false;
-    final key = ++_serial;
-    final pending = _waiting[key] = Completer<Object?>();
+    final channel = _channel;
+    if (channel == null) return false;
     try {
-      child.stdin.writeln(jsonEncode({'id': key, 'op': 'visible', 'visible': AppSeen.now.value}));
-      await pending.future.timeout(hangs);
+      await channel.send('visible', {'visible': AppSeen.now.value}, timeout: hangs ?? Duration(milliseconds: plan.hangMs));
+      _answered(channel);
     } on TimeoutException {
       return false;
     } catch (_) {
-      // An answer all the same, unless it ended.
-    } finally {
-      _waiting.remove(key);
+      // Even an error answered the probe.
     }
-    return _child == child;
+    return channel == _channel;
   }
 
-  /// How long the adapter has to say that it heard; a test's own.
   @visibleForTesting
-  static Duration hangs = const Duration(seconds: 20);
+  static Duration? hangs;
 
-  Future<Object?> _ask(String op, [Map<String, Object?> args = const {}]) async {
-    final child = _child;
-    if (child == null) {
-      if (op == 'send' || op == 'reply') sendFailed();
+  @override
+  Future<Object?> request(String op, [Map<String, Object?> args = const {}]) async {
+    final channel = _channel;
+    if (channel == null) {
+      if (core.officeFailedWrite(op)) sendFailed();
       return null;
     }
-    final key = ++_serial;
-    final pending = _waiting[key] = Completer<Object?>();
     try {
-      child.stdin.writeln(jsonEncode({'id': key, 'op': op, ...args}));
-      return await pending.future.timeout(const Duration(minutes: 2));
+      final value = await channel.send(op, args);
+      _answered(channel);
+      return value;
     } on LookupPermission {
       rethrow;
     } catch (_) {
-      if (op == 'send' || op == 'reply') sendFailed();
-      if (_child == child) {
-        _error = _askFailed;
+      if (core.officeFailedWrite(op)) sendFailed();
+      if (channel == _channel) {
+        _error = 'Could not complete the request to $name.';
         notifyListeners();
       }
       return null;
-    } finally {
-      _waiting.remove(key);
     }
   }
 
-  void _visible() => unawaited(_ask('visible', {'visible': AppSeen.now.value}));
+  void _visible() => unawaited(request('visible', {'visible': AppSeen.now.value}));
   @override
-  set watching(String? chat) => unawaited(_ask('watch', {'chat': chat}));
-  @override
-  Future<void> load(String chat, {bool older = false}) async {
-    await _ask('load', {'chat': chat, 'older': older});
-  }
+  Future<List<InboxContact>> findPeople(String query) async => [...await super.findPeople(query), if (plan.directory) ...await people('find', query)];
 
   @override
-  Future<void> markRead(String chat) async {
-    await _ask('read', {'chat': chat});
-  }
-
-  @override
-  bool get canReply => true;
-  @override
-  bool get canReact => true;
-  @override
-  Future<void> send(String chat, String text) async {
-    await _ask('send', {'chat': chat, 'text': text});
-  }
-
-  @override
-  Future<void> reply(String chatId, String messageId, String text) async {
-    await _ask('reply', {'chat': chatId, 'message': messageId, 'text': text});
-  }
-
-  @override
-  Future<void> react(String chatId, String messageId, String emoji, {bool remove = false}) async {
-    await _ask('react', {'chat': chatId, 'message': messageId, 'emoji': emoji, 'remove': remove});
-  }
-
-  @override
-  bool canDeleteForEveryone(String chatId, InboxMessage message) => message.mine && message.state == 'sent';
-  @override
-  Future<void> deleteMessage(String chatId, String messageId, {bool forEveryone = false}) async {
-    await _ask('delete', {'chat': chatId, 'message': messageId, 'everyone': forEveryone});
-  }
-
-  @override
-  Future<List<InboxContact>> findPeople(String query) async => [...await super.findPeople(query), if (id == 'teams') ...await _people('find', query)];
-  @override
-  Future<List<InboxContact>> lookupPeople(String query, {String? scope}) => _people('lookup', query);
-  Future<List<InboxContact>> _people(String op, String query) async {
-    final people = await _ask(op, {'query': query, 'hidden': hiddenFromDirectory.toList()});
-    return [
-      for (final c in people as List? ?? const [])
-        if (!hiddenFromDirectory.contains(c['id'])) OfficeWire.person(id, c),
-    ];
-  }
-
-  @override
-  Future<String?> chatWith(InboxContact contact) async {
-    if (!contact.id.startsWith('users/')) return super.chatWith(contact);
-    if (contact.network != id || hiddenFromDirectory.contains(contact.id)) return null;
-    return await _ask('chat', {'contact': OfficeWire.contact(contact), 'hidden': hiddenFromDirectory.toList()}) as String?;
-  }
+  Future<String?> chatWith(InboxContact contact) async => switch (target(contact)) {
+    core.OfficeTarget.existing => super.chatWith(contact),
+    core.OfficeTarget.refused => null,
+    core.OfficeTarget.directory => openDirectory(contact),
+  };
 
   @override
   Future<void> signOut() async {
-    await _ask('signOut');
+    await request('signOut');
     (_store ?? listStore)?.set(_key, '');
   }
 
@@ -322,11 +206,16 @@ abstract class OfficeBridge extends InboxNetwork {
       throw StateError('$name isn\'t running');
     }
     final asked = DateTime.now();
-    final one = _chats.firstOrNull;
-    if (now && one != null) await load(one.id);
-    final well = _state == InboxState.ready && _fault == null;
+    final one = core.officeProbe(now, chats.firstOrNull?.id);
+    if (one != null) await load(one);
+    final well = core.officeAnswered(state == InboxState.ready, view.fault);
     // It has no connection of its own to lose: each question is one, so what may be missing is the answer.
-    return LinkAnswer(connected: true, answered: well, heard: well ? DateTime.now() : null, took: well && now && one != null ? DateTime.now().difference(asked) : null);
+    return LinkAnswer(
+      connected: true,
+      answered: well,
+      heard: well ? DateTime.now() : null,
+      took: well && one != null ? DateTime.now().difference(asked) : null,
+    );
   }
 
   void disconnect() {
@@ -343,18 +232,9 @@ abstract class OfficeBridge extends InboxNetwork {
     final child = _child;
     _child = null;
     child?.kill();
-    for (final reply in _waiting.values) {
-      reply.completeError(StateError('Disconnected'));
-    }
-    _waiting.clear();
-    _account = portableAccountId = null;
-    code = null;
-    _state = InboxState.unavailable;
-    _step = InboxStep.none;
-    _chats = const [];
-    _messages.clear();
-    _faces.clear();
-    _fault = null;
+    _channel?.dispose();
+    _channel = null;
+    view = OfficeView();
     _error = failed ? 'The $name adapter stopped. Reconnect to try again.' : null;
     if (!_disposed) notifyListeners();
   }
@@ -364,11 +244,12 @@ abstract class OfficeBridge extends InboxNetwork {
   void _startLater() {
     final up = _up, store = _store;
     _up = null;
-    bool wanted() => !_disposed && store != null && store.choice('inbox_on_$id', '') == 'on' && store.choice(_key, '').isNotEmpty;
-    final retry = helperRestart(ends: _ends, ran: up == null ? null : DateTime.now().difference(up).inMilliseconds, on: wanted());
+    bool wanted() => core.officeWanted(disposed: _disposed, enabled: store?.choice('inbox_on_$id', '') ?? '', kept: store?.choice(_key, '') ?? '');
+    final retry = core.helperRestart(ends: _ends, ran: up == null ? null : DateTime.now().difference(up).inMilliseconds, on: wanted());
     _ends = retry.ends;
-    if (retry.waitMs == null) return;
-    _again = Timer(HelperWatch.waitAfter(_ends), () {
+    final waitMs = retry.waitMs;
+    if (waitMs == null) return;
+    _again = Timer(HelperWatch.waitAfter(_ends, waitMs), () {
       if (wanted()) unawaited(start(store!));
     });
   }
@@ -385,16 +266,16 @@ class TeamsBridge extends OfficeBridge implements TeamsConnection {
   TeamsBridge({String clientId = const String.fromEnvironment('GHOST_TEAMS_CLIENT_ID')}) : super('teams', 'Microsoft Teams', clientId);
   @override
   Future<TeamsCode?> begin() async {
-    await _ask('begin');
+    await request('begin');
     return code;
   }
 
   @override
-  void cancel() => unawaited(_ask('cancel'));
+  void cancel() => unawaited(request('cancel'));
   @override
   String get lookupHint => 'Work name or email address';
   @override
-  List<String> get reactionChoices => const ['👍', '❤️', '😂', '😮', '😢', '😡', '🙏', '🔥', '🎉'];
+  List<String> get reactionChoices => plan.reactions;
   @override
   bool get anyReaction => false;
   @override
@@ -403,9 +284,9 @@ class TeamsBridge extends OfficeBridge implements TeamsConnection {
   Future<String?>? bring(int fileId) => fileOf(fileId);
   @override
   Future<String?> fileOf(int fileId) async {
-    final path = await _ask('file', {'file': fileId});
-    if (path == null || path != '$_folder/$fileId.img') return null;
-    await markFromInternet(path as String);
+    final result = await request('file', {'file': fileId});
+    final path = core.officeFile(folder: plan.folder, id: fileId, path: result as String?);
+    if (path != null) await markFromInternet(path);
     return path;
   }
 }
@@ -413,16 +294,16 @@ class TeamsBridge extends OfficeBridge implements TeamsConnection {
 class GoogleChatBridge extends OfficeBridge implements GoogleChatConnection {
   GoogleChatBridge({String clientId = const String.fromEnvironment('GHOST_GCHAT_CLIENT_ID')}) : super('googlechat', 'Google Chat', clientId);
   @override
-  Future<String?> begin() async => await _ask('begin') as String?;
+  Future<String?> begin() async => await request('begin') as String?;
   @override
   Future<void> cancel() async {
-    await _ask('cancel');
+    await request('cancel');
   }
 
   @override
   String get lookupHint => 'Google Workspace directory · name or email';
   @override
-  bool get hasThreads => true;
+  bool get hasThreads => plan.google;
   @override
-  bool threadsIn(String chatId) => chatById(chatId)?.group ?? false;
+  bool threadsIn(String chatId) => core.officeThreads(plan.google, chatById(chatId)?.group ?? false);
 }

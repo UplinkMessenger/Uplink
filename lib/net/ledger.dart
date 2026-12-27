@@ -27,14 +27,6 @@ class LedgerWrong {
   final LedgerWrongKind kind;
   final int at;
   final String friend;
-
-  List<Object> toJson() => [kind.name, at, friend];
-
-  static LedgerWrong? fromJson(Object? j) {
-    if (j is! List || j.length < 3 || j[0] is! String || j[1] is! int || j[2] is! String) return null;
-    final kind = LedgerWrongKind.values.asNameMap()[j[0]];
-    return kind == null ? null : LedgerWrong(kind, j[1] as int, j[2] as String);
-  }
 }
 
 /// The running core gives the week’s totals and the problems to show for each relay.

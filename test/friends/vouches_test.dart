@@ -1,7 +1,23 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:uplink_crypto/packet.dart';
 
 import '../support/vouch_world.dart';
+
+class _Unlocking extends VouchPort {
+  _Unlocking(super.world, super.name);
+
+  Completer<void>? held;
+  int reads = 0;
+
+  @override
+  Future<({String id, String key})> me() async {
+    reads++;
+    if (held case final wait?) await wait.future;
+    return super.me();
+  }
+}
 
 /// Vouches, from one install to the next (test/support/vouch_world.dart): a friend's signed word that an account is who
 /// they say, sent sealed to them, carried with their profile to their friends, and counted by a viewer only for the
@@ -177,27 +193,30 @@ void main() {
     // Taken back on the Mac: the phone stops saying it vouches.
     await onMac.vouch(mayaOnMac, on: false);
     await pumpEventQueue();
-    expect(await vouchRunsOut(b[phone]!, mayaOnPhone), isNull);
+    expect(await vouchRunsOut(b[phone]!, mayaOnPhone), isNull, reason: 'the phone has the Mac’s withdrawal');
     // The phone's old telling, come again, does not bring the vouch back.
     phone.deliver(mac, told);
     await pumpEventQueue();
-    expect(await vouchRunsOut(onMac, mayaOnMac), isNull);
+    expect(await vouchRunsOut(onMac, mayaOnMac), isNull, reason: 'a replay cannot undo a withdrawal');
 
     // A friend's envelope of that kind is not from Sam's devices.
     maya.deliver(mac, told);
     await pumpEventQueue();
-    expect(await vouchRunsOut(onMac, mayaOnMac), isNull);
+    expect(await vouchRunsOut(onMac, mayaOnMac), isNull, reason: 'a friend cannot speak for our device');
 
     // A tablet that was closed through all of it asks a little after it starts, and is told.
     await b[phone]!.vouch(mayaOnPhone);
     await pumpEventQueue();
-    final tablet = VouchDevice(w, 'sam', keys: phone.keys, device: 'tablet')..list = phone.list;
+    // A device on the relay alone has no backlog from the room. With the room open the signed vouch is already
+    // handed over as it joins, before the tablet can exercise the catch-up request.
+    final tablet = VouchPort(w, 'sam', keys: phone.keys, mine: phone.mine, device: 'tablet')..list = phone.list;
     final onTablet = tablet.open();
     await onTablet.start();
     final mayaOnTablet = onTablet.byId(maya.keys.id)!;
-    expect(await vouchRunsOut(onTablet, mayaOnTablet), isNull);
+    expect(await vouchRunsOut(onTablet, mayaOnTablet), isNull, reason: 'the tablet has yet to ask');
     await w.clock.pass(const Duration(seconds: 20));
     expect(await vouchRunsOut(onTablet, mayaOnTablet), isNotNull);
+    expect(tablet.told.any((it) => it.kind == 'vouch-mine' && it.body['q'] == 1), isTrue);
     // An answer asks nothing, so nobody goes on answering.
     final before = phone.told.length + mac.told.length + tablet.told.length;
     await w.clock.pass(const Duration(seconds: 20));
@@ -205,6 +224,26 @@ void main() {
     for (final x in [...b.values, onMac, onTablet]) {
       x.dispose();
     }
+  });
+
+  test('cards opened together wait on one identity read and closing them releases the list', () async {
+    final maya = _Unlocking(VouchWorld(), 'maya')..locked = true;
+    final book = await maya.start();
+    await pumpEventQueue();
+    final wait = maya.held = Completer<void>();
+    maya
+      ..locked = false
+      ..reads = 0;
+    for (var i = 0; i < 20; i++) {
+      book.vouchersOf(null);
+    }
+    await pumpEventQueue();
+    expect(maya.reads, 1);
+    book.dispose();
+    wait.complete();
+    await pumpEventQueue();
+    expect(book.me, isNull);
+    expect(maya.core.people, isNull);
   });
 
   test('an app that starts before its key can be read still has the vouches it was given, and keeps the next', () async {

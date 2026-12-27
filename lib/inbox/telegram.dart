@@ -322,7 +322,7 @@ class Telegram extends LinkedAccount with LinkedPeople {
 
   /// The chats in Telegram's own archive.
   @override
-  List<InboxChat> get archivedChats => chatsWhere((it) => it.archived);
+  List<InboxChat> get archivedChats => chatPage(archived: true);
 
   @override
   String untitled({required bool isGroup}) => 'Telegram';
@@ -363,10 +363,6 @@ class Telegram extends LinkedAccount with LinkedPeople {
   }
 
   // --- files ---------------------------------------------------------------------------------------------------------
-
-  // TDLib has the file from where the person has it.
-  @override
-  bool get keepsSent => false;
 
   /// The files TDLib brought down that are marked as from the internet. One sent from here is not in its folder, and is
   /// left as it is.

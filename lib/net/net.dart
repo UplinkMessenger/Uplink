@@ -2,7 +2,7 @@ import 'dart:async';
 import '../inbox/inbox.dart' show onlineInUplink;
 
 import 'package:flutter/foundation.dart';
-import 'package:uplink_core/uplink_core.dart' show RadioPlug, radioPlug, NetDevice, OwnHow, RelayNotAdded, relayForLinks, relayIsHosted, relayTidy, Turns;
+import 'package:uplink_core/uplink_core.dart' show RadioPlug, radioPlug, NetDevice, OwnHow, RelayNotAdded, relayForLinks, Turns;
 
 import '../app_core.dart';
 import 'package:uplink_core/uplink_core.dart' as rust;
@@ -263,7 +263,7 @@ class Net extends ChangeNotifier implements PeerBook {
   /// every link closed and nothing said or heard on the network.
   Future<void> setLan(bool on) async {
     if (_lanGround == null) return;
-    _app?.set(lanName, on ? 'on' : 'off');
+    _keepRoute(LanCarrier.routeId, on);
     final board = _board;
     if (board == null) return notifyListeners();
     if (on) {
@@ -347,8 +347,7 @@ class Net extends ChangeNotifier implements PeerBook {
     // A relay hosted from an app is reached over Direct by the helpers in use now: one that names none (its keeper's own
     // relay named none) doesn't take them away, or the node would start again without them and its link to the relay
     // would go with it, for good.
-    if (relayIsHosted(hub.url) && hub.helpers.value.isEmpty) return;
-    _p2p?.setHelpers(hub.helpers.value);
+    if (rust.networkHelpers(hub.url, hub.helpers.value) case final helpers?) _p2p?.setHelpers(helpers);
   }
 
   /// Listens for the link helpers [hub] names, in place of the route listened to before.
@@ -358,20 +357,10 @@ class Net extends ChangeNotifier implements PeerBook {
     hub?.helpers.addListener(_helpersSaid);
   }
 
-  Timer? _p2pTimer;
-
-  /// Reads what the direct network keeps, now and every half minute until it can be read (a secret store that is
-  /// locked, as [_fsAgain] waits out).
-  void _loadDirect(DirectNode p2p) {
-    unawaited(
-      p2p.tryLoad().then((ok) {
-        if (ok || !identical(p2p, _p2p)) return;
-        _p2pTimer?.cancel();
-        _p2pTimer = Timer.periodic(const Duration(seconds: 30), (t) async {
-          if (!identical(p2p, _p2p) || p2p.loaded || await p2p.tryLoad()) t.cancel();
-        });
-      }),
-    );
+  void _loadDirect(DirectNode node) {
+    unawaited(node.tryLoad().then((ok) {
+      if (identical(node, _p2p)) _board?.core.running.networkLoaded(.direct, ok).ignore();
+    }));
   }
 
   Map<String, Object?>? _push;
@@ -518,13 +507,12 @@ class Net extends ChangeNotifier implements PeerBook {
   ({bool online, DateTime? lastSeen, bool away, bool busy})? presenceOfId(String id) {
     final hub = _hub;
     if (hub == null) return null;
-    final here = hub.here.value.contains(id);
-    final away = hub.away.value.contains(id);
-    final busy = here && hub.busy.value.contains(id);
     final seen = hub.seen[id];
-    if (!here && seen == null) return null;
-    // Busy shows as busy whether the app is in use or put away; away only where here.
-    return (online: here && !away, lastSeen: here && !away ? null : seen, away: here && away && !busy, busy: busy);
+    final now = rust.networkPresence(
+      here: hub.here.value.contains(id), away: hub.away.value.contains(id),
+      busy: hub.busy.value.contains(id), seen: seen?.microsecondsSinceEpoch,
+    );
+    return now == null ? null : (online: now.online, lastSeen: now.seen == null ? null : seen, away: now.away, busy: now.busy);
   }
 
   /// How the relay server may wake this app while it is closed (an iPhone's push token; [HubCarrier.push]): kept here
@@ -632,7 +620,7 @@ class Net extends ChangeNotifier implements PeerBook {
   /// Notes something the routes did, for Settings › Network; the newest thirty are kept.
   void _note(String words, {String? via}) {
     recent.insert(0, NetEvent(words, via: via));
-    if (recent.length > 30) recent.removeLast();
+    if (recent.length > Switchboard.defaults.recent) recent.removeLast();
     notifyListeners();
   }
 
@@ -749,6 +737,17 @@ class Net extends ChangeNotifier implements PeerBook {
       for (final who in _wanting) {
         await board.core.running.networkWant(who, true);
       }
+      _subs.add(seat.networkLoads().listen((loads) {
+        if (!identical(board, _board)) return;
+        for (final load in loads) {
+          switch (load) {
+            case .keys:
+              unawaited(_unlock(board));
+            case .direct:
+              if (_p2p case final node?) _loadDirect(node);
+          }
+        }
+      }));
       _unlocking = _unlock(board);
       if (lora case final LoraCarrier c) _watchLora(c);
       // The routes the person switched off; Direct and the local network by their own choices, whatever `net_off` says
@@ -891,7 +890,7 @@ class Net extends ChangeNotifier implements PeerBook {
     // Kept in a build with no core too, where it says only whether a call may go straight to a friend (GMFB-123:
     // Settings › Voice and video's "Straight to friends" on the iPhone and in a browser). Not kept where it is the
     // tunnel that turns Direct off or back ([tunnelChanged]), which is no choice of the person's.
-    if (keep) _app?.set(directName, on ? 'on' : 'off');
+    if (keep) _keepRoute(P2pCarrier.routeId, on);
     if (p2pNode == null) return notifyListeners();
     final board = _board, me = id, signer = _signer, device = _device, app = _app;
     if (board == null || me == null || signer == null || device == null || app == null) return notifyListeners();
@@ -941,8 +940,7 @@ class Net extends ChangeNotifier implements PeerBook {
     _p2p = null;
     _ledger = null;
 
-    _p2pTimer?.cancel();
-    _p2pTimer = null;
+    board.core.running.networkLoaded(.direct, true).ignore();
     _followHelpers(null);
     if (p2p != null) board.remove(p2p.carrier.id);
     if (ledger != null) {
@@ -962,7 +960,7 @@ class Net extends ChangeNotifier implements PeerBook {
   /// "Only through link helpers" (Settings › Routes › Direct): kept as the direct network keeps it
   /// ([P2p.helpersOnlyName]), so it can be chosen before Direct is ever switched on, and the first link already shows
   /// friends' devices the link helper's address and never this one's; told to the direct network where it runs.
-  bool get helpersOnly => _p2p?.helpersOnly ?? _app?.choice(P2p.helpersOnlyName, '') == 'on';
+  bool get helpersOnly => _p2p?.helpersOnly ?? _choices.helpersOnly;
 
   Future<void> setHelpersOnly(bool only) async {
     final p2p = _p2p;
@@ -993,7 +991,7 @@ class Net extends ChangeNotifier implements PeerBook {
   /// This device is set to post-quantum: ML-KEM-768 beside P-256 in what it seals for forward secrecy, with every
   /// account whose devices can open it. Before the net has started there is no choice to read,
   /// so it is the default, post-quantum, which Settings shows.
-  bool get postQuantum => postQuantumIn(_app?.choice(postQuantumName, '') ?? '');
+  bool get postQuantum => _choices.pq;
 
   /// Sets this device's encryption method, from the next packet sealed.
   void setPostQuantum(bool on) {
@@ -1051,7 +1049,7 @@ class Net extends ChangeNotifier implements PeerBook {
     } else {
       _hub?.nudge(away: away);
     }
-    unawaited(_board?.unlock());
+    if (_board case final board?) unawaited(_unlock(board));
     // The network may be another than when the app was put away: the local network route says it is here again, and the
     // direct route's node looks at its paths again.
     _lan?.networkChanged();
@@ -1060,57 +1058,39 @@ class Net extends ChangeNotifier implements PeerBook {
       if (p2p.loaded) {
         p2p.networkChanged();
       } else {
-        unawaited(p2p.tryLoad());
+        _loadDirect(p2p);
       }
     }
   }
 
   /// Under way while this device's own keys are asked for. No route starts before: what goes first is sealed with them.
   Future<void>? _unlocking;
-  Timer? _unlocks;
 
-  /// Reads this device's own keys, or tries again every half minute until it can: an iPhone's Keychain can't be read before
-  /// its first unlock.
+  /// A locked keychain is reported back to the core, which schedules the next read.
   Future<void> _unlock(Switchboard board) async {
     final done = await board.unlock();
     if (!identical(board, _board)) return;
     _unlocking = null;
-    if (done) return;
-    _unlocks = Timer.periodic(const Duration(seconds: 30), (t) async {
-      if (!identical(board, _board) || await board.unlock()) t.cancel();
-    });
+    board.core.running.networkLoaded(.keys, done).ignore();
   }
 
   /// Reads from the phone who the routes reach, each with their name as the contacts have it.
   Future<void> _readPeers() async {
     final list = await Sms.instance.netPeers();
-    final found = <String, Peer>{};
-    // Bound platform calls and preserve order when a peer occurs twice.
-    final names = <String, Future<String?>>{};
-    Future<String?> contact(String address) async {
-      if (address.isEmpty) return null;
-      try {
-        return (await Sms.instance.contact(address)).name;
-      } catch (_) {
-        return null;
-      }
+    final plan = rust.networkPeerLoad([for (final p in list) (name: p.id, value: p.address)]);
+    final names = <String, String?>{};
+    for (final batch in plan.batches) {
+      await Future.wait(batch.contact.map((address) async {
+        try {
+          names[address] = (await Sms.instance.contact(address)).name;
+        } catch (_) {}
+      }));
     }
-
-    for (var i = 0; i < list.length; i += 8) {
-      final batch = list.getRange(i, (i + 8).clamp(0, list.length));
-      final resolved = await Future.wait(
-        batch.map((p) async {
-          final name = await names.putIfAbsent(p.address, () => contact(p.address));
-          return Peer(id: p.id, key: p.key, address: p.address, name: name);
-        }),
-      );
-      for (final p in resolved) {
-        found[p.id] = p;
-      }
+    _peers.clear();
+    for (final i in plan.rows) {
+      final p = list[i];
+      _peers[p.id] = Peer(id: p.id, key: p.key, address: p.address, name: names[p.address]);
     }
-    _peers
-      ..clear()
-      ..addAll(found);
     final board = _board;
     if (board != null) {
       board.know();
@@ -1140,10 +1120,8 @@ class Net extends ChangeNotifier implements PeerBook {
       await s.cancel();
     }
     _subs.clear();
-    _unlocks?.cancel();
-    _unlocks = null;
-    _p2pTimer?.cancel();
-    _p2pTimer = null;
+    _board?.core.running.networkLoaded(.keys, true).ignore();
+    _board?.core.running.networkLoaded(.direct, true).ignore();
     final board = _board, hub = _hub, p2p = _p2p, ledger = _ledger, lan = _lan, own = _own;
     final radio = lora;
     _board = null;
@@ -1389,6 +1367,11 @@ class Net extends ChangeNotifier implements PeerBook {
     c.heard.addListener(notifyListeners);
   }
 
+  void _keepRoute(String id, bool on, [List<String> disabled = const []]) {
+    final kept = rust.networkSetRoute(id: id, on: on, disabled: disabled);
+    _app?.set(kept.name, kept.value);
+  }
+
   Future<void> setRoute(String id, bool value) async {
     // Direct starts off, and its choice is its own ([setDirect], [directName]).
     if (id == P2pCarrier.routeId) return setDirect(value);
@@ -1405,8 +1388,7 @@ class Net extends ChangeNotifier implements PeerBook {
     } else {
       board.off.add(id);
     }
-    final kept = rust.networkSetRoute(id: id, on: value, disabled: board.off.toList());
-    _app?.set(kept.name, kept.value);
+    _keepRoute(id, value, board.off.toList());
     if (!value) await board.setOn(id, false);
     await _apply();
     notifyListeners();
@@ -1416,7 +1398,7 @@ class Net extends ChangeNotifier implements PeerBook {
   bool get onDefaultHub => hubUrl == defaultHub;
 
   /// Moves to the relay at [typed] (GMFB-25; relay_choice.dart), but only once an Uplink relay answers there:
-  /// the address is tidied ([relayTidy]), asked ([checkRelay]), and [confirm], where given, asked with the
+  /// the address is tidied ([rust.relayTidy]), asked ([checkRelay]), and [confirm], where given, asked with the
   /// tidied address before anything changes. Empty, or our own address (under a name it had before too), is ours again
   /// and needs no check. Says why
   /// it didn't move, or null where it did (or the person said no at [confirm]: then declined is true).
@@ -1439,34 +1421,42 @@ class Net extends ChangeNotifier implements PeerBook {
     Future<({bool yes, String? pass})> Function(String url, RelayCheck check)? decide,
     Future<bool> Function(String url)? askFirst,
   }) async {
-    final url = relayTidy(typed);
-    if (url == null) return (problem: notAddedWords(RelayNotAdded.noAddress, null, null), declined: false);
-    if (url.isEmpty || url == defaultHub || isFormerDefaultHub(url)) {
-      _choseRelay();
-      if (!onDefaultHub) await setHub('');
-      return (problem: null, declined: false);
+    final current = hubUrl;
+    bool? asked;
+    RelayCheck? check;
+    rust.RelayDecision? answer;
+    String? checked;
+    while (true) {
+      final step = rust.networkRelayChoice(
+        typed: typed, current: current, defaultHub: defaultHub, askFirst: askFirst != null, asked: asked,
+        checked: check?.ok, asksPass: check?.asksPass ?? false, mine: checked != null && (_host?.isMine(checked) ?? false),
+        decide: decide != null, confirm: confirm != null, answer: answer,
+      );
+      switch (step.step) {
+        case .invalid:
+          return (problem: notAddedWords(RelayNotAdded.noAddress, null, null), declined: false);
+        case .ask:
+          asked = await askFirst!(step.url);
+        case .check:
+          checked = step.url;
+          check = await checkRelay(step.url, connect: connect, timeout: timeout);
+        case .failed:
+          return (problem: check!.problem, declined: false);
+        case .decide:
+          answer = await decide!(step.url, check!);
+        case .confirm:
+          answer = (yes: await confirm!(step.url), pass: null);
+        case .declined:
+          return (problem: null, declined: true);
+        case .needsPass:
+          return (problem: 'This relay asks for a pass phrase: whoever runs it can give it to you.', declined: false);
+        case .keep || .home || .move:
+          _choseRelay();
+          if (step.step == .home) await setHub('');
+          if (step.step == .move) await setHub(step.url, relay: check!.relay, pass: step.pass);
+          return (problem: null, declined: false);
+      }
     }
-    if (url == hubUrl) {
-      _choseRelay();
-      return (problem: null, declined: false);
-    }
-    if (askFirst != null && !await askFirst(url)) return (problem: null, declined: true);
-    final check = await checkRelay(url, connect: connect, timeout: timeout);
-    if (!check.ok) return (problem: check.problem, declined: false);
-    String? pass;
-    if (decide != null) {
-      final d = await decide(url, check);
-      if (!d.yes) return (problem: null, declined: true);
-      pass = d.pass?.trim();
-    } else if (confirm != null && !await confirm(url)) {
-      return (problem: null, declined: true);
-    }
-    if (check.asksPass && (pass == null || pass.isEmpty) && !(_host?.isMine(url) ?? false)) {
-      return (problem: 'This relay asks for a pass phrase: whoever runs it can give it to you.', declined: false);
-    }
-    _choseRelay();
-    await setHub(url, relay: check.relay, pass: pass);
-    return (problem: null, declined: false);
   }
 
   /// A relay chosen by hand: the app no longer picks the nearest itself (official_relays.dart) until Settings › Routes ›
@@ -1482,12 +1472,13 @@ class Net extends ChangeNotifier implements PeerBook {
   ///
   /// [pass]: the phrase the new relay asks for, where it asks one (kept for it alone).
   Future<void> setHub(String url, {HubRelay? relay, String? pass, bool temporary = false}) async {
-    final next = temporary ? null : Homes.addressOf(relay, url.trim().isEmpty ? defaultHub : url.trim());
-    // Where the new relay is dialled: [hubUrl], once it is chosen.
-    final dialled = url.trim().isEmpty || isFormerDefaultHub(url.trim()) ? homeHub : url.trim();
-    if (next != null) await _homes?.moveTo(next, dialled: dialled, pass: pass ?? _passFor(dialled));
-    _app?.set('net_hub', url.trim());
-    if (pass != null) await _keepJoinPass(url.trim(), pass);
+    final plan = rust.networkHub(
+      here: (url: url, id: relay?.id, own: relay?.url, via: relay?.via),
+      defaultHub: defaultHub, home: homeHub, temporary: temporary,
+    );
+    if (plan.address case final next?) await _homes?.moveTo(next, dialled: plan.dialled, pass: pass ?? _passFor(plan.dialled));
+    _app?.set(plan.choice.name, plan.choice.value);
+    if (pass != null) await _keepJoinPass(plan.choice.value, pass);
     final board = _board, old = _hub, me = id, app = _app;
     if (board == null || old == null || me == null || app == null) return;
     old.presence.removeListener(_presenceChanged);
@@ -1498,7 +1489,7 @@ class Net extends ChangeNotifier implements PeerBook {
     // Another relay names its own link helpers as the app signs in to it; the one left behind's are not used on. But a
     // relay hosted from an app is reached over Direct by the helpers in use now (and names them itself as the app signs
     // in): emptied first, its dial would find nothing.
-    if (!relayIsHosted(url)) _p2p?.setHelpers(const []);
+    if (plan.clearHelpers) _p2p?.setHelpers(const []);
     _followHelpers(hub);
     board.add(hub);
     // The account's own room is joined on the new relay's route, and the one on the route left let go.
@@ -1585,12 +1576,9 @@ class _ChoiceFsStore implements FsStore {
   @override
   Future<void> write(String name, String value) async {
     app.keep(name, value);
-    if (value.length > 16 * 1024 && (name == 'fs_seen' || name.startsWith('seen_env_'))) {
-      app.keep(_wholeName, '${(int.tryParse(app.choice(_wholeName, '')) ?? 0) + 1}');
-    }
+    final mark = rust.networkSeenMark(name: name, units: value.length, previous: app.choice('seen_whole', ''));
+    if (mark != null) app.keep(mark.name, mark.value);
   }
-
-  static const _wholeName = 'seen_whole';
 }
 
 class _PhoneSigner implements NetSigner {

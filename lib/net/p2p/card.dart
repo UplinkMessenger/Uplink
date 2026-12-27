@@ -79,6 +79,10 @@ class DeviceCard {
   rust.DirectCard get _value => (account: account, key: key, device: device, node: nodeId, made: made, until: until, signature: signature);
   Map<String, dynamic> toJson() => jsonDecode(rust.directCardText(_value)) as Map<String, dynamic>;
 
+  /// Debug-only observation of full card checks by the Rust reader. Sealed reads do not verify signatures.
+  @visibleForTesting
+  static void Function(bool accepted)? debugCardChecked;
+
   /// The card [j] is, checked whole, or null: it comes from someone else's device. Every field is of its kind and its
   /// length, the name is the key's, the times are a card's (made before it runs out, good for no longer than
   /// [goodFor], not made further ahead than [ahead], not run out at [now]), and the signature is the key's.
@@ -89,6 +93,10 @@ class DeviceCard {
   static DeviceCard? fromJson(Object? j, {required int now, bool known = false}) {
     try {
       final card = rust.directCard(raw: jsonEncode(j), now: now, known: known);
+      assert(() {
+        if (!known) debugCardChecked?.call(card != null);
+        return true;
+      }());
       if (card == null) return null;
       return DeviceCard._(account: card.account, key: card.key, device: card.device, nodeId: card.node, made: card.made, until: card.until, signature: card.signature);
     } catch (_) {

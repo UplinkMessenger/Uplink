@@ -7,7 +7,6 @@ import '../app_state.dart';
 import '../app_lock/app_lock.dart';
 import '../friends/buddies.dart';
 import '../friends/safety_number.dart';
-import 'package:uplink_crypto/crypto.dart';
 import '../net/net.dart';
 import 'package:uplink_crypto/packet.dart';
 import '../net/switchboard.dart';
@@ -19,11 +18,12 @@ import '../sms.dart';
 import 'exchange.dart';
 import 'vault.dart';
 
-bool canHostVault(PackPlugin plugin) =>
-    plugin.source == PluginSource.reviewed &&
-    plugin.approval != null &&
-    !plugin.paused &&
-    plugin.pack.core == CoreFeature.vault;
+bool canHostVault(PackPlugin plugin) => core.vaultHost(
+  reviewed: plugin.source == PluginSource.reviewed,
+  approved: plugin.approval != null,
+  paused: plugin.paused,
+  feature: plugin.pack.core == CoreFeature.vault,
+);
 
 PackPlugin? vaultPlugin(AppState app) {
   if (PlatformInfo.isWeb || !Sms.ownNetwork) return null;
@@ -34,25 +34,20 @@ PackPlugin? vaultPlugin(AppState app) {
       .firstOrNull;
 }
 
-String? vaultAccount() {
-  final id = Net.instance.id;
-  if (!vaultId(id) || Buddies.instance.me?.id != id) return null;
-  return id;
-}
+String? vaultAccount() => core.vaultOwner(Net.instance.id, Buddies.instance.me?.id);
 
 bool verifiedBuddy(AppState app, String id) {
   final friends = Buddies.instance;
   final b = friends.byId(id);
-  if (b == null ||
-      b.state != 'yes' ||
-      b.id != id ||
-      friends.byAddress('@${b.username}')?.id != id) {
-    return false;
-  }
-  final key = SafetyNumber.keyBytes(b.key);
-  return key != null &&
-      NetCrypto.idOf(key) == id &&
-      SafetyNumber.verified(app, id: id, key: b.key);
+  if (b == null) return false;
+  return core.vaultVerified(
+    id: id,
+    buddy: b.id,
+    state: b.state,
+    address: friends.byAddress('@${b.username}')?.id,
+    key: b.key,
+    kept: app.choice(SafetyNumber.keptName, '{}'),
+  );
 }
 
 class VaultHost {
@@ -80,12 +75,14 @@ class VaultHost {
   final bool Function() granted;
   late final VaultExchange exchange;
 
-  bool get active =>
-      !vault.closed &&
-      !AppLock.instance.locked &&
-      vaultAccount() == vault.account &&
-      granted() &&
-      vaultPlugin(app) != null;
+  bool get active => core.vaultCurrent(
+    mounted: !vault.closed,
+    sameTry: true,
+    grant: granted(),
+    sameAccount: vaultAccount() == vault.account,
+    locked: AppLock.instance.locked,
+    plugin: vaultPlugin(app) != null,
+  );
   bool verified(String id) =>
       active && verifiedBuddy(app, id) && Net.instance.byId(id)?.key != null;
 

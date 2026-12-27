@@ -22,7 +22,7 @@ part of 'account.dart';
 ///    copied to the new drive and emptied from the old. Each is tried again as the app runs until it is done.
 /// 5. **Done**: the old words and identity deleted from this device.
 class Recovery extends ChangeNotifier {
-  Recovery(this.account, {RecoveryWorld? world, Duration? again}) : _world = world, _again = again ?? const Duration(minutes: 2);
+  Recovery(this.account, {RecoveryWorld? world, Duration? again}) : _world = world, _again = again ?? Duration(milliseconds: rust.accountTimings().again);
 
   /// The switch: the flow is offered only while it is on (stage 4: on for everyone). What [run] does
   /// for a start already made goes on either way.
@@ -40,7 +40,8 @@ class Recovery extends ChangeNotifier {
   /// Where what it keeps is written: the install's secure storage, since it holds the old and new words.
   static const secretName = 'recovery';
 
-  Map<String, Object?>? _s;
+  // The secure record passes through unchanged. Only the core opens it.
+  String? _kept;
   Timer? _timer;
   bool _running = false;
 
@@ -52,73 +53,79 @@ class Recovery extends ChangeNotifier {
   bool get _dropped => _since != account._left;
 
   /// Where the start over stands, for Settings › Security and the progress page; null where none was made here.
-  RecoveryProgress? get progress => _s == null || _dropped ? null : RecoveryProgress._(_s!);
-
-  /// A start over made here and not finished.
-  bool get underway => _s != null && !_dropped && _s!['step'] != 'done';
-
-  /// Why this device can't start over, in words a person can be shown; null where it can.
-  String? get whyNot {
-    if (!account.signedIn) return 'Sign in to your account first.';
-    if (!Account.keepsWords) return 'Start over on your phone or computer: a browser keeps no recovery words.';
-    if (Sms.paired) return 'This computer is the same you as your phone: start over on your phone, and pair this computer again after.';
-    if (underway) return 'You\'re starting over already.';
-    return null;
+  RecoveryProgress? get progress => _dropped ? null : _progress;
+  RecoveryProgress? _progress;
+  void _replace(String? value) {
+    final status = value == null ? null : rust.recoveryStatus(value);
+    _kept = status == null ? null : value;
+    _progress = status == null ? null : RecoveryProgress._(status);
   }
+
+  bool get underway => progress?.done == false;
+
+  String? _why(String? password) => rust.recoveryWhy(signedIn: account.signedIn, browser: Sms.browser, paired: Sms.paired, underway: underway, password: password);
+  String? get whyNot => _why(null);
 
   /// Reads what was kept, and goes on with a start over made here.
   Future<void> start() async {
     _since = account._left;
-    _s = await _read();
-    if (_s != null && !_dropped) await _continue(start: true);
+    _replace(await _read());
+    if (_kept != null && !_dropped) await _continue(start: true);
     notifyListeners();
     if (underway) {
       // A moment for the routes, friends and circles to start: what is told goes through them.
       _timer?.cancel();
-      _timer = Timer(const Duration(seconds: 15), () => unawaited(_turn()));
+      _timer = Timer(Duration(milliseconds: rust.accountTimings().recovery), () => unawaited(_turn()));
     }
   }
 
-  Future<Map<String, Object?>?> _read() async {
+  Future<String?> _read() async {
     try {
-      final text = await account.port.secretRead(secretName);
-      if (text == null || text.isEmpty) return null;
-      final j = jsonDecode(text);
-      return j is Map ? j.cast<String, Object?>() : null;
+      return await account.port.secretRead(secretName);
     } catch (_) {
       return null;
     }
   }
 
   Future<void> _save(String value) async {
-    if (_dropped) value = '';
-    await account.port.secretKeep(secretName, value);
-    if (value.isNotEmpty && _dropped) {
-      value = '';
-      await account.port.secretKeep(secretName, '');
+    var written = false;
+    while (true) {
+      switch (rust.recoverySave(since: _since, left: account._left, empty: value.isEmpty, written: written)) {
+        case rust.RecoverySave.keep:
+          break;
+        case rust.RecoverySave.clear:
+          value = '';
+        case rust.RecoverySave.done:
+          _replace(value);
+          notifyListeners();
+          return;
+      }
+      await account.port.secretKeep(secretName, value);
+      written = true;
     }
-    _s = value.isEmpty ? null : (jsonDecode(value) as Map).cast<String, Object?>();
-    notifyListeners();
   }
 
   rust.RecoveryHere _here(String id) => (address: account.address ?? '', device: account.device, id: id);
 
   /// Keeps the steps in the device's secure storage, before each change it has to survive.
   Future<bool> begin(AccountDraft draft, String password) async {
-    final why = whyNot;
+    final why = _why(password);
     if (why != null) throw AccountError(why);
-    if (password.length < 10) throw AccountError('A password is at least 10 characters.');
     final left = account._left, oldAddress = account.address!;
     final words = await account._keptWords();
-    if (words == null || rust.accountAddress(words.join(' ')) != oldAddress) throw AccountError("This device's copy of the account can't be read. Sign in again.");
+    if (words == null || !rust.accountPartOf(oldAddress, words.join(' '))) throw AccountError("This device's copy of the account can't be read. Sign in again.");
     final identity = await account.port.identityExport();
     final key = await account._stretch(password);
-    if (left != account._left || !account._in(oldAddress)) throw AccountError('This device is not signed in.');
+    if (!rust.accountContinues(left: account._left, since: left, leaving: account._leaving, address: account.address, active: oldAddress, resuming: false)) {
+      throw AccountError('This device is not signed in.');
+    }
     _since = left;
     try {
-      await account._run((core, work) => core.recoveryMake(
-        work: work, here: _here(NetKeys.fromScalar(identity).id), identity: identity, words: words.join(' '), next: draft.words.join(' '), key: key,
-      ), recovery: this);
+      await account._run(
+        (core, work) =>
+            core.recoveryMake(work: work, here: _here(NetKeys.fromScalar(identity).id), identity: identity, words: words.join(' '), next: draft.words.join(' '), key: key),
+        recovery: this,
+      );
       return await account.restart();
     } catch (_) {
       _timer?.cancel();
@@ -149,7 +156,7 @@ class Recovery extends ChangeNotifier {
     _running = true;
     try {
       if (_dropped) {
-        _s = null;
+        _replace(null);
         notifyListeners();
       }
       if (underway) await _continue(start: false);
@@ -163,34 +170,45 @@ class Recovery extends ChangeNotifier {
   Future<void> _continue({required bool start}) async {
     final id = start ? '' : NetKeys.fromScalar(await account.port.identityExport()).id;
     _stillHere();
-    final done = await account._run((core, work) => core.recoveryContinue(work: work, here: _here(id), kept: jsonEncode(_s), start: start), recovery: this);
+    final done = await account._run(
+      (core, work) => core.recoveryContinue(work: work, here: _here(id), kept: _kept!, start: start),
+      recovery: this,
+    );
     if (done?.yes == true) await account.restart();
     if (!underway) _timer?.cancel();
   }
 
   Future<List<rust.EntryStep>> _tell(rust.Core core, int work, String from, String to) async {
-    final s = _s!;
-    final mv = MoveStatement.check(s['mv'], now: DateTime.utc(9999));
-    if (mv == null || !await world.ready()) {
-      await core.entryCancel(work);
-      return [];
+    final plan = await core.recoveryDelivery(work, await world.ready());
+    if (plan == null) return [];
+    final mv = MoveStatement(plan.statement);
+    final friends = plan.friends.toSet(), circles = plan.circles.toSet();
+    final drive = (jsonDecode(plan.drive) as Map).cast<String, Object?>();
+    var computers = plan.computers;
+    late final ({int told, int of}) told, said;
+    late final bool copied;
+    for (final action in plan.actions) {
+      _stillHere();
+      switch (action) {
+        case rust.RecoveryAction.tellFriends:
+          told = await world.tellFriends(mv, friends);
+        case rust.RecoveryAction.tellCircles:
+          final old = KeysSigner(NetKeys.fromScalar(NetCrypto.unhex(plan.identity)));
+          said = await world.tellCircles(old, mv, circles);
+        case rust.RecoveryAction.forgetComputers:
+          computers = await world.forgetComputers();
+        case rust.RecoveryAction.copyDrive:
+          copied = await world.copyDrive(NetCrypto.unhex(from), NetCrypto.unhex(to), drive);
+      }
     }
     _stillHere();
-    final old = KeysSigner(NetKeys.fromScalar(NetCrypto.unhex(s['oi'] as String)));
-    final friends = {...(s['friends'] as List).cast<String>()};
-    final told = await world.tellFriends(mv, friends);
-    _stillHere();
-    final circles = {...(s['circles'] as List).cast<String>()};
-    final said = await world.tellCircles(old, mv, circles);
-    _stillHere();
-    final computers = s['computers'] == true || await world.forgetComputers();
-    _stillHere();
-    final drive = Map<String, Object?>.from(s['drive'] as Map);
-    final copied = await world.copyDrive(NetCrypto.unhex(from), NetCrypto.unhex(to), drive);
-    _stillHere();
     return core.recoveryTold(
-      work: work, friends: (names: friends.toList(), told: told.told, total: told.of),
-      circles: (names: circles.toList(), told: said.told, total: said.of), computers: computers, files: jsonEncode(drive), copied: copied,
+      work: work,
+      friends: (names: friends.toList(), told: told.told, total: told.of),
+      circles: (names: circles.toList(), told: said.told, total: said.of),
+      computers: computers,
+      files: jsonEncode(drive),
+      copied: copied,
     );
   }
 
@@ -209,35 +227,22 @@ class Recovery extends ChangeNotifier {
 
 /// Where a start over stands ([Recovery.progress]).
 class RecoveryProgress {
-  RecoveryProgress._(Map<String, Object?> s)
-      : done = s['step'] == 'done',
-        switched = s['step'] != 'made',
-        relay = s['relay'] as String?,
-        friendsTold = (s['friends'] as List? ?? const []).length,
-        friendsOf = s['friendsOf'] as int?,
-        circlesTold = (s['circles'] as List? ?? const []).length,
-        circlesOf = s['circlesOf'] as int?,
-        computers = s['computers'] == true,
-        filesCopied = ((s['drive'] as Map?)?['copied'] as int?) ?? 0,
-        filesOf = (s['drive'] as Map?)?['of'] as int?,
-        driveDone = (s['drive'] as Map?)?['done'] == true,
-        problem = s['problem'] as String?,
-        at = DateTime.fromMillisecondsSinceEpoch((s['at'] as int?) ?? 0);
-
-  final bool done, switched, computers, driveDone;
-
-  /// What the relay said: 'ok', 'contested' (another new key was claimed too, within the day), 'beaten' (the old keys
-  /// were moved to other new keys first); null while it hasn't been reached.
-  final String? relay;
-  final int friendsTold, circlesTold, filesCopied;
-
-  /// How many there are to tell or copy; null until it was counted.
-  final int? friendsOf, circlesOf, filesOf;
-  final String? problem;
-  final DateTime at;
-
-  /// Whether someone else's new keys were claimed for the old ones too: friends see "two new keys".
-  bool get contested => relay == 'contested' || relay == 'beaten';
+  RecoveryProgress._(this._it);
+  final rust.RecoveryStatus _it;
+  bool get done => _it.done;
+  bool get switched => _it.switched;
+  bool get computers => _it.computers;
+  bool get driveDone => _it.driveDone;
+  String? get relay => _it.relay;
+  int get friendsTold => _it.friendsTold;
+  int get circlesTold => _it.circlesTold;
+  int get filesCopied => _it.filesCopied;
+  int? get friendsOf => _it.friendsOf;
+  int? get circlesOf => _it.circlesOf;
+  int? get filesOf => _it.filesOf;
+  String? get problem => _it.problem;
+  DateTime get at => DateTime.fromMillisecondsSinceEpoch(_it.at);
+  bool get contested => _it.contested;
 }
 
 /// What a start over tells and copies, apart from the account and the relay: the app's own ([AppRecoveryWorld]), or a

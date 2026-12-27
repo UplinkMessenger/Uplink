@@ -53,13 +53,14 @@ class Secret {
 }
 
 enum Lifetime {
-  short('10 minutes', 600000),
-  day('1 day', 86400000),
-  forever('Until revoked', 0);
+  short('10 minutes'),
+  day('1 day'),
+  forever('Until revoked');
 
-  const Lifetime(this.label, this.ms);
+  const Lifetime(this.label);
   final String label;
-  final int ms;
+  static final _durations = core.vaultLifetimes();
+  int get ms => _durations[index];
 }
 
 class Grant {

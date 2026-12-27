@@ -35,12 +35,9 @@ mixin RecordsHost implements Host {
   @override
   Future<RecordHere> recordPut({required int slot, required bool carried, required int look, required List<RecordLines> parts}) async {
     final was = _seen[(slot, carried)], now = _look(slot, carried);
-    if (was == null || was.look != look || !_same(was, now)) return now;
+    if (!accountCanPut(was: was, now: now, look: look)) return now;
     // Where it is done at once it is looked at at once, so that nothing the person does comes between.
     if ((carried ? carries : records)!.put(slot, {for (final part in parts) part.id: (jsonDecode(part.lines) as Map).cast()}) case final Future<void> rest) await rest;
     return _look(slot, carried, put: true);
   }
-
-  static bool _same(RecordHere a, RecordHere b) =>
-      a.account == b.account && a.parts.length == b.parts.length && a.parts.indexed.every((it) => it.$2.ready == b.parts[it.$1].ready && it.$2.lines == b.parts[it.$1].lines);
 }

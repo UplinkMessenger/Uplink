@@ -899,15 +899,21 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   /// its effect, once.
   void _told(OpenNews? news) {
     if (!mounted) return;
+    // A phone-only change (such as the reason a text failed) replaces the Message
+    // without changing its core row. Its menu is keyed by the new object too.
+    final messages = _messages;
+    if (!identical(messages, _menuMessages)) {
+      final changed = messages.where((m) => _hoverActions[m] == null).toList();
+      if (changed.isNotEmpty) {
+        final menus = core.messageMenus(_chatKind, [for (final m in changed) _messageFacts(m)]);
+        for (var i = 0; i < changed.length; i++) {
+          _hoverActions[changed[i]] = menus[i];
+        }
+      }
+      _menuMessages = messages;
+    }
     if (news == null) return _quietly(() {});
     _tellChat();
-    final changed = _messages.where((m) => _hoverActions[m] == null).toList();
-    if (changed.isNotEmpty) {
-      final menus = core.messageMenus(_chatKind, [for (final m in changed) _messageFacts(m)]);
-      for (var i = 0; i < changed.length; i++) {
-        _hoverActions[changed[i]] = menus[i];
-      }
-    }
     final effects = AppState.of(context).effects;
     _quietly(() => _freshKey = effects && news.fresh != null ? news.fresh : _freshKey);
     if (!effects) return;
@@ -1511,6 +1517,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   }
 
   // Prepare hover actions as the page changes, even for rows still off screen.
+  List<Message>? _menuMessages;
   final _hoverActions = Expando<List<core.MessageAction>>();
 
   core.MessageFacts _messageFacts(Message m, {String? visible}) => (

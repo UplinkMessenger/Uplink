@@ -30,18 +30,17 @@ import 'tunnel/tunnel.dart' show Tunnel;
 /// Asks them all, over connections of an isolate's own. The places in [urls] of those worth more samples are chosen there,
 /// by how far each is with its way on to the first of Uplink's relays: the one in use and the two nearest.
 Future<List<RelayAnswer?>> _direct(List<Uri> urls, SendPort port, int current) => runAside(() async {
-  final chosen = Completer<Set<int>>();
-  final costs = <int, int>{};
-  final home = Uri.parse(relaysOfficial().first.mesh);
+  final sampling = relaySampling(urls.length, false);
+  final chosen = Completer<List<int>>();
+  final costs = <RelayCost>[];
   var outstanding = urls.length;
   void choose() {
     if (chosen.isCompleted) return;
-    final best = costs.keys.toList()..sort((a, b) => costs[a]!.compareTo(costs[b]!));
-    chosen.complete({current, ...best.where((i) => i != current).take(2)});
+    chosen.complete(relayFinalists(current, costs));
   }
 
   // One that stalls does not keep the others' connections open.
-  Timer(const Duration(milliseconds: 1500), choose);
+  final timer = Timer(Duration(milliseconds: sampling.chooseAfter), choose);
   return Future.wait(urls.indexed.map((entry) async {
     final (i, url) = entry;
     var waits = true;
@@ -50,22 +49,23 @@ Future<List<RelayAnswer?>> _direct(List<Uri> urls, SendPort port, int current) =
       waits = false;
     }
 
-    final answer = await askMeshDirect(url, refine: urls.length == 1 ? null : (ms, mesh) async {
-      if (url == home ? 0 : relayOnward(mesh) case final onward?) costs[i] = ms + onward;
+    final answer = await askMeshDirect(url, samples: sampling.count, refine: !sampling.refine ? null : (ms, mesh) async {
+      if (relayProbeCost(url: url.toString(), ms: ms, mesh: mesh) case final cost?) costs.add((index: i, cost: cost));
       said();
       return (await chosen.future).contains(i);
     });
     said();
     port.send((i, answer));
     return answer;
-  }));
+  })).whenComplete(timer.cancel);
 });
 
 /// Asks relays at [urls] in parallel, the one at the place [current] being the one in use; [onAnswer] is given what each
 /// said, null for one that did not answer, as it comes.
 Future<void> askRelays(List<Uri> urls, {required int current, required void Function(int, RelayAnswer?) onAnswer}) async {
   if (Tunnel.instance.on) {
-    await Future.wait(urls.indexed.map((entry) async => onAnswer(entry.$1, await _askThroughTunnel(entry.$2, urls.length == 1 ? 4 : 1))));
+    final sampling = relaySampling(urls.length, true);
+    await Future.wait(urls.indexed.map((entry) async => onAnswer(entry.$1, await _askThroughTunnel(entry.$2, sampling.count))));
     return;
   }
   final port = ReceivePort(), waiting = {for (var i = 0; i < urls.length; i++) i};
@@ -83,6 +83,34 @@ Future<void> askRelays(List<Uri> urls, {required int current, required void Func
     }
   } finally {
     port.close();
+  }
+}
+
+/// The socket owns the reply bodies. Rust chooses each read and which timing and body to keep.
+Future<RelayAnswer?> _sample(
+  Future<(int, int, String)> Function() read,
+  int count, [
+  Future<bool> Function(int, String)? refine,
+]) async {
+  final replies = <RelaySample>[], bodies = <String>[];
+  bool? chosen;
+  var broken = false;
+  while (true) {
+    final next = relaySampleNext(samples: replies, count: count, refine: refine != null, chosen: chosen, broken: broken);
+    switch (next.action) {
+      case RelaySampleAction.read:
+        try {
+          final (ms, status, body) = await read();
+          replies.add((ms: ms, status: status));
+          bodies.add(body);
+        } catch (_) {
+          broken = true;
+        }
+      case RelaySampleAction.refine:
+        chosen = await refine!(next.ms, bodies[next.body!]);
+      case RelaySampleAction.finish:
+        return next.body == null ? null : (ms: next.ms, mesh: bodies[next.body!]);
+    }
   }
 }
 
@@ -104,28 +132,7 @@ Future<RelayAnswer?> askMeshDirect(Uri url, {int samples = 4, Future<bool> Funct
     final sock = tcp = await RawSocket.connect(url.host, url.hasPort ? url.port : (secure ? 443 : 80), timeout: connectWithin);
     final over = secure ? await RawSecureSocket.secure(sock, host: url.host).timeout(connectWithin) : sock;
     final w = wire = _Wire(over);
-    return await () async {
-      final first = await w.get(url);
-      var best = first.$2 == 200 ? first.$1 : 0x7fffffff;
-      var said = first.$2 == 200 ? first.$3 : null;
-      if (refine != null) {
-        if (said == null) return null;
-        if (!await refine(best, said)) return (ms: best, mesh: said);
-      }
-      for (var i = 1; i < samples; i++) {
-        final (int, int, String) response;
-        try {
-          response = await w.get(url);
-        } catch (_) {
-          if (refine != null && said != null) break;
-          rethrow;
-        }
-        final (took, status, body) = response;
-        if (status == 200 && took < best) best = took;
-        if (status == 200) said = body;
-      }
-      return said == null ? null : (ms: best, mesh: said);
-    }().timeout(allWithin);
+    return await _sample(() => w.get(url), samples, refine).timeout(allWithin);
   } catch (_) {
     return null;
   } finally {
@@ -296,15 +303,7 @@ Future<RelayAnswer?> _askThroughTunnel(Uri url, int samples) async {
       return (took, res.statusCode, body);
     }
 
-    final first = await get();
-    var best = first.$2 == 200 ? first.$1 : 0x7fffffff;
-    var said = first.$2 == 200 ? first.$3 : null;
-    for (var i = 1; i < samples; i++) {
-      final (took, status, body) = await get();
-      if (status == 200 && took < best) best = took;
-      if (status == 200) said = body;
-    }
-    return said == null ? null : (ms: best, mesh: said);
+    return await _sample(get, samples);
   } catch (_) {
     return null;
   } finally {

@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/me/chain_stardust.dart';
-import 'package:ghost_messaging/me/cosmetics.dart';
+import 'package:ghost_messaging/stardust/stardust_bridge_api.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/net/official_relays.dart' show soulsKeptElsewhere;
 import 'package:ghost_messaging/stardust/stardust_chain.dart';
@@ -21,7 +21,7 @@ import 'package:ghost_messaging/wallet/chains.dart';
 import 'package:ghost_messaging/wallet/wallet.dart';
 import 'package:ghost_relay/eip712.dart';
 import 'package:ghost_relay/secp256k1.dart';
-import 'package:uplink_core/uplink_core.dart' show WebSaid, moneyContracts, stardustAfterFee, stardustKept, stardustOnChain;
+import 'package:uplink_core/uplink_core.dart' show Turns, WebSaid, moneyContracts, stardustAfterFee, stardustKept, stardustOnChain;
 import 'package:ghost_messaging/art/app_icon.dart';
 
 import '../support/list_harness.dart';
@@ -82,6 +82,16 @@ void main() {
       await clock.pass(const Duration(seconds: 1));
     }
     return it;
+  }
+
+  // Both kinds of shop now review the wallet, the price and the relay's actual balance in the same core.
+  Future<void> openShop(StardustV2 v, int balance, {bool chain = false}) async {
+    final core = v.seat.running;
+    await v.wallet.load();
+    await core.signedIn(v.api.me);
+    await core.shopBegin(store: false, spends: true, hub: v.api.hubUrl);
+    await core.shopHeard(v.api.hubUrl, jsonEncode({'dir': 'souls', 'n': balance, 'owned': [], if (chain) 'chain': _chain()}));
+    expect((await core.shopBalance().first).count, balance);
   }
 
   Matcher refused(String code) => throwsA(isA<StardustSpendError>().having((e) => e.code, 'code', code));
@@ -152,17 +162,32 @@ void main() {
     });
 
     test('what the box says of the account is taken as its souls message is (POST /stardust/souls)', () async {
-      final me = Me.instance;
-      me.soulsAsk = () async => {'ok': true, 'n': 62122, 'special': ['founder', 'alpha'], 'chain': _chain(balance: 62122)};
-      addTearDown(() => me.soulsAsk = null);
-      await me.soulsFromBox(now: true);
-      expect(me.souls, 62122);
-      expect(me.chain?.balance, 62122);
-      expect(me.special, ['founder', 'alpha']);
-      // The box unreachable: what was kept stays.
-      me.soulsAsk = () async => throw StardustSpendError.of('unreachable');
-      await me.soulsFromBox(now: true);
-      expect(me.souls, 62122);
+      const hub = 'wss://yto.deepspaceshipping.co/hub';
+      final asked = <String>[];
+      final api = StardustBridgeApi(
+        hubUrl: 'wss://deepspaceshipping.co/hub',
+        signer: const NamedSigner('u1234'),
+        transport: (method, url, headers, body, {required most}) async {
+          asked.add('$method ${url.path}');
+          if (asked.length > 1) throw StardustSpendError.of('unreachable');
+          final answer = {'ok': true, 'n': 62122, 'special': ['founder', 'alpha'], 'chain': _chain(balance: 62122)};
+          return (status: 200, headers: const <String, String>{}, body: utf8.encode(jsonEncode(answer)));
+        },
+      );
+      final v = StardustV2(wallet: newWallet(seat: clock.core()), api: api);
+      final core = v.seat.running;
+      await core.signedIn(api.me);
+      await core.shopBegin(store: false, spends: true, hub: hub);
+      for (var request = 1; request <= 2; request++) {
+        await core.shopRefresh(hub);
+        await clock.pass(const Duration(seconds: 61));
+        expect(asked, List.filled(request, 'POST /stardust/souls'));
+        // The second request failed. The last good balance and its badges must survive.
+        final account = await core.shopBalance().first;
+        expect(account.count, 62122);
+        expect(account.chain?.balance, 62122);
+        expect(account.special, ['founder', 'alpha']);
+      }
     });
   });
 
@@ -368,15 +393,19 @@ void main() {
     test('a relay without v2: the old way, and its word that the chain has it now asks again', () async {
       final r = StardustRelay();
       final v = v2For(r, newWallet(seat: clock.core()));
+      await openShop(v, 5000);
       final asked = <Map>[];
       Me.instance.asking = (what) async {
+        if (what['dir'] == 'state') return {'dir': 'state'};
         asked.add(what);
         return {'dir': 'shop-buy', 'ok': true, 'n': 0, 'owned': ['np:galaxy']};
       };
       expect((await buyWithStardust('np:galaxy', 5000, v2: v)).done, isTrue);
       expect(asked.single, {'dir': 'shop-buy', 'item': 'np:galaxy'});
       expect(r.asked, isEmpty);
-      Me.instance.asking = (what) async => {'dir': 'shop-buy', 'ok': false, 'err': 'chain'};
+      // Start another review before this relay announces that the chain has taken over.
+      await openShop(v, 5000);
+      Me.instance.asking = (what) async => what['dir'] == 'state' ? {'dir': 'state'} : {'dir': 'shop-buy', 'ok': false, 'err': 'chain'};
       await expectLater(buyWithStardust('np:galaxy', 5000, v2: v), refused('moving'));
       Me.instance.forgetOwned();
     });
@@ -386,7 +415,6 @@ void main() {
     final was = StardustV2.instance;
     tearDown(() {
       StardustV2.instance = was;
-      CosmeticCatalog.testPieces = [];
     });
 
     Future<void> pump(WidgetTester tester, Widget page, {TextDirection? direction, Size size = const Size(412, 892)}) async {
@@ -487,41 +515,38 @@ void main() {
     }
 
     testWidgets('the shop on an iPhone: pieces shown, nothing to buy them with', (tester) async {
-      const aurora = Cosmetic(CosmeticKind.name, 'test-aurora', 'Test Aurora', Color(0xFF46AAFF), style: NameStyle.gradient, price: 500);
-      CosmeticCatalog.testPieces = [aurora];
       Me.instance.seedSouls(700);
       final h = await SpaceHarness.load(tester);
       await h.shoot(tester, const ShopPage(), 'shop-v2-off-iphone', dir: '../build/shots');
-      await _reveal(tester, 'shop-action-test-aurora');
-      expect(_key('shop-action-test-aurora'), findsOneWidget, reason: 'Buy, off an iPhone');
+      await _reveal(tester, 'shop-action-prism');
+      expect(_key('shop-action-prism'), findsOneWidget, reason: 'Buy, off an iPhone');
       StardustHere.testAsIPhone(true);
       await h.shoot(tester, const ShopPage(), 'shop-v2-iphone', dir: '../build/shots');
-      await _reveal(tester, 'shop-item-test-aurora');
-      expect(_key('shop-item-test-aurora'), findsOneWidget);
-      expect(_key('shop-action-test-aurora'), findsNothing);
-      await tester.tap(_key('shop-item-test-aurora'));
+      await _reveal(tester, 'shop-item-prism');
+      expect(_key('shop-item-prism'), findsOneWidget);
+      expect(_key('shop-action-prism'), findsNothing);
+      await tester.tap(_key('shop-item-prism'));
       await settle(tester);
       expect(find.text('Buy for {price} Stardust'.replaceAll('{price}', '500')), findsNothing);
       await tester.pump(const Duration(seconds: 3));
     });
 
     testWidgets('the shop with v2 on: Buy asks the relay for a Spend and signs it', (tester) async {
-      const aurora = Cosmetic(CosmeticKind.name, 'test-aurora', 'Test Aurora', Color(0xFF46AAFF), style: NameStyle.gradient, price: 500);
-      CosmeticCatalog.testPieces = [aurora];
       final r = StardustRelay()..price = 500;
       final w = newWallet();
       await w.load();
       StardustV2.instance = v2For(r, w);
+      await openShop(StardustV2.instance, 900, chain: true);
       Me.instance.seedChain(_chain());
       Me.instance.seedSouls(900);
       final h = await SpaceHarness.load(tester);
       await h.shoot(tester, const ShopPage(), 'shop-v2', dir: '../build/shots');
-      await _reveal(tester, 'shop-action-test-aurora');
-      await tester.tap(_key('shop-action-test-aurora'));
+      await _reveal(tester, 'shop-action-prism');
+      await tester.tap(_key('shop-action-prism'));
       await settle(tester);
       await tester.tap(find.text('Buy').last);
       await settle(tester);
-      expect(r.asked.first.body, {'kind': 'shop', 'item': 'ne:test-aurora'});
+      expect(r.asked.first.body, {'kind': 'shop', 'item': 'ne:prism'});
       expect(r.signed, hasLength(1));
       await tester.pump(const Duration(seconds: 3));
     });

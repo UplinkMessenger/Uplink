@@ -1,12 +1,11 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../account/account.dart';
 import '../account/strangers.dart';
-import '../desktop/desk_stamp.dart';
 import '../me/me.dart';
-import 'package:uplink_crypto/crypto.dart';
 import '../net/net.dart';
 import '../sms.dart';
 import '../standalone/overlay.dart';
@@ -22,49 +21,27 @@ import 'buddies.dart';
 /// one. `{"only": "buddies"}` hands over the list alone (asked each time the two connect), with its mark
 /// (lib/desktop/desk_stamp.dart); a computer that says it `have`s that mark is told `same` in the list's place.
 Future<Object?> answerHandover(Map<String, Object?> what) async {
-  // The computer's name on the hub: one of the account's own, sending it copies, whether or not it is signed in to the
-  // account (lib/account/strangers.dart).
-  final hd = what['hd'];
-  if (hd is String) (StrangerWatch.instance?.devices ?? StrangerDevices(Account.instance.store)).linked(hd);
-  final theirs = what['buddies'];
-  final b = Buddies.instance;
-  // Read as it is given, never from before a wait: what friends say goes on coming while the key below is read.
-  String list() => b.json;
-  if (theirs is String && theirs.isNotEmpty) {
-    await b.join(theirs, gone: what['id'] == Net.instance.id ? Buddies.readGone(what['gone']) : const {});
+  final ask = core.buddyHandoverRead(jsonEncode(what), Net.instance.id);
+  if (ask.device case final hd?) (StrangerWatch.instance?.devices ?? StrangerDevices(Account.instance.store)).linked(hd);
+  final book = Buddies.instance;
+  if (ask.buddies case final list?) {
+    await book.join(list, gone: (jsonDecode(ask.gone) as Map).cast<String, int>());
   }
-  // The Uplink account this phone is signed in to, by its address and username only (never its words or password):
-  // the computer asks to be signed in to the same one, and warns before another, which would make the two different
-  // people.
-  final account = {'a': Account.instance.address ?? '', 'u': Account.instance.address == null ? '' : (Me.instance.username ?? '')};
-  // And the key the account's devices seal copies of their conversations to each other with (made from the words; it
-  // opens none of the account's other keys): without it the computer could neither send its own messages on to the
-  // phone nor open the phone's, so what was sent on the phone never showed there.
-  if (Account.instance.address != null) {
-    final mine = await Me.instance.mineKey();
-    if (mine != null) account['m'] = NetCrypto.hex(mine);
-    if (Me.instance.goodListsKey case final key when key.isNotEmpty) account['l'] = key;
-  }
-  final me = Me.instance;
-  // Who this is, with each sync too: the computer is the same person, by the same username and name.
-  final who = {'u': me.username ?? '', 'n': me.displayName, 'b': me.bio, if (Net.instance.id != null) 'id': Net.instance.id};
-  if (what['only'] == 'buddies') {
-    // The mark leaves out when each was heard, which a request told again moves by itself, and the order they stand in:
-    // neither is anything a computer takes in.
-    final mark = deskStamp([for (final x in [...b.all]..sort((m, n) => m.id.compareTo(n.id))) x.toJsonUndated()]);
-    // With the very list it is the mark of: one friend more in the mark than in the list, and the computer, told `same`
-    // from then on, would never hear of them.
-    return {if (what['have'] == mark) 'same': 1 else ...{'buddies': list(), 'gone': b.gone}, 'stamp': mark, 'account': account, 'me': who};
-  }
-  final scalar = await Sms.instance.identityExport();
-  final calls = Sms.calls;
-  return {
-    'scalar': NetCrypto.hex(scalar),
-    'buddies': list(),
-    if (calls is OverlayCalls) 'chats': jsonDecode(utf8.decode(await calls.chats.oldForm())),
-    'me': who,
-    'account': account,
-  };
+  final me = Me.instance, address = Account.instance.address, accountName = me.username ?? '';
+  final mine = address == null ? null : await me.mineKey();
+  final core.BuddyOwner owner = (
+    address: address, accountName: accountName, mine: mine, lists: me.goodListsKey,
+    username: me.username ?? '', name: me.displayName, bio: me.bio, id: Net.instance.id,
+  );
+  final scalar = ask.whole ? await Sms.instance.identityExport() : null;
+  // Capture the list and its stamp inputs together, after waiting for the key.
+  final calls = Sms.calls, list = book.json;
+  final cards = ask.whole ? const <core.BuddyCard>[] : book.handoverCards;
+  final chats = ask.whole && calls is OverlayCalls ? await calls.chats.oldForm() : null;
+  return jsonDecode(core.buddyHandoverAnswer(
+    owner: owner, cards: cards, have: ask.have, list: list,
+    gone: ask.whole ? '' : jsonEncode(book.gone), scalar: scalar, chats: chats,
+  )!);
 }
 
 /// On a paired computer: where taking on the phone's identity stands (lib/desktop/main.dart's handover), for Settings

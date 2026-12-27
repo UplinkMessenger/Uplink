@@ -148,12 +148,14 @@ void main() {
   Future<Me> device(NetKeys keys, {String? named, AppState? app, ValueNotifier<bool>? away}) async {
     final previous = HubCarrier.device;
     HubCarrier.device = named ?? '';
-    final hub = HubCarrier(url: 'ws://127.0.0.1:$port/hub', signer: KeysSigner(keys));
+    // The carrier owns the same core that reads and retries the account record.
+    final me = Me.forTest();
+    final hub = HubCarrier(url: 'ws://127.0.0.1:$port/hub', signer: KeysSigner(keys), now: () => me.curlNow());
     addTearDown(hub.stop);
     await hub.start();
     await _until(() => hub.state.value == CarrierState.up, reason: hub.problem);
     HubCarrier.device = previous;
-    final me = Me.forTest(), up = away ?? ValueNotifier(false);
+    final up = away ?? ValueNotifier(false);
     await me.start(AppMeStore(app ?? AppState()), up, () => up.value ? null : hub);
     addTearDown(() => me.seat.running.end());
     if (named != null) {

@@ -52,16 +52,11 @@ class PayToDm implements Listenable {
     }
   }
 
-  final _asking = <String>{};
-
   /// What the relay holds of [b]'s for this account, where [b] is a request; it is asked now, where it wasn't yet.
   FirstMessage? paidFor(Buddy b) {
-    if (StoreBuild.on || b.state != 'invited' || b.pay.isEmpty) return null;
-    for (final it in _stardust.now?.paid ?? const []) {
-      if (it.asker == b.id && it.id == b.pay) return it.paid;
-    }
-    if (_asking.add(b.pay)) unawaited(_look(b).whenComplete(() => _asking.remove(b.pay)));
-    return null;
+    final check = firstMessageCheck(store: StoreBuild.on, state: b.state, asker: b.id, payment: b.pay, known: _stardust.now?.paid ?? const []);
+    if (check.ask) unawaited(_look(b));
+    return check.paid;
   }
 
   Future<void> _look(Buddy b) async {

@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../common/boned.dart';
+import '../../app_state.dart';
 import '../../art/app_icon.dart';
 import '../../gm/google_signin_flow.dart';
 import '../../kit/settings_kit.dart';
@@ -33,7 +34,8 @@ class _GmWebScreenState extends State<GmWebScreen> {
   bool _read = false;
   Timer? _poll;
 
-  late final _room = widget.pairing ?? PairRoom();
+  PairRoom? _active;
+  PairRoom get _room => _active ??= widget.pairing ?? PairRoom(app: AppState.maybeOf(context));
   bool _opening = false;
   bool _signingIn = false;
   bool _unpairing = false;
@@ -49,7 +51,7 @@ class _GmWebScreenState extends State<GmWebScreen> {
   @override
   void dispose() {
     _poll?.cancel();
-    _room.close();
+    _active?.close();
     super.dispose();
   }
 

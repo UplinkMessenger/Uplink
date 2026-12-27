@@ -133,7 +133,10 @@ class ApiServer {
         loopback: r.connectionInfo?.remoteAddress.isLoopback ?? false,
       );
       final agent = gate.bearer == null ? null : await AgentsManager.instance.byToken(gate.bearer!);
-      if (agent == null && gate.refusal != null) return send(gate.refusal!);
+      if (agent == null && gate.refusal != null) {
+        await send(gate.refusal!);
+        return;
+      }
       final text = gate.body ? await utf8.decoder.bind(r).join() : '';
       await send(await Api.instance.route(r.method, Uri.decodeComponent(r.uri.path), text, via: gate.via, agent: agent));
     } catch (e) {

@@ -138,6 +138,7 @@ void main() {
       final mv = await MoveStatement.make(me, KeysSigner(NetKeys.generate()));
       final done = <String>{};
       expect(await buddies.tellMoved(mv, done), (told: 2, of: 2));
+      expect(done, {maya.id, sam.id});
       expect(port.sent.map((s) => s.to), unorderedEquals([maya.id, sam.id]));
       expect(port.sent.every((s) => s.envelope.kind == 'moved' && !s.sealed), isTrue);
       expect(MoveStatement.check(port.sent.first.envelope.body['m'])?.n, mv.n);

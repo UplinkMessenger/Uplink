@@ -111,7 +111,7 @@ class AppCore
 
   /// The core itself, which each part of the app adds what it keeps to.
   @override
-  late final running = Core(this, now: now, timer: _timer ?? _timersOf(Zone.current));
+  late final running = Core(this, now: now, timer: _timer ?? timersOf(Zone.current));
 
   /// Its clock.
   DateTime now() => (_now ?? clock)();
@@ -119,7 +119,7 @@ class AppCore
   final Timer Function(Duration, void Function())? _timer;
 
   /// It wakes where it was made, whoever asked last.
-  static Timer Function(Duration, void Function()) _timersOf(Zone zone) =>
+  static Timer Function(Duration, void Function()) timersOf(Zone zone) =>
       (after, then) => debugTimer?.call(zone, after, then) ?? zone.run(() => Timer(after, then));
 
   /// For tests, which rest its alarm when they are over (test/support/core_alarms.dart).

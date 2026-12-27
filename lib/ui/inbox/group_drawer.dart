@@ -255,25 +255,30 @@ class _GroupDrawerState extends State<GroupDrawer> {
   List<Widget> _sections(BuildContext context, GroupDetails g) {
     final t = context.tokens;
     final edit = g.canEditInfo;
-    final page = core.workspacePeople(
-      people: [for (final p in g.people) (id: p.id, me: p.me, owner: p.owner, admin: p.admin, phone: p.number)],
+    List<core.WorkspacePerson> rows(List<GroupPerson> people) => core.workspacePeople(
+      people: [for (final p in people) (id: p.id, me: p.me, owner: p.owner, admin: p.admin, phone: p.number)],
       features: [for (final feature in GroupFeature.values) if (g.can(feature)) feature.name],
       canAdmin: g.canSetAdmins, canRemove: g.canRemovePeople, drawer: true,
     );
-    final byId = {for (final p in g.people) p.id: p};
-    final actions = {for (final row in page) row.id: row.actions};
-    Widget person(GroupPerson p) {
+    Widget person(GroupPerson p, List<String> actions) {
       final about = [if (p.owner) 'Owner'.t else if (p.admin) 'Admin'.t, ?p.number].join(' · ');
       return SettingRow(
         icon: Avatar(people: [Person(address: '${widget.network.id}:${p.id}', name: p.name)], size: 32),
         label: p.me ? '${p.name} (you)' : p.name,
         hint: about.isEmpty ? null : Text(about),
         pressIsMenu: true,
-        onPress: actions[p.id]!.isNotEmpty ? () => _person(p, actions[p.id]!) : null,
+        onPress: actions.isNotEmpty ? () => _person(p, actions) : null,
       );
     }
 
-    final admins = [for (final row in page) ?byId[row.id]];
+    // Invites and join requests have their own rows. Keep their service order
+    // and use the actions for that section, even for someone also in another.
+    List<Widget> waiting(List<GroupPerson> people) {
+      final actions = {for (final row in rows(people)) row.id: row.actions};
+      return [for (final p in people) person(p, actions[p.id] ?? const [])];
+    }
+
+    final members = {for (final p in g.people) p.id: p};
     return [
       // The face and the name.
       Center(
@@ -329,11 +334,12 @@ class _GroupDrawerState extends State<GroupDrawer> {
         title: '${g.people.length} ${g.people.length == 1 ? 'person' : 'people'}',
         children: [
           if (g.can(GroupFeature.addPeople) && g.canAddPeople) SettingRow(icon: const AppIcon(Lucide.userPlus, size: 18), label: 'Add people', onPress: _add),
-          for (final p in admins) person(p),
+          for (final row in rows(g.people))
+            if (members[row.id] case final p?) person(p, row.actions),
         ],
       ),
-      if (g.pending.isNotEmpty) PaneSection(title: 'Invited', children: [for (final p in g.pending) person(p)]),
-      if (g.requesting.isNotEmpty) PaneSection(title: 'Asking to join', children: [for (final p in g.requesting) person(p)]),
+      if (g.pending.isNotEmpty) PaneSection(title: 'Invited', children: waiting(g.pending)),
+      if (g.requesting.isNotEmpty) PaneSection(title: 'Asking to join', children: waiting(g.requesting)),
       if (g.can(GroupFeature.announcementsOnly) || g.can(GroupFeature.editInfoRule) || g.can(GroupFeature.addPeopleRule))
         PaneSection(
           title: 'Who can',

@@ -4,6 +4,8 @@
 /// services/relay/lib/chain_pass.dart).
 library;
 
+import 'package:uplink_core/uplink_core.dart' show relayHttpTarget;
+
 /// The header a relay's passed-on answer carries, naming what passed it on (services/relay/lib/pass_on.dart, passHeader): a
 /// relay from before answers a plain request it has no route for with 200 and its own name, which this tells apart.
 const relayPassHeader = 'x-relay-pass';
@@ -13,7 +15,8 @@ const relayPassHeader = 'x-relay-pass';
 /// app, or an address that isn't ws or wss).
 Uri? relayHttpAt(String hubUrl, String route, {Map<String, String>? query}) {
   final hub = Uri.tryParse(hubUrl.trim());
-  if (hub == null || !(hub.scheme == 'wss' || hub.scheme == 'ws') || hub.host.isEmpty) return null;
-  final at = hub.path.endsWith('/hub') ? hub.path.substring(0, hub.path.length - 4) : '';
-  return Uri(scheme: hub.scheme == 'wss' ? 'https' : 'http', host: hub.host, port: hub.hasPort ? hub.port : null, path: '$at$route', queryParameters: query);
+  if (hub == null) return null;
+  final target = relayHttpTarget(scheme: hub.scheme, host: hub.host, path: hub.path, route: route);
+  if (target == null) return null;
+  return Uri(scheme: target.scheme, host: hub.host, port: hub.hasPort ? hub.port : null, path: target.path, queryParameters: query);
 }

@@ -7,7 +7,7 @@ import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/net/homes.dart';
-import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
+import 'package:ghost_messaging/net/hub_carrier.dart' show HubCarrier, KeysSigner;
 import 'package:ghost_messaging/net/hub_link.dart';
 import 'package:ghost_messaging/net/hub_link_io.dart' as io;
 import 'package:ghost_messaging/net/net.dart';
@@ -17,6 +17,7 @@ import 'package:ghost_messaging/net/tunnel/socks.dart';
 import 'package:ghost_messaging/net/tunnel/tunnel.dart';
 import 'package:uplink_crypto/crypto.dart';
 
+import '../support/home_records.dart';
 import '../support/listed_friends.dart';
 
 /// Hiding this device's address from the relay too (lib/net/tunnel): every connection the app makes asks the tunnel,
@@ -215,14 +216,18 @@ void main() {
     Future<({String? whois, String? check})> ask(Duration after, {String url = 'wss://relay.example/hub', Duration? timeout}) async {
       final began = DateTime.now();
       final core = AppCore(now: () => began.add(DateTime.now().difference(began) * faster), timer: (within, then) => Timer(within ~/ faster, then));
-      final homes = Homes(signer: KeysSigner(NetKeys.generate()), read: (_) => '', write: (_, _) {}, dial: reachedAfter(after), core: core);
+      final signer = KeysSigner(NetKeys.generate());
+      final local = HubCarrier(url: 'wss://local.example/hub', signer: signer, core: core, dial: reachedAfter(after));
+      final homes = Homes(signer: signer, read: (_) => '', write: (_, _) {}, dial: reachedAfter(after), core: core)..attach(local);
       final people = Buddies(ListedFriends(), seat: core);
       await people.start();
       final (whois, check) = await (
         people.add('maya@${Uri.parse(url).host}').then<String?>((it) => it.id, onError: (Object e) => 'failed: $e'),
         checkRelay(url, connect: reachedAfter(after), timeout: timeout).then((c) => c.problem ?? 'ok'),
       ).wait;
+      people.dispose();
       homes.dispose();
+      await local.stop();
       await core.running.end();
       return (whois: whois, check: check);
     }
@@ -695,9 +700,13 @@ void main() {
 /// any username asked.
 class _AnsweringHub implements HubLink {
   _AnsweringHub() {
-    _said.add(jsonEncode({'hello': '0123456789abcdef0123456789abcdef'}));
+    _said.add(jsonEncode({
+      'hello': '0123456789abcdef0123456789abcdef',
+      'relay': {'id': _relay.id, 'key': base64Encode(_relay.public), 'url': 'wss://relay.example/hub', 'fed': true},
+    }));
   }
 
+  static final _relay = NetKeys.generate();
   static final _keys = NetKeys.generate();
   static final maya = _keys.id;
   final _said = StreamController<Object>();
@@ -706,10 +715,13 @@ class _AnsweringHub implements HubLink {
   Stream<Object> get said => _said.stream;
 
   @override
-  void say(Object message) {
+  void say(Object message) async {
     final m = jsonDecode(message as String) as Map;
     if (m.containsKey('sig')) _said.add(jsonEncode({'ok': true}));
-    if (m['dir'] == 'whois') _said.add(jsonEncode({'dir': 'whois', 'name': m['name'], 'id': maya, 'key': base64Encode(_keys.public)}));
+    if (m['dir'] == 'whois') {
+      final home = await homeRecord(KeysSigner(_keys), addresses: ['wss://relay.example/hub'], count: 1);
+      if (!_said.isClosed) _said.add(jsonEncode({'dir': 'whois', 'name': m['name'], 'id': maya, 'key': base64Encode(_keys.public), 'home': home.toJson()}));
+    }
   }
 
   @override

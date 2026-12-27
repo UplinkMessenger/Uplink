@@ -485,7 +485,8 @@ void main() {
     expect(find.text('#private'), findsNothing);
     expect(inAWorkspace(n.chatById('T1-D1')!),isTrue);
     await tester.enterText(find.byType(EditableText).first, 'gen');
-    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(); // The list sends the new query during build.
+    await tester.pump(const Duration(milliseconds: 400)); // Draw the core's answer.
     expect(find.text('#general'), findsOneWidget, reason: 'a search still finds a workspace\'s chats');
     n.dispose();
   });

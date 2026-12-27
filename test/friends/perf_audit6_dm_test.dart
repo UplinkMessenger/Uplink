@@ -15,7 +15,8 @@ import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/friends/friends.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/kit/picture_decode.dart' show pictureBytes;
-import 'package:ghost_messaging/me/me.dart' show MemoryMeStore;
+import 'package:ghost_messaging/me/me.dart' show Me;
+import 'package:ghost_messaging/me/picture_make.dart' show ProfilePicture;
 import 'package:ghost_messaging/net/net.dart' show Net;
 import 'package:ghost_messaging/plugins/embeds.dart';
 import 'package:ghost_messaging/plugins/plugin.dart';
@@ -487,7 +488,6 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late _Friends friends;
   late ProfileFriends buddies;
-  late MemoryMeStore me;
 
   setUpAll(() async {
     final loader = FontLoader('Inter Variable')..addFont(File('assets/fonts/InterVariable-latin.ttf').readAsBytes().then((b) => ByteData.view(Uint8List.fromList(b).buffer)));
@@ -517,7 +517,7 @@ void main() {
   /// A computer of its own with one friend, Maya, and [count] messages with her.
   Future<({_Own own, int thread})> computer(int count) async {
     buddies = ProfileFriends()..all = [const Buddy(username: 'maya', id: _friendId, key: '', name: 'Maya', picture: _red)];
-    me = await startProfile(buddies);
+    await startProfile(buddies);
     final own = _Own(() => buddies.all);
     final kept = {
       'threads': [
@@ -747,8 +747,8 @@ void main() {
         buddies.all = [for (final b in buddies.all) b.copyWith(name: 'Maya Chen')];
         again();
       }, shows: ['label: "Maya Chen"'], hides: ['label: "Maya"']);
-      await page.happens('our picture is another, and nobody says', () {
-        me.set('me_picture', _red);
+      await page.happens('our picture is another, and nobody says', () async {
+        await Me.instance.setPicture(const ProfilePicture(sharp: _red, small: _red));
         again();
       }, shows: [_picture(_red)]);
       await page.happens('the reactions offered first are others', () => ReactionUsage.note(page.app, '🦆'), shows: ['offers [🦆']);

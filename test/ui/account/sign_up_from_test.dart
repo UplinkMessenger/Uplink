@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -11,6 +12,7 @@ import 'package:ghost_messaging/me/pictures.dart';
 import 'package:ghost_messaging/ui/account/sign_up_from.dart';
 
 import '../../support/space_call_harness.dart';
+import 'discord_sign_in.dart';
 
 /// Signing up from an account someone already has.
 Future<Uint8List> _png(int w, int h) async {
@@ -61,16 +63,19 @@ void main() {
   });
 
   test('Discord\'s sign-in is waited for, and what the relay heard of the account comes back', () async {
-    final me = Me.forTest()..asking = (what) async => {'dir': 'link', 'p': what['p'], 'url': 'https://gogho.st/link/discord?s=abc'};
-    String? opened;
+    final me = Me.forTest();
+    final discord = DiscordSignIn('https://gogho.st/link/discord?s=abc');
+    await discord.connect(me);
+    final opened = Completer<String>();
     final pending = me.signInWith('discord', (url) async {
-      opened = url;
+      opened.complete(url);
       return true;
     });
-    await Future<void>.delayed(Duration.zero);
-    expect(opened, 'https://gogho.st/link/discord?s=abc');
-    me.hear({'dir': 'linked', 'p': 'discord', 'handle': 'maya', 'k': 'x', 'about': {'name': 'Maya Chen', 'picture': 'https://cdn/p.png'}});
+    expect(await opened.future, 'https://gogho.st/link/discord?s=abc');
+    expect(me.links.containsKey('discord'), isFalse);
+    discord.completeLink(handle: 'maya', key: 'x', about: {'name': 'Maya Chen', 'picture': 'https://cdn/p.png'});
     final got = await pending;
+    await me.seat.running.settled;
     expect(got!.handle, 'maya');
     expect(got.about, {'name': 'Maya Chen', 'picture': 'https://cdn/p.png'});
     expect(me.links['discord'], 'maya', reason: 'linked, as Settings › Me links it');

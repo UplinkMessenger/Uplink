@@ -27,7 +27,8 @@ import '../support/relay_net.dart';
 class _Device {
   final app = AppState();
   final store = MemoryMeStore();
-  final seat = AppCore();
+  _Device(this.seat);
+  final AppCore seat;
   late final chats = UsernameChats(buddies: () => const [], seat: seat);
   late final Me me;
   late final SharedChoices shared;
@@ -72,7 +73,8 @@ void main() {
     addTearDown(carrier.stop);
     await carrier.start();
     await _until(() => carrier.state.value == CarrierState.up);
-    final d = _Device()..app.keep('acct_address', 'shared');
+    // A hub link is a handle inside the core that opened it. The profile must use that same core.
+    final d = _Device(carrier.core)..app.keep('acct_address', 'shared');
     had.forEach(d.app.keep);
     d.me = Me.forTest();
     d.seat.keepAccount(d.store, of: d.me);

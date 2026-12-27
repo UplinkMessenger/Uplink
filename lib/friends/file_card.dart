@@ -59,12 +59,8 @@ class FileCard {
   @visibleForTesting
   static int reads = 0;
 
-  /// Whether [body] may be a card: only one that begins with a paper clip is worth asking of.
-  static bool _isLikeOne(String body) => body.trimLeft().startsWith('📎 ');
-
   /// The card [body] is, sent by [by] at [at]; null for any other words.
   static FileCard? of(String body, {String by = '', int? at}) {
-    if (!_isLikeOne(body)) return null;
     final sent = core.filesSentRead(body);
     assert(() {
       if (sent != null) reads++;
@@ -84,5 +80,5 @@ class FileCard {
   }
 
   /// [body] as a list shows it: a card's own line, any other words as they are.
-  static String preview(String body) => _isLikeOne(body) ? core.filesSentPreview(body) : body;
+  static String preview(String body) => core.filesSentPreview(body);
 }

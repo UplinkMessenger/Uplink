@@ -45,7 +45,7 @@ class AppRecoveryWorld implements RecoveryWorld {
   Future<bool> forgetComputers() async {
     // A phone's pairings (the Android side keeps them): a copied computer's pairing key would be handed the new identity
     // at its next handover (section 7). Elsewhere there are none to forget here.
-    if (!PlatformInfo.isAndroid || Sms.standalone) return true;
+    if (!rust.recoveryUnpair(PlatformInfo.isAndroid, Sms.standalone)) return true;
     try {
       for (final c in await Sms.instance.computers()) {
         await Sms.instance.unpairComputer(c.id);
@@ -108,7 +108,9 @@ class DriveMove {
       if (await files.delete(from, id)) gone.add(id);
     }
     final result = rust.recoveryCopied(kept: before, old: old, queued: queued, gone: gone);
-    kept..clear()..addAll((jsonDecode(result.kept) as Map).cast());
+    kept
+      ..clear()
+      ..addAll((jsonDecode(result.kept) as Map).cast());
     return result.done;
   }
 }
@@ -129,8 +131,8 @@ class StoreDriveFiles implements DriveFiles {
 
   @override
   Future<bool> newFolder(VoiceChannel c, String path) {
-    final i = path.lastIndexOf('/');
-    return store.newFolder(c, i < 0 ? path : path.substring(i + 1), parent: i < 0 ? null : path.substring(0, i));
+    final folder = rust.recoveryFolder(path);
+    return store.newFolder(c, folder.name, parent: folder.parent);
   }
 
   @override

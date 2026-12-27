@@ -7,7 +7,7 @@ import 'dart:io' show Process;
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
-import 'package:uplink_core/uplink_core.dart' show helperRestart, helperWait;
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../app_state.dart';
 import '../l10n/words.dart';
@@ -17,11 +17,12 @@ import 'inbox_network.dart';
 /// asked, writes down what it has to keep (a session its service changed a moment ago) and ends. One that hasn't in a
 /// few seconds is ended.
 Future<void> endHelper(Process p) async {
+  final limits = core.helperTiming();
   try {
-    await p.stdin.close().timeout(const Duration(milliseconds: 500));
+    await p.stdin.close().timeout(Duration(milliseconds: limits.inputMs));
   } catch (_) {}
   try {
-    await p.exitCode.timeout(const Duration(seconds: 4));
+    await p.exitCode.timeout(Duration(milliseconds: limits.exitMs));
   } catch (_) {
     p.kill();
   }
@@ -34,66 +35,52 @@ mixin HelperWatch on InboxNetwork {
 
   Timer? _again;
 
-  /// Ends in a row, each soon after its start; when the one running was started; and which start is the latest, so one
-  /// overtaken by the person's own ([helperAsked]) lets go of what it started.
-  int _ends = 0, _run = 0;
-  DateTime? _up;
+  core.HelperProgress? _watch;
+  String get _choice => app?.choice(core.linkedSwitch(id, true).key, '') ?? '';
 
-  bool _troubled = false;
+  core.HelperProgress _step(core.HelperTransition event) {
+    _again?.cancel();
+    _again = null;
+    return _watch = core.helperWatch(previous: _watch, event: event, now: DateTime.now().millisecondsSinceEpoch, choice: _choice);
+  }
 
   /// The wait after the [ends]th end in a row; a test's own.
   @visibleForTesting
   static Duration Function(int ends) wait = defaultWait;
   @visibleForTesting
-  static Duration defaultWait(int ends) => Duration(milliseconds: helperWait(ends));
+  static Duration defaultWait(int ends) => Duration(milliseconds: core.helperWait(ends));
 
-  static Duration waitAfter(int ends) => wait(ends);
+  static Duration waitAfter(int ends, int waitMs) => wait == defaultWait ? Duration(milliseconds: waitMs) : wait(ends);
 
   /// Said where a helper keeps ending, beside the chats and in Settings.
   String get keepsStopping => '{name} keeps stopping on this device. Uplink will keep trying to start it.'.tf({'name': name});
 
   @override
-  bool get troubled => _troubled;
+  bool get troubled => _watch?.troubled ?? false;
 
   /// Starts a new run, cancelling any retry. A helper found later may only attach while this run is wanted.
   bool Function() helperAsked() {
-    helperDone();
-    _ends = 0;
-    _troubled = false;
-    final run = _run;
-    return () => run == _run;
+    final run = _step(.asked).run;
+    return () => run == _watch?.run;
   }
 
   /// No more starts: the network is let go of.
-  void helperDone() {
-    _again?.cancel();
-    _again = null;
-    _run++;
-  }
+  void helperDone() => _step(.done);
 
   /// A start is waited for: the helper ended, and the network is still on.
   bool get helperComing => _again != null;
 
   /// A helper is running.
-  void helperUp() {
-    _up = DateTime.now();
-    _again = null;
-  }
+  void helperUp() => _step(.up);
 
   /// The helper ended, or could not be started again: [start] is asked for after the wait, and answers whether the
   /// start is still wanted as it was asked for ([run] goes on being the latest). Nothing where the network is off.
   void helperEnded(Future<void> Function(bool Function() wanted) start) {
-    final up = _up;
-    _up = null;
-    final retry = helperRestart(ends: _ends, ran: up == null ? null : DateTime.now().difference(up).inMilliseconds, on: !_switchedOff);
-    _ends = retry.ends;
-    _troubled = retry.troubled;
-    _again?.cancel();
-    _again = null;
-    if (retry.waitMs == null) return;
-    final run = ++_run;
-    bool wanted() => run == _run && !_switchedOff;
-    _again = Timer(waitAfter(_ends), () async {
+    final retry = _step(.ended);
+    final waitMs = retry.waitMs;
+    if (waitMs == null) return;
+    bool wanted() => core.helperWanted(current: _watch!.run, run: retry.run, choice: _choice);
+    _again = Timer(waitAfter(retry.ends, waitMs), () async {
       await gone;
       if (wanted()) unawaited(start(wanted));
     });
@@ -104,7 +91,4 @@ mixin HelperWatch on InboxNetwork {
 
   /// Waits for a helper let go of to end ([closing]), and has the next one wait as well.
   Future<void> letEnd(Future<void> closing) => gone = closing;
-
-  /// The person switched the network off, or it never was on: its helper is left ended.
-  bool get _switchedOff => app?.choice('inbox_on_$id', '') == 'off';
 }

@@ -96,7 +96,7 @@ String coinsAbout(BigInt units, {int places = 18, int most = 4}) => core.coinsSa
 String? readAddress(String text) => core.walletAddress(text);
 
 /// Whether the two are one address, however each is capitalised.
-bool sameAddress(String a, String b) => a.toLowerCase() == b.toLowerCase();
+bool sameAddress(String a, String b) => core.walletSameAddress(a, b);
 
 /// "0x5290…C8d2": enough of both ends to tell one from another at a glance. One that is about to be paid is shown whole.
 String shortAddress(String address) => address.length < 12 ? address : '${address.substring(0, 6)}…${address.substring(address.length - 4)}';

@@ -167,7 +167,10 @@ class Voice extends ChangeNotifier {
   ({Map<String, int> said}) standings = (said: {});
   final Map<String, int> _cameAt = {};
   int cameAt(String seed) => _cameAt[seed] ?? 0;
-  bool get started => _app != null;
+  // Shared account records must never publish empty choices while the first
+  // snapshot of the device's saved spaces and silenced people is still pending.
+  bool get started => _choicesReady;
+  bool _choicesReady = false;
   Core? _spaces, _standaloneSpaces;
   Core get _list => _spaces ??= _openSpaces(_app);
 
@@ -213,6 +216,7 @@ class Voice extends ChangeNotifier {
       unread
         ..clear()
         ..addAll(it.unread);
+      _choicesReady = app != null;
       for (final m in it.read) {
         if (m.at > (_readAt[m.seed] ?? 0)) _readAt[m.seed] = m.at;
       }

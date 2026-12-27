@@ -41,6 +41,9 @@ abstract class SharedPart {
   /// The lines as they are on this device.
   Map<String, Object?> read();
 
+  /// A read and its damage flag belong to the same snapshot.
+  core.PartSnapshot get snapshot => (lines: jsonEncode(read()), damaged: damaged);
+
   /// Takes the account's lines, all of them, onto this device. A null value is a line taken away. What this device
   /// can't use (a circle it isn't in) is left out quietly: that is no change of the person's.
   void apply(Map<String, Object?> lines);
@@ -68,7 +71,10 @@ class SharedChoices implements RecordParts {
       ..onSharedChoices = it.soon
       ..readShared = (() async => app.choice('acct_address', '').isEmpty || await it.sync() == null)
       ..onListsKey = it.touched;
-    final quiet = {for (final list in parts.values) for (final part in list) ...part.keptUnder};
+    final quiet = {
+      for (final list in parts.values)
+        for (final part in list) ...part.keptUnder,
+    };
     AppState.kept = (key) {
       if (quiet.any(key.startsWith)) it.touched();
     };
@@ -151,13 +157,14 @@ class SharedChoices implements RecordParts {
   List<SharedPart> _of(int slot) => parts[PortableTopic.values[slot]] ?? const [];
 
   static core.RecordPart _read(SharedPart part) {
-    core.RecordPart it(bool ready, String lines) => (id: part.id, ready: ready, damaged: ready && part.damaged, covers: [...?part.covers], lines: lines, others: const []);
+    core.RecordPart it(core.PartSnapshot? snapshot) =>
+        (id: part.id, ready: snapshot != null, damaged: snapshot?.damaged ?? false, covers: [...?part.covers], lines: snapshot?.lines ?? '{}', others: const []);
     try {
-      if (part.ready) return it(true, jsonEncode(part.read()));
+      if (part.ready) return it(part.snapshot);
     } catch (e) {
       debugPrint('Shared choices: ${part.id} could not be read: ${e.runtimeType}');
     }
-    return it(false, '{}');
+    return it(null);
   }
 
   @override
@@ -195,24 +202,34 @@ class SharedValues extends SharedPart {
   Iterable<String> get covers => keys.keys;
 
   @override
-  Map<String, Object?> read() => {
-        for (final k in keys.keys)
-          if (_app.choice(k, '\u0000') case final v when v != '\u0000' && keys[k]!(v)) k: v,
-      };
+  Map<String, Object?> read() => _custom(_app, {for (final k in keys.keys) k: _app.choice(k, '\u0000')}, const [], (k, v) => keys[k]?.call(v) ?? false, read: true);
 
   @override
   void apply(Map<String, Object?> lines) {
-    var changed = false;
-    for (final e in lines.entries) {
-      final good = keys[e.key], value = e.value;
-      if (good == null || value is! String || !good(value)) continue;
-      final own = _app.choice(e.key, '\u0000');
-      if (own == value || (own != '\u0000' && !good(own))) continue;
-      _app.set(e.key, value);
-      changed = true;
+    final writes = _custom(_app, lines, const [], (k, v) => keys[k]?.call(v) ?? false);
+    for (final e in writes.entries) {
+      _app.set(e.key, e.value);
     }
-    if (changed) after?.call();
+    if (writes.isNotEmpty) after?.call();
   }
+}
+
+/// The validator belongs to the caller. The core checks the old value too before replacing the caller's store.
+Map<String, String> _custom(AppState app, Map<String, Object?> values, List<String> prefixes, bool Function(String, String) valid, {bool read = false}) {
+  core.PartCandidate candidate(String key, String value) {
+    final own = app.choice(key, prefixes.isEmpty ? '\u0000' : '');
+    return (key: key, value: value, valid: valid(key, value), own: own, ownValid: valid(key, own));
+  }
+
+  final lines = core.partCandidates(
+    candidates: [
+      for (final e in values.entries)
+        if (e.value case final String v) candidate(e.key, v),
+    ],
+    prefixes: prefixes,
+    read: read,
+  );
+  return (jsonDecode(lines) as Map).cast();
 }
 
 /// A list of names, each a line of its own: two devices that each added one end with both.
@@ -234,62 +251,12 @@ class SharedNames extends SharedPart {
   bool get damaged => isDamaged?.call() ?? false;
 
   @override
-  Map<String, Object?> read() => {for (final n in names()) n: true};
+  Map<String, Object?> read() => jsonDecode(core.partLines('names', jsonEncode(names().toList()))) as Map<String, Object?>;
 
   @override
   void apply(Map<String, Object?> lines) {
-    final here = names().toSet();
-    for (final e in lines.entries) {
-      final on = e.value == true;
-      if (on != here.contains(e.key)) put(e.key, on);
-    }
-  }
-}
-
-/// Several choices that make one thing between them, as a look does with its colours: kept and taken together, so that no
-/// device ever has half of one and half of another.
-class SharedSet extends SharedPart {
-  const SharedSet(this.id, this._app, this.keys, {this.now, this.after});
-  @override
-  final String id;
-  final AppState _app;
-
-  /// Each key, and what a value from another device must be. '' is none chosen, and always taken.
-  final Map<String, bool Function(String value)> keys;
-
-  /// What [key] is now where it was never chosen, if that isn't ''.
-  final String Function(String key)? now;
-  final VoidCallback? after;
-
-  static const _line = 'all';
-
-  @override
-  Iterable<String> get covers => const [_line];
-
-  Map<String, String> get _all => {for (final k in keys.keys) k: _app.choice(k, now?.call(k) ?? '')};
-
-  @override
-  Map<String, Object?> read() => {
-        if (keys.keys.any((k) => _app.choice(k, '').isNotEmpty)) _line: _all,
-      };
-
-  @override
-  void apply(Map<String, Object?> lines) {
-    final next = lines[_line];
-    if (next is! Map) return;
-    // All of it or none: a look from a later version, that this one can't draw, leaves this device's as it is.
-    for (final e in keys.entries) {
-      final value = next[e.key];
-      if (value != null && (value is! String || (value.isNotEmpty && !e.value(value)))) return;
-    }
-    var changed = false;
-    for (final k in keys.keys) {
-      if (next[k] case final String value when value != _app.choice(k, now?.call(k) ?? '')) {
-        _app.set(k, value);
-        changed = true;
-      }
-    }
-    if (changed) after?.call();
+    final changes = core.partTake(part: 'names', incoming: jsonEncode(lines), local: jsonEncode(names().toList()));
+    (jsonDecode(changes) as Map).cast<String, bool>().forEach(put);
   }
 }
 
@@ -307,18 +274,13 @@ class SharedPrefixed extends SharedPart {
   final void Function(String key)? after;
 
   @override
-  Map<String, Object?> read() => {
-        for (final prefix in prefixes)
-          for (final e in _app.withPrefix(prefix).entries)
-            if (allowed(e.key, e.value)) e.key: e.value,
-      };
+  Map<String, Object?> read() => _custom(_app, {for (final p in prefixes) ..._app.withPrefix(p)}, prefixes.toList(), allowed, read: true);
 
   @override
   void apply(Map<String, Object?> lines) {
-    for (final e in lines.entries) {
-      final value = e.value;
-      if (value is! String || !prefixes.any(e.key.startsWith) || !allowed(e.key, value) || _app.choice(e.key, '') == value) continue;
-      _app.set(e.key, value);
+    final writes = _custom(_app, lines, prefixes.toList(), allowed);
+    for (final e in writes.entries) {
+      _app.set(e.key, e.value);
       after?.call(e.key);
     }
   }

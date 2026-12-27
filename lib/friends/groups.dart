@@ -195,14 +195,7 @@ class Groups extends ChangeNotifier {
   }
 
   Future<core.GroupRecord> save(core.GroupRecord it) async {
-    final group = await port.save({
-      'id': it.id,
-      'name': it.name,
-      'v': it.v,
-      'members': [for (final m in it.members) {'i': m.id, 'k': m.key, 'a': m.address}],
-      'admins': [for (final m in it.members) if (m.admin) m.id],
-      if (it.gone) 'gone': true,
-    });
+    final group = await port.save(jsonDecode(core.phoneGroupSave(it)) as Map<String, dynamic>);
     _by[group.id] = group;
     notifyListeners();
     return _record(group);
@@ -217,23 +210,10 @@ class Groups extends ChangeNotifier {
   );
 
   /// A group, and a member, as the phone gives one that is not kept yet.
-  core.GroupRecord read(Map<String, dynamic> state) {
-    final admins = state['admins'] as List;
-    return (
-      id: state['id'] as String,
-      name: state['name'] as String,
-      v: (state['v'] as num).toInt(),
-      gone: false,
-      members: [for (final m in state['members'] as List) readMember(m as Map, admin: admins.contains(m['i']))],
-    );
-  }
+  core.GroupRecord read(Map<String, dynamic> state) => core.phoneGroupDraft(jsonEncode(state), port.me) ?? (throw const FormatException('Invalid group draft'));
 
-  core.GroupMember readMember(Map m, {bool admin = false}) =>
-      (id: m['i'] as String, key: m['k'] as String, address: (m['a'] as String?) ?? '', name: '', admin: admin, me: m['i'] == port.me);
+  core.GroupMember readMember(Map m) => core.phoneGroupMember(jsonEncode(m), port.me) ?? (throw const FormatException('Invalid group member'));
 
-  // --- what the screens ask -------------------------------------------------------------------------------------------
-
-  /// Every group held, left or not; the one with [id]; and the one whose conversation is [thread].
   List<Group> get all => _by.values.toList();
   Group? of(String id) => _by[id];
   Group? ofThread(int thread) => _by.values.where((g) => g.thread == thread).firstOrNull;

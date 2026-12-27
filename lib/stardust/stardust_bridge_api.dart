@@ -4,7 +4,7 @@ library;
 
 import 'dart:convert';
 
-import 'package:uplink_core/uplink_core.dart' show WebHeader, WebSaid;
+import 'package:uplink_core/uplink_core.dart' show WebHeader, WebSaid, stardustRead;
 
 import '../net/hub_carrier.dart' show NetSigner;
 import '../net/net.dart';
@@ -31,13 +31,14 @@ class StardustBridgeApi {
 
   /// Posts [body], or gets what is at [url] where there is none.
   Future<WebSaid> ask(String url, List<WebHeader> headers, String? body) async {
+    final uri = Uri.parse(url), limit = stardustRead(uri.path);
     final said = await _transport(
       body == null ? 'GET' : 'POST',
-      Uri.parse(url),
+      uri,
       {for (final it in headers) it.name: it.value},
       utf8.encode(body ?? ''),
-      most: RegExp(r'/souls/(send|receipt)$').hasMatch(Uri.parse(url).path) ? 16 * 1024 : 64 * 1024,
-    ).timeout(const Duration(seconds: 20));
+      most: limit.most,
+    ).timeout(Duration(milliseconds: limit.ms));
     return (status: said.status, body: said.body, passed: null);
   }
 }

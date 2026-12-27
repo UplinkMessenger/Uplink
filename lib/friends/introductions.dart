@@ -52,7 +52,11 @@ class Introductions {
 
   /// Whom something can be asked of, or who can be offered.
   List<Buddy> get choices {
-    if (_b._remote) return [for (final b in _b.shownFriends) if (Me.goodUsername(b.username) && b.username != myName && _b.blockedFor(b.username) == null) b];
+    if (_b._remote) {
+      final shown = _b.shownFriends;
+      final rows = core.buddyIntroducible(mine: myName, shown: [for (final b in shown) b.username], blocked: [for (final b in _b.blocked) b.username]);
+      return [for (final i in rows) shown[i]];
+    }
     _watch ??= _b._running?.introducible().listen((ids) {
       _choices = ids;
       _b._heard();
@@ -104,59 +108,15 @@ class Introductions {
       _b._ask({'op': 'introductions', 'action': action, 'owner': _owner, 'mine': myName, ...data});
 
   Map<String, Object>? _forComputer() => available
-      ? {
-          'owner': _b.me!.id,
-          'mine': myName,
-          'items': [
-            for (final i in items)
-              {
-                'id': i.id,
-                'at': i.at,
-                'role': i.role.name,
-                'q': i.question,
-                'friend': i.friend,
-                'name': i.friendName,
-                'mine': myName,
-                if (i.offered) 'note': i.note,
-                if (i.candidateName.isNotEmpty) 'candidateName': i.candidateName,
-                if (i.approved) 'approved': true,
-                if (i.connected) 'connected': true,
-                if (i.username.isNotEmpty) ...{'username': i.username, 'match': i.peer},
-              },
-          ],
-        }
+      ? (jsonDecode(core.buddyIntroductions(owner: _b.me!.id, mine: myName, items: items)) as Map).cast<String, Object>()
       : null;
 
   void _fromPhone(Object? said) {
-    var items = const <Introduction>[];
-    if (said case {'owner': final String owner, 'mine': final String mine, 'items': final List all}) {
-      _owner = owner;
-      _mine = mine;
-      items = [for (final i in all) ?_read(i)];
-    } else {
-      _owner = null;
-    }
-    _show((open: _owner != null, items: items));
+    final snapshot = core.buddyIntroductionsRead(jsonEncode(said));
+    _owner = snapshot?.owner;
+    _mine = snapshot?.mine ?? _mine;
+    _show((open: snapshot != null, items: snapshot?.items ?? const []));
   }
-
-  static Introduction? _read(Object? j) => switch (j) {
-    {'id': final String id, 'at': final int at, 'role': final String role, 'q': final String question, 'friend': final String friend, 'name': final String name} =>
-      (
-        id: id,
-        at: at,
-        role: IntroRole.values.asNameMap()[role] ?? .asker,
-        question: question,
-        friend: friend,
-        friendName: name,
-        note: '${j['note'] ?? ''}',
-        candidateName: '${j['candidateName'] ?? ''}',
-        approved: j['approved'] == true,
-        connected: j['connected'] == true,
-        username: '${j['username'] ?? ''}',
-        peer: '${j['match'] ?? ''}',
-      ),
-    _ => null,
-  };
 
   Future<void> _onPhone(Map<String, Object?> what) async {
     if (available && what['owner'] == _b.me?.id && what['mine'] == myName) {

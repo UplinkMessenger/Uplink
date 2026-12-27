@@ -25,8 +25,10 @@ import 'package:ghost_messaging/sms.dart' show Sms;
 import 'package:ghost_relay/accounts.dart';
 import 'package:ghost_relay/handles.dart';
 import 'package:ghost_relay/texts.dart';
+import 'package:ghost_relay/hub.dart' show Hub;
 
 import 'package:ghost_messaging/wallet/wallet.dart';
+import '../support/hub_pair.dart' show MemoryHub;
 import '../support/wallet_harness.dart' show MemoryVault, testConfig;
 import '../support/direct_world.dart' show PlainCarrier;
 
@@ -248,6 +250,22 @@ class _DriveDevice extends Device implements AccountLeavesDrive {
   final FilesStore files;
   @override
   Future<void> leaveDrive() => AppAccountProfiles(files: files, networks: const []).leaveDrive();
+}
+
+/// Username claims and releases use the profile's direct core link. A Dart sayHandles override cannot see them.
+/// Exercise the real handshake and the same in-memory directory as the test account.
+Future<void> startProfileHub(Device phone) async {
+  final memory = MemoryHub(Hub(handles: phone.handles));
+  final carrier = HubCarrier(url: memory.url, signer: KeysSigner(phone.keys), dial: memory.dial);
+  addTearDown(memory.hub.stop);
+  addTearDown(carrier.stop);
+  await carrier.start();
+  await Me.instance.start(phone.store, ValueNotifier(0), () => carrier);
+  Me.instance.wake();
+  for (var i = 0; i < 1500 && !Me.instance.ready; i++) {
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+  }
+  expect(Me.instance.ready, isTrue, reason: 'the test identity reached its directory');
 }
 
 class _KeptHub extends HubCarrier {
@@ -866,9 +884,8 @@ void main() {
     test('standalone account deletion gives up the username and removes both backups and local keys', () async {
       final (phone, draft) = await made();
       phone.store.set('me_username', phone.username);
-      final hub = _KeptHub(phone);
+      await startProfileHub(phone);
       addTearDown(() async => Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null));
-      await Me.instance.start(phone.store, ValueNotifier(0), () => hub);
       expect(Me.instance.username, 'maya');
       phone.secrets[Switchboard.secretsName] = 'prekeys';
       phone.secrets[CircleKeys.secretsName] = 'circle keys';

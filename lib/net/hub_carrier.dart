@@ -294,11 +294,7 @@ class HubCarrier implements Carrier, QuietSender {
   String? Function()? pass;
 
   /// A pass phrase was given (or changed) for this relay: tried at once, wherever the route stood.
-  void passAgain() {
-    final waits = state.value == CarrierState.down && passRefused != null;
-    _sayPass();
-    if (!waits) unawaited(redial());
-  }
+  void passAgain() => unawaited(_core.linkPassAgain(link, pass?.call() ?? ''));
 
   void _sayPass() => unawaited(_core.linkPass(link, pass?.call() ?? ''));
 

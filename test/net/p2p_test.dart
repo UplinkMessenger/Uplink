@@ -98,6 +98,16 @@ class _Book implements PeerBook {
   Iterable<Peer> get people => by.values;
 }
 
+/// DeviceCard checks its signature in the Rust reader now. Record both acceptance and refusal of the
+/// structurally valid cards used below. A read of a card already authenticated by the store seal is neither.
+List<bool> _cardChecks() {
+  final results = <bool>[];
+  final previous = DeviceCard.debugCardChecked;
+  DeviceCard.debugCardChecked = results.add;
+  addTearDown(() => DeviceCard.debugCardChecked = previous);
+  return results;
+}
+
 void main() {
   test('two releases share a card and a route in the in-memory world', () async {
     final world = World();
@@ -126,6 +136,9 @@ void main() {
     await current.start();
     addTearDown(current.stop);
     await world.until(() => old.p2p.friendsDevices == 1 && current.direct.friendsDevices == 1, 'both friends have a card');
+    final announced = old.p2p.devicesOf(current.account.id).single.where;
+    expect(announced?.addresses, isNotEmpty, reason: 'the first card must reach the older computer with a usable address');
+    expect(announced!.addresses, current.direct.node.whereabouts.value!.addresses);
     await world.relayGone();
     final message = Envelope(kind: 'sample', body: {'t': 'offline'}, ack: false);
     final sent = await old.board.send(old.to(current.account), message, only: const {'p2p'});
@@ -554,7 +567,7 @@ void main() {
       await a.start();
       await b.start();
       await w.clock.pass(const Duration(hours: 2));
-      final checked = NetCrypto.verifications, writes = a.plain.writes;
+      final checks = _cardChecks(), writes = a.plain.writes;
       DeviceCard? last;
       for (var i = 0; i < 40; i++) {
         last = await _cardOf(w, b.account);
@@ -562,7 +575,7 @@ void main() {
       }
       await w.settle();
       // (Each card made above was checked once as it was made, by its maker.)
-      expect(NetCrypto.verifications - checked, 40 + 30, reason: 'thirty looked at here, and the rest passed over unchecked');
+      expect(checks, List.filled(40 + 30, true), reason: 'thirty looked at here, and the rest passed over unchecked');
       expect(a.plain.writes - writes, 2 * 30, reason: 'and what is kept (the cards, and the seal on them) was written as often, no more');
       expect(a.p2p.devicesOf(b.account.id).map((d) => d.card), isNot(contains(last)));
       // An hour on, they are looked at again.
@@ -584,9 +597,9 @@ void main() {
       }
       await w.settle();
       expect(a.p2p.devicesOf(b.account.id), hasLength(5));
-      var checked = NetCrypto.verifications;
+      final checks = _cardChecks();
       await a.restart();
-      expect(NetCrypto.verifications - checked, 1, reason: 'its own card alone, as ever; none of the five it holds');
+      expect(checks, [true], reason: 'its own card alone, as ever; none of the five it holds');
       expect(a.p2p.devicesOf(b.account.id), hasLength(5));
       // One of them changed while the app was closed (a device's word put in its place): the seal no longer fits, every
       // card is checked again, and the one whose signature is not its account's goes.
@@ -596,20 +609,22 @@ void main() {
       final forged = Map<String, dynamic>.from(list.last['c'] as Map)..['n'] = 'ee' * 32;
       list.last['c'] = forged;
       a.plain.kept[P2p.cardsName] = jsonEncode(kept);
-      checked = NetCrypto.verifications;
+      checks.clear();
       await a.start();
-      expect(NetCrypto.verifications - checked, 1 + 5);
+      expect(checks, hasLength(1 + 5));
+      expect(checks.where((ok) => ok), hasLength(1 + 4), reason: 'only the altered card failed verification');
       expect(a.p2p.devicesOf(b.account.id), hasLength(4));
       expect(a.p2p.devicesOf(b.account.id).map((d) => d.nodeId), isNot(contains('ee' * 32)));
       // Sealed anew for what is kept now: the next start checks none again.
-      checked = NetCrypto.verifications;
+      checks.clear();
       await a.restart();
-      expect(NetCrypto.verifications - checked, 1);
+      expect(checks, [true]);
       // A seal made with another key (another node key: another account, or a key made again) fits nothing.
       a.plain.kept[P2p.checkedName] = 'ab' * 32;
-      checked = NetCrypto.verifications;
+      checks.clear();
       await a.restart();
-      expect([NetCrypto.verifications - checked, a.p2p.devicesOf(b.account.id).length], [1 + 4, 4]);
+      expect(checks, List.filled(1 + 4, true));
+      expect(a.p2p.devicesOf(b.account.id), hasLength(4));
     });
 
     // The second review: friends' addresses sat in plain choices (p2p_cards), which a device's backup copies.

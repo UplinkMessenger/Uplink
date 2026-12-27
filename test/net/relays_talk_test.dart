@@ -45,7 +45,7 @@ void main() {
   final apps = <RelayApp>[];
 
   Future<RelayApp> app(String name, MemoryHub relay) async {
-    final x = RelayApp(net, name, relay);
+    final x = RelayApp(net, name, relay, singleDevice: true);
     apps.add(x);
     await x.start();
     return x;
@@ -294,11 +294,19 @@ void main() {
       'there first was handed it', () async {
     final maya = await app('maya', b);
     final c = net.relay('c.test');
-    final cy = await app('cy', c);
+    final cy = await app('cyrus', c);
     final heard = <String>[];
-    maya.buddies.addListener(() => heard.addAll(maya.buddies.requests.map((it) => it.id)));
+    // A new snapshot of the list can include a request the app has already heard.
+    var pending = <String>{};
+    maya.buddies.addListener(() {
+      final requests = maya.buddies.requests;
+      final now = requests.map((it) => it.id).toSet();
+      expect(requests, hasLength(now.length), reason: 'each request in a snapshot has its own id');
+      heard.addAll(now.difference(pending));
+      pending = now;
+    });
     // Kept at c for Maya, who has never been there: a greeting from someone on it.
-    final d = await cy.board!.send(Peer(id: maya.id), Envelope(kind: 'hello', body: {'buddy': 'ask', 'u': 'cy', 'k': base64Encode(cy.keys.public)}), sealed: false, only: const {'hub'});
+    final d = await cy.board!.send(Peer(id: maya.id), Envelope(kind: 'hello', body: {'buddy': 'ask', 'u': cy.name, 'k': base64Encode(cy.keys.public)}), sealed: false, only: const {'hub'});
     expect([d.sent, d.handed], [true, Handed.held]);
     await maya.moveTo(c, between: () async {
       // Handed to the connection that signed in at c first, and taken by her app as its own route had brought it.
@@ -306,8 +314,7 @@ void main() {
       expect(c.hub.heldFor(maya.id), 0);
     });
     // Signed in at c for good (moveTo waits for it): nothing is handed over again.
-    heard.clear();
-    maya.buddies.remove(maya.buddies.requests.single);
+    await maya.buddies.remove(maya.buddies.requests.single);
     await Future<void>.delayed(const Duration(milliseconds: 200));
     expect(heard.where((x) => x == cy.id), hasLength(1), reason: 'once, not again as she signed in there');
   });

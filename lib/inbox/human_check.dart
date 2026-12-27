@@ -314,6 +314,7 @@ class HumanCheck extends ChangeNotifier {
       return;
     }
     final current = n.chats.where((c) => c.id == chat).toList();
+    final wasHeld = held(n).contains(chat);
     final answer = _step(n, core.GuardStep.fetched, chat: chat, chats: current, lines: lines);
     if (answer.say case final words?) {
       var sent = false;
@@ -330,7 +331,14 @@ class HumanCheck extends ChangeNotifier {
       }
       _step(n, sent ? core.GuardStep.sent : core.GuardStep.unsent, chat: chat);
     }
-    if (answer.kept != null || answer.say != null) _changed(n);
+    if (answer.kept != null || answer.say != null) {
+      // The inbox needs another look only when the core changed which chats are visible.
+      if (wasHeld != held(n).contains(chat)) {
+        _changed(n);
+      } else {
+        notifyListeners();
+      }
+    }
   }
 
   /// Something left the held list: drawn again, and looked at by the notifications as any change is.

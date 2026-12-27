@@ -7,6 +7,8 @@ import 'dart:typed_data';
 
 import 'package:uplink_core/uplink_core.dart' as core;
 
+import '../app_core.dart' show AppCore;
+
 typedef HelpHandler = Future<void> Function(core.HelpJob job, core.HelpStep result);
 
 class SignInHelp {
@@ -44,7 +46,7 @@ class SignInHelp {
       _timer?.cancel();
       _wake = at;
       if (at != null) {
-        _timer = Timer(Duration(milliseconds: at - now), () {
+        _timer = AppCore.timersOf(Zone.current)(Duration(milliseconds: at - now), () {
           _wake = null;
           _floor = at;
           unawaited(step(core.HelpEvent.wake));

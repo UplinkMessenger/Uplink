@@ -55,7 +55,7 @@ class WcRelayConfig {
   /// The app's own name for the project's allowlist, and what kind of name it is.
   final String appKind, app;
 
-  bool get ready => RegExp(r'^[0-9a-f]{32}$').hasMatch(projectId);
+  bool get ready => core.walletProject(projectId);
 }
 
 /// Why something the wallet was asked for didn't happen, in words for the person. [unsure]: it is not known whether
@@ -88,7 +88,7 @@ class WalletApp {
   final String universal;
 
   /// The link that hands [uri] (a pairing's `wc:` address) to this wallet.
-  String pairLink(String uri) => '$universal/wc?uri=${Uri.encodeComponent(uri)}';
+  String pairLink(String uri) => core.walletPairLink(universal, uri);
 
   /// The wallets offered by name on a phone. Any other is paired with the QR code or the copied link.
   static const known = [WalletApp('MetaMask', 'https://metamask.app.link'), WalletApp('Trust Wallet', 'https://link.trustwallet.com'), WalletApp('Rainbow', 'https://rnbwapp.com')];

@@ -13,7 +13,7 @@ import 'package:ghost_messaging/ui/account/account_screens.dart';
 import 'package:ghost_relay/accounts.dart';
 import 'package:ghost_relay/handles.dart';
 
-import 'account_flow_test.dart' show Device, FakeTexts;
+import 'account_flow_test.dart' show Device, FakeTexts, startProfileHub;
 import '../support/space_call_harness.dart';
 
 /// An earlier relay advertises a verified number but no automatic delivery.
@@ -425,27 +425,17 @@ void main() {
     final h = await SpaceHarness.load(tester);
     final phone = Device(accounts, handles, hasFriends: true);
     Account.instance = phone.account;
-    await tester.runAsync(() => Me.instance.start(phone.store, ValueNotifier(0), () => null));
+    await tester.runAsync(() => startProfileHub(phone));
     addTearDown(() => tester.runAsync(() => Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null)));
-    final was = Me.instance.asking;
-    Me.instance.asking = (what) async {
-      if (what['dir'] != 'claim') return const {'ok': false};
-      await phone.claim(what['name'] as String);
-      return const {'ok': true};
-    };
-    addTearDown(() {
-      Me.instance.asking = was;
-      Me.instance.ready = false;
-    });
+    void profileChanged() => phone.username = Me.instance.username ?? '';
+    Me.instance.addListener(profileChanged);
+    addTearDown(() => Me.instance.removeListener(profileChanged));
     var done = 0;
     // Switch to the app as the real home does, with the non-opaque callsign above it.
     await h.shoot(tester, StatefulBuilder(builder: (context, update) {
       if (done > 0) return const AppShell();
       return StandaloneWelcome(onDone: () => update(() => done++));
     }), 'account-pages-sign-up', dir: '../build/test-shots');
-    // The relay answering (the stand-in above is it).
-    Me.instance.ready = true;
-    Me.instance.notifyListeners();
     final app = AppState.of(tester.element(find.byType(StandaloneWelcome)));
     await tester.enterText(find.descendant(of: find.byKey(const ValueKey('welcome-username')), matching: find.byType(EditableText)), 'maya');
     await tester.pump();
@@ -467,6 +457,9 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('Your callsign'), findsNothing);
     expect(done, 1);
+    expect(Me.instance.username, 'maya');
+    expect(phone.username, 'maya');
+    expect(handles.ownsName(phone.connection, 'maya'), isTrue);
     expect(find.byType(CreateAccountScreen), findsNothing, reason: 'no recovery words at sign-up');
     expect(phone.account.signedIn, isTrue);
     expect(phone.account.noPasswordYet, isTrue);

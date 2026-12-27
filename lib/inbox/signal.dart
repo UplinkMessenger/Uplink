@@ -1,9 +1,8 @@
 import 'dart:io';
 
-import 'package:uplink_core/uplink_core.dart' show LinkedService;
+import 'package:uplink_core/uplink_core.dart' show LinkedService, signalCanFind;
 
 import '../app_state.dart';
-import 'inbox_network.dart';
 import 'phone_account.dart';
 
 /// Signal, linked to the person's account as another device, as Signal Desktop is: the helper `signal-sidecar`
@@ -30,11 +29,8 @@ class Signal extends PhoneAccount {
   @override
   String get lookupHint => 'Full username (name.12) or +country code and number';
   @override
-  bool acceptsLookup(String query) => lookupNumber(query) != null || RegExp(r'^@?[a-zA-Z0-9_]{3,32}\.\d{2,9}$').hasMatch(query.trim());
+  bool acceptsLookup(String query) => signalCanFind(query);
 
   @override
   bool get hasProfiles => true;
-
-  @override
-  bool get bringsInParts => true;
 }

@@ -59,8 +59,8 @@ void main() {
           await Future<void>.delayed(Duration.zero);
         }
       }
+      if (offered) await v.load();
       if (offered && discover) {
-        await v.load();
         await v.loadNodes();
         await v.refreshUsage();
       }
@@ -175,10 +175,10 @@ void main() {
     await t.pump();
     expect(find.text('Test location'), findsOneWidget);
     expect(find.text('No relays offer the VPN yet'), findsNothing);
-    await v.turnOff(problem: const VpnError('permission'));
+    await t.runAsync(() => v.turnOff(problem: const VpnError('permission')));
     await t.pump();
     expect(find.byKey(const ValueKey('vpn-card-problem')), findsOneWidget);
-    await v.turnOff();
+    await t.runAsync(() => v.turnOff());
     await t.pump();
     expect(find.byKey(const ValueKey('vpn-card-problem')), findsNothing);
     await t.pumpWidget(const SizedBox());

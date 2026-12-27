@@ -38,8 +38,16 @@ export 'agent_voice.dart';
 /// A locally created delegated agent managed on this device.
 @immutable
 class LocalAgentRecord {
-  const LocalAgentRecord({required this.delegation, required this.token, required this.createdAt, this.revoked = false, this.revokedAt, this.lastUsedAt});
+  LocalAgentRecord._(core.AgentRecord row, Map<String, String> tokens)
+      : delegation = AgentDelegation.fromPaper(row.paper),
+        token = row.revoked ? '' : tokens[row.id] ?? '',
+        createdAt = row.created,
+        revoked = row.revoked,
+        revokedAt = row.revokedAt,
+        lastUsedAt = row.used,
+        _metadata = row.metadata;
 
+  final String _metadata;
   final AgentDelegation delegation;
 
   /// Scoped bearer token (`agt_<48 hex>`) kept in secure storage and loaded
@@ -55,31 +63,13 @@ class LocalAgentRecord {
   String get kind => delegation.kind;
   String get hue => delegation.hue;
 
-  bool activeAt({int? now}) => !revoked && token.isNotEmpty && !delegation.isExpired(at: now);
+  bool activeAt({int? now}) => core.agentActive(
+    revoked: revoked, token: token.isNotEmpty, ends: delegation.expiresAt, now: now ?? DateTime.now().millisecondsSinceEpoch,
+  );
 
   /// Serializes non-secret metadata only (bearer tokens stay in [FsStore]).
-  Map<String, Object?> toMetadataJson() => {
-    'del': delegation.toJson(),
-    'at': createdAt,
-    if (revoked) 'rev': true,
-    if (revokedAt != null) 'rat': revokedAt,
-    if (lastUsedAt != null) 'lu': lastUsedAt,
-  };
+  Map<String, Object?> toMetadataJson() => jsonDecode(_metadata) as Map<String, Object?>;
 
-  static LocalAgentRecord? fromMetadataJson(Object? j, {required String token}) {
-    if (j is! Map) return null;
-    final del = AgentDelegation.fromJson(j['del']);
-    final at = j['at'];
-    if (del == null || at is! int) return null;
-    return LocalAgentRecord(
-      delegation: del,
-      token: token,
-      createdAt: at,
-      revoked: j['rev'] == true,
-      revokedAt: j['rat'] is int ? j['rat'] as int : null,
-      lastUsedAt: j['lu'] is int ? j['lu'] as int : null,
-    );
-  }
 }
 
 mixin AgentsHost implements core.Host {
@@ -130,7 +120,7 @@ class AgentsManager extends ChangeNotifier {
 
   /// Anti-loop safeguard: maximum messages a single delegated agent may send
   /// within one minute through the gateway.
-  static const maxMessagesPerMinute = 30;
+  static int get maxMessagesPerMinute => core.agentLimit();
 
   final FsStore _secrets;
   AgentSpeaker speaker;
@@ -177,16 +167,9 @@ class AgentsManager extends ChangeNotifier {
         keep: (name, value) {
           if (app == null) return;
           // A message changes only last use. The Agents page listens to that itself.
-          if (name == _recordsPref) {
-            final list = jsonDecode(value) as List;
-            if (list.length == _records.length &&
-                list.indexed.every((row) {
-                  final (index, agent) = row;
-                  return agent['del']['aid'] == _records[index].id && (agent['rev'] == true) == _records[index].revoked;
-                })) {
-              app.keep(name, value);
-              return;
-            }
+          if (name == _recordsPref && core.agentUsageOnly(value, [for (final r in _records) (id: r.id, revoked: r.revoked)])) {
+            app.keep(name, value);
+            return;
           }
           app.set(name, value);
         },
@@ -232,12 +215,7 @@ class AgentsManager extends ChangeNotifier {
     _last = book;
     _records.clear();
     _revocations.clear();
-    for (final text in book.agents) {
-      final j = jsonDecode(text);
-      final token = j['rev'] == true ? '' : _tokens[j['del']['aid']] ?? '';
-      final agent = LocalAgentRecord.fromMetadataJson(j, token: token);
-      if (agent != null) _records.add(agent);
-    }
+    _records.addAll(book.agents.map((row) => LocalAgentRecord._(row, _tokens)));
     for (final text in book.revoked) {
       final notice = AgentRevocation.fromJson(jsonDecode(text))!;
       _revocations[notice.pairKey] = notice;
@@ -261,13 +239,11 @@ class AgentsManager extends ChangeNotifier {
   /// When [at] is provided (historical check), returns true only if revoked at or
   /// before [at] (or locally revoked for live checks).
   bool isRevoked(String agentId, {required String principalId, int? at}) {
-    final local = byId(agentId);
-    if (local != null && local.delegation.principalId == principalId && local.revoked) {
-      if (at == null || local.revokedAt == null || at >= local.revokedAt!) return true;
-    }
-    final rev = _revocations[AgentRevocation.keyOf(principalId, agentId)];
-    if (rev == null) return false;
-    return at == null || at >= rev.at;
+    final r = byId(agentId);
+    return core.agentRevoked(
+      local: r != null && r.delegation.principalId == principalId && r.revoked, when: r?.revokedAt,
+      heard: _revocations[AgentRevocation.keyOf(principalId, agentId)]?.at, at: at,
+    );
   }
 
   Future<bool> hearRevocation(AgentRevocation notice) => _core.agentHear(jsonEncode(notice.toJson()), false);
@@ -424,16 +400,11 @@ class AgentsManager extends ChangeNotifier {
   /// Resolves an opaque 32-hex `spaceId` (and optional opaque 32-hex `circleId`)
   /// against [accessibleSpaces]. Never accepts raw seeds from agents.
   ({Circle circle, CircleSpace space})? resolveSpace(LocalAgentRecord agent, {required String spaceId, String? circleId}) {
-    if (!AgentDelegation.isHandle(spaceId)) return null;
-    if (circleId != null && circleId.isNotEmpty && !AgentDelegation.isHandle(circleId)) return null;
-    for (final entry in accessibleSpaces(agent)) {
-      final sId = AgentDelegation.spaceHandle(entry.space.seed);
-      final cId = AgentDelegation.circleHandle(entry.circle.seed);
-      if (sId == spaceId && (circleId == null || circleId.isEmpty || cId == circleId)) {
-        return entry;
-      }
-    }
-    return null;
+    final all = accessibleSpaces(agent);
+    final found = core.agentTarget(space: spaceId, circle: circleId, allowed: [
+      for (final e in all) (space: AgentDelegation.spaceHandle(e.space.seed), circle: AgentDelegation.circleHandle(e.circle.seed)),
+    ]);
+    return found == null ? null : all[found];
   }
 
   /// Reads messages from an authorized space (never human-only spaces):
@@ -486,8 +457,8 @@ class AgentsManager extends ChangeNotifier {
     String? thread,
     List<Object?> cards = const [],
   }) async {
-    final trimmed = text.trim();
-    if (trimmed.isEmpty && cards.isEmpty) {
+    final trimmed = core.agentMessage(text, cards.isNotEmpty);
+    if (trimmed == null) {
       return (message: null, error: 'Message text or cards are required.');
     }
     final initial = resolveSpace(agent, spaceId: spaceId, circleId: circleId);
@@ -518,29 +489,27 @@ class AgentsManager extends ChangeNotifier {
     final liveChannel = target.circle.channelOf(target.space);
     final localRoom = _roomFor(liveChannel);
 
-    // Resolve reply / thread targets and preserve web-open confidentiality (H6).
-    SpaceReply? reply;
-    if (replyTo != null && replyTo.isNotEmpty) {
-      final orig = localRoom?.messages.where((m) => m.id == replyTo).firstOrNull ?? room.messages.where((m) => m.id == replyTo).firstOrNull;
-      if (liveChannel.webOpen && (localRoom == null || orig == null)) {
+    HangoutMessage? message(HangoutRoom? r, String? id) => id == null ? null : r?.messages.where((m) => m.id == id).firstOrNull;
+    final original = message(localRoom, replyTo) ?? message(room, replyTo);
+    core.AgentOriginal? source(HangoutMessage? m) =>
+        m == null ? null : (id: m.id, text: m.text, inside: localRoom?.circleOnly(m) ?? false);
+    final plan = core.agentPost(
+      open: liveChannel.webOpen, local: localRoom != null, reply: replyTo, thread: thread,
+      original: source(original), root: source(message(localRoom, thread)),
+    );
+    switch (plan.fault) {
+      case core.AgentPostFault.replyUnknown:
         return (message: null, error: 'Cannot reply in a web-open space when the original message visibility is unknown.');
-      }
-      if (orig != null) {
-        if (liveChannel.webOpen && localRoom != null && localRoom.circleOnly(orig)) {
-          await room.keepForCircle(orig.id);
-        }
-        reply = SpaceReply(id: orig.id, from: orig.from, name: orig.name, text: orig.text.length > 140 ? orig.text.substring(0, 140) : orig.text);
-      }
-    }
-    if (thread != null && thread.isNotEmpty && liveChannel.webOpen) {
-      final root = localRoom?.messages.where((m) => m.id == thread).firstOrNull;
-      if (localRoom == null || root == null) {
+      case core.AgentPostFault.threadUnknown:
         return (message: null, error: 'Cannot post to a thread in a web-open space when thread visibility is unknown.');
-      }
-      if (localRoom.circleOnly(root)) {
-        await room.keepForCircle(root.id);
-      }
+      case null:
+        break;
     }
+    for (final id in plan.keep) {
+      await room.keepForCircle(id);
+    }
+    final reply = original == null || plan.quote == null
+        ? null : SpaceReply(id: original.id, from: original.from, name: original.name, text: plan.quote!);
 
     final msgId = NetCrypto.hex(NetCrypto.randomBytes(8));
     final msgAt = room.nextMessageTime();

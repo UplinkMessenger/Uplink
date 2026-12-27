@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
@@ -47,45 +46,51 @@ class StrangerDevices extends ChangeNotifier {
   static const linkedName = 'linked_hubs';
 
   /// How long a device is heard from unlisted before it is warned of: a device signing in lists itself well before.
-  static const settle = Duration(hours: 6);
+  static final settle = Duration(milliseconds: core.accountTimings().settle);
 
   /// A name not heard from for this long is let go: its warning too, and that it was marked as the person's own.
-  static const dropAfter = Duration(days: 30);
+  static final dropAfter = Duration(milliseconds: core.accountTimings().forget);
 
   /// The most names kept: an account has room for 20 devices (services/relay/lib/accounts.dart), forward secrecy for 8 of each.
-  static const mostKept = 32;
-
-  static final _hex32 = RegExp(r'^[0-9a-f]{32}$');
+  static final mostKept = core.accountTimings().most;
 
   List<Stranger> _warned = const [];
   List<Stranger> get warned => _warned;
 
-  core.SiblingsSeen _look({String here = '', Map<String, int> heard = const {}, List<String> listed = const [], bool look = false, String? paired, String? mine}) =>
-      core.siblingsSeen(here: here, kept: store.choice(keptName, ''), linked: store.choice(linkedName, ''),
-        now: _now().millisecondsSinceEpoch, heard: [for (final e in heard.entries) (hub: e.key, made: e.value)],
-        listed: listed, look: look, mine: mine, paired: paired);
+  core.SiblingsSeen _look({
+    String here = '',
+    Map<String, int> heard = const {},
+    List<core.SiblingListed> listed = const [],
+    int? last,
+    int? now,
+    bool look = false,
+    String? paired,
+    String? mine,
+  }) => core.siblingsSeen(
+    here: here,
+    kept: store.choice(keptName, ''),
+    linked: store.choice(linkedName, ''),
+    now: now ?? _now().millisecondsSinceEpoch,
+    last: last,
+    heard: [for (final e in heard.entries) (hub: e.key, made: e.value)],
+    listed: listed,
+    look: look,
+    mine: mine,
+    paired: paired,
+  );
 
-  void _read(core.SiblingsSeen result) {
-    final kept = result.kept.isEmpty ? const {} : jsonDecode(result.kept) as Map;
-    _warned = [for (final hub in result.warned) ?Stranger.fromJson(hub, kept[hub])];
-  }
+  void _read(core.SiblingsSeen result) => _warned = result.warned.map(Stranger._of).toList();
 
   void _take(core.SiblingsSeen result) {
     if (result.linked case final linked?) store.set(linkedName, linked);
-    if (result.kept == store.choice(keptName, '')) return;
+    if (!result.changed) return;
     store.set(keptName, result.kept);
     _read(result);
     notifyListeners();
   }
 
   /// The hub names of the computers linked to this phone ([linked]).
-  Set<String> get linkedNames {
-    try {
-      final j = jsonDecode(store.choice(linkedName, '{}'));
-      if (j is Map) return {for (final k in j.keys) '$k'};
-    } catch (_) {}
-    return const {};
-  }
+  Set<String> get linkedNames => _look().links.toSet();
 
   /// The computer linked to this phone said its hub name [hub] in a handover (lib/friends/handover.dart): it is the
   /// person's own, and a warning of it is taken back. The newest 4 are kept, each let go after [dropAfter] unsaid.
@@ -94,12 +99,12 @@ class StrangerDevices extends ChangeNotifier {
   void mine(String hub) => _take(_look(mine: hub));
 
   bool wantsList(Map<String, int> siblings, {required String here, required Set<String> listedHubs}) =>
-      _look(here: here, heard: siblings, listed: listedHubs.toList()).wantsList;
+      _look(here: here, heard: siblings, listed: [for (final hub in listedHubs) (hub: hub, here: false)]).wantsList;
 
   List<Stranger> judge(Map<String, int> siblings, List<AccountDevice> listed, {required String here}) {
-    final result = _look(here: here, heard: siblings, listed: [for (final d in listed) if (d.hub.isNotEmpty || !d.here) d.hub], look: true);
+    final result = _look(here: here, heard: siblings, listed: [for (final d in listed) (hub: d.hub, here: d.here)], look: true);
     _take(result);
-    return [for (final s in _warned) if (result.warnings.contains(s.hub)) s];
+    return result.warnings.map(Stranger._of).toList();
   }
 
   void clear() {
@@ -131,28 +136,16 @@ class Stranger {
   /// The person said it is theirs.
   bool mine;
 
-  Map<String, Object?> toJson() => {'f': first, 'l': last, 'm0': firstMade, 'm': made, if (warnedAt > 0) 'w': warnedAt, if (mine) 'y': 1};
-
-  static Stranger? fromJson(String hub, Object? j) {
-    if (j is! Map || !StrangerDevices._hex32.hasMatch(hub)) return null;
-    int n(String k) => j[k] is int ? j[k] as int : 0;
-    if (n('f') <= 0) return null;
-    return Stranger(hub: hub, first: n('f'), last: n('l') > 0 ? n('l') : n('f'), firstMade: n('m0'), made: n('m'), warnedAt: n('w'), mine: j['y'] == 1);
-  }
+  factory Stranger._of(core.SiblingWarning it) =>
+      Stranger(hub: it.hub, first: it.first, last: it.last, firstMade: it.firstMade, made: it.made, warnedAt: it.warnedAt, mine: it.mine);
 }
 
 /// Looks for [StrangerDevices] as the app runs: [checkEvery], and [firstAfter] the routes start. The account's list is
 /// asked for only where a device heard from isn't on the one last asked for, and at most every [listEvery]
 /// (services/relay/lib/accounts.dart allows 60 signed asks an hour).
 class StrangerWatch {
-  StrangerWatch({
-    required this.devices,
-    required this.siblings,
-    required this.here,
-    required this.listed,
-    required this.warn,
-    DateTime Function()? now,
-  }) : _now = now ?? DateTime.now;
+  StrangerWatch({required this.devices, required this.siblings, required this.here, required this.listed, required this.warn, DateTime Function()? now})
+    : _now = now ?? DateTime.now;
 
   /// The app's own, once the routes have started (lib/friends/people.dart); null in a browser, which keeps no words to ask the
   /// list with, and on a computer that speaks through its phone.
@@ -175,12 +168,11 @@ class StrangerWatch {
 
   final DateTime Function() _now;
 
-  static const checkEvery = Duration(minutes: 30);
-  static const firstAfter = Duration(minutes: 2);
-  static const listEvery = Duration(hours: 1);
+  static final checkEvery = Duration(milliseconds: core.accountTimings().watch);
+  static final firstAfter = Duration(milliseconds: core.accountTimings().watchFirst);
+  static final listEvery = Duration(milliseconds: core.accountTimings().list);
 
   Timer? _first, _every;
-  Set<String> _listedHubs = const {};
   List<AccountDevice>? _list;
   DateTime? _listedAt;
   bool _busy = false;
@@ -204,12 +196,18 @@ class StrangerWatch {
     _busy = true;
     try {
       final me = here();
-      final at = _listedAt;
-      if (devices.wantsList(heard, here: me, listedHubs: _listedHubs) && (at == null || _now().difference(at) >= listEvery)) {
+      if (devices
+          ._look(
+            heard: heard,
+            here: me,
+            now: _now().millisecondsSinceEpoch,
+            last: _listedAt?.millisecondsSinceEpoch,
+            listed: [for (final d in _list ?? const <AccountDevice>[]) (here: d.here, hub: d.hub)],
+          )
+          .wantsList) {
         final list = await listed();
         _list = list;
         _listedAt = _now();
-        _listedHubs = {for (final d in list) if (d.hub.isNotEmpty) d.hub};
       }
       final list = _list;
       if (list == null) return;

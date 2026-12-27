@@ -12,7 +12,9 @@ void main() {
   test('a friend\'s username the relay gives to another account now is said of them, and they are told; not once nobody holds it', () async {
     final net = RelayNet();
     final relay = net.relay('a.test');
-    final alex = RelayApp(net, 'alex', relay), maya = RelayApp(net, 'maya', relay), mallory = RelayApp(net, 'mallory', relay);
+    final alex = RelayApp(net, 'alex', relay);
+    // A notice is a dated envelope. All three devices live through the same days as the name watch.
+    final maya = RelayApp(net, 'maya', relay, now: alex.time.now), mallory = RelayApp(net, 'mallory', relay, now: alex.time.now);
     final notices = <NameChange>[];
     final sub = Buddies.nameNotices.listen(notices.add);
     addTearDown(() async {

@@ -164,7 +164,7 @@ abstract class LinkedAccount extends InboxNetwork {
 
   int _number = 0;
   final _doing = <int, Completer<LinkedEnd>>{};
-  final _asked = <int, Completer<Object?>>{};
+  final _asked = <int, Completer<String>>{};
   final _pinged = <int, Completer<LinkAnswer?>>{};
 
   static const LinkedEnd _away = (ticket: 0, refusal: LinkedRefusal.away, words: '', chat: null, found: [], people: [], group: null, next: '');
@@ -196,16 +196,20 @@ abstract class LinkedAccount extends InboxNetwork {
 
   /// Asks the helper for [op], which is no part of the account in the core, and waits for its answer: the result, or a
   /// [StateError] with the helper's reason.
-  Future<Object?> ask(String op, [Map<String, Object?> args = const {}]) {
+  Future<Object?> ask(String op, [Map<String, Object?> args = const {}]) => askLine(op, jsonEncode(args)).then(jsonDecode);
+
+  /// Requests the core prepares can pass through without a JSON round trip here.
+  @protected
+  Future<String> askLine(String op, String args) {
     if (_helper == null || _seat == null) return Future.error(StateError('$name isn\'t running'));
-    final number = ++_number, done = _asked[number] = Completer<Object?>();
-    tell(core.linkedAsk(network: there!, number: number, op: op, args: jsonEncode(args)).onError((_, _) => _answered(number, null, '')));
+    final number = ++_number, done = _asked[number] = Completer<String>();
+    tell(core.linkedAsk(network: there!, number: number, op: op, args: args).onError((_, _) => _answered(number, null, '')));
     return done.future;
   }
 
   void _answered(int number, String? said, String words) {
     final done = _asked.remove(number);
-    said != null ? done?.complete(jsonDecode(said)) : done?.completeError(StateError(words.isEmpty ? '$name isn\'t running' : words));
+    said != null ? done?.complete(said) : done?.completeError(StateError(words.isEmpty ? '$name isn\'t running' : words));
   }
 
   @override
@@ -398,9 +402,6 @@ abstract class LinkedAccount extends InboxNetwork {
 
   void _show(LinkedNews it) {
     final had = news, was = _state;
-    // Someone's first name comes with what they wrote. Another, or a face, may show in any chat.
-    final isKnown = it.people.any((one) => one.picture.isNotEmpty || one.contact || people.containsKey(one.id));
-    final told = {for (final row in it.rows) row.chat.id, ...it.gone, for (final one in it.lines) one.chat};
     news = it;
     if ((had?.leaving ?? false) && !it.leaving) signOutWaits = false;
     _state = switch (it.standing) {
@@ -419,13 +420,12 @@ abstract class LinkedAccount extends InboxNetwork {
     }
     take(it);
     stood(was, had);
-    final stands = !isNews && _standsAs(had, it), isWide = it.whole || isKnown || it.workspaces != null || it.listings != null || !stands;
-    if (it.stage.lists && stands) {
-      _tellSoon();
-    } else if (told.length == 1 && !isWide) {
-      tellAside(() => notifyChat(told.single));
-    } else if (told.isNotEmpty || isWide || (it.presence.isEmpty && it.seen.isEmpty)) {
-      // Who is active is in no chat's row.
+    final refresh = it.refresh;
+    if (refresh.after case final ms?) {
+      _tellSoon(ms);
+    } else if (refresh.only case final chat?) {
+      tellAside(() => notifyChat(chat));
+    } else if (refresh.all) {
       _telling?.cancel();
       _telling = null;
       tellAside(notifyListeners);
@@ -435,16 +435,10 @@ abstract class LinkedAccount extends InboxNetwork {
 
   /// While the list of chats comes, everyone is told of it a few times a second.
   Timer? _telling;
-  void _tellSoon() => _telling ??= Timer(const Duration(milliseconds: 40), () {
+  void _tellSoon(int ms) => _telling ??= Timer(Duration(milliseconds: ms), () {
     _telling = null;
     tellAside(notifyListeners);
   });
-
-  /// Whether an account stands the same in both, whatever is in it.
-  static bool _standsAs(LinkedNews? a, LinkedNews b) =>
-      a != null &&
-      (a.standing, a.name, a.signing, a.stage, a.me, a.own, a.knowsMentions, a.knowsThreads) ==
-          (b.standing, b.name, b.signing, b.stage, b.me, b.own, b.knowsMentions, b.knowsThreads);
 
   /// How it stands while its helper has not said.
   @protected
@@ -481,10 +475,11 @@ abstract class LinkedAccount extends InboxNetwork {
     for (final one in it.people) {
       people[one.id] = one;
     }
+    final typing = it.refresh.typingOnly.toSet();
     for (final row in it.rows) {
       final chat = row.chat.id, had = rows[chat];
       rows[chat] = row;
-      if (had != null && _readsAs(had, row)) continue;
+      if (had != null && typing.contains(chat)) continue;
       touch(chat);
       if (had?.chat != row.chat) _chats[chat] = chatOf(row.chat);
     }
@@ -506,13 +501,6 @@ abstract class LinkedAccount extends InboxNetwork {
       touch(chat);
     }
   }
-
-  /// Whether two of a chat's rows differ in nothing but who writes in it now.
-  static bool _readsAs(LinkedRow a, LinkedRow b) =>
-      a.chat == b.chat &&
-      a.channel == b.channel &&
-      (a.workspace, a.kind, a.who, a.personal, a.writes, a.older, a.waits, a.page, a.origin, a.deleted.length, a.news?.id) ==
-          (b.workspace, b.kind, b.who, b.personal, b.writes, b.older, b.waits, b.page, b.origin, b.deleted.length, b.news?.id);
 
   /// What a chat is called that nobody in it gives a name.
   @protected
@@ -607,12 +595,16 @@ abstract class LinkedAccount extends InboxNetwork {
   InboxChat? chatById(String chatId) => isOff(chatId) ? null : _chats[chatId];
 
   @override
-  List<InboxChat> get chats => chatsWhere((it) => !it.archived);
+  List<InboxChat> get chats => chatPage(archived: false);
+
   @protected
-  List<InboxChat> chatsWhere(bool Function(LinkedChat it) shows) => [
-    for (final MapEntry(key: id, value: it) in _chats.entries)
-      if (shows(rows[id]!.chat) && !isOff(id)) it,
-  ]..sort((a, b) => b.date.compareTo(a.date));
+  List<InboxChat> chatPage({required bool archived}) {
+    final all = _chats.values.toList();
+    final order = linkedChatOrder([
+      for (final c in all) (at: c.date.microsecondsSinceEpoch, off: isOff(c.id), archived: rows[c.id]!.chat.archived),
+    ], archived);
+    return [for (final i in order) all[i]];
+  }
 
   /// What of [chatId] is held here. The first time that is nothing, and the core is asked for it.
   @override
@@ -736,10 +728,9 @@ abstract class LinkedAccount extends InboxNetwork {
   @override
   Future<void> sendFiles(String chatId, List<String> paths, {String caption = '', bool voice = false, bool sticker = false}) async {
     if (_state != .ready) return sendFailed();
-    for (final (i, path) in paths.indexed) {
-      final words = wordsWith(i == paths.length - 1 ? caption : '');
+    for (final step in transfers(paths, wordsWith(caption), voice: voice)) {
       try {
-        went(await sendFile(chatId, path, words, place: i, voice: voice, sticker: sticker));
+        went(await sendFile(chatId, step, sticker: sticker));
       } catch (e) {
         _error = saidBy(e);
         notifyListeners();
@@ -748,19 +739,17 @@ abstract class LinkedAccount extends InboxNetwork {
     }
   }
 
-  /// Whether a copy of a file that is sent is kept in the account's folder, for its bubble.
   @protected
-  bool get keepsSent => true;
+  List<LinkedTransfer> transfers(List<String> paths, LinkedWords words, {bool voice = false}) => linkedTransfers(
+    network: there!, dir: dir, separator: PlatformInfo.pathSeparator, paths: paths, caption: words, voice: voice, now: DateTime.now().millisecondsSinceEpoch,
+  );
 
-  /// Sends one file, that is at [place] among those sent together.
   @protected
-  Future<LinkedEnd> sendFile(String chatId, String path, LinkedWords words, {int place = 0, bool voice = false, bool sticker = false}) async {
-    final name = path.split(PlatformInfo.pathSeparator).last;
-    final kept = keepsSent ? '$dir/files/sent-${DateTime.now().millisecondsSinceEpoch}-$place${keptEnding(name)}' : path;
-    final file = (path: path, kept: kept, name: name, voice: voice);
-    final copying = keepsSent ? _keepSent(path, kept) : null;
+  Future<LinkedEnd> sendFile(String chatId, LinkedTransfer step, {bool sticker = false}) async {
+    final file = step.file;
+    final copying = step.copy ? _keepSent(file.path, file.kept) : null;
     final end = await does(
-      (core, on, number) => core.linkedSendFile(network: on, number: number, chat: chatId, file: file, words: words, sticker: sticker),
+      (core, on, number) => core.linkedSendFile(network: on, number: number, chat: chatId, file: file, words: step.words, sticker: sticker),
     );
     if (copying == null) return end;
     if (end.chat case final chat?) {
@@ -768,7 +757,7 @@ abstract class LinkedAccount extends InboxNetwork {
       if (!await copying) _showItself(file, chat);
     } else {
       // The service says it back by itself, or it did not go.
-      copying.then((_) => File(kept).delete()).ignore();
+      copying.then((_) => File(file.kept).delete()).ignore();
     }
     return end;
   }
@@ -836,10 +825,6 @@ abstract class LinkedAccount extends InboxNetwork {
     }));
   }
 
-  /// Whether a file comes under another name first, so that one that was cut short is not taken for all of it.
-  @protected
-  bool get bringsInParts => false;
-
   /// Brings the file [fileId] down through the helper; its path on this device, or null where it can't be had.
   Future<String?> _fetch(int fileId) async {
     if (!isUp) return null;
@@ -847,18 +832,17 @@ abstract class LinkedAccount extends InboxNetwork {
     if (place == null) return null;
     if (place.local case final local? when File(local).existsSync()) return isHere(fileId, local);
     final path = '$dir/files/${place.name}', here = File(path);
-    if (here.existsSync()) {
-      if (!bringsInParts || here.lengthSync() >= place.size) {
-        await markFoundFile(path);
-        return isHere(fileId, path);
-      }
-      await here.delete().catchError((_) => here);
+    final plan = linkedDownload(network: there!, size: place.size, present: here.existsSync() ? here.lengthSync() : null);
+    if (plan.found) {
+      await markFoundFile(path);
+      return isHere(fileId, path);
     }
+    if (plan.discard) await here.delete().catchError((_) => here);
     await here.parent.create(recursive: true);
-    final came = bringsInParts ? File('$path.part') : here;
+    final came = plan.partial ? File('$path.part') : here;
     final end = await does((core, on, number) => core.linkedBring(network: on, number: number, file: fileId, path: came.path));
     if (end.refusal == null) return brought(fileId, came, path);
-    if (bringsInParts) came.delete().ignore();
+    if (plan.partial) came.delete().ignore();
     // A picture asks for its file as it is drawn, so it does again when its chat is next drawn. Nobody is told, or it
     // would ask without end.
     _error = switch (end.refusal) {

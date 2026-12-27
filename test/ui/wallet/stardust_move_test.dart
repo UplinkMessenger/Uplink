@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/me/me.dart';
+import 'package:ghost_messaging/net/net.dart' show Net;
 import 'package:ghost_messaging/stardust/stardust_bridge_api.dart';
 import 'package:ghost_messaging/stardust/stardust_chain.dart';
 import 'package:ghost_messaging/stardust/stardust_v2.dart';
@@ -333,6 +334,8 @@ void main() {
     testWidgets('the Stardust guide: the invite steps with your code, then the wallet tab links the Uplink wallet', (tester) async {
       final r = _Relay();
       final stardust = await built(_monad(), r);
+      await tester.runAsync(() => Me.instance.start(MemoryMeStore()..set('me_username', 'ana'), ValueNotifier(0), () => null));
+      await tester.runAsync(() => Me.instance.relayGreeted(Net.defaultHub));
       Me.instance.asking = (what) async => {'dir': 'referral', 'code': 'K7PQ2MXR', 'needPhone': false, 'canClaim': false, 'friends': const [], 'earned': 0, 'locked': 0, 'amounts': const {'join': 50, 'active': 200, 'phone': 500, 'days': 15}};
       addTearDown(() => Me.instance.asking = null);
       final opened = <Widget>[];
@@ -345,7 +348,10 @@ void main() {
         }),
       );
       await h.shoot(tester, guide(), 'stardust-guide-invite');
-      await settle(tester);
+      for (var i = 0; i < 100 && find.text('Yours is K7PQ2MXR.').evaluate().isEmpty; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await settle(tester);
+      }
       expect(find.text('Yours is K7PQ2MXR.'), findsOneWidget);
       expect(find.textContaining('50 Stardust when they join, 200 more once they\'ve been active for 15 days, and 500 more'), findsOneWidget);
       await h.again(tester, 'stardust-guide-invite');

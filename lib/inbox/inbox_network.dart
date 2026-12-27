@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:uplink_core/uplink_core.dart' show HelpAnswer, signInAnswer, LinkedBlocks, linkedExcluded, linkedList, linkedListSet, linkedBlockedPeople, linkedKeepBlock, linkedTakeBlocks, linkedAcceptsLookup, linkedDirectory;
+import 'package:uplink_core/uplink_core.dart' show HelpAnswer, signInAnswer, LinkedBlocks, linkedExcluded, linkedList, linkedListSet, linkedBlockedPeople, linkedKeepBlock, linkedTakeBlocks, linkedAcceptsLookup, linkedDirectory, linkedUnreadCount;
 
 import '../app_state.dart';
 import '../chat/kept_lists.dart';
@@ -824,8 +824,12 @@ abstract class InboxNetwork extends ChangeNotifier {
   /// Unread chats.
   int get unreadChats {
     final held = heldIds;
-    return chats.where((c) => c.unread > 0 && !held.contains(c.id)).length;
+    return countUnread(chats, held);
   }
+
+  @protected
+  int countUnread(List<InboxChat> rows, Set<String> held) =>
+      linkedUnreadCount(ids: [for (final c in rows) c.id], unread: [for (final c in rows) c.unread], held: held.toList());
 }
 
 class _ChatChanges extends ChangeNotifier {

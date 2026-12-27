@@ -35,9 +35,9 @@ Future<void> until(bool Function() ok, String what) async {
 class RelayApp extends Device implements BuddiesPort, BuddiesAcross {
   /// [keys] and [kept] (its choices) are another run's of the same install where given: the app opened again. [now] is
   /// its clock, where a test moves it itself. [device] is which of its account's devices it is, where a test holds several
-  /// of one account.
-  RelayApp(RelayNet net, String name, MemoryHub relay, {NetKeys? keys, Map<String, String> kept = const {}, Duration busyAgain = const Duration(seconds: 3), DateTime Function()? now, String device = ''})
-    : this._(net, name, relay, time: GoingClock(now ?? DateTime.now), busyAgain: busyAgain, keys: keys, kept: kept, device: device, mine: NetCrypto.sha256(utf8.encode(name)));
+  /// of one account. With [singleDevice] there is no shared key for copies to the account’s other devices.
+  RelayApp(RelayNet net, String name, MemoryHub relay, {NetKeys? keys, Map<String, String> kept = const {}, Duration busyAgain = const Duration(seconds: 3), DateTime Function()? now, String device = '', bool singleDevice = false})
+    : this._(net, name, relay, time: GoingClock(now ?? DateTime.now), busyAgain: busyAgain, keys: keys, kept: kept, device: device, mine: singleDevice ? null : NetCrypto.sha256(utf8.encode(name)));
 
   RelayApp._(this.net, this.name, super.relay, {required this.time, Duration busyAgain = const Duration(seconds: 3), super.keys, super.kept, super.device, super.mine, super.pace}) : super(core: time.core) {
     homes = Homes(
@@ -141,8 +141,12 @@ class RelayApp extends Device implements BuddiesPort, BuddiesAcross {
     await homes.moveTo(to.url);
     await Future<void>.delayed(const Duration(milliseconds: 10));
     await leave();
-    await between?.call();
-    use(to);
+    try {
+      await between?.call();
+    } finally {
+      // Give teardown a live board even if the check between the two sign-ins failed.
+      use(to);
+    }
     await hub.start();
     await until(() => hub.state.value == CarrierState.up, '$name never signed in to the new relay');
     hub.sayHandles({'dir': 'claim', 'name': name});

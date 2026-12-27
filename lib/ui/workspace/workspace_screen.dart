@@ -12,7 +12,7 @@ import '../shell/sidebar_typing.dart';
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show SynchronousFuture, listEquals;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 import 'package:uplink_core/uplink_core.dart' as core show WorkspaceRow, LinkedKind, workspacePage;
@@ -141,12 +141,14 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   bool _read = false;
   String? _error;
   int _listRequest = 0;
+  Object? _owner;
+  WorkspaceLayouts? _layouts;
 
   @override
   void initState() {
     super.initState();
     _hear();
-    unawaited(_list());
+    _directory();
   }
 
   @override
@@ -155,10 +157,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     if (old.workspace != widget.workspace || old.network != widget.network) {
       _heard.removeListener(_look);
       _hear();
-      _joined = const [];
-      _read = false;
-      _error = null;
-      unawaited(_list());
+      _directory();
     }
   }
 
@@ -174,13 +173,26 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     return n is AccountHelper && n.hasVoiceChannels ? n : null;
   }
 
-  Future<void> _list() async {
+  // The same workspace can be opened by a different account without replacing this widget.
+  void _directory() {
+    final ws = _ws;
+    final owner = ws == null ? null : (_n, _n.account, ws.key, ws.me);
+    if (_owner == owner) return;
+    _owner = owner;
+    _joined = const [];
+    _read = false;
+    _error = null;
+    _listed = null;
+    _listedFrom = null;
     // Ignore late replies even if the user has switched back to the same workspace.
     final request = ++_listRequest;
-    final of = widget.workspace;
+    if (ws != null) unawaited(_list(request, ws.id));
+  }
+
+  Future<void> _list(int request, String of) async {
     unawaited(_voiceHelper?.readVoiceChannels(of));
     try {
-      final list = await _w.channels(widget.workspace);
+      final list = await _w.channels(of);
       if (!mounted || request != _listRequest) return;
       ChatMapWarmup.instance.workspace(_n, of, list);
       setState(() {
@@ -209,8 +221,16 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   /// What the page showed of all that when it was last drawn ([_shown]): none once it is to be drawn again.
   List<Object?>? _drawn;
   void _look() {
+    _directory();
     if (_drawn == null || listEquals(_drawn, _shown())) return;
     setState(() => _drawn = null);
+    // Ask as the update arrives. A group of simultaneous notifications needs only one projection,
+    // and when the answer is in by the next frame the rows never disappear between updates.
+    scheduleMicrotask(() {
+      if (!mounted || _drawn != null) return;
+      final layouts = _layouts, ws = _ws;
+      if (layouts != null && ws != null) _listNow(ws, layouts).ignore();
+    });
   }
 
   /// What the page shows of all that, so it is drawn again for this alone: not for someone typing (each row's mark
@@ -220,6 +240,9 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     final n = _n, ws = _ws, voice = _voiceHelper;
     return [
       n.state,
+      _owner,
+      if (n is AccountHelper) n.accessEpoch,
+      if (ws != null) _w.hidden(ws.id),
       n.changeCount,
       n.heldIds,
       for (final list in const ['archived', 'deleted', 'blocked']) n.localList(list),
@@ -257,15 +280,17 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final layouts = WorkspaceLayouts.of(AppState.of(context));
+    _layouts = layouts;
     return ListenableBuilder(
-      listenable: Listenable.merge([AppShell.paneShown, WorkspaceLayouts.of(AppState.of(context)), if (_voiceHelper != null) Voice.instance.shape]),
+      listenable: Listenable.merge([AppShell.paneShown, layouts, if (_voiceHelper != null) Voice.instance.shape]),
       builder: (context, _) {
         _drawn = _shown();
         final ws = _ws;
         if (ws == null) {
           return GhostPage(title: _n.name, onBack: widget.onBack, body: Center(child: Text('Not signed in to this workspace'.t, style: pageText(context.tokens, context.tokens.fontSize('sm'), color: context.tokens.color('app-ink-3')))));
         }
-        return _page(context, ws);
+        return _page(ws, layouts);
       },
     );
   }
@@ -280,14 +305,23 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   /// are in [InboxNetwork.shownChats], the same list until they change.
   Future<_Listed> _listNow(InboxWorkspace ws, WorkspaceLayouts layouts) {
     final voiced = _voiceHelper?.voiceChannels(ws.id);
-    final from = (_n, _n.stamp, _n.shownChats, _joined, voiced, ws.id, ws.mutedNow, layouts, layouts.version);
+    final n = _n;
+    final epoch = n is AccountHelper ? n.accessEpoch : null;
+    final from = (_owner, epoch, _w.hidden(ws.id), n.stamp, n.shownChats, _joined, voiced, ws.mutedNow, layouts, layouts.version);
     if (_listed case final kept? when _listedFrom == from) return kept;
     _listedFrom = from;
-    return _listed = _arranged(ws, layouts, voiced);
+    late final Future<_Listed> pending;
+    pending = _arranged(ws, layouts, voiced).then((page) {
+      // A superseded answer must never replace the current workspace's page.
+      if (mounted && identical(_listed, pending)) _listed = SynchronousFuture(page);
+      return page;
+    });
+    return _listed = pending;
   }
 
   Future<_Listed> _arranged(InboxWorkspace ws, WorkspaceLayouts layouts, List<DiscordVoiceChannel>? voiced) async {
     workspaceListsMade++;
+    final network = _n;
     final chats = _chats();
 
     // Channels: those listed as chats, and those the service says this account is in that are not yet (no message has
@@ -313,7 +347,6 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     }
     for (final ch in _joined) {
       final current = _w.channelOf(ch.chatId) ?? ch;
-      final network = _n;
       rows.add((
         id: ch.chatId, name: current.name, at: current.last?.millisecondsSinceEpoch ?? 0, directory: true,
         revoked: network is AccountHelper && network.accessRevoked(ch.chatId),
@@ -341,7 +374,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     final arrange = _Arrangement(
       items: items,
       workspace: ws.key,
-      network: _n.id,
+      network: network.id,
       layouts: layouts,
       drawn: drawn,
       names: {for (final c in arranged.values) c.id: c.name, for (final v in voice.values) v.id: v.name},
@@ -355,9 +388,9 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     return (arranged: arranged, threads: threads, voice: voice, arrange: arrange, dms: dms);
   }
 
-  Widget _page(BuildContext context, InboxWorkspace ws) => FutureBuilder<_Listed>(
-    key: ValueKey(ws.key),
-    future: _listNow(ws, WorkspaceLayouts.of(AppState.of(context))),
+  Widget _page(InboxWorkspace ws, WorkspaceLayouts layouts) => FutureBuilder<_Listed>(
+    key: ValueKey(_owner),
+    future: _listNow(ws, layouts),
     builder: (context, result) {
       final listed = result.data;
       if (listed == null || result.connectionState != ConnectionState.done) return const SizedBox.shrink();

@@ -2,15 +2,13 @@
 /// (native/core/src/money/cards.rs reads and writes them). A card is the whole of a message or it is none.
 library;
 
-import 'dart:math' as math;
-
 import 'package:flutter/foundation.dart';
 import 'package:uplink_core/uplink_core.dart' as core;
 
 import 'chains.dart';
 
 /// The longest note that goes with a payment.
-const walletNoteMost = 80;
+final walletNoteMost = core.walletNoteLimit();
 
 /// [text] as a list's preview shows it: a card without the line that is for the app. Any other words come back as they are.
 String walletPreview(String text) => walletCardLike(text) ? core.cardLine(text) : text;
@@ -117,10 +115,7 @@ class WalletRequest extends WalletCard {
   final String id;
   final String note;
 
-  static String newId() {
-    final random = math.Random.secure();
-    return [for (var i = 0; i < 8; i++) random.nextInt(256).toRadixString(16).padLeft(2, '0')].join();
-  }
+  static String newId() => core.walletRequestId();
 
   /// "25 USDC on Monad".
   String get label => asset.amount(value);

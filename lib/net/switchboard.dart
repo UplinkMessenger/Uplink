@@ -109,7 +109,7 @@ class Switchboard {
     void Function(String name, String value)? keep,
   })  : _alone = core == null && !carriers.any((it) => it is HubCarrier),
         core = core ?? carriers.whereType<HubCarrier>().firstOrNull?.core ?? AppCore(now: now, timer: timer),
-        _order = order ?? ['hub', 'p2p', 'lan', 'sms'],
+        _order = order ?? defaults.order.toList(),
         _device = device ?? NetCrypto.hex(NetCrypto.randomBytes(16)),
         _replaced = replaced,
         _store = secrets {
@@ -129,7 +129,8 @@ class Switchboard {
   static const secretsName = 'fs_prekeys';
 
   /// A route that carries at most this much at a time gets nothing but the envelope itself: a data text.
-  static const smallRoute = 512;
+  static final defaults = boardDefaults();
+  static final smallRoute = defaults.small;
 
   final AppCore core;
   final bool _alone;
@@ -260,23 +261,18 @@ class Switchboard {
 
   /// The routes, in the order they are tried: what Settings lists, switches off and counts. Not one that carries only
   /// what is sent by its name ([CarrierTraits.named]), which is none of the person's routes; [carrier] finds it.
-  List<Carrier> get carriers => [
-        for (final c in _inOrder)
-          if (!c.traits.named) c,
-      ];
+  List<Carrier> get carriers => _candidates();
 
-  /// Every route held, in the order they are tried: those that carry only what is sent by their name too.
-  List<Carrier> get _inOrder {
+  List<Carrier> _candidates({bool sending = false, bool metered = false, Set<String>? only}) {
     final list = _carriers.values.toList();
-    int at(Carrier c) {
-      final i = order.indexOf(c.id);
-      return i < 0 ? order.length : i;
-    }
-
-    list.sort((a, b) => at(a).compareTo(at(b)));
-    return list;
+    final rows = boardCandidates(
+      routes: [for (final c in list) (id: c.id, named: c.traits.named, metered: c.traits.metered, up: c.state.value == CarrierState.up)],
+      order: order, off: off.toList(), sending: sending, metered: metered, only: only?.toList(),
+    );
+    return [for (final i in rows) list[i]];
   }
 
+  /// The route with this id, if attached.
   Carrier? carrier(String id) => _carriers[id];
 
   /// Whether [c] is a link of the same core, which sends by it without asking.
@@ -284,7 +280,7 @@ class Switchboard {
 
   /// The most that waits to be opened of what one route of live links (the direct route) brought; what comes beyond is
   /// dropped. What other people's devices send straight never holds the relay's arrivals up behind more than that.
-  static const mostWaiting = 128;
+  static final mostWaiting = defaults.waiting;
 
   /// Puts a route in, in place of any of the same name.
   void add(Carrier c) {
@@ -316,8 +312,9 @@ class Switchboard {
       try {
         return await _core.routeCame((route: c.id, from: a.from, device: a.device, address: a.address, line: _numberOf(a.line), packet: a.bytes));
       } on CoreFault {
-        if (failed == 9) return;
-        await Future<void>.delayed(Duration(seconds: 1 << failed));
+        final delay = boardRedeliver(failed);
+        if (delay == null) return;
+        await Future<void>.delayed(Duration(milliseconds: delay));
       }
     }
   }
@@ -379,8 +376,8 @@ class Switchboard {
   /// The routes something could go to [peer] by now, in order. One that carries only what is sent by its name
   /// ([CarrierTraits.named]) is among them where [only] names it, and never otherwise.
   List<Carrier> routes(Peer peer, {bool metered = false, Set<String>? only}) => [
-        for (final c in _inOrder)
-          if (!off.contains(c.id) && (only == null ? !c.traits.named : only.contains(c.id)) && c.state.value == CarrierState.up && (metered || !c.traits.metered) && c.reaches(peer)) c,
+        for (final c in _candidates(sending: true, metered: metered, only: only))
+          if (c.reaches(peer)) c,
       ];
 
   // The links of a route that holds some, by the numbers the core knows them under.
@@ -389,7 +386,7 @@ class Switchboard {
   int _line = 0;
 
   /// No more than this many are told apart; the one longest quiet is forgotten first.
-  static const _mostLines = 256;
+  static final _mostLines = defaults.lines;
 
   int _numberOf(Object? line) {
     if (line == null) return 0;
@@ -529,7 +526,7 @@ class Switchboard {
   /// the longest quiet first.
   Map<String, RouteUse> get used => UnmodifiableMapView(_used);
   final Map<String, RouteUse> _used = {};
-  static const mostUsed = 200;
+  static final mostUsed = defaults.used;
   late final StreamSubscription<RoutesUsed> _usedSub;
 
   /// Goes up whenever [used] changes: Settings › Routes draws from it.
@@ -545,9 +542,6 @@ class Switchboard {
     for (final it in now.used) {
       _used.remove(it.who);
       _used[it.who] = RouteUse(sentBy: by(it.sentBy), sentAt: at(it.sentAt), cameBy: by(it.cameBy), cameAt: at(it.cameAt));
-    }
-    while (_used.length > mostUsed) {
-      _used.remove(_used.keys.first);
     }
     usedChanged.value++;
   }

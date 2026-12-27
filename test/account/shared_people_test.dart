@@ -3,6 +3,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:clock/clock.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_test/flutter_test.dart';
@@ -47,6 +48,9 @@ void main() {
   group('friends', () {
     final me = NetKeys.generate(), people = {for (final n in ['ben', 'cat', 'dan']) n: NetKeys.generate()};
     Buddy friend(String name, {int at = 1000, String state = 'yes', String said = ''}) => Buddy(username: name, id: people[name]!.id, key: base64Encode(people[name]!.public), state: state, at: at, name: said);
+
+    // The receiving core checks the envelope against the fake device clock.
+    Envelope buddy(Map<String, dynamic> body) => Envelope(kind: 'buddy', body: body, at: clock.now().millisecondsSinceEpoch);
 
     void run(void Function(FakeAsync async, FakeRecord record, _Device phone, _Device laptop) body) => fakeAsync((async) {
           final record = FakeRecord(), world = VouchWorld();
@@ -100,7 +104,7 @@ void main() {
           passRecord(async, [phone, laptop]);
           unawaited(laptop.book.add('ben'));
           async.elapse(const Duration(seconds: 1));
-          laptop.port.given(people['ben']!, Envelope(kind: 'buddy', body: {'s': 'yes', 'n': 'Ben'}));
+          laptop.port.given(people['ben']!, buddy({'s': 'yes', 'n': 'Ben'}));
           passRecord(async, [phone, laptop]);
           expect(phone.standing, {'cat': 'yes', 'ben': 'yes'});
           expect(laptop.standing, {'cat': 'yes', 'ben': 'yes'});
@@ -109,7 +113,7 @@ void main() {
     test('a friend made on one is one on the other, by the key their id is made of', () => run((async, record, phone, laptop) {
           unawaited(phone.book.add('dan'));
           async.elapse(const Duration(seconds: 1));
-          phone.port.given(people['dan']!, Envelope(kind: 'buddy', body: {'s': 'yes', 'n': 'Dan'}));
+          phone.port.given(people['dan']!, buddy({'s': 'yes', 'n': 'Dan'}));
           passRecord(async, [phone, laptop]);
           expect(laptop.standing['dan'], 'yes');
           expect(laptop.friend('dan').key, base64Encode(people['dan']!.public));
@@ -122,7 +126,7 @@ void main() {
         }));
 
     test('one who ended it themselves is gone from both, though one device heard', () => run((async, record, phone, laptop) {
-          phone.port.given(people['cat']!, Envelope(kind: 'buddy', body: {'s': 'end'}));
+          phone.port.given(people['cat']!, buddy({'s': 'end'}));
           passRecord(async, [phone, laptop]);
           expect(laptop.standing, {'ben': 'yes'});
         }));
@@ -130,7 +134,7 @@ void main() {
     test('blocked here and written to there while apart: the block stands on both', () => run((async, record, phone, laptop) {
           record.up = false;
           unawaited(phone.book.block(phone.friend('ben').id));
-          laptop.port.given(people['ben']!, Envelope(kind: 'buddy', body: {'s': 'me', 'n': 'Benjamin'}));
+          laptop.port.given(people['ben']!, buddy({'s': 'me', 'n': 'Benjamin'}));
           passRecord(async, [phone, laptop]);
           expect(laptop.friend('ben').name, 'Benjamin');
           record.up = true;
@@ -153,7 +157,11 @@ void main() {
     // One of each in a process, so the other device is what it wrote: lines as they stand in the record.
     final app = AppState()..keep('acct_address', 'me'), relay = FakeRecord();
     late SharedChoices shared;
-    Circle circle(String digit, String name) => Circle.fromLink('c.${digit * 64}.${base64Url.encode(utf8.encode(name)).replaceAll('=', '')}')!;
+    // These circles arrive as links. Only the signed invitation below comes from a friend.
+    Future<Circle> join(String digit, String name) async {
+      final link = 'c.${digit * 64}.${base64Url.encode(utf8.encode(name)).replaceAll('=', '')}';
+      return (await Circles.instance.joinLink(link))!;
+    }
     setUpAll(() async {
       final seat = RecordSeat(relay, app);
       UsernameChats.app = UsernameChats(buddies: () => const [], seat: seat);
@@ -187,7 +195,7 @@ void main() {
     }
 
     test('a circle joined elsewhere is held here by its name and key', () async {
-      await Circles.instance.join(circle('a', 'Alpha'));
+      await join('a', 'Alpha');
       expect(((await said('circles'))['a' * 64]! as Map)['at'], greaterThan(0));
       await other('circles', {'b' * 64: {'at': 9000, 'l': '${'b' * 64}.QmV0YQ'}});
       expect({for (final c in Circles.instance.all) c.name}, {'Alpha', 'Beta'});
@@ -195,7 +203,7 @@ void main() {
     });
 
     test('one left elsewhere is left here, unless it was joined again since', () async {
-      final c = await Circles.instance.join(circle('c', 'Gamma'));
+      final c = await join('c', 'Gamma');
       final at = Circles.instance.joinedAt(c.seed);
       await other('circles', {c.seed: {'gone': at - 1}});
       expect(Circles.instance.bySeed(c.seed), isNotNull, reason: 'left before it was joined here');
@@ -215,7 +223,7 @@ void main() {
       addTearDown(() => Circles.instance.signerOverride = null);
       Future<CircleManifest> beta(int version, Map<String, Object?> extra) =>
           CircleManifest(owner: key, version: version, name: 'Beta', extra: extra).signedBy(owner.id, owner.publicKey, owner.sign);
-      final a = await Circles.instance.join(circle('d', 'Delta'));
+      final a = await join('d', 'Delta');
       final b = await Circles.instance.join(Circle(seed: 'e' * 64, owner: key, manifest: await beta(1, const {})));
       final joined = Circles.instance.joinedAt(a.seed);
       await Circles.instance.leave(a);

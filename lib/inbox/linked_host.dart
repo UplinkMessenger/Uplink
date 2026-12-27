@@ -37,7 +37,13 @@ mixin LinkedHost implements Host {
   void linkedAnswered({required LinkedService network, required int number, String? said, required String words}) =>
       _accounts[network]?._answered(number, said, words);
   @override
-  void linkedDid(LinkedService network, LinkedEnd end) => _accounts[network]?._doing.remove(end.ticket)?.complete(end);
+  void linkedDid(LinkedService network, LinkedEnd end) {
+    final account = _accounts[network];
+    if (account == null) return;
+    // A request refused before it reached the helper has no helper reply.
+    if (account._asked.containsKey(end.ticket)) return account._answered(end.ticket, null, end.words);
+    account._doing.remove(end.ticket)?.complete(end);
+  }
 }
 
 /// What the core gives, as the screens have it.

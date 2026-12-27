@@ -257,13 +257,7 @@ class Friends extends ChangeNotifier {
   /// A number as two phones agree on it whatever each wrote before it: its last ten digits. A username (`@name`) is
   /// never read as a number, whatever digits it holds: usernames may (Me.goodUsername), and "@ben.5550002222" is
   /// not Ben's number.
-  static String digits(String address) {
-    final t = address.trim();
-    if (isGmPlaceholder(t)) return t;
-    if (t.startsWith('@')) return t.toLowerCase();
-    final d = address.replaceAll(RegExp(r'[^0-9]'), '');
-    return d.length >= 7 ? (d.length > 10 ? d.substring(d.length - 10) : d) : t.toLowerCase();
-  }
+  static String digits(String address) => friendAddressKey(address);
 
   /// Whether friends can be offered at all: a relay server has answered this phone, now or before.
   bool get available => _offered;
@@ -271,7 +265,7 @@ class Friends extends ChangeNotifier {
   /// Looks whether a relay server answers, where that is not known: a conversation with someone who has the app
   /// asks as it opens. Listeners are told when the answer is yes.
   Future<void> look() async {
-    if (!_offered && (_app?.flag('net_on') ?? true)) await _tell((core) => core.friendsLook());
+    if (friendsLookNeeded(_offered, _app?.flag('net_on') ?? true)) await _tell((core) => core.friendsLook());
   }
 
   /// Where [address] stands, where anything has been exchanged with them; their friend state ('' for none); and
@@ -302,7 +296,7 @@ class Friends extends ChangeNotifier {
 
   /// Whether the conversation with someone who stands at [e] should offer Add friend: both have the app, nothing
   /// has been said about being friends, and friends can be offered.
-  bool offers(E2eState e) => available && e.friend.isEmpty && (e.on || e.offerable);
+  bool offers(E2eState e) => friendOffer(available: available, friend: e.friend, on: e.on, offerable: e.offerable);
 
   // --- becoming friends ------------------------------------------------------------------------------------------------
 
@@ -444,8 +438,10 @@ class _AppPort implements FriendsPort {
   @override
   bool get internet {
     final board = Net.instance.board;
-    if (board == null || !Net.instance.on) return false;
-    return board.carriers.any((c) => !c.traits.metered && c.state.value == CarrierState.up && (c is! LiveLinks || (c as LiveLinks).linkedToSomeone));
+    return friendsOnline(Net.instance.on, [
+      for (final c in board?.carriers ?? const <Carrier>[])
+        (up: c.state.value == CarrierState.up, metered: c.traits.metered, linked: c is LiveLinks ? (c as LiveLinks).linkedToSomeone : null),
+    ]);
   }
 
   /// To the number of the record, whatever address the routes have for them.
@@ -519,7 +515,7 @@ class _AppPort implements FriendsPort {
       socket = await dialHub(Net.instance.hubUrl).timeout(const Duration(seconds: 5));
       // A hub says hello first (services/relay/lib/hub.dart).
       final first = await socket.said.first.timeout(const Duration(seconds: 5));
-      return first is String && first.contains('"hello"');
+      return friendsProbe(first is String ? first : null);
     } catch (_) {
       return false;
     } finally {
