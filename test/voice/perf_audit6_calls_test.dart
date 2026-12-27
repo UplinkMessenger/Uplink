@@ -330,9 +330,11 @@ Future<({HangoutRoom room, List<HangoutRoom> here, List<HangoutRoom> elsewhere, 
       await Future<void>.delayed(const Duration(milliseconds: 2));
     }
     await Future<void>.delayed(const Duration(milliseconds: 400));
-    for (var i = 0; i < 200 && (room.receivingHistory || other.receivingHistory); i++) {
+    bool all(HangoutRoom r) => !r.receivingHistory && {for (final m in r.messages) m.from}.length >= keys.length;
+    for (var i = 0; i < 400 && !(all(room) && all(other)); i++) {
       await Future<void>.delayed(const Duration(milliseconds: 25));
     }
+    expect((all(room), all(other)), (true, true), reason: 'everyone has been heard in both');
   });
   AppShellState.live!.openCircle(_circle);
   await settle(tester);
