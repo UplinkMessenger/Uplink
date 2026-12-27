@@ -19,7 +19,7 @@ object Core {
     private external fun call(name: String, request: ByteArray): ByteArray?
 
     /** What is written of a call's request, one after the other. */
-    private class Request {
+    internal class Request {
         val written = ByteArrayOutputStream()
         fun u8(v: Int) = written.write(v)
         fun flag(v: Boolean) = written.write(if (v) 1 else 0)
@@ -34,6 +34,14 @@ object Core {
             flag(value != null)
             if (value != null) text(value)
         }
+        fun <T> optional(value: T?, write: Request.(T) -> Unit) {
+            flag(value != null)
+            if (value != null) write(value)
+        }
+        fun <T> list(values: List<T>, write: Request.(T) -> Unit) {
+            u32(values.size)
+            for (value in values) write(value)
+        }
         fun texts(v: List<String>) {
             u32(v.size)
             v.forEach(::text)
@@ -41,7 +49,7 @@ object Core {
     }
 
     /** The answer to the call [name], once [write] has written what it asks. */
-    private fun ask(name: String, write: Request.() -> Unit): ByteBuffer {
+    internal fun ask(name: String, write: Request.() -> Unit): ByteBuffer {
         val said = ByteBuffer.wrap(checkNotNull(call(name, Request().apply(write).written.toByteArray()))).order(ByteOrder.LITTLE_ENDIAN)
         val outcome = said.int
         said.int // The number of a call that is answered later, which none of these is.
@@ -49,8 +57,10 @@ object Core {
         return said
     }
 
-    private fun ByteBuffer.flag() = get() != 0.toByte()
-    private fun ByteBuffer.bytes() = ByteArray(int).also { get(it) }
+    internal fun <T> ByteBuffer.optional(read: ByteBuffer.() -> T): T? = if (flag()) read() else null
+    internal fun <T> ByteBuffer.list(read: ByteBuffer.() -> T): List<T> = List(int) { read() }
+    internal fun ByteBuffer.flag() = get() != 0.toByte()
+    internal fun ByteBuffer.bytes() = ByteArray(int).also { get(it) }
 
     /**
      * Writes to a new file [out] the pieces of [map] that are in the packages [bases]. Says of each piece whether it is
@@ -62,7 +72,7 @@ object Core {
         texts(bases.map { it.absolutePath })
     }.bytes()
 
-    private fun ByteBuffer.text() = String(bytes(), Charsets.UTF_8)
+    internal fun ByteBuffer.text() = String(bytes(), Charsets.UTF_8)
     private fun ByteBuffer.optionalText() = if (flag()) text() else null
 
     // Match the named values in update/plan.rs. The wire represents each by its position in the list.

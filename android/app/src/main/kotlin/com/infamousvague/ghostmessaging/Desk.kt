@@ -8,6 +8,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Log
 import org.json.JSONArray
+import com.infamousvague.ghostmessaging.Core.bytes
 import org.json.JSONObject
 import java.security.KeyStore
 import java.util.Base64
@@ -35,7 +36,6 @@ object Desk : DeskHost {
 
     /** How long a scanned code waits for its computer. */
     const val PAIRING_LIFE = 10 * 60 * 1000L
-    private const val SENT_KEPT = 500
 
     /**
      * A computer paired with this phone: its name, the key the two share, how it may reach the phone ([mode], one of
@@ -265,13 +265,15 @@ object Desk : DeskHost {
     fun confirm() {
         val p = pending ?: return
         if (p.phase != "code") return
-        p.mine = true
+        val session = p.session ?: return
         teller.execute {
-            p.session?.event("mode", JSONObject().put("mode", p.mode))
-            p.session?.event("confirmed")
+            if (p !== pending || p.phase != "code" || p.session !== session) return@execute
+            session.event("confirmed")
+            if (session.closed) return@execute
+            p.mine = true
             finishIfBoth(p)
+            changedHere()
         }
-        changedHere()
     }
 
     /** The person gave up on the pairing being made: the computer is told, and its connection closed. */
@@ -399,10 +401,10 @@ object Desk : DeskHost {
         // What a computer asks for and how long it takes is written to Android's log when asked for
         // (`adb shell setprop log.tag.GhostDesk VERBOSE`), as GhostPerf is for the screen's own calls: the request's
         // name and its milliseconds, never what it carried.
-        if (!Log.isLoggable(TAG, Log.VERBOSE)) return calls.call(method, args)
+        if (!Log.isLoggable(TAG, Log.VERBOSE)) return calls.call(method, args, session.id)
         val began = android.os.SystemClock.elapsedRealtime()
         try {
-            return calls.call(method, args).also { Log.v(TAG, "$method ${android.os.SystemClock.elapsedRealtime() - began} ms (${session.via})") }
+            return calls.call(method, args, session.id).also { Log.v(TAG, "$method ${android.os.SystemClock.elapsedRealtime() - began} ms (${session.via})") }
         } catch (e: Exception) {
             Log.v(TAG, "$method refused after ${android.os.SystemClock.elapsedRealtime() - began} ms: ${e.javaClass.simpleName}")
             throw e
@@ -603,10 +605,12 @@ object Desk : DeskHost {
         override fun sent(key: String): Long? = sent.getLong("k:$key", -1).takeUnless { it == -1L }
 
         override fun remember(key: String, thread: Long) {
-            val order = (sent.getString("order", "") ?: "").split('\n').filter { it.isNotEmpty() } + key
+            val answer = Core.ask("pair_receipt") { text(sent.getString("order", "") ?: ""); text(key) }
+            val plan = JSONObject(String(answer.bytes()))
             val edit = sent.edit().putLong("k:$key", thread)
-            for (old in order.dropLast(SENT_KEPT)) edit.remove("k:$old")
-            edit.putString("order", order.takeLast(SENT_KEPT).joinToString("\n")).apply()
+            val remove = plan.getJSONArray("remove")
+            for (i in 0 until remove.length()) edit.remove("k:" + remove.getString(i))
+            edit.putString("order", plan.getString("order")).apply()
         }
     }
 }

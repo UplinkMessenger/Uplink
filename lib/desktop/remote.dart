@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:meta/meta.dart' show visibleForTesting;
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_crypto/crypto.dart';
 
 import '../files/file_kinds.dart' show readsHeic;
@@ -44,6 +45,8 @@ class LinkCalls implements SmsCalls, CapableCalls {
   LinkCalls(this.link, this.store);
 
   final PhoneLink link;
+  late final Future<void> _texts = link.running.pairTexts(_prefs['read_waiting'] ?? '{}');
+
   final DeskStore store;
 
   Map<String, String> _prefs = {};
@@ -135,15 +138,20 @@ class LinkCalls implements SmsCalls, CapableCalls {
   @visibleForTesting
   Set<int> get residentForTest => _messages.keys.toSet();
 
-  void _trimMessages() {
-    final target = MemoryPolicy.constrained.value ? ahead : residentThreads;
-    if (_messages.length <= target) return;
-    for (final id in _saved.toList()) {
-      if (_messages.length <= target) break;
-      if (id == _openThread || _reading.containsKey(id) || _readers.containsKey(id) || _hold.contains(id)) continue;
+  void _trimMessages() => unawaited(_trim());
+
+  Future<void> _trim([int? saved]) async {
+    if (saved == null && _messages.isEmpty) return;
+    final gen = _cacheGen;
+    await _texts;
+    if (gen != _cacheGen) return;
+    final busy = <int>{?_openThread, ..._reading.keys, ..._readers.keys, ..._hold};
+    final gone = await link.running.pairTrim(saved: saved, busy: busy.toList(), constrained: MemoryPolicy.constrained.value);
+    if (gen != _cacheGen) return;
+    for (final id in gone) {
       _saved.remove(id);
       _messages.remove(id);
-      // Keep freshness and paging metadata. A later _recall restores the same list.
+      _readAt.remove(id);
     }
   }
 
@@ -173,12 +181,8 @@ class LinkCalls implements SmsCalls, CapableCalls {
 
   /// The conversations read whole since the app opened, how many messages each was asked for, and those whose next
   /// reading waits for the phone (something was done to them from here).
-  final Set<int> _whole = {};
-  final Map<int, int> _got = {};
   final Set<int> _hold = {};
 
-  /// The conversations the phone has nothing older of than what is kept: asked for more, it gave fewer.
-  final Set<int> _ended = {};
   final Map<int, Future<void>> _reading = {};
 
   /// The list is as the phone last gave it since it last said anything changed; the disk has been asked for it.
@@ -202,43 +206,13 @@ class LinkCalls implements SmsCalls, CapableCalls {
   /// Whether two answers of the phone's say the same, compared structurally without serializing to JSON strings.
   /// Shared unchanged elements (such as the kept tail after [merged]) short-circuit immediately via [identical].
   @visibleForTesting
-  static bool sameValue(Object? a, Object? b) {
-    if (identical(a, b)) return true;
-    if (a is List && b is List) {
-      final len = a.length;
-      if (len != b.length) return false;
-      for (var i = 0; i < len; i++) {
-        if (!sameValue(a[i], b[i])) return false;
-      }
-      return true;
-    }
-    if (a is Map && b is Map) {
-      if (a.length != b.length) return false;
-      for (final entry in a.entries) {
-        final key = entry.key;
-        final other = b[key];
-        if (other == null && !b.containsKey(key)) return false;
-        if (!sameValue(entry.value, other)) return false;
-      }
-      return true;
-    }
-    return a == b;
-  }
+  static bool sameValue(Object? a, Object? b) => identical(a, b) || core.pairSame(jsonEncode(a), jsonEncode(b));
 
   static bool _same(Object? a, Object? b) => sameValue(a, b);
 
-  /// A conversation's newest messages ([recent], as the phone just gave them, newest first) joined to the ones kept
-  /// ([had]): the newest are the phone's, and what is kept older than them stays. One that is kept among the newest
-  /// and is no longer the phone's was deleted, and goes. Null where none of [recent] is among [had] though [recent]
-  /// is a full [window]: more is new than was asked for, and the conversation is to be read whole.
   static List<dynamic>? merged(List<dynamic> had, List<dynamic> recent, {int window = LinkCalls.window}) {
-    if (recent.isEmpty) return const [];
-    String key(dynamic m) => '${(m as Map)['kind']}:${m['id']}';
-    int date(dynamic m) => (((m as Map)['date'] as num?) ?? 0).toInt();
-    final keys = {for (final m in recent) key(m)};
-    if (recent.length >= window && had.isNotEmpty && !had.any((m) => keys.contains(key(m)))) return null;
-    final oldest = recent.map(date).reduce(math.min);
-    return [...recent, for (final m in had) if (!keys.contains(key(m)) && date(m) <= oldest) m];
+    final result = core.pairJoin(had: jsonEncode(had), recent: jsonEncode(recent), window: window);
+    return result == null ? null : jsonDecode(result) as List;
   }
 
   /// Reads a conversation's messages from the phone and keeps them: whole the first time since the app opened (or
@@ -260,59 +234,61 @@ class LinkCalls implements SmsCalls, CapableCalls {
     final gen = _cacheGen;
     final count = _count(thread);
     final had = _messages[thread];
-    final want = math.max(limit ?? 0, _got[thread] ?? opening);
-    // Read already since it last changed, with as many as are wanted.
-    if (had != null && _readAt[thread] == count && want <= (_got[thread] ?? 0)) return;
-    List<dynamic> next;
+    await _texts;
+    if (gen != _cacheGen) return;
+    if (!_current(thread) || _hold.contains(thread)) await link.running.pairStale(thread);
+    final plan = await link.running.pairRead(thread: thread, limit: limit ?? 0, local: false);
+    if (plan.limit == 0 || gen != _cacheGen) return;
+    Future<bool> fetch(int limit, bool window) async {
+      final items = await link.request('messages', {'thread': thread, 'limit': limit}) as List;
+      if (gen != _cacheGen) return true;
+      return link.running.pairRows(thread: thread, items: jsonEncode(items), want: plan.want, window: window);
+    }
+
     try {
-      List<dynamic>? joined;
-      if (had != null && _whole.contains(thread) && want <= (_got[thread] ?? 0) && had.length > window) {
-        joined = merged(had, (await link.request('messages', {'thread': thread, 'limit': window})) as List);
-        if (gen != _cacheGen) return;
-      }
-      next = joined ?? (await link.request('messages', {'thread': thread, 'limit': want})) as List;
-      if (gen != _cacheGen) return;
-      if (joined == null) {
-        _whole.add(thread);
-        // Fewer than were asked for: that is all of it.
-        next.length < want ? _ended.add(thread) : _ended.remove(thread);
-      }
+      if (!await fetch(plan.limit, plan.window) && gen == _cacheGen) await fetch(plan.want, false);
     } on LinkDown {
       return;
     } on PhoneError {
       return;
     }
     if (gen != _cacheGen) return;
-    if (next.length > want) next = next.sublist(0, want);
-    _got[thread] = want;
+    final record = await link.running.pairKeepRows(thread);
+    if (gen != _cacheGen || record == null) return;
+    final row = jsonDecode(record) as Map;
+    final next = row['items'] as List;
     _readAt[thread] = count;
     _hold.remove(thread);
     if (had == null || !_same(had, next)) {
       _messages[thread] = next;
       _saved.remove(thread);
-      unawaited(cache.saveMessages(thread, next, want, ended: _ended.contains(thread), onSaved: () {
+      unawaited(cache.saveMessages(thread, next, plan.want, ended: row['ended'] == true, onSaved: () {
         if (gen != _cacheGen || !identical(_messages[thread], next)) return;
         _saved.add(thread);
-        _trimMessages();
+        unawaited(_trim(thread));
       }));
       if (!quiet) Sms.instance.changes.add(thread);
+    } else if (_saved.contains(thread)) {
+      await _trim(thread);
     }
   }
 
   /// What is kept of a conversation on the disk, brought into memory where it is not there yet.
   Future<void> _recall(int thread) async {
     if (_messages.containsKey(thread)) {
-      if (_saved.remove(thread)) _saved.add(thread);
+      if (_saved.contains(thread)) await _trim(thread);
       return;
     }
     final gen = _cacheGen;
     final kept = await cache.messages(thread);
     if (gen == _cacheGen && kept != null && !_messages.containsKey(thread)) {
+      await _texts;
+      if (gen != _cacheGen || _messages.containsKey(thread)) return;
+      await link.running.pairRows(thread: thread, items: jsonEncode(kept.items), want: kept.limit, window: false, kept: kept.ended);
+      if (gen != _cacheGen || _messages.containsKey(thread)) return;
       _messages[thread] = kept.items;
       _saved.add(thread);
-      _got[thread] = kept.limit;
-      if (kept.ended) _ended.add(thread);
-      _trimMessages();
+      await _trim(thread);
     }
   }
 
@@ -323,6 +299,10 @@ class LinkCalls implements SmsCalls, CapableCalls {
     final gen = _cacheGen;
     final kept = await cache.conversations();
     if (gen == _cacheGen && kept != null && _conversations == null) {
+      await _texts;
+      if (gen != _cacheGen || _conversations != null) return;
+      await link.running.pairList(jsonEncode(kept), true);
+      if (gen != _cacheGen || _conversations != null) return;
       _conversations = kept;
       _listWhole = true;
     }
@@ -357,20 +337,16 @@ class LinkCalls implements SmsCalls, CapableCalls {
       all.addAll(page['items'] as List);
       at = (page['next'] as num?)?.toInt();
     }
-    // Once each (a pinned one comes with the first lot and again in its place), newest first: of two copies, the one
-    // with the newer message. A phone's later lot used to carry a conversation as Android has it (its last SMS,
-    // however old) over the first lot's copy with the newer RCS message; a phone that has not been updated still does.
-    final byId = <Object?, dynamic>{};
-    for (final c in all) {
-      final had = byId[(c as Map)['id']];
-      if (had == null || (((had as Map)['date'] as num?) ?? 0) <= ((c['date'] as num?) ?? 0)) byId[c['id']] = c;
+    await _texts;
+    if (gen != _cacheGen) return;
+    final gone = await link.running.pairList(jsonEncode(all), true);
+    final record = await link.running.pairKeepList();
+    if (gen != _cacheGen || record == null) return;
+    for (final id in gone) {
+      _dropThread(id);
     }
-    final next = byId.values.toList()..sort((x, y) => (((y as Map)['date'] as num?) ?? 0).compareTo(((x as Map)['date'] as num?) ?? 0));
+    final next = (jsonDecode(record) as Map)['items'] as List;
     final had = _conversations;
-    for (final c in had ?? const []) {
-      final id = ((c as Map)['id'] as num?)?.toInt();
-      if (id != null && !byId.containsKey(c['id'])) _dropThread(id);
-    }
     _conversations = next;
     _listWhole = true;
     _listCurrent = count == _allChanged;
@@ -381,19 +357,11 @@ class LinkCalls implements SmsCalls, CapableCalls {
     unawaited(_fetchAhead());
   }
 
-  /// The newest each conversation had when its message sound last played here, and when this ran up.
-  final Map<int, int> _soundedUpTo = {};
-  final int _since = DateTime.now().millisecondsSinceEpoch;
-
-  /// The message sound (lib/app/sounds.dart), for a conversation the phone says changed and now has an unread message
-  /// newer than any heard: a text came in. Not for one muted, nor for what was there before the app opened.
-  void _heard(int thread, Map c) {
-    final date = (c['date'] as num?)?.toInt() ?? 0;
-    // Read on the phone since (or on another computer): what this Mac's notifications said of it goes.
-    if (c['unread'] != true) DeskNotices.instance?.read(thread);
-    if (c['unread'] != true || c['muted'] == true || c['archived'] == true) return;
-    if (date <= (_soundedUpTo[thread] ?? _since)) return;
-    _soundedUpTo[thread] = date;
+  Future<void> _heard(int thread, Map c) async {
+    await _texts;
+    final action = await link.running.pairChanged(thread, jsonEncode(c));
+    if (action == 'read') DeskNotices.instance?.read(thread);
+    if (action != 'notify') return;
     // And said by the Mac's own notifications, where the app is not in front (lib/desktop/notices.dart): who wrote,
     // and the conversation's newest line. Until 2026-12-07 the sound and the dock's number were all there was.
     try {
@@ -413,9 +381,10 @@ class LinkCalls implements SmsCalls, CapableCalls {
       final c = await link.request('conversation', {'thread': thread});
       if (gen != _cacheGen) return;
       if (c is Map) {
-        _heard(thread, c);
-        _remember([c]);
+        await _heard(thread, c);
+        await _remember([c]);
       } else if (_conversations != null) {
+        await link.running.pairChanged(thread, null);
         _conversations = [for (final x in _conversations!) if (((x as Map)['id'] as num?)?.toInt() != thread) x];
         _dropThread(thread);
       }
@@ -432,9 +401,6 @@ class LinkCalls implements SmsCalls, CapableCalls {
     _messages.remove(thread);
     _saved.remove(thread);
     _readAt.remove(thread);
-    _got.remove(thread);
-    _whole.remove(thread);
-    _ended.remove(thread);
     unawaited(cache.forget(thread));
   }
 
@@ -489,34 +455,26 @@ class LinkCalls implements SmsCalls, CapableCalls {
   /// Empties what is held in memory. The disk counts as read, so nothing old is brought back from it.
   void _forgetKept() {
     _cacheGen++;
+    unawaited(link.running.pairClearCache());
     _conversations = null;
     _messages.clear();
     _saved.clear();
     _changed.clear();
     _readAt.clear();
-    _whole.clear();
-    _got.clear();
     _hold.clear();
-    _ended.clear();
     _listCurrent = false;
     _listWhole = false;
     _listRead = true;
     _listSaving?.cancel();
   }
 
-  /// What is half written in each conversation, held here for as long as the app runs.
-  final Map<int, String> _drafts = {};
-
-  /// The texts typed while the phone was away, oldest first. Each has an id below zero ([_localId] counts down),
-  /// which no message of the phone's has. [_flushing]: they are being sent now.
-  final List<_Waiting> _waiting = [];
-  int _localId = -1;
+  int _waiting = 0;
   bool _flushing = false;
   StreamSubscription<dynamic>? _events;
   StreamSubscription<void>? _connected;
 
   /// How many texts are waiting for the phone.
-  int get waiting => _waiting.where((w) => !w.failed).length;
+  int get waiting => _waiting;
 
   /// Reads this computer's choices and starts listening to the link: the phone's "changed", and each time the
   /// phone is reached again. Called once, before anything is drawn.
@@ -556,8 +514,9 @@ class LinkCalls implements SmsCalls, CapableCalls {
   void forget() {
     _forgetKept();
     unawaited(cache.clear());
-    _drafts.clear();
-    _waiting.clear();
+    unawaited(link.running.pairTexts('{}'));
+    _readWaiting.clear();
+    _waiting = 0;
     _videos.clear();
   }
 
@@ -660,7 +619,7 @@ class LinkCalls implements SmsCalls, CapableCalls {
           // has something to show at once, and all of it is read behind that for the next time.
           try {
             final page = (await link.request('conversationsPage', a)) as Map;
-            _remember(page['items'] as List);
+            await _remember(page['items'] as List);
             unawaited(_readList(quiet: true).catchError((_) {}));
             return page;
           } on LinkDown {
@@ -683,7 +642,7 @@ class LinkCalls implements SmsCalls, CapableCalls {
         try {
           final c = await link.request('conversation', a);
           if (c is Map) {
-            _remember([c]);
+            await _remember([c]);
             _saveListSoon();
           }
           return c;
@@ -706,7 +665,9 @@ class LinkCalls implements SmsCalls, CapableCalls {
           await _recall(thread);
           final had = _messages[thread];
           if (a['localOnly'] == true) return had?.take(limit).toList() ?? const [];
-          if (had == null || (limit > (_got[thread] ?? 0) && !_ended.contains(thread)) || _hold.contains(thread)) {
+          await _texts;
+          final plan = await link.running.pairRead(thread: thread, limit: limit, local: false);
+          if (had == null || plan.wait || _hold.contains(thread)) {
             // Nothing kept, more asked for than is kept (reading back), or something was done to it from here: the
             // phone is waited for. Away, what is kept stands.
             await _read(thread, limit: limit, quiet: true);
@@ -715,7 +676,8 @@ class LinkCalls implements SmsCalls, CapableCalls {
             unawaited(_read(thread));
           }
           // Newest first: what waits for the phone is the newest of all.
-          return [for (final w in _waiting.reversed) if (w.thread == thread) w.message, ...?_messages[thread]];
+          final waiting = jsonDecode(await link.running.pairWaiting(thread)) as List;
+          return [...waiting, ...?_messages[thread]];
         } finally {
           if (_readers[thread] == 1) {
             _readers.remove(thread);
@@ -830,11 +792,15 @@ class LinkCalls implements SmsCalls, CapableCalls {
         }
         try {
           await link.request('markRead', {'thread': thread});
+          await _texts;
+          await link.running.pairMark(thread, true);
           if (_readWaiting.remove(thread) != null) _saveReadWaiting();
         } on LinkDown {
           // The phone is told when it is back ([_flushRead]), unless something newer has come there by then.
           if (was || c == null) {
-            _readWaiting[thread] = ((c?['date'] as num?) ?? DateTime.now().millisecondsSinceEpoch).toInt();
+            await _texts;
+            final pending = jsonDecode(await link.running.pairMark(thread, false)) as Map;
+            if (pending['$thread'] case final int date) _readWaiting[thread] = date;
             _saveReadWaiting();
           }
         }
@@ -895,11 +861,13 @@ class LinkCalls implements SmsCalls, CapableCalls {
         try {
           return await link.request('draft', a);
         } on LinkDown {
-          return _drafts[thread];
+          await _texts;
+          return link.running.pairDraft(thread, null);
         }
       case 'setDraft':
         final thread = (a['thread'] as num).toInt();
-        _drafts[thread] = '${a['text'] ?? ''}';
+        await _texts;
+        await link.running.pairDraft(thread, '${a['text'] ?? ''}');
         try {
           await link.request('setDraft', a);
         } catch (_) {}
@@ -1022,15 +990,22 @@ class LinkCalls implements SmsCalls, CapableCalls {
   static const lot = 250;
 
   /// Keeps [items] among the conversations read last, each in place of the one held under its id, newest first.
-  void _remember(List<dynamic> items) {
-    // One read here while the phone was away is read here still, until the phone has been told ([_readWaiting]).
+  Future<void> _remember(List<dynamic> items) async {
+    final gen = _cacheGen;
+    await _texts;
+    if (gen != _cacheGen) return;
+    await link.running.pairList(jsonEncode(items), false);
+    final order = await link.running.pairOrder();
+    if (gen != _cacheGen) return;
+    final rows = <Object?, dynamic>{
+      for (final c in _conversations ?? const []) (c as Map)['id']: c,
+      for (final c in items) (c as Map)['id']: c,
+    };
     for (final c in items) {
       final thread = ((c as Map)['id'] as num?)?.toInt();
-      final upTo = thread == null ? null : _readWaiting[thread];
-      if (upTo != null && c['unread'] == true && (((c['date'] as num?) ?? 0).toInt()) <= upTo) c['unread'] = false;
+      if (thread != null && _readWaiting.containsKey(thread) && await link.running.pairOweRead(thread, jsonEncode(c))) c['unread'] = false;
     }
-    final byId = <Object?, dynamic>{for (final c in _conversations ?? const []) (c as Map)['id']: c, for (final c in items) (c as Map)['id']: c};
-    _conversations = byId.values.toList()..sort((x, y) => (((y as Map)['date'] as num?) ?? 0).compareTo(((x as Map)['date'] as num?) ?? 0));
+    if (gen == _cacheGen) _conversations = [for (final id in order) ?rows[id]];
   }
 
   /// The conversations read here while the phone could not be told, each with the date of the newest message it had
@@ -1060,7 +1035,9 @@ class LinkCalls implements SmsCalls, CapableCalls {
     for (final e in Map<int, int>.of(_readWaiting).entries) {
       try {
         final c = await link.request('conversation', {'thread': e.key});
-        if (c is Map && c['unread'] == true && (((c['date'] as num?) ?? 0).toInt()) <= e.value) await link.request('markRead', {'thread': e.key});
+        await _texts;
+        if (c is Map && await link.running.pairOweRead(e.key, jsonEncode(c))) await link.request('markRead', {'thread': e.key});
+        await link.running.pairMark(e.key, true);
         _readWaiting.remove(e.key);
       } on LinkDown {
         break;
@@ -1190,26 +1167,6 @@ class LinkCalls implements SmsCalls, CapableCalls {
   int _partsGoing = 0;
   final List<Completer<void>> _partsWaiting = [];
 
-  /// An address in the form two writings of it share: a number's last ten digits (all of them, from seven to ten),
-  /// anything else trimmed and in lower case.
-  static String _digits(String address) {
-    if (isGmPlaceholder(address)) return address.trim();
-    final d = address.replaceAll(RegExp(r'[^0-9]'), '');
-    return d.length >= 7 ? (d.length > 10 ? d.substring(d.length - 10) : d) : address.trim().toLowerCase();
-  }
-
-  /// The conversation with exactly these people, among those read last; -1 when it is not known.
-  int _threadOf(List<String> addresses) {
-    final want = addresses.map(_digits).toSet();
-    for (final c in _conversations ?? const []) {
-      final contacts = (c as Map)['people'] as List? ?? const [];
-      if (contacts.any((p) => (p as Map)['gmGroup'] != null)) continue;
-      final people = {for (final p in contacts) _digits('${(p as Map)['address']}')};
-      if (people.length == want.length && people.containsAll(want)) return (c['id'] as num).toInt();
-    }
-    return -1;
-  }
-
   /// A name for something sent, so the phone sends it once however many times it is asked.
   String _name() => NetCrypto.hex(NetCrypto.randomBytes(12));
 
@@ -1233,9 +1190,9 @@ class LinkCalls implements SmsCalls, CapableCalls {
     // Reserve the upload before pipelining any pieces. Both responses
     // must arrive and cover the entire pair before the next one starts.
     for (var at = 0; at < bytes.length;) {
-      final pair = window && at > 0 && at + piece < bytes.length;
-      final end = math.min(bytes.length, at + (pair ? 2 : 1) * piece);
-      final replies = await Future.wait([put(at), if (pair) put(at + piece)]);
+      final offsets = core.pairOffsets(have: at, total: bytes.length, window: window);
+      final end = math.min(bytes.length, offsets.last + piece);
+      final replies = await Future.wait(offsets.map(put));
       if (replies.reduce(math.max) != end) throw const PhoneError('The phone did not receive the whole file');
       at = end;
     }
@@ -1268,18 +1225,7 @@ class LinkCalls implements SmsCalls, CapableCalls {
   }
 
   /// What a picture's file is, by its name's ending; null for what is not one the phone can make ready.
-  static String? pictureType(String name) {
-    final dot = name.lastIndexOf('.');
-    return switch (dot < 0 ? '' : name.substring(dot + 1).toLowerCase()) {
-      'jpg' || 'jpeg' => 'image/jpeg',
-      'png' => 'image/png',
-      'gif' => 'image/gif',
-      'webp' => 'image/webp',
-      'heic' || 'heif' => 'image/heic',
-      'bmp' => 'image/bmp',
-      _ => null,
-    };
-  }
+  static String? pictureType(String name) => core.pairPicture(name);
 
   /// Pictures chosen on the Mac ([a]'s `attachments` are their paths), handed to the phone and sent as it sends its
   /// own: made to fit the carrier there, with the words beside them.
@@ -1313,9 +1259,10 @@ class LinkCalls implements SmsCalls, CapableCalls {
     } on LinkDown {
       // The phone could not be reached (or went before it answered): the text waits here, under the same name, so
       // the phone sends it once however many times it is asked.
-      final thread = _threadOf(addresses);
-      if (thread < 0) throw const LinkDown('Your phone isn\'t reachable, and this would start a new conversation. Try again when it is back.');
-      _waiting.add(_Waiting(key: key, thread: thread, addresses: addresses, body: body, id: _localId--));
+      await _texts;
+      final thread = await link.running.pairQueue(key: key, addresses: addresses, body: body);
+      if (thread == null) throw const LinkDown('Your phone isn\'t reachable, and this would start a new conversation. Try again when it is back.');
+      _waiting = await link.running.pairWaitCount();
       Sms.instance.changes.add(thread);
       return thread;
     }
@@ -1326,45 +1273,27 @@ class LinkCalls implements SmsCalls, CapableCalls {
     if (_flushing) return;
     _flushing = true;
     try {
-      for (final w in List.of(_waiting)) {
-        if (w.failed) continue;
+      await _texts;
+      var item = await link.running.pairFlush(null, false);
+      while (item != null) {
+        final send = jsonDecode(item) as Map<String, dynamic>;
+        final key = send['key'] as String, thread = send['thread'] as int;
+        var failed = false;
         try {
-          await link.request('send', {'key': w.key, 'addresses': w.addresses, 'body': w.body, 'thread': w.thread});
-          _waiting.remove(w);
-          // The phone has it and this list no longer does: the conversation's next reading waits for the phone, as
-          // after anything else sent ([_went]). Answered from what is kept, which has not got the text yet, the
-          // conversation lost it for a moment: gone from the screen until the phone had been read again.
-          _stale(w.thread);
-          _hold.add(w.thread);
+          await link.request('send', send);
+          _stale(thread);
+          _hold.add(thread);
         } on LinkDown {
           return;
         } on PhoneError {
-          w.failed = true;
+          failed = true;
         }
-        Sms.instance.changes.add(w.thread);
+        item = await link.running.pairFlush(key, failed);
+        _waiting = await link.running.pairWaitCount();
+        Sms.instance.changes.add(thread);
       }
     } finally {
       _flushing = false;
     }
   }
-}
-
-/// A text typed while the phone could not be reached.
-class _Waiting {
-  _Waiting({required this.key, required this.thread, required this.addresses, required this.body, required this.id}) : date = DateTime.now();
-  /// The name the phone remembers it by, so it is sent once however often it is asked.
-  final String key;
-  final int thread;
-  final List<String> addresses;
-  final String body;
-
-  /// Below zero: its id among the conversation's messages until the phone has it.
-  final int id;
-  final DateTime date;
-
-  /// The phone was reached and would not send it.
-  bool failed = false;
-
-  /// As the conversation draws it, among the phone's own messages.
-  Map<String, dynamic> get message => {'id': id, 'kind': 'waiting', 'address': '', 'body': body, 'date': date.millisecondsSinceEpoch, 'outgoing': true, 'state': failed ? 'failed' : 'waiting', 'parts': const []};
 }

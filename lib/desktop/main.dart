@@ -347,6 +347,7 @@ Future<VoidCallback> startDesktopServices(
   unawaited(Future<void>.sync(() => (startMessages ?? GmWeb.instance.start)(store.dir)).catchError((Object error) {
     debugPrint('Google Messages startup failed: ${error.runtimeType}');
   }));
+  link.attach(AppCore.of(state));
   await link.start();
   // Voice channels (lib/voice): the computer's own connection to the hub, made once it has a channel.
   // The interface sounds (lib/app/sounds.dart) read the person's choices from here.

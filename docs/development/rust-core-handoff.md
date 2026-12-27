@@ -113,6 +113,7 @@ Half finished or further, with their branches. Those of parts 5 to 9 were begun 
 | 29 | Direct connections, and how the network starts | `lib/net`, `lib/net/p2p` | `net/{direct,ledger,start}` | Core 4 | 5, 7 | **In the branch** |
 | 30 | Ways out, the VPN and the network page | `lib/net/tunnel`, `lib/vpn`, `lib/ui/network` | `net/ways`, `money/vpn` | Core 4 | 6, 29 | **In the branch** |
 | 31 | Nearby devices and radio | `lib/net/nearby.dart`, `packages/uplink_routes` | `net/{lan,lora}` | Core 4 | 29 | **In the branch** |
+| 47 | The phone link, and the phone's texts on a computer | `lib/desktop/link`, Kotlin | `chats`, `list`, `pair` | Core 5 | 10 | **In the branch** |
 
 **The update's fixes** are in the branch. They cover a full disk, data kept by an older version and the way back to 0.16.6.
 
@@ -147,7 +148,6 @@ What each part holds, keeps and risks, and what reading its Dart has shown so fa
 | 34 | Plugins and the marketplace on screen | `lib/plugins`, `lib/ui/plugins_page`, `lib/ui/market` | `packs`, new `packs/shelf` | 1, 7, 9 |
 | 40 | The TL;DR page, widgets, followed topics | `lib/ui/tldr`, Kotlin | `recaps` | 10, 11 |
 | 48 | Google Messages | `lib/gm`, Kotlin | `linked`, new `helpers/google` | 47 |
-| 47 | The phone link, and the phone's texts on a computer | `lib/desktop/link`, Kotlin | `chats`, `list`, new `pair` | 10 |
 | 33 | Files on screen | `lib/files/ui`, `lib/drop` | `shared_files` | 2, 16 |
 | 41 | Work links and the Discord copy on screen | `lib/ui/work`, `lib/ui/inbox` | `work`, `clone`, `sign_ins` | 12, 13 |
 | 43 | Hosting and managing a relay **In the branch** | `lib/relay_host`, `lib/ui/network` | new `hosting` | 42 |

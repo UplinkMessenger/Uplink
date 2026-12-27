@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import 'package:flutter/foundation.dart';
 
@@ -36,37 +38,6 @@ class DeskTexts implements SmsCalls, CapableCalls, OwnNetworkCalls {
   /// What the phone does for a computer: its texts, pictures, stickers and the like ([Sms.can]).
   @override
   Set<String> get caps => link is CapableCalls ? (link as CapableCalls).caps : const {};
-
-  /// The calls the computer answers itself (StandaloneCalls), whatever the phone could say: who this is, its account,
-  /// friends and their conversations, its choices, its microphone. One about a phone conversation or number is the
-  /// phone's even so ([_phones]).
-  static const ownCalls = {
-    'archive', 'archivedCount', 'blockedNumbers', 'buddiesKeep', 'buddiesKept', 'callNote', 'contact', //
-    'conversation', 'conversations', 'conversationsPage', 'deleteMessage', 'deleteThread', 'deleteThreads', 'deskList',
-    'draft', 'friendSet', 'groups', 'identityExport', 'identityImport', 'identityForget', 'markRead', 'messages',
-    'netIdentity', 'netPeers', 'netSign', 'netSmsAvailable', 'netSmsDrain', 'openLink', 'ownNumber',
-    'people', 'photo', 'pickImages', 'prefs', 'restartApp', 'searchContacts', 'secretKeep', 'secretRead', 'send',
-    'setDraft', 'setOpenThread', 'setPref', 'status', 'threadFlag', 'threadFor', 'voiceCancel', 'voiceFinish',
-    'voiceLength', 'voiceLevel', 'voiceStart', 'wipeHere',
-  };
-
-  /// Of [ownCalls], those that are the phone's where they are about one of its conversations, a number, or its
-  /// account of the phone's own things (its number, its groups, the numbers it blocks).
-  static const phoneOnly = {'ownNumber', 'groups', 'blockedNumbers'};
-
-  bool _isName(Object? address) => address is String && FriendDirectory.isUsername(address);
-
-  /// Whether [a] is about something of the phone's: a conversation the computer doesn't keep, a message it doesn't
-  /// keep, or a phone number.
-  bool _phones(String method, Map a) {
-    final thread = (a['thread'] as num?)?.toInt();
-    if (thread != null) return !own.chats.ownsThread(thread);
-    final address = a['address'];
-    if (address is String) return !_isName(address);
-    final addresses = a['addresses'];
-    if (addresses is List && addresses.isNotEmpty) return !addresses.every(_isName);
-    return false;
-  }
 
   @override
   Future<T?> invokeMethod<T>(String method, [dynamic arguments]) async {
@@ -125,14 +96,13 @@ class DeskTexts implements SmsCalls, CapableCalls, OwnNetworkCalls {
       case 'netSmsDrain':
         return const [];
     }
-    if (phoneOnly.contains(method)) return _phone(method, arguments);
-    // A call about one of the computer's own conversations, an @ address, or one only the computer answers.
-    if (ownCalls.contains(method)) return _phones(method, a) ? _phone(method, arguments) : own.invokeMethod<Object?>(method, arguments);
-    // Not a call the computer answers: about one of its own conversations, nothing (as before a phone was linked);
-    // anything else (texts' pictures and stickers, Google Messages here, the app's updates) is the link's.
-    final thread = (a['thread'] as num?)?.toInt();
-    if ((thread != null && own.chats.ownsThread(thread)) || _isName(a['address'])) return own.invokeMethod<Object?>(method, arguments);
-    return _phone(method, arguments);
+    // Send only the routing fields. In particular an attachment or a secret
+    // stays in the device call, and is never serialized to make this choice.
+    final route = await own.chats.seat.running.pairRoute(method, jsonEncode({
+      for (final key in const ['thread', 'address', 'addresses'])
+        if (a.containsKey(key)) key: a[key],
+    }));
+    return route == 'own' ? own.invokeMethod<Object?>(method, arguments) : _phone(method, arguments);
   }
 }
 

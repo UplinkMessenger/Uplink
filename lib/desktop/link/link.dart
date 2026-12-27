@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_crypto/crypto.dart';
 
 import '../../analytics/analytics.dart';
+import '../../app_core.dart';
 import 'crypto.dart';
 import 'relay_socket.dart';
 import 'session.dart';
@@ -121,6 +124,14 @@ class PhoneLink extends ChangeNotifier {
   PhoneLink({required this.store, required this.name, this.app = '', this.finder, List<Peer> given = const []}) : given = List.of(given);
 
   final LinkStore store;
+  AppCore? _ownCore;
+  core.Core? _running;
+  core.Core get running => _running ??= (_ownCore = AppCore()).running;
+
+  /// The desktop starts listening only after it has its application state.
+  void attach(AppCore app) {
+    _running ??= app.running;
+  }
 
   /// This Mac's name, as the phone shows it.
   final String name;
@@ -265,7 +276,7 @@ class PhoneLink extends ChangeNotifier {
     finder?.onChange = look;
     finder?.start();
     _looker = Timer.periodic(lookEvery, (_) => look());
-    _pinger = Timer.periodic(pingEvery, (_) => _ping());
+    if (pingEvery != const Duration(seconds: 20)) _pinger = Timer.periodic(pingEvery, (_) => _ping());
     notifyListeners();
     look();
   }
@@ -283,6 +294,7 @@ class PhoneLink extends ChangeNotifier {
     _relay = null;
     session?.close();
     relay?.close();
+    unawaited(_ownCore?.end());
     events.close();
     connected.close();
     super.dispose();
@@ -318,7 +330,12 @@ class PhoneLink extends ChangeNotifier {
   /// Everywhere the phone may be listening, the likeliest first.
   List<Peer> get _candidates {
     final remembered = phone?.host != null && phone?.port != null ? Peer(phone!.host!, phone!.port!) : null;
-    return <Peer>{...given, ?remembered, ...?finder?.current}.toList();
+    final plan = jsonDecode(core.pairFind(
+      how: _mode, relay: _relayBase, given: given.map((v) => v.toString()).toList(),
+      remembered: remembered?.toString(), found: [for (final v in finder?.current ?? const <Peer>[]) v.toString()],
+      ready: _relay?.peer == true, live: '', elapsed: 0, sinceUpgrade: 0, failures: _relayFailures,
+    )) as Map;
+    return [for (final row in plan['local'] as List) Peer(row['host'] as String, row['port'] as int)];
   }
 
   // --- staying connected ------------------------------------------------------------------------------------------------
@@ -390,22 +407,29 @@ class PhoneLink extends ChangeNotifier {
   /// Opens a session over [transport]: as a pairing (the offer's secret and a fresh key pair) while one is being
   /// made, else under the paired phone's key. Throws where the other end is not that phone.
   Future<LinkSession> _open(FrameTransport transport, {Duration? localWait}) async {
-    final session = LinkSession(transport);
+    final session = LinkSession(transport, running, _paired);
     final a = attempt;
     if (_pairing) {
-      await session.open(id: DeskCrypto.pairingId(a!.offer.secret), pairing: a.keyPair, secret: a.offer.secret, name: name, app: app, timeout: helloTimeout);
+      await session.open(own: a!.keyPair.scalar, offer: a.offer.text, mode: a.mode, name: name, app: app, timeout: helloTimeout);
     } else {
       final p = phone!;
       final gen = _pairingGen;
       await session.open(
-        id: p.id,
+        mode: p.mode,
         pairKey: p.key,
         link: p.link,
         // The next connection's key, kept before the phone is told it was.
         onNext: (next) async {
           if (_disposed || _isUnpairing || gen != _pairingGen || !identical(phone, p)) throw const LinkDown();
+          final before = p.link;
           p.link = next;
-          await _savePairing(p, gen, rethrowError: true);
+          try {
+            await _savePairing(p, gen, rethrowError: true);
+            if (_disposed || _isUnpairing || gen != _pairingGen || !identical(phone, p)) throw const LinkDown();
+          } catch (_) {
+            if (identical(p.link, next)) p.link = before;
+            rethrow;
+          }
         },
         name: name,
         app: app,
@@ -482,8 +506,7 @@ class PhoneLink extends ChangeNotifier {
     _session = session;
     _sessionPeer = peer;
     if (old != null && !old.closed) {
-      old.event('bye');
-      old.close();
+      unawaited(old.event('bye').whenComplete(old.close));
     }
     refused = false;
     session.events.listen((e) => _onEvent(session, e.name, e.args));
@@ -492,7 +515,7 @@ class PhoneLink extends ChangeNotifier {
     if (_pairing) {
       a!
         ..phase = 'code'
-        ..code = DeskCrypto.code(session.key!)
+        ..code = session.code
         ..phoneName = '${session.ready['name'] ?? 'Your phone'}'
         ..mine = false
         ..theirs = false;
@@ -560,7 +583,6 @@ class PhoneLink extends ChangeNotifier {
           if (mode is String && DeskOffer.modes.contains(mode)) a.mode = mode;
         case 'confirmed':
           a.theirs = true;
-          _finishIfBoth();
         case 'cancel':
           a
             ..phase = 'failed'
@@ -618,7 +640,6 @@ class PhoneLink extends ChangeNotifier {
     if (a == null || a.phase != 'code' || a.mine) return;
     a.mine = true;
     _session?.event('confirmed');
-    _finishIfBoth();
     _changed();
   }
 
@@ -627,7 +648,8 @@ class PhoneLink extends ChangeNotifier {
     final a = attempt;
     if (a == null) return;
     final session = _session;
-    if (a.phase == 'code') session?.event('cancel');
+    if (a.phase == 'code') await session?.event('cancel');
+    await _running?.pairCancel();
     attempt = null;
     await session?.close();
     _changed();
@@ -642,26 +664,35 @@ class PhoneLink extends ChangeNotifier {
     }
   }
 
-  /// Once "They match" was said on both: the session's key becomes the pairing's, and the phone is kept.
-  void _finishIfBoth() {
+  /// The core requests this write only once the two confirmations agree.
+  Future<bool> _paired(LinkSession session, Uint8List key, core.PairState state) async {
     final a = attempt;
-    final session = _session;
-    if (a == null || a.phase != 'code' || !a.mine || !a.theirs || session == null) return;
-    final key = session.key!;
-    final p = PairedPhone(id: DeskCrypto.id(key), name: a.phoneName, key: key, mode: a.mode, relay: a.offer.relay, since: DateTime.now(), host: _sessionPeer?.host, port: _sessionPeer?.port);
-    _pairingGen++;
+    if (a == null || a.phase != 'code' || !identical(session, _session) || _disposed) return false;
+    final p = PairedPhone(id: state.id, name: a.phoneName, key: key, mode: state.mode, relay: a.offer.relay, since: AppCore.clock(), host: _sessionPeer?.host, port: _sessionPeer?.port);
+    final savedAt = ++_pairingGen;
     phone = p;
+    try {
+      await _savePairing(p, savedAt, rethrowError: true);
+    } catch (error) {
+      if (identical(phone, p)) phone = null;
+      a.phase = 'failed';
+      a.error = error.toString();
+      _changed();
+      return false;
+    }
+    if (_disposed || savedAt != _pairingGen || !identical(phone, p) || !identical(attempt, a)) return false;
     refused = false;
     _modeDirty = false;
     _unpairing = null;
     a.phase = 'done';
-    unawaited(_savePairing(p, _pairingGen));
+    a.theirs = true;
+    _changed();
     Analytics.instance.capture(UsageEvent.devicePaired, {'mode': p.mode, 'via': session.transport.via});
     if (session.transport.via == 'local' && p.mode != 'relay') {
       // Made over the local network: the connection goes on as the paired phone's, as the phone takes it to.
       connected.add(null);
       look();
-      return;
+      return true;
     }
     // Made through the relay, on a channel that lasts ten minutes (or made locally for a pairing that is to use
     // the relay alone): the connection is let go, a moment after "They match" has gone out on it, and the phone is
@@ -672,6 +703,7 @@ class PhoneLink extends ChangeNotifier {
       await session.close();
       if (!_disposed && gen == _pairingGen) look();
     });
+    return true;
   }
 
   // --- the pairing, once made ---------------------------------------------------------------------------------------------
@@ -730,7 +762,7 @@ class PhoneLink extends ChangeNotifier {
       _changed();
 
       // Tell the phone first so an over-relay goodbye is queued ahead of the relay's channel delete.
-      if (session != null && session.live) session.event('unpaired');
+      if (session != null && session.live) await session.event('unpaired');
       final closing = <Future<void>>[];
       if (relay != null) {
         if (!relay.temp && !relay.closed && relay.url == _pairedRelayUrl(p)) {

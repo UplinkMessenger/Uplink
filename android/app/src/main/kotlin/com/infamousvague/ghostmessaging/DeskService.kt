@@ -1,5 +1,8 @@
 package com.infamousvague.ghostmessaging
 
+import com.infamousvague.ghostmessaging.Core.bytes
+import com.infamousvague.ghostmessaging.Core.flag
+
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -301,16 +304,18 @@ class DeskService : Service() {
                 val out = socket.getOutputStream()
                 val s = DeskSession(Desk, "local", { frame ->
                     synchronized(out) {
-                        out.write(byteArrayOf((frame.size ushr 24).toByte(), (frame.size ushr 16).toByte(), (frame.size ushr 8).toByte(), frame.size.toByte()))
-                        out.write(frame)
+                        val packet = Core.ask("pair_tcp") { bytes(frame) }
+                        check(packet.flag())
+                        out.write(packet.bytes())
                         out.flush()
                     }
                 })
                 session = s
                 s.onClosed = { end() }
                 while (!s.closed) {
-                    val length = input.readInt()
-                    if (length <= 0 || length > DeskCrypto.MAX_FRAME) break
+                    val head = ByteArray(4).also { input.readFully(it) }
+                    val length = Core.ask("pair_length") { bytes(head) }.int
+                    if (length == 0) break
                     val frame = ByteArray(length).also { input.readFully(it) }
                     s.receive(frame)
                     if (s.live) socket.soTimeout = 90_000
