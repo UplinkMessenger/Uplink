@@ -140,7 +140,7 @@ List<SettingRow> _activitySwitches(AppState app) => [
 List<Widget> _sounds(BuildContext context, SettingsModel m, OpenSettingsSection openSection) {
   final s = Sounds.instance;
   final t = context.tokens;
-  final quiet = pluginPages().where((p) => p.id == 'plugin-quiet' && settingsHere(p, m)).firstOrNull;
+  final quiet = settingsNamed(pluginPages(), 'plugin-quiet', m);
   return [
     if (Sms.remote) ...[
       _NotificationSample(showMessage: m.app.flag('notif_preview')),

@@ -6,6 +6,7 @@
 /// on; any other when it is added here.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
 import '../art/app_icon.dart';
@@ -59,8 +60,9 @@ class ScribePlugin extends UplinkPlugin {
   /// Whether Scribe is on for [r]: by the circle of the space it was made in, where it was a circle's; else by this
   /// device's switch.
   static bool onFor(Recording r) {
-    final space = Voice.instance.channels.where((c) => c.seed == r.seed).firstOrNull;
-    return pluginOnInSpace<ScribePlugin>(space);
+    final channels = Voice.instance.channels;
+    final source = core.pluginMediaSpace(seed: r.seed, circles: const [], device: [for (final c in channels) c.seed]);
+    return pluginOnInSpace<ScribePlugin>(source == null ? null : channels[source.index]);
   }
 
   /// Whether [r] should be written out as soon as it is saved.

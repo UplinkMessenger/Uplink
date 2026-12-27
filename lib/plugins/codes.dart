@@ -64,7 +64,8 @@ class CodesPlugin extends UplinkPlugin {
         run: (host) async {
           _copied(host, code);
           // Copied is as good as read.
-          if (host.prefs.flag('read')) await host.markRead(thread);
+          final target = core.hostCodeRead(host.prefs.flag('read'), thread);
+          if (target != null) await host.markRead(target);
         },
       );
 
@@ -88,7 +89,7 @@ class CodesPlugin extends UplinkPlugin {
           always: true,
           alwaysWhen: codeSourcesOn,
           // One number, not a contact: a friend's "the door code is 4417" is a conversation, not a code.
-          takes: (facts, tags, prefs) => tags.has(tag) && !facts.contact && !facts.group,
+          takes: (facts, tags, prefs) => core.hostCodeSection(tagged: tags.has(tag), contact: facts.contact, group: facts.group),
           row: (facts, tags, prefs) {
             final code = tags.detail(tag);
             // Filed here by hand, and its last words are not a code: drawn as the main list draws it.
@@ -98,13 +99,14 @@ class CodesPlugin extends UplinkPlugin {
             // and its own face (its mark from an open pack of
             // brand icons where the pack has one, tool/icons/company_marks.py; else its letter), and any other the name
             // its text gives itself.
-            final company = prefs.flag('company') ? companyIn(facts.text) : null;
-            final named = company?.name ?? (prefs.flag('company') ? senderNameIn(facts.text) : null);
+            final source = core.hostCodeFace(facts.text, prefs.flag('company'));
+            final index = source.company;
+            final company = index == null ? null : companies[index];
             return RowLook(
               value: code,
               end: copy,
               tap: copy,
-              title: named,
+              title: company?.name ?? source.sender,
               face: company == null ? null : RowFace(name: company.name, color: company.color, domain: company.domain, mark: companyMarks[company.domain]),
             );
           },
@@ -117,17 +119,18 @@ class CodesPlugin extends UplinkPlugin {
         Slots.conversationMenu.fill((place, prefs) {
           final code = place.tags.detail(tag);
           final thread = place.facts.thread;
+          final filing = core.hostCodeMenu(place.section, code != null);
           return [
             if (code != null) _copy(code, thread),
-            if (place.section == section)
+            if (filing == core.HostFiling.clear)
               PluginAction(label: 'Keep in Messages', icon: Lucide.messageSquare, run: (host) => host.move(thread, null))
-            else if (code != null && place.section == null)
+            else if (filing == core.HostFiling.file)
               PluginAction(label: 'Move to Codes', icon: Lucide.keyRound, run: (host) => host.move(thread, section)),
           ];
         }),
         // A message's long press in a conversation.
         Slots.messageMenu.fill((place, prefs) {
-          final code = place.facts.outgoing == true ? null : place.tags.detail(tag);
+          final code = core.hostMessageCode(place.facts.outgoing, place.tags.detail(tag));
           return [if (code != null) PluginAction(label: 'Copy $code', icon: Lucide.copy, run: (host) => _copied(host, code))];
         }),
       ];
@@ -154,4 +157,4 @@ class CodesPlugin extends UplinkPlugin {
 
 /// Whether anything here can bring a sign-in code: texts (not an iPhone, or a computer standing alone with no phone linked for its texts), or a network
 /// linked and running (lib/inbox).
-bool codeSourcesOn() => Sms.texts || Inbox.instance.ready.isNotEmpty;
+bool codeSourcesOn() => core.hostCodeSources(Sms.texts, null) ?? Inbox.instance.ready.isNotEmpty;

@@ -110,8 +110,9 @@ List<SettingsSection> settingsSectionsOn(SettingsWhere here) {
     browser: Sms.browser,
   );
 
+  final linksByParent = {for (final folder in core.inspectionChildren(places)) folder.id: folder.children};
   List<SettingsSection> children(String id) => [
-    for (final p in places) if (p.linked && p.inside == id) each[p.id]!.within(id, apart: p.apart),
+    for (final i in linksByParent[id] ?? const <int>[]) each[places[i].id]!.within(id, apart: places[i].apart),
   ];
 
   SettingsSection folder(String id, String label, LucideIcon icon, String group) =>
@@ -156,6 +157,10 @@ List<SettingsSection> settingsSectionsOn(SettingsWhere here) {
   ];
 }
 
+core.InspectionBuild get _platform => core.inspectionBuild(
+  browser: Sms.browser, web: PlatformInfo.isWeb, remote: Sms.remote, store: StoreBuild.on,
+);
+
 core.SettingsPhoneMenu get _phoneMenu => core.settingsPhoneMenu(
   remote: Sms.remote, store: StoreBuild.on, textsOff: Sms.textsOff, standalone: Sms.standalone,
 );
@@ -187,7 +192,7 @@ List<SettingsSection> _sectionsEach() => [
     id: 'message-marks', label: 'What the marks mean', icon: _icon(Lucide.checkCheck), hue: 'graphite', group: 'preferences',
     where: SettingsWhere.phone, page: _messageMarks,
   ),
-  if (!StoreBuild.on)
+  if (_platform.rcs)
     SettingsSection(
       id: 'rcs', label: 'Phone messaging', icon: _icon(Lucide.messageSquare), hue: 'graphite', group: 'system',
       where: SettingsWhere.phone, page: _rcs,
@@ -293,7 +298,9 @@ List<SettingsSection> _sectionsEach() => [
     summary: (m) => walletSummary(),
     page: (context, m) {
       final r = PluginRegistry.instance;
-      final wallet = r.plugins.where((p) => p.id == 'wallet').firstOrNull;
+      final plugins = r.plugins;
+      final index = core.pageItem([for (final p in plugins) p.id], 'wallet');
+      final wallet = index == null ? null : plugins[index];
       final store = AppStore(m.app);
       return [
         if (wallet != null) PaneSection(children: [
@@ -312,7 +319,7 @@ List<SettingsSection> _sectionsEach() => [
     icon: _icon(Lucide.keyRound),
     hue: 'slate',
     group: 'privacy',
-    when: (m) => !Sms.browser,
+    when: (m) => _platform.lock,
     summary: (m) => appLockSummary(),
     page: (context, m) => const [AppLockPane()],
   ),
@@ -473,7 +480,7 @@ List<SettingsSection> _sectionsEach() => [
   SettingsSection(
     id: 'account-sessions', label: 'Account sessions', icon: _icon(Lucide.circleUser),
     group: 'phone', hue: 'graphite',
-    when: (_) => Sms.ownNetwork && Account.instance.address != null,
+    when: (_) => core.inspectionSessions(Sms.ownNetwork, Account.instance.address != null),
     screen: (_, _) => const DevicesScreen(), page: (_, _) => const [],
   ),
   SettingsSection(
@@ -535,7 +542,7 @@ List<SettingsSection> _sectionsEach() => [
   ),
   SettingsSection(
     id: 'agents',
-    when: (_) => !PlatformInfo.isWeb,
+    when: (_) => _platform.agents,
     label: 'Agents',
     icon: _icon(LucideMore.cpu),
     hue: 'purple',
@@ -576,7 +583,7 @@ List<SettingsSection> _sectionsEach() => [
     icon: _icon(Lucide.flaskConical),
     hue: testStatusHue,
     group: 'app',
-    when: (m) => TestStatusStore.asksCi && m.app.flag('dev_mode', fallback: false),
+    when: (m) => core.inspectionTests(TestStatusStore.asksCi, m.app.flag('dev_mode', fallback: false)),
     summary: testStatusSummary,
     page: testStatusPane,
   ),
@@ -584,7 +591,7 @@ List<SettingsSection> _sectionsEach() => [
     id: 'about',
     // The phone app's; a computer's is under "This Mac". The App Store build's iPhone has it too (lib/store_build.dart):
     // where its privacy policy and terms are.
-    where: StoreBuild.on ? SettingsWhere.everywhere : SettingsWhere.phone,
+    where: _platform.aboutEverywhere ? SettingsWhere.everywhere : SettingsWhere.phone,
     label: 'About',
     icon: _icon(Lucide.info),
     hue: 'graphite',
@@ -659,7 +666,7 @@ List<Widget> _messages(BuildContext context, SettingsModel m) {
       ),
     ]),
     PaneLive(listenable: makers, cards: () => _summaries(context, app)),
-    if (Qwen.deviceRunsIt || oldModelsKept) PaneLive(listenable: makers, cards: () => _models(context)),
+    if (core.inspectionModelsHere(Qwen.deviceRunsIt, oldModelsKept)) PaneLive(listenable: makers, cards: () => _models(context)),
     if (_phoneMenu.rcs)
       PaneSection(children: [
         SettingRow(label: 'Phone messaging', icon: _icon(Lucide.smartphone), value: const Text('RCS'), onPress: () => _openSection(context, m, 'rcs')),
@@ -819,18 +826,26 @@ SettingRow _summaryLanguageRow(BuildContext context, AppState app) {
 
 void _chooseQuality(BuildContext context) {
   final q = Qwen.instance;
+  const models = QwenModel.values;
+  final plan = core.inspectionModels(
+    models: [for (final m in models) (id: m.name, supported: m.supportedHere, ready: q.stateOf(m) == QwenState.ready)],
+    chosen: q.summaryOverride?.name, ollama: q.usingOllama,
+  );
+  Choice option(core.InspectionQuality row) {
+    final model = models[row.index];
+    return Choice(_qualityName(model), row.chosen ? Lucide.check : row.download ? Lucide.download : Lucide.brain,
+        () => unawaited(q.useForSummaries(model)),
+        hint: [
+          model.label,
+          if (row.download) 'Download {size}'.tf({'size': fileSize(model.bytes)}),
+          if (row.intensive) 'Uses more CPU, memory and battery'.t,
+        ].join(' · '));
+  }
   showChoices(context, title: 'Summary quality'.t, choices: [
-    Choice('Automatic'.t, q.summaryOverride == null ? Lucide.check : Lucide.brain, () => unawaited(q.useForSummaries(null)),
+    Choice('Automatic'.t, plan.automatic ? Lucide.check : Lucide.brain, () => unawaited(q.useForSummaries(null)),
         hint: _automaticHint),
-    for (final model in QwenModel.values.where((m) => m.supportedHere))
-      Choice(_qualityName(model), !q.usingOllama && q.summaryOverride == model ? Lucide.check : q.stateOf(model) == QwenState.ready ? Lucide.brain : Lucide.download,
-          () => unawaited(q.useForSummaries(model)),
-          hint: [
-            model.label,
-            if (q.stateOf(model) != QwenState.ready) 'Download {size}'.tf({'size': fileSize(model.bytes)}),
-            if (model != QwenModel.qwen25) 'Uses more CPU, memory and battery'.t,
-          ].join(' · ')),
-    if (QwenModel.qwen35TwentySeven.supportedHere)
+    for (final row in plan.rows) option(row),
+    if (plan.ollama)
       Choice('Ultra · Ollama'.t, q.usingOllama ? Lucide.check : Lucide.brain,
           () => unawaited(_useOllama(context)),
           hint: 'Use your installed Qwen 3.5 27B. High memory use.'.t),
@@ -902,7 +917,7 @@ SettingRow? _modelRow(BuildContext context, QwenModel model, {bool summary = fal
 
 List<Widget> _rcs(BuildContext context, SettingsModel m) => [
     // RCS through Google Messages, on the phone (lib/ui/inbox/rcs_setup.dart).
-    if (!Sms.remote)
+    if (_platform.phone)
       PaneSection(title: 'RCS', children: [
         bonedWhile(m.waiting('status'), SettingRow(
           icon: _icon(Lucide.messageSquare),
@@ -990,7 +1005,7 @@ List<Widget> _encryption(BuildContext context, SettingsModel m) {
       ],
     ),
     // The hello that finds people and the key are the phone's: a computer leaves them to it, and says so.
-    if (!Sms.remote)
+    if (_platform.phone)
     PaneSection(
       title: 'Finding each other',
       footer: const Tr('The hello is three invisible characters at the end of a text, now and then, and only where they add nothing to what the text costs. Every other app draws them as nothing. Nothing else is sent: encryption starts only when one of you taps Turn on, which sends a key, and the other accepts. The safety number is how you check nobody is in the middle.'),
@@ -1017,7 +1032,7 @@ List<Widget> _encryption(BuildContext context, SettingsModel m) {
           ),
       ],
     ),
-    if (Sms.remote)
+    if (!_platform.phone)
       PaneSection(children: [
         SettingRow(
           icon: _icon(Lucide.keyRound),
@@ -1025,7 +1040,7 @@ List<Widget> _encryption(BuildContext context, SettingsModel m) {
           hint: const Tr('The key, a new one, and finding people who have Uplink are set on the phone, under Settings › Security › Encrypted texts.'),
         ),
       ]),
-    if (!Sms.remote)
+    if (_platform.phone)
     PaneSection(
       title: 'This phone',
       footer: const Tr('A new key ends encryption with everyone. Each conversation is exchanged again to go on, and texts sealed under the old key can no longer be opened.'),
@@ -1073,7 +1088,7 @@ bool _route(String id) {
 
 /// Opens [id]'s own page over the one drawn, at [seek] where given.
 void _openSection(BuildContext context, SettingsModel m, String id, {String? seek}) {
-  final s = settingsSections.where((s) => s.id == id && settingsHere(s, m)).firstOrNull;
+  final s = settingsNamed(settingsSections, id, m);
   if (s != null) push<void>(context, (context) => SectionPage(section: s, model: m, seek: seek));
 }
 
@@ -1574,25 +1589,26 @@ void _showUpdates(BuildContext context, String name, Future<void> Function()? ch
 /// Settings › About: the version (tapped several times for developer mode), what's new, the docs, and how texts
 /// and sealed messages travel.
 List<Widget> _about(BuildContext context, SettingsModel m) {
+  final build = _platform;
   return [
     PaneSection(
       title: 'Uplink',
       // Nothing of Android's or of texts in the App Store build (lib/store_build.dart), which has neither.
       footer: StoreBuild.on ? null : const Tr('Your messages stay in Android\'s own message store, so they\'re all still there if you switch back to another app.'),
       children: [
-        SettingRow(icon: _icon(Lucide.ghost), label: 'Version', value: Text(m.update.current.isEmpty ? appVersion : m.update.current), onPress: StoreBuild.on ? null : () => versionTapped(context, m.app, check: Sms.instance.updateCheck)),
+        SettingRow(icon: _icon(Lucide.ghost), label: 'Version', value: Text(m.update.current.isEmpty ? appVersion : m.update.current), onPress: !build.checkUpdates ? null : () => versionTapped(context, m.app, check: Sms.instance.updateCheck)),
         // The release notes again (lib/ui/shell/whats_new.dart).
-        if (!StoreBuild.on) SettingRow(icon: _icon(Lucide.sparkles), label: 'What\'s new', onPress: () => showWhatsNew(context)),
+        if (build.checkUpdates) SettingRow(icon: _icon(Lucide.sparkles), label: 'What\'s new', onPress: () => showWhatsNew(context)),
         // No walkthrough to watch again: there is none since 2026-12-12. Texts are turned on in Settings › Texts.
         // satellite.im/docs, in the browser.
         SettingRow(icon: _icon(Lucide.bookOpen), label: 'Help and docs', onPress: openDocs),
         // The privacy policy and the terms, which App Review asks an app with accounts and people's own words to show
         // (5.1.1, 1.2): in the App Store build, where About is the iPhone's too.
-        if (StoreBuild.on) ...[
+        if (build.aboutEverywhere) ...[
           SettingRow(icon: _icon(Lucide.shieldCheck), label: 'Privacy policy', hint: const Tr('What is sealed, what the server sees, and how to report and block, at uplinkmessenger.com/docs/privacy.'), onPress: () => openDocs('privacy')),
           SettingRow(icon: _icon(Lucide.fileText), label: 'Terms of use', onPress: () => openDocs('terms')),
         ],
-        if (!StoreBuild.on)
+        if (!build.aboutEverywhere)
         SettingRow(
           icon: _icon(Lucide.info),
           label: 'Texts and picture messages',

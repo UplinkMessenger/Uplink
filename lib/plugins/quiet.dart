@@ -24,7 +24,7 @@ class QuietPlugin extends UplinkPlugin {
         );
 
   /// The sections whose conversations are muted as they come: the kinds hidden as the app ships.
-  static const hushed = {'spam', 'political', 'debt', 'sales'};
+  static final hushed = Set<String>.unmodifiable(core.hostQuietKinds());
 
   @override
   String get description => 'Texts from strangers are silent at night, and spam, political texts, debt collectors and sales never make a sound.';

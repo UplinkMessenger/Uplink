@@ -69,18 +69,19 @@ const String _admin = 'Admin';
 
 /// Whether the section [id] is offered now, as the app's choices and this device stand ([current]: the section whose
 /// page is open, which an emptied Updates page stays for). On an iPhone no author tools are offered (SPEC G.5).
-List<String> _tabs(AppState app, String? current) => core.pluginTabs(
-  updates: MarketState.instance.updates.isNotEmpty, readingUpdates: current == 'updates',
+core.PluginPages _pages(AppState app, {String? current, String? requested}) => core.marketCatalogPages((
+  updates: MarketState.instance.updates.isNotEmpty, current: current,
   storeAllowed: !marketOnIphone, devMode: app.flag('dev_mode', fallback: false),
   devAllowed: InstalledPlugins.instance.devAllowed, admin: !marketOnIphone && adminOfferedFor(app),
-  signer: MarketState.instance.api.signer != null,
-);
+  signer: MarketState.instance.api.signer != null, requested: requested,
+));
 
-bool marketOffered(String id, AppState app, {String? current}) => _tabs(app, current).contains(id);
+bool marketOffered(String id, AppState app, {String? current}) => _pages(app, current: current, requested: id).offered;
 
-List<MarketSection> marketSectionsNow(AppState app, {String? current}) => [
-  for (final id in _tabs(app, current)) marketSections.firstWhere((s) => s.id == id),
-];
+final _sectionById = {for (final section in marketSections) section.id: section};
+List<MarketSection> _sections(List<String> ids) => [for (final id in ids) _sectionById[id]!];
+
+List<MarketSection> marketSectionsNow(AppState app, {String? current}) => _sections(_pages(app, current: current).all);
 
 /// A section's second line, and whether it is something to act on (My submissions' changes asked for).
 ({String text, bool danger}) marketSummary(String id, AppState app) {
@@ -159,7 +160,8 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
     builder: (context, _) {
       final t = context.tokens;
       final app = AppState.of(context);
-      final tabs = marketSectionsNow(app, current: _tab).where((s) => s.group.isEmpty);
+      final pages = _pages(app, current: _tab);
+      final tabs = _sections(pages.tabs);
       final updates = MarketState.instance.updates.length;
       void search(String query) => setState(() => _query = query);
       void tools() => unawaited(AppShell.pushOver<void>(context, (_) => const _PluginSettings()));
@@ -197,7 +199,7 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
             Expanded(child: SettingsTitle('Plugins'.t, sidebar: widget.standalone)),
           ]),
           actions: [
-            if (marketOffered('submit', app))
+            if (pages.submit)
               if (AppShell.wideOf(context) && MediaQuery.textScalerOf(context).scale(14) < 19)
                 MarketButton(key: const ValueKey('market-tools'), icon: Lucide.settings, label: 'Plugin settings'.t, look: MarketButtonLook.ring, onPress: tools)
               else
@@ -290,7 +292,13 @@ class _PluginSettingsState extends State<_PluginSettings> {
     builder: (context, _) {
       final app = AppState.of(context);
       final t = context.tokens;
-      final sections = marketSectionsNow(app).where((s) => s.group == _make);
+      final pages = _pages(app);
+      final sections = _sections(pages.author);
+      late final images = imagePlugins(app).toList();
+      late final tools = core.pluginTools(
+        iphone: marketOnIphone, images: images.isNotEmpty, drop: transferPlugin(app) != null,
+        pin: transferPlugin(app, location: true) != null, vault: vaultPlugin(app) != null,
+      );
       Widget row(MarketSection section) {
         final summary = marketSummary(section.id, app);
         return SettingRow(
@@ -311,24 +319,24 @@ class _PluginSettingsState extends State<_PluginSettings> {
                 Center(child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 680),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                    if (imagePlugins(app).isNotEmpty || vaultPlugin(app) != null || transferPlugin(app) != null || transferPlugin(app, location: true) != null) ...[
+                    if (tools.any) ...[
                       PaneSection(title: 'Your plugins', children: [
-                        if (transferPlugin(app) != null)
+                        if (tools.drop)
                           SettingRow(icon: const AppIcon(Lucide.send, size: 18), label: 'Drop',
                             hint: const Text('Share with your devices or a verified friend'), onPress: () => openTransfer(context)),
-                        if (transferPlugin(app, location: true) != null)
+                        if (tools.pin)
                           SettingRow(icon: const AppIcon(Lucide.mapPin, size: 18), label: 'Share Location',
                             hint: const Text('Recent pins and one-time sharing'), onPress: () => openTransfer(context, pin: true)),
-                        for (final entry in imagePlugins(app))
+                        for (final entry in images)
                           SettingRow(key: ValueKey('mcp-settings-${entry.plugin.id}'), icon: mcpImageMark(entry.provider, 18), label: entry.provider.accountLabel,
                             hint: const Text('Manage your connection on this device'), onPress: () => openMcpImages(context, settings: true, requested: entry.provider)),
-                        if (vaultPlugin(app) != null)
+                        if (tools.vault)
                           SettingRow(icon: const AppIcon(Lucide.lockKeyhole, size: 18), label: 'Uplink Vault',
                           hint: const Text('Saved items, shared collections and access'), onPress: () => openVault(context)),
                       ]),
                       SizedBox(height: t.space(5)),
                     ],
-                    if (marketOffered('review', app)) ...[
+                    if (pages.review) ...[
                       PaneSection(title: 'Team Uplink', children: [
                         SettingRow(
                           key: const ValueKey('market-row-review'), icon: const AppIcon(Lucide.shieldCheck, size: 18),

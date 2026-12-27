@@ -382,7 +382,7 @@ String _usedName(String id) {
 // --- Checking the relay (docs/network/open-network.md, section 3) -----------------------------------------------------------
 
 /// How long ago [at] was from [now] (both ms), in words.
-String agoWords(int at, int now) => _ageWords(rust.routeAge((now - at) ~/ 1000, true));
+String agoWords(int at, int now) => _ageWords(rust.inspectionAge(at: at, now: now, days: true));
 
 /// The day [ms] fell on, as a row says it: "21 Nov".
 String dayWords(int ms) {
@@ -393,7 +393,7 @@ String dayWords(int ms) {
 
 /// When the relay was last checked over direct links, and with how many friends' devices.
 String relayCheckedWords(int at, int devices, {required int now}) =>
-    at <= 0 ? 'Not checked yet' : 'Last checked ${agoWords(at, now)}, with ${devices == 1 ? '1 device' : '$devices devices'}';
+    !rust.inspectionChecked(true, at) ? 'Not checked yet' : 'Last checked ${agoWords(at, now)}, with ${devices == 1 ? '1 device' : '$devices devices'}';
 
 /// How many messages both ends agreed on this week.
 String relayMatchedWords(int matched) => '${matched == 1 ? '1 message' : '$matched messages'} matched this week';
@@ -418,7 +418,7 @@ String relayWrongWords(LedgerWrong w, String who) => switch (w.kind) {
 String nameWatchWords(int friends) => friends == 0 ? 'No friends added by username yet' : 'Asks the relay about ${friends == 1 ? '1 friend\'s username' : '$friends friends\' usernames'} each day';
 
 /// The line under [nameWatchWords]; [lastAsked] is 0 or less where nothing was asked yet.
-String nameWatchHint(int lastAsked, {required int now}) => lastAsked <= 0
+String nameWatchHint(int lastAsked, {required int now}) => !rust.inspectionChecked(true, lastAsked)
     ? 'Each is asked at a time of its own through the day, and the answer held against the key you added.'
     : 'Last asked ${agoWords(lastAsked, now)}. Each answer is held against the key you added; nothing the relay says changes who your friends are.';
 
@@ -506,7 +506,9 @@ PaneSection relayCheckSection(BuildContext context, {required Ledger? ledger, re
     // In the rows' own ink, with what usually causes each said (the review, M1 and M2).
     final own = watch.own;
     if (own != null) rows.add(SettingRow(key: const ValueKey('names-own'), icon: icon(Lucide.info), label: ownNameWords(own), hint: Text('${dayWords(own.at)}. ${ownNameHint(own)}')));
-    for (final (i, t) in watch.told.reversed.indexed) {
+    final order = rust.inspectionTold([for (final t in watch.told) t.at]);
+    for (final (i, position) in order.indexed) {
+      final t = watch.told[position];
       rows.add(SettingRow(key: ValueKey('names-told-$i'), icon: icon(Lucide.info), label: toldWords(who(t.by ?? ''), t.username), hint: Text('${dayWords(t.at)}. $toldHint')));
     }
     for (final (i, c) in watch.friends.indexed) {
@@ -538,11 +540,20 @@ String? routePageOf(String id) => rust.routePage(id);
 
 /// Opens one of Routes' own pages by its id, where it is there as things stand.
 void _openRoutesPage(BuildContext context, SettingsModel m, String id) {
-  final sections = settingsSections;
-  final index = rust.pageFirst([for (final s in sections) s.id == id && settingsHere(s, m)]);
-  final s = index == null ? null : sections[index];
+  final s = settingsNamed(settingsSections, id, m);
   if (s != null) push<void>(context, (context) => SectionPage(section: s, model: m));
 }
+
+rust.InspectionRoutes _routePages(Net net) {
+  final board = net.board;
+  return rust.inspectionRoutes(
+    board: board != null, error: net.error != null, recent: net.recent.isNotEmpty, used: board?.used.isNotEmpty ?? false,
+    hub: net.hub != null, local: net.lan != null, enabled: net.lan == null ? false : net.lanOn,
+  );
+}
+
+rust.InspectionDirect _directPage(Net net) =>
+    rust.inspectionDirect(linked: net.p2p != null, offered: net.directOffered, problem: net.directProblem != null);
 
 /// How a route stands as the summary over the routes draws it.
 enum RouteMarkState { ready, coming, trouble, off }
@@ -610,11 +621,11 @@ List<Widget> networkPane(BuildContext context, SettingsModel m) {
   // What this build has no route for, under the list of routes.
   final routesNote = routesFooter(directOffered: net.directOffered, lanOffered: net.lan != null, lanMissing: lanGroundMissing());
   final people = net.people;
-  final lately = net.recent.isNotEmpty || (board?.used.isNotEmpty ?? false);
+  final pages = _routePages(net);
 
   return [
     const RoutesSummary(),
-    if (board != null || net.error != null) PaneSection(
+    if (pages.list) PaneSection(
       title: settingsDesktop(context.tokens) ? 'Routes' : null,
       footer: board == null || routesNote == null ? null : Text(routesNote),
       children: [
@@ -643,7 +654,7 @@ List<Widget> networkPane(BuildContext context, SettingsModel m) {
         hint: Text(people.isEmpty ? 'Nobody to reach yet'.t : people.length <= 2 ? people.map(peerLabel).join(', ') : '{n} people'.tf({'n': people.length})),
         onPress: () => open('routes-people'),
       ),
-      if (lately)
+      if (pages.lately)
         SettingRow(
           key: const ValueKey('routes-lately'),
           icon: icon(Lucide.history),
@@ -684,7 +695,7 @@ Widget _loraStandIn(Net net, {VoidCallback? onPress}) => SettingRow(
 String _checkLine(Net net) {
   final r = net.ledger?.relays[net.hubUrl];
   final now = DateTime.now().millisecondsSinceEpoch;
-  if (net.check != null && r != null && r.lastChecked > 0) return relayCheckedWords(r.lastChecked, r.devices, now: now);
+  if (r != null && rust.inspectionChecked(net.check != null, r.lastChecked)) return relayCheckedWords(r.lastChecked, r.devices, now: now);
   final watch = Buddies.instance.names.value;
   return watch == null ? relayCheckedWords(0, 0, now: now) : nameWatchWords(watch.watched);
 }
@@ -747,7 +758,7 @@ List<Widget> routesRelayPage(BuildContext context, SettingsModel m) {
       description: const Tr('Relays other people run, added by their address. Press one to use it.'),
       children: const [SettingRowBox(key: ValueKey('added-relays'), child: AddedRelaysBox())],
     ),
-    if (net.board != null && net.hub != null) relaySection(context, net),
+    if (_routePages(net).relay) relaySection(context, net),
   ];
 }
 
@@ -819,14 +830,15 @@ List<Widget> routesDirectPage(BuildContext context, SettingsModel m) {
   final net = Net.instance;
   final board = net.board;
   if (board == null) return const [];
+  final direct = _directPage(net);
   return [
     ..._routeHead(net, P2pCarrier.routeId),
     if (net.p2p != null) directSection(context, net.p2p!),
     // Offered and not on: what switching it on means, before it is.
-    if (net.p2p == null && net.directOffered && net.directProblem == null) directOffSection(context, net),
+    if (direct.explain) directOffSection(context, net),
     // A build with the direct route whose core could not be started (a library missing, or built for another machine):
     // the other routes go on, and this says why there is no Direct among them.
-    if (net.p2p == null && net.directProblem != null)
+    if (direct.failed)
       PaneSection(children: [
         SettingRow(key: const ValueKey('direct-problem'), icon: AppIcon(Lucide.circleAlert, size: 18), label: 'Direct isn\'t working on this device', hint: Text(net.directProblem!)),
       ]),
@@ -838,7 +850,7 @@ List<Widget> routesLanPage(BuildContext context, SettingsModel m) {
   final net = Net.instance;
   return [
     ..._routeHead(net, LanCarrier.routeId),
-    if (net.board != null && net.lan != null && net.lanOn) lanSection(context, net.lan!, nameOf: _usedName),
+    if (_routePages(net).lan) lanSection(context, net.lan!, nameOf: _usedName),
   ];
 }
 
@@ -861,7 +873,7 @@ List<Widget> routesCheckPage(BuildContext context, SettingsModel m) {
   final net = Net.instance;
   if (net.board == null) return const [];
   return [
-    relayCheckSection(context, ledger: net.ledger, check: net.check, watch: Buddies.instance.names.value, relay: net.hubUrl, directOn: net.p2p?.on ?? false, directOffered: net.directOffered && net.directProblem == null),
+    relayCheckSection(context, ledger: net.ledger, check: net.check, watch: Buddies.instance.names.value, relay: net.hubUrl, directOn: net.p2p?.on ?? false, directOffered: _directPage(net).offered),
   ];
 }
 

@@ -19,7 +19,12 @@ export 'checked.dart';
 const bool packAppStoreBuild = appStoreBuild;
 
 /// 'phone', 'computer' or 'iPhone': where this app is, as the Plugins page says it (lib/ui/plugins_page pluginsHere).
-String packHere() => Sms.remote ? (PlatformInfo.isIOS ? 'iPhone' : 'computer') : 'phone';
+String packHere() => core.packHostPlace(Sms.remote, PlatformInfo.isIOS);
+
+// A slice of messages shares three possible observations. Avoid a bridge call per text.
+final _packContacts = {
+  for (final read in <bool?>[null, false, true]) read: core.packHostContacts(read != null, read ?? false),
+};
 
 /// What the app knows about a text. An unreadable address book cannot identify a stranger.
 core.PackText packText(MessageFacts f) => (
@@ -27,7 +32,7 @@ core.PackText packText(MessageFacts f) => (
   senders: f.senders,
   text: f.text,
   contact: f.contact,
-  contacts: !f.contactByName || SmsFacts.contactsReadable,
+  contacts: _packContacts[f.contactByName ? SmsFacts.contactsReadable : null]!,
   own: f.outgoing,
   group: f.group,
   encrypted: f.encrypted,
@@ -49,10 +54,17 @@ final class PackProgram {
   final Uint8List bytes;
   late final String digest = sha256Hex(bytes);
   final _disclosures = <bool, core.PackDisclosures>{};
+
+  T? read<T>(T? Function(Uint8List? package) request) {
+    final result = request(null);
+    if (result != null || !core.packHostNeedsBytes(digest)) return result;
+    return request(bytes);
+  }
+
   core.PackDisclosures disclosures(String here) {
     final phone = here == 'phone';
-    core.PackDisclosures? read(Uint8List? package) => core.packDisclosures(digest: digest, package: package, phone: phone);
-    return _disclosures[phone] ??= read(null) ?? read(bytes) ?? (codes: const <String>[], host: null, link: null, adds: const <core.PackField>[]);
+    core.PackDisclosures? ask(Uint8List? package) => core.packDisclosures(digest: digest, package: package, phone: phone);
+    return _disclosures[phone] ??= read(ask) ?? (codes: const <String>[], host: null, link: null, adds: const <core.PackField>[]);
   }
 }
 

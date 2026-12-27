@@ -18,7 +18,7 @@ import '../chat/composer_effects.dart';
 import '../workspace/workspace_tools.dart' show WorkspaceFormPage;
 import '../../plugins/registry.dart' show PluginStore;
 import '../../l10n/words.dart';
-import 'market_forms.dart' show marketTabs;
+import 'market_forms.dart' show marketTabs, marketSectionLabel;
 
 /// Where a pack's button is offered, in words.
 String _slotWords(String slot) => switch (slot) {
@@ -38,7 +38,7 @@ List<String> trialLines(PluginPack pack, PackTrial r) {
   if (pack.form != null) return const ['This form only uses the fields you enter.'];
   final extra = marketTabs(pack, r.section).extra;
   if (!r.seen) return const ['It doesn\'t see this text: it reads texts from numbers not in your contacts, one to one, and nothing else.'];
-  String label(String key) => pack.rules.sections.where((s) => s.key == key).firstOrNull?.label ?? key;
+  String label(String key) => marketSectionLabel(pack, key) ?? key;
   return [
     r.tags.isEmpty ? 'No tags' : 'Tags: ${[for (final e in r.tags.entries) e.value == null ? e.key : '${e.key}=${e.value}'].join(', ')}',
     r.section == null ? 'It stays in Messages' : extra ? 'Also shown in ${label(r.section!)} when visible' : 'It goes to ${label(r.section!)}',
@@ -110,7 +110,7 @@ class _TryPackSectionState extends State<TryPackSection> {
               try {
                 final r = tryPack(widget.pack, text: s.text, from: s.from, switchesOn: _on, store: widget.store);
                 if (!r.seen) return 'not seen';
-                final label = r.section == null ? null : widget.pack.rules.sections.where((x) => x.key == r.section).firstOrNull?.label;
+                final label = marketSectionLabel(widget.pack, r.section);
                 final tags = [for (final e in r.tags.entries) e.value == null ? e.key : '${e.key}=${e.value}'];
                 if (label == null && tags.isEmpty) return 'nothing';
                 return [?label, ...tags].join(' · ');

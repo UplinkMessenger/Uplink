@@ -32,13 +32,23 @@ String _result(WorkspaceResult r) => switch (r) {
   WorkspaceResult.cancelled => 'The composer changed. Your draft is untouched.'.t,
 };
 
+/// Supply only cards from this owner and account. A later use must still
+/// hold the same live card and pass the one-shot workspace grant.
+core.SourceMatch matchWorkspaceSource(List<SavedSource> cards, String handle, {String? selected}) => core.screenSavedSource(
+  rows: [for (final card in cards) (handle: card.ref.handle, change: core.WorkspaceChange.values.byName(card.change.name))],
+  handle: handle, selected: selected,
+);
+
 List<Choice> sourceChoices(BuildContext context, InboxNetwork n, String chat, InboxMessage m) {
   if (n is! AccountHelper) return const [];
   final ref = WorkspaceRef.capture(n, chat, message: m);
   if (ref == null) return const [];
   final vault = n.sources;
   const owner = WorkspaceVault.personal;
-  final previous = vault.list(owner, n.id, ref.account, ref.team).where((s) => s.ref.handle == ref.handle).firstOrNull;
+  final cards = vault.list(owner, n.id, ref.account, ref.team);
+  final match = matchWorkspaceSource(cards, ref.handle);
+  final index = match.previous;
+  final previous = index == null ? null : cards[index];
   void save(bool follow) {
     if (!context.mounted) return;
     final op = follow ? WorkspaceEffect.follow : WorkspaceEffect.save;
@@ -65,7 +75,7 @@ List<Choice> sourceChoices(BuildContext context, InboxNetwork n, String chat, In
       Choice('Save message', Lucide.bookmark, () => save(false))
     else
       Choice('Remove from saved', Lucide.trash2, () => vault.remove(previous)),
-    if (previous?.watching == true)
+    if (match.watching)
       Choice('Stop following', Lucide.bell, () => save(false))
     else if (ref.check(n, WorkspaceEffect.follow) == WorkspaceResult.completed)
       Choice('Follow replies and edits', Lucide.bell, () => save(true)),
@@ -185,7 +195,7 @@ class _FormState extends State<WorkspaceFormPage> {
       try {
         // The pack cannot see the existing draft. Only the host combines them.
         final text = form.render({for (final e in _fields.entries) e.key: e.value.text});
-        _preview = widget.existing.isEmpty ? text : '${widget.existing}\n$text';
+        _preview = core.screenWorkspacePreview(widget.existing, text);
       } on FormatException catch (e) {
         _error = e.message;
       }
@@ -333,12 +343,16 @@ class WorkspaceForms extends StatelessWidget {
             plugin: p.id,
             target: ref,
             effect: WorkspaceEffect.draft,
-            active: () =>
-                context.mounted &&
-                helper?.accessEpoch == epoch &&
-                identical(registry, PluginRegistry.instance) &&
-                authorized() &&
-                core.workspaceForms([pluginStatus(p)]).isNotEmpty,
+            active: () {
+              if (!context.mounted) return false;
+              final current = identical(registry, PluginRegistry.instance);
+              final fresh = helper?.accessEpoch == epoch;
+              final enabled = core.workspaceTools(
+                mounted: context.mounted, current: current, fresh: fresh,
+                authorized: fresh && current && authorized(),
+              );
+              return enabled && core.workspaceForms([pluginStatus(p)]).isNotEmpty;
+            },
           );
           push<void>(
             context,
@@ -350,7 +364,7 @@ class WorkspaceForms extends StatelessWidget {
                 if (!context.mounted) return WorkspaceResult.denied;
                 final destination = current();
                 if (destination == null) return WorkspaceResult.denied;
-                return grant.use(network, p.id, WorkspaceEffect.draft, destination, () => before == existing() && insert(text));
+                return grant.use(network, p.id, WorkspaceEffect.draft, destination, () => core.screenWorkspaceInsert(before == existing(), context.mounted) && insert(text));
               },
             ),
           ).whenComplete(grant.revoke);

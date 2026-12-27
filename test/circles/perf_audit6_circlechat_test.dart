@@ -453,12 +453,20 @@ void main() {
       final at = DateTime.now().millisecondsSinceEpoch - 60000;
       final w = await open(tester, friends: 2, space: c.general, as: c.keys, messages: [for (final m in _said(60)) HangoutMessage(id: m.id, from: m.from, name: m.name, text: m.text, at: at)]);
       final own = [for (final m in w.room.timeline.reversed) m.id];
-      // While it greets, a chat is put in order of time, which these have in common: some have changed places.
-      expect([for (final m in w.marks()) m.id], allOf(unorderedEquals(own), isNot(own)));
+      expect(own, hasLength(60));
+      expect(c.circle.manifest.greetSpace, c.general.seed);
+      // Sorting in greetings used to shuffle equal times. Check the cache
+      // change directly now that both paths preserve the room's order.
+      final greeting = w.marks();
+      expect([for (final m in greeting) m.id], own);
       placed(tester);
       expect(await tester.runAsync(() => Circles.instance.setGreetSpace(c.circle, null)), isTrue);
       await settle(tester);
-      expect([for (final m in w.marks()) m.id], own);
+      expect(Circles.instance.bySeed(c.circle.seed)!.manifest.greetSpace, isNull);
+      final plain = w.marks();
+      expect(plain, isNot(same(greeting)), reason: 'the change of ordering mode invalidates the cached rows and marks');
+      expect([for (final m in plain) m.id], own);
+      expect([for (final m in plain) _fields(m)], [for (final m in greeting) _fields(m)]);
       placed(tester);
       await tester.pump(const Duration(seconds: 1));
     });

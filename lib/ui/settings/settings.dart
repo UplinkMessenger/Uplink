@@ -37,7 +37,7 @@ export 'settings_model.dart' hide appVersion, oldModelsKept;
 /// Where [s] is opened, with [seek]: a part drawn on another section's page ([SettingsSection.inside]) opens that page
 /// at the setting, or at the part's heading; anything else, itself. [sections]: Settings' own, where they are at hand.
 (SettingsSection, String?) settingsOpenedAt(SettingsSection s, SettingsModel model, String? seek, {List<SettingsSection>? sections}) {
-  final parent = s.inside == null ? null : (sections ?? settingsSections).where((p) => p.id == s.inside && settingsHere(p, model)).firstOrNull;
+  final parent = s.inside == null ? null : settingsNamed(sections ?? settingsSections, s.inside!, model);
   final anchor = core.settingsAnchor(id: s.id, parent: parent != null, apart: s.apart, screen: s.screen != null, sameTitle: s.english == parent?.english);
   return switch (anchor) {
     core.SettingsAnchor.own => (s, seek),
@@ -286,13 +286,13 @@ class _SettingsSectionScreenState extends State<SettingsSectionScreen> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _model ??= SettingsModel.take(AppState.of(context), readPhone: widget.id != 'presence');
+    _model ??= SettingsModel.take(AppState.of(context), readPhone: core.inspectionPhone(widget.id, null));
   }
 
   @override
   void didUpdateWidget(SettingsSectionScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.id == 'presence' && widget.id != oldWidget.id) _model!.startPhone();
+    if (core.inspectionPhone(widget.id, oldWidget.id)) _model!.startPhone();
   }
 
   @override
@@ -308,7 +308,7 @@ class _SettingsSectionScreenState extends State<SettingsSectionScreen> {
       listenable: model,
       builder: (context, _) {
         final all = settingsSections;
-        final section = [for (final s in all) if (s.id == widget.id && (s.when?.call(model) ?? true)) s].firstOrNull;
+        final section = settingsNamed(all, widget.id, model, filtered: true);
         // A section that is not here (another kind of device's, a plugin's that was switched off): Settings itself.
         // In the frame that is the list this page was opened from, so the page only has to go.
         if (section == null) {

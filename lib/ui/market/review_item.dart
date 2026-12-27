@@ -89,7 +89,7 @@ List<String> lookClosely(PluginPack pack) {
   for (final name in rules.compute.keys) {
     out.add('rules.messages.compute.$name · reads ${rules.compute[name]!.reads.toSet().join(', ')}');
   }
-  String label(String key) => rules.sections.where((s) => s.key == key).firstOrNull?.label ?? key;
+  String label(String key) => marketSectionLabel(pack, key) ?? key;
   void from(PackWhen? w, String path) {
     if (w == null || w.from.isEmpty) return;
     // An entry with nothing to compare (no digit, no letter) holds for no one, and says so rather than showing blank.

@@ -30,6 +30,12 @@ core.AuthorSections marketTabs(PluginPack pack, [String? chosen]) => core.author
   for (final s in pack.rules.sections) (key: s.key, kind: s.kind, leaves: s.leavesMain),
 ], chosen);
 
+String? marketSectionLabel(PluginPack pack, String? key) {
+  final sections = pack.rules.sections;
+  final position = core.pluginScreenIndex([for (final s in sections) s.key], key);
+  return position == null ? null : sections[position].label;
+}
+
 /// A submission's status as its developer and the reviewer read it (SPEC D.9's table).
 String submissionStatusWords(SubmissionView s) => switch (s.status) {
       'submitted' => 'Waiting for review',

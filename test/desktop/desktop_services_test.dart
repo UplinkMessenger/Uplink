@@ -55,7 +55,7 @@ class _PluginLoader extends Fake implements InstalledPlugins {
   _PluginLoader(this.events);
   final List<String> events;
   @override
-  Future<void> load(AppState app, {required String appVersion, Duration within = const Duration(seconds: 3)}) async {
+  Future<void> load(AppState app, {required String appVersion, Duration? within}) async {
     events.add('plugins');
   }
 }

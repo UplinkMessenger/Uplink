@@ -2,6 +2,8 @@
 /// reviewer read, and the sample texts every pack is tried on.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
+
 import '../plugin.dart';
 import '../registry.dart';
 import 'format.dart';
@@ -35,19 +37,11 @@ PackTrial tryPack(PluginPack pack, {required String text, String from = '72975',
   // Its own registry hears what it throws, and its clock is the real one: one text, classified once, is never paused.
   final plugin = PackPlugin(pack, source: PluginSource.dev, onError: (p, e) => registry.failed(p, e));
   registry = PluginRegistry([plugin]);
-  final own = 'plugin_${plugin.id}_';
-  final choices = MemoryStore({
-    PluginRegistry.switchKey(plugin): 'on',
-    if (switchesOn)
-      for (final s in pack.settings)
-        if (s.type == 'toggle' && s.key != null) '$own${s.key}': 'on',
-    for (final e in prefs.entries) '$own${e.key}': e.value,
-  });
+  final choices = plugin.trialChoices(prefs, switchesOn);
   final facts = MessageFacts(thread: 1, senders: [from], text: text, contact: false, outgoing: false, unread: true);
   final watch = Stopwatch()..start();
   final tags = registry.classify(facts, choices);
   watch.stop();
-  final prefix = tagNameOf(pack.id, '');
   final placed = registry.sectionOf(facts, tags, choices);
   final row = placed == null ? null : registry.look(placed, facts, tags, choices);
   List<String> labels<P>(ActionSlot<P> slot, P place) => [for (final b in registry.actions(slot, place, choices)) b.action.label];
@@ -57,15 +51,20 @@ PackTrial tryPack(PluginPack pack, {required String text, String from = '72975',
     'list.conversation.menu': labels(Slots.conversationMenu, place),
     'conversation.header': labels(Slots.conversationHeader, place),
     'conversation.message.menu': labels(Slots.messageMenu, MessagePlace(facts, tags)),
-  }..removeWhere((_, v) => v.isEmpty);
+  }.entries.toList();
+  final plan = core.packHostTrial(
+    id: pack.id, sorts: pack.sortsTexts, eligible: packSees(facts),
+    tags: [for (final n in tags.names) (name: n, detail: tags.detail(n))],
+    section: placed?.id, labels: [for (final a in actions) a.value.isNotEmpty], store: store != null,
+  );
   final asked = registry.incoming(facts, tags, choices);
   return PackTrial(
-    seen: pack.sortsTexts && packSees(facts),
+    seen: plan.seen,
     card: plugin.cardFor(facts, tags),
-    tags: {for (final n in tags.names) if (n.startsWith(prefix)) n.substring(prefix.length): tags.detail(n)},
-    section: placed?.id.substring(sectionIdOf(pack.id, '').length),
+    tags: {for (final tag in plan.tags) tag.name: tag.detail},
+    section: plan.section,
     row: row,
-    actions: actions,
+    actions: {for (final i in plan.actions) actions[i].key: actions[i].value},
     incoming: [
       for (final b in asked)
         switch (b.action) {
@@ -74,7 +73,7 @@ PackTrial tryPack(PluginPack pack, {required String text, String from = '72975',
           MoveToSection() => 'move',
         },
     ],
-    shadowedBy: placed == null || store == null ? null : _shadowedBy(facts, beside ?? PluginRegistry.instance, store),
+    shadowedBy: plan.compare ? _shadowedBy(facts, beside ?? PluginRegistry.instance, store!) : null,
     took: watch.elapsed,
   );
 }
@@ -84,7 +83,8 @@ PackTrial tryPack(PluginPack pack, {required String text, String from = '72975',
 /// never runs another pack, nor the same one's installed copy.
 String? _shadowedBy(MessageFacts facts, PluginRegistry beside, PluginStore store) {
   try {
-    final builtIns = PluginRegistry([for (final p in beside.plugins) if (p.source == PluginSource.builtIn) p]);
+    final plugins = beside.plugins;
+    final builtIns = PluginRegistry([for (final i in core.packHostBuiltins([for (final p in plugins) p.source.name])) plugins[i]]);
     final tags = builtIns.classify(facts, store);
     for (final s in builtIns.sections(store)) {
       if (s.section.takes(facts, tags, builtIns.prefsOf(s.plugin, store))) return '${s.plugin.name} › ${s.section.label}';

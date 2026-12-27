@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import '../../kit/context_menu.dart';
 
 import '../../analytics/analytics.dart';
@@ -261,8 +262,9 @@ class _MenuState extends State<_Menu> {
 
     final Widget page;
     if (!_effects) {
+      final groups = core.screenMessageGroups([for (final choice in widget.choices) choice.danger]);
       page = SingleChildScrollView(padding: EdgeInsets.symmetric(vertical: t.space(1)), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        ...choiceRows(widget.choices.where((c) => !c.danger), widget.close, (_, c) => choice(c)),
+        ...choiceRows([for (final i in groups.normal) widget.choices[i]], widget.close, (_, c) => choice(c)),
         // Above what deletes, under what does not.
         if (widget.effects.isNotEmpty)
           row(
@@ -271,7 +273,7 @@ class _MenuState extends State<_Menu> {
             lead: AppIcon(Lucide.sparkles, size: 16, color: t.color('app-ink')),
             onPress: () => setState(() => _effects = true),
           ),
-        for (final c in widget.choices.where((c) => c.danger)) choice(c),
+        for (final i in groups.danger) choice(widget.choices[i]),
       ]));
     } else {
       page = Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [

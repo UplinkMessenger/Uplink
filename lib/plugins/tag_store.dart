@@ -20,7 +20,11 @@ import 'registry.dart';
 /// switched on or off ([bind] sees it) every one held is, in the same slices; a plugin's other choices, and where
 /// conversations are filed, change nothing a classifier says, and nothing is classified again for them.
 class TagStore extends ChangeNotifier {
-  TagStore(this.registry, {this.atOnce = 64, this.slice = const Duration(milliseconds: 2), this.onTagged});
+  TagStore(this.registry, {int? atOnce, Duration? slice, this.onTagged})
+      : atOnce = atOnce ?? _limits.initial,
+        slice = slice ?? Duration(milliseconds: _limits.sliceMs);
+
+  static final _limits = core.hostListLimits();
 
   final PluginRegistry registry;
 
@@ -64,8 +68,8 @@ class TagStore extends ChangeNotifier {
     if (refresh == null) return;
     _switches = switches;
     if (refresh) {
-      for (final e in _held.entries) {
-        _waiting.putIfAbsent(e.key, () => e.value);
+      for (final thread in core.hostTagQueue(_held.keys.toList(), _waiting.keys.toList())) {
+        _waiting[thread] = _held[thread]!;
       }
     }
     _work(now: true);

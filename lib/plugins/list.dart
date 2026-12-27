@@ -94,7 +94,10 @@ class Sorted {
   final int others;
 
   /// Whether [section] is one to show: it has a conversation, or its tab is there always.
-  bool has(String? section) => section != null && (counts.containsKey(section) || sections.any((s) => s.id == section && s.section.alwaysNow));
+  bool has(String? section) {
+    final check = core.hostTabCheck(section: section, counted: counts.containsKey(section), tabs: [for (final s in sections) s.id]);
+    return core.hostListHas(check.present, [for (final i in check.inspect) sections[i].section.alwaysNow]);
+  }
 }
 
 /// The list's side of the plugins, one for the list's screen: it keeps each conversation's tags ([TagStore]), sorts
@@ -189,12 +192,18 @@ class ListPlugins {
     final store = _store;
     if (store == null || all == null) {
       _chatAt = const {};
+      _chatFacts.clear();
+      _sortedOf = null;
+      _sortedStamp = null;
       return _sorted = Sorted.none;
     }
     final sections = registry.sections(store);
-    final chatsSeen = Object.hashAll([
-      for (final s in sections) if (s.section.filter) shown(s),
-      for (final c in chats) Object.hash(c.key, c.facts.text, c.facts.unread, c.facts.contact, c.facts.outgoing, networkSpam[c.key])
+    final filters = core.hostListMatches([for (final s in sections) s.section.filter], true);
+    final chatsSeen = core.hostChatStamp([for (final i in filters) shown(sections[i])], [
+      for (final c in chats) (
+        key: c.key, words: c.facts.text.hashCode, unread: c.facts.unread, contact: c.facts.contact,
+        outgoing: c.facts.outgoing, spam: networkSpam[c.key],
+      ),
     ]);
     final stamp = (tags: tags.version, choices: store.stamp, chats: chatsSeen, codes: _codeVersion);
     final plan = core.pluginSortPlan(
@@ -205,9 +214,15 @@ class ListPlugins {
     if (plan.reuse) return _sorted;
     _sortedOf = all;
     _sortedStamp = stamp;
-    if (!plan.classify) return _sorted = Sorted.none;
+    if (!plan.classify) {
+      _chatAt = const {};
+      _chatFacts.clear();
+      return _sorted = Sorted.none;
+    }
     final views = <String, Map<int, PluginSection>>{};
     final tabs = [for (final i in plan.tabs) sections[i]];
+    final columns = sections.map(_column).toList();
+    final extra = core.hostListExtra(tabs.isNotEmpty, columns).toSet();
     final at = <int, PluginSection>{};
     final texts = <core.PluginTally>[];
     final listed = <core.PluginThread>[];
@@ -223,7 +238,7 @@ class ListPlugins {
         listed.add((thread: c.id, section: s?.id));
         if (s != null) {
           at[c.id] = s;
-          if (tabs.isNotEmpty && _column(s).shown) {
+          if (extra.contains(s.id)) {
             for (final view in registry.additionalViews(judged, tags.of(c.id), store, s, tabs)) {
               (views[view.id] ??= {})[c.id] = view;
               also.add(view.id);
@@ -251,12 +266,13 @@ class ListPlugins {
       linked.add((section: s?.id, unread: c.facts.unread, flagged: networkSpam[c.key], also: const <String>[]));
     }
     final byId = {for (final s in sections) s.id: s};
-    final tally = core.pluginTally(columns: sections.map(_column).toList(), texts: texts, chats: linked);
+    final tally = core.pluginTally(columns: columns, texts: texts, chats: linked);
     _chatAt = {for (final (i, chat) in chats.indexed) chat.key: byId[tally.chats[i]]};
-    final unread = {for (final s in tally.sections) if (s.unread != 0) s.id: s.unread};
+    final totals = core.hostListCounts(tally.sections);
+    final unread = {for (final i in totals.unread) tally.sections[i].id: tally.sections[i].unread};
     return _sorted = Sorted(
       at, [for (final s in tally.sections) byId[s.id]!],
-      {for (final s in tally.sections) if (s.count != 0) s.id: s.count},
+      {for (final i in totals.counts) tally.sections[i].id: tally.sections[i].count},
       unread.keys.toSet(), others: tally.others, unreadCounts: unread, views: views,
     );
   }
@@ -371,12 +387,9 @@ class ListPlugins {
 
   /// What a tab is called: "Messages" for the main list, else its section's own name.
   String tabName(String? section) {
-    if (section == null) return 'Messages';
     if (section == hiddenView) return 'Hidden';
-    for (final s in _sorted.sections) {
-      if (s.id == section) return s.section.label;
-    }
-    return 'Messages';
+    final i = core.hostListIndex([for (final s in _sorted.sections) s.id], section);
+    return i == null ? 'Messages' : _sorted.sections[i].section.label;
   }
 
   ConversationPlace _place(Conversation c) => ConversationPlace(SmsFacts.conversation(c), tags.of(c.id), section: _sorted.at[c.id]?.id);
@@ -396,8 +409,11 @@ class ListPlugins {
   PluginHost? hostFor(BuildContext context, String id) {
     final store = _store;
     if (store == null) return null;
-    final plugin = registry.plugins.where((p) => p.id == id).firstOrNull;
-    if (plugin == null || !registry.isOn(plugin, store)) return null;
+    final plugins = registry.plugins;
+    final i = core.hostListIndex([for (final p in plugins) p.id], id);
+    if (i == null) return null;
+    final plugin = plugins[i];
+    if (!registry.isOn(plugin, store)) return null;
     return _Host(this, plugin, context);
   }
 
@@ -567,9 +583,11 @@ class ListPlugins {
     if (store == null) return;
     final raw = store.read(mutedKey);
     if (!_delivery(Sms.remote, muted: raw?.isNotEmpty ?? false).settle) return;
+    final plugins = registry.plugins;
+    final enabled = core.hostListMatches([for (final p in plugins) registry.isOn(p, store)], true);
     final undo = core.pluginToUnmute(
       raw: raw!, listed: listed,
-      enabled: [for (final p in registry.plugins) if (registry.isOn(p, store)) p.id],
+      enabled: [for (final i in enabled) plugins[i].id],
     );
     if (undo.isEmpty) return;
     _queue = _queue.then((_) async {
@@ -616,16 +634,17 @@ class _Host implements PluginHost {
   @override
   void move(int thread, String? section) {
     final facts = list.tags.facts(thread);
-    if (facts != null) {
-      list.registry.move(facts, list.tags.of(thread), section, list._store!);
-      return;
-    }
-    // A chat on another network.
     final chat = list._chatFacts[thread];
-    if (chat == null) return;
-    final key = core.pluginChatKey(list._chatAt.keys.toList(), thread);
-    final tags = list._chatTags[key]?.$2 ?? TagSet.none;
-    list.registry.move(chat, tags, section, list._store!);
+    switch (core.hostListMove(facts != null, chat != null)) {
+      case core.HostListMove.text:
+        list.registry.move(facts!, list.tags.of(thread), section, list._store!);
+      case core.HostListMove.linked:
+        final key = core.pluginChatKey(list._chatAt.keys.toList(), thread);
+        final tags = list._chatTags[key]?.$2 ?? TagSet.none;
+        list.registry.move(chat!, tags, section, list._store!);
+      case core.HostListMove.none:
+        return;
+    }
   }
 
   /// The list has nothing being written.

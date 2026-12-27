@@ -117,7 +117,7 @@ class _Prefs implements PluginSession {
   }
 
   @override
-  void setFlag(String key, bool on) => set(key, on ? 'on' : 'off');
+  void setFlag(String key, bool on) => set(key, core.registryFlag(on));
 }
 
 /// Where the person (or a plugin's rule) has filed conversations by hand, which holds whatever the classifiers say:
@@ -187,6 +187,7 @@ class _Entry {
   final GhostPlugin plugin;
   final List<Classifier> classifiers;
   final List<TunedClassifier> tuned;
+  late final prefix = core.registryPrefix(plugin.id);
   final List<PluginSection> sections;
   final List<SlotFill> slots;
   final List<IncomingRule> incoming;
@@ -246,6 +247,17 @@ class PluginRegistry with ChangeNotifier {
   );
 
   final List<_Entry> _entries;
+  Map<GhostPlugin, _Entry>? _handles;
+  Map<GhostPlugin, _Entry> get _registered =>
+      _handles ??= (Map<GhostPlugin, _Entry>.identity()..addEntries(_entries.map((e) => MapEntry(e.plugin, e))));
+  core.RegistryIndex? _index;
+  core.RegistryIndex get _views => _index ??= core.registryIndex([
+    for (final e in _entries)
+      (circle: e.plugin.scopes.contains(PluginScope.circle), text: e.text.isNotEmpty, incoming: e.incoming.isNotEmpty),
+  ]);
+
+  // Cache links to the SDK's typed callbacks, not the permission to call them.
+  var _slots = Expando<Map<Type, List<(_Entry, SlotFill)>>>();
 
   /// Told when a plugin throws while being asked something: which one, and what it threw.
   void Function(GhostPlugin plugin, Object error)? onError;
@@ -315,6 +327,9 @@ class PluginRegistry with ChangeNotifier {
   }
 
   void _changed() {
+    _index = null;
+    _handles = null;
+    _slots = Expando();
     _version++;
     notifyListeners();
   }
@@ -333,11 +348,11 @@ class PluginRegistry with ChangeNotifier {
   static String switchKey(GhostPlugin plugin) => _keys[plugin] ??= core.pluginSwitchKey(plugin.id, plugin.home.area);
 
   // The value behind a network's switch can change without the preference store changing.
-  final _last = Expando<({(core.PluginSwitch, bool, bool, bool, bool?) key, core.PluginAccess access})>();
+  final _last = Expando<({(core.PluginSwitch, String?, bool, bool, bool?) key, core.PluginAccess access})>();
 
   core.PluginAccess _access(GhostPlugin plugin, PluginStore store, {bool inCircle = false, bool? circleOn}) {
-    final dev = store.read('dev_mode') == 'on';
     final build = StoreBuild.on;
+    final dev = store.read('dev_mode');
     final pack = plugin is PackPlugin ? plugin : null;
     final core.PluginSwitch choice = (
       id: plugin.id, area: plugin.home.area,
@@ -350,7 +365,11 @@ class PluginRegistry with ChangeNotifier {
     final key = (choice, dev, build, inCircle, circleOn);
     final last = _last[plugin];
     if (last != null && last.key == key) return last.access;
-    final access = core.pluginAccess(switches: [choice], devMode: dev, appStore: build, inCircle: inCircle, circleOn: circleOn).single;
+    final access = core.pluginAccess(
+      switches: [choice],
+      devMode: core.settingsFlag(name: 'dev_mode', value: dev, fallback: false, computer: false, store: build),
+      appStore: build, inCircle: inCircle, circleOn: circleOn,
+    ).single;
     _last[plugin] = (key: key, access: access);
     return access;
   }
@@ -376,14 +395,13 @@ class PluginRegistry with ChangeNotifier {
   bool _authorized(GhostPlugin plugin, PluginStore store, int? generation, {int? installed, bool Function()? circleOn}) {
     final binding = core.pluginBinding(
       installed: installed, version: version, generation: generation, current: _scopeChanges[plugin.id],
-      present: _entries.any((e) => installed == null ? identical(e.plugin, plugin) : e.plugin == plugin),
+      present: installed == null ? _registered.containsKey(plugin) : _entries.map((e) => e.plugin).contains(plugin),
       circle: circleOn != null,
     );
-    return switch (binding) {
-      core.PluginBinding.expired => false,
-      core.PluginBinding.device => _access(plugin, store).deviceSession,
-      core.PluginBinding.circle => _access(plugin, store).circleSession && circleOn!(),
-    };
+    final access = binding == core.PluginBinding.expired ? null : _access(plugin, store);
+    return core.registryAuthorization(
+      binding: binding, device: access?.deviceSession ?? false, circle: access?.circleSession ?? false,
+    ) ?? circleOn!();
   }
 
   /// Told of every switch moved through [setOn]: the person's (a switch, Add, Remove, the app's API), and a pack added
@@ -425,17 +443,14 @@ class PluginRegistry with ChangeNotifier {
   /// What the plugins that are on in a call (or a circle) have to press at [slot]: [circleOn] says what the circle has
   /// said of each plugin, by its id ([isOnIn]).
   List<BoundAction> actionsIn<P>(ActionSlot<P> slot, P place, PluginStore store, {bool inCircle = false, bool? Function(String id)? circleOn}) =>
-      _actions(_inScope(store, inCircle, circleOn), slot, place, store);
+      _actions(slot, place, store, (p) => isOnIn(p, store, inCircle: inCircle, circleOn: circleOn?.call(p.id)));
 
   /// The widgets the plugins that are on in a call (or a circle) put at [slot] ([actionsIn]).
   List<Widget> widgetsIn<P>(WidgetSlot<P> slot, BuildContext context, P place, PluginStore store, {bool inCircle = false, bool? Function(String id)? circleOn}) =>
-      _widgets(_inScope(store, inCircle, circleOn), slot, context, place, store);
-
-  Iterable<_Entry> _inScope(PluginStore store, bool inCircle, bool? Function(String id)? circleOn) =>
-      _entries.where((e) => isOnIn(e.plugin, store, inCircle: inCircle, circleOn: circleOn?.call(e.plugin.id)));
+      _widgets(slot, context, place, store, (p) => isOnIn(p, store, inCircle: inCircle, circleOn: circleOn?.call(p.id)));
 
   /// The plugins a circle may hold, for Circle settings › Plugins.
-  List<GhostPlugin> get circlePlugins => [for (final e in _entries) if (e.plugin.scopes.contains(PluginScope.circle)) e.plugin];
+  List<GhostPlugin> get circlePlugins => [for (final i in _views.circles) _entries[i].plugin];
 
   /// Which plugins are on, as a mark that changes only when one is switched. What the classifiers said of a
   /// conversation holds until it does: they are given none of the person's other choices.
@@ -453,27 +468,33 @@ class PluginRegistry with ChangeNotifier {
   /// Android's preferences read again): each of those asked every bubble on the screen again, on a computer one
   /// round trip to the phone each.
   String textMark(PluginStore store) => core.pluginTextMark([
-    for (final e in _entries)
-      if (e.text.isNotEmpty) (
-        id: e.plugin.id, on: isOn(e.plugin, store),
-        own: [for (final pair in store.withPrefix('plugin_${e.plugin.id}_').entries) (name: pair.key, value: pair.value)],
-      ),
+    for (final i in _views.text) (
+      id: _entries[i].plugin.id, on: isOn(_entries[i].plugin, store),
+      own: [for (final pair in store.withPrefix(_entries[i].prefix).entries) (name: pair.key, value: pair.value)],
+    ),
   ]);
 
   /// Bumped whenever a plugin's own choice changes, for [switches].
   static const tunedKey = 'plugins_tuned';
 
   /// The plugin's own choices, kept under its name (`plugin_<id>_<key>`).
-  PluginSession prefsOf(GhostPlugin plugin, PluginStore store) => _Prefs(this, plugin, store, 'plugin_${plugin.id}_', tunes: _entries.any((e) => identical(e.plugin, plugin) && e.tuned.isNotEmpty));
+  PluginSession prefsOf(GhostPlugin plugin, PluginStore store) {
+    final e = _registered[plugin];
+    return _Prefs(this, plugin, store, e?.prefix ?? core.registryPrefix(plugin.id), tunes: e?.tuned.isNotEmpty ?? false);
+  }
 
   /// The rows a plugin gives its card on Settings › Plugins.
-  List<PluginSetting> settingsOf(GhostPlugin plugin) => [for (final e in _entries) if (identical(e.plugin, plugin)) ...e.settings];
+  List<PluginSetting> settingsOf(GhostPlugin plugin) => [...?_registered[plugin]?.settings];
 
   /// Whether there is anything to set of [plugin]: a switch, a choice or words of its own, or something it puts in
   /// [Slots.settings]. One whose rows only explain ([PluginSetting.note]) has nothing to set.
-  bool hasSettings(GhostPlugin plugin) => _entries.any((e) => identical(e.plugin, plugin) && e.configurable);
+  bool hasSettings(GhostPlugin plugin) => _registered[plugin]?.configurable ?? false;
 
-  Iterable<_Entry> _on(PluginStore store) => _entries.where((e) => isOn(e.plugin, store));
+  List<_Entry> _on(PluginStore store, [List<int>? candidates]) {
+    final rows = candidates == null ? _entries : [for (final i in candidates) _entries[i]];
+    final active = core.windowIndexes([for (final e in rows) isOn(e.plugin, store)]);
+    return [for (final i in active) rows[i]];
+  }
 
   /// Everything asked of a plugin goes through here: what it throws is told ([_tell]) and [otherwise] stands in, so
   /// one plugin's fault never breaks the screen that asked.
@@ -513,7 +534,7 @@ class PluginRegistry with ChangeNotifier {
   /// Ask the built-ins for the whole batch before drawing the list, keeping the original dispatch order.
   List<TagSet> classifyMany(List<MessageFacts> facts, PluginStore store) {
     if (facts.isEmpty) return const [];
-    final on = _on(store).toList();
+    final on = _on(store);
     final plan = core.pluginClassifiers([for (final e in on) _classifier(e.plugin, e)]);
     final results = plan.builtin ? core.classifyTexts(_rules(store, plan), [
       for (final text in facts) (
@@ -609,7 +630,8 @@ class PluginRegistry with ChangeNotifier {
     if (sections.isEmpty) return null;
     final filed = filing(store).of(facts.thread);
     if (filed != null) {
-      final picked = sections.where((s) => s.id == filed).firstOrNull;
+      final i = core.pageItem([for (final s in sections) s.id], filed);
+      final picked = i == null ? null : sections[i];
       final plugin = picked?.plugin;
       switch (core.pluginManual(
         filed: filed, present: picked != null, builtin: plugin?.source == PluginSource.builtIn,
@@ -640,40 +662,53 @@ class PluginRegistry with ChangeNotifier {
 
   // --- (c) slots ----------------------------------------------------------------------------------------------------
 
-  /// What the plugins that are on have to press at [slot], each with the plugin whose it is.
-  List<BoundAction> actions<P>(ActionSlot<P> slot, P place, PluginStore store) => _actions(_on(store), slot, place, store);
+  // Each registered callback has a host-side type as well as a slot name.
+  // The requested type is known only here, the core selects the matching
+  // positions in registry order. Recheck the live scope on each use.
+  Iterable<(_Entry, F)> _builders<F extends SlotFill>(Slot<Object?> slot, bool Function(GhostPlugin) active) sync* {
+    final byType = _slots[slot] ??= <Type, List<(_Entry, SlotFill)>>{};
+    final fills = byType[F] ??= [
+      for (final row in core.registryFills(slot.name, [
+        for (final e in _entries) [for (final fill in e.slots) fill is F ? fill.slot.name : null],
+      ]))
+        (_entries[row.entry], _entries[row.entry].slots[row.slot]),
+    ];
+    final enabled = <_Entry, bool>{};
+    for (final (entry, fill) in fills) {
+      // An earlier callback may have uninstalled or replaced another entry.
+      if (!identical(_registered[entry.plugin], entry)) continue;
+      if (enabled.putIfAbsent(entry, () => active(entry.plugin))) yield (entry, fill as F);
+    }
+  }
 
-  List<BoundAction> _actions<P>(Iterable<_Entry> entries, ActionSlot<P> slot, P place, PluginStore store) {
+  /// What the plugins that are on have to press at [slot], each with the plugin whose it is.
+  List<BoundAction> actions<P>(ActionSlot<P> slot, P place, PluginStore store) => _actions(slot, place, store, (p) => isOn(p, store));
+
+  List<BoundAction> _actions<P>(ActionSlot<P> slot, P place, PluginStore store, bool Function(GhostPlugin) active) {
     final out = <BoundAction>[];
-    for (final e in entries) {
-      for (final fill in e.slots) {
-        if (fill is! ActionFill<P> || fill.slot.name != slot.name) continue;
-        for (final action in _ask(e.plugin, const <PluginAction>[], () => fill.build(place, prefsOf(e.plugin, store)))) {
-          out.add(BoundAction(e.plugin, action));
-        }
+    for (final (e, fill) in _builders<ActionFill<P>>(slot, active)) {
+      for (final action in _ask(e.plugin, const <PluginAction>[], () => fill.build(place, prefsOf(e.plugin, store)))) {
+        out.add(BoundAction(e.plugin, action));
       }
     }
     return out;
   }
 
-  /// What the plugins that are on have to press at [slot], those of [only] alone ([actions] for every plugin's).
-  List<BoundAction> actionsOf<P>(ActionSlot<P> slot, P place, PluginStore store, GhostPlugin only) => [for (final b in actions(slot, place, store)) if (identical(b.plugin, only)) b];
-
-  /// The widgets the plugins that are on put at [slot]; those of [only] alone, where given.
-  List<Widget> widgets<P>(WidgetSlot<P> slot, BuildContext context, P place, PluginStore store, {GhostPlugin? only}) {
-    // Only ask about plugins with a widget here, once per message on the screen.
-    final entries = _entries.where((e) => e.slots.any((f) => f is WidgetFill<P> && f.slot.name == slot.name) &&
-        isOn(e.plugin, store) && (only == null || identical(only, e.plugin)));
-    return _widgets(entries, slot, context, place, store);
+  /// Keep the public action callbacks in their original order, including
+  /// error reporting for a plugin whose answer is not displayed here.
+  List<BoundAction> actionsOf<P>(ActionSlot<P> slot, P place, PluginStore store, GhostPlugin only) {
+    final built = actions(slot, place, store);
+    return [for (final i in core.windowIndexes([for (final b in built) identical(b.plugin, only)])) built[i]];
   }
 
-  List<Widget> _widgets<P>(Iterable<_Entry> entries, WidgetSlot<P> slot, BuildContext context, P place, PluginStore store) {
+  /// The widgets the plugins that are on put at [slot]; those of [only] alone, where given.
+  List<Widget> widgets<P>(WidgetSlot<P> slot, BuildContext context, P place, PluginStore store, {GhostPlugin? only}) =>
+      _widgets(slot, context, place, store, (p) => isOn(p, store) && (only == null || identical(only, p)));
+
+  List<Widget> _widgets<P>(WidgetSlot<P> slot, BuildContext context, P place, PluginStore store, bool Function(GhostPlugin) active) {
     final out = <Widget>[];
-    for (final e in entries) {
-      for (final fill in e.slots) {
-        if (fill is! WidgetFill<P> || fill.slot.name != slot.name) continue;
-        out.addAll(_ask(e.plugin, const <Widget>[], () => fill.build(context, place, prefsOf(e.plugin, store))));
-      }
+    for (final (e, fill) in _builders<WidgetFill<P>>(slot, active)) {
+      out.addAll(_ask(e.plugin, const <Widget>[], () => fill.build(context, place, prefsOf(e.plugin, store))));
     }
     return out;
   }
@@ -687,9 +722,8 @@ class PluginRegistry with ChangeNotifier {
   /// The text rules of the plugins that are on, in order, each with its plugin's choices: the first to answer has the
   /// bubble (shown_store.dart asks them and keeps the answers).
   List<BoundText> textRules(PluginStore store) => [
-        for (final e in _entries)
-          if (e.text.isNotEmpty && isOn(e.plugin, store))
-            for (final rule in e.text) BoundText(e.plugin, rule, prefsOf(e.plugin, store)),
+        for (final e in _on(store, _views.text))
+          for (final rule in e.text) BoundText(e.plugin, rule, prefsOf(e.plugin, store)),
       ];
 
   /// Tells [onError], and each error listener, that [plugin] threw while being asked something away from the registry
@@ -701,16 +735,16 @@ class PluginRegistry with ChangeNotifier {
   /// What the plugins that are on ask for of a conversation whose newest message has just come.
   List<BoundIncoming> incoming(MessageFacts facts, TagSet tags, PluginStore store) {
     final out = <BoundIncoming>[];
-    String? section;
-    var placed = false;
-    for (final e in _on(store)) {
-      if (e.incoming.isEmpty) continue;
-      if (!placed) {
-        section = sectionOf(facts, tags, store)?.id;
-        placed = true;
-      }
+    late final section = sectionOf(facts, tags, store)?.id;
+    final entries = [for (final i in _views.incoming) _entries[i]];
+    for (final e in entries) {
+      // Resolve permissions as each plugin is reached. The previous plugin
+      // may have switched this one off, uninstalled it or replaced it.
+      if (!identical(_registered[e.plugin], e) || !isOn(e.plugin, store)) continue;
+      final current = section;
       for (final rule in e.incoming) {
-        for (final action in _ask(e.plugin, const <IncomingAction>[], () => rule(facts, tags, section, prefsOf(e.plugin, store)))) {
+        if (!identical(_registered[e.plugin], e)) break;
+        for (final action in _ask(e.plugin, const <IncomingAction>[], () => rule(facts, tags, current, prefsOf(e.plugin, store)))) {
           out.add(BoundIncoming(e.plugin, action));
         }
       }
@@ -721,7 +755,7 @@ class PluginRegistry with ChangeNotifier {
 
 /// The app's own registry's onError: a line in the Developer log, as the list has always written one (Sms.devLog
 /// swallows its own failures).
-void logPluginError(GhostPlugin plugin, Object error) => Sms.instance.devLog('plugin', '${plugin.id}: ${'$error'.split('\n').first}');
+void logPluginError(GhostPlugin plugin, Object error) => Sms.instance.devLog('plugin', core.registryError(plugin.id, error.toString()));
 
 /// Runs [action] with [host], telling [registry] (onError and every error listener) what it throws: a plugin's button
 /// never breaks the screen it is on.

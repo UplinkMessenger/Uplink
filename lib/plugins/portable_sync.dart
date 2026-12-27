@@ -59,7 +59,7 @@ class PortableSync extends ChangeNotifier implements RecordParts {
     unawaited(_packs?.cancel());
     _shared = null;
     final owner = _account;
-    if (owner.isNotEmpty) {
+    if (core.registryWatch(owner)) {
       _packs = _core.settingsPacks(owner).listen((choices) {
         if (owner != _account) return;
         _shared = {for (final choice in choices) choice.name: choice};
@@ -179,64 +179,60 @@ class PortableSync extends ChangeNotifier implements RecordParts {
   @override
   List<core.RecordPart> read(int slot) {
     final app = _app!, timers = Snoozed.instance;
-    final (lines, others) = switch (PortableTopic.values[slot]) {
-      PortableTopic.connections => (_look(), const <String>[]),
-      PortableTopic.preferences || PortableTopic.filters => (
-          {
-            for (final key in _choices[slot] ??= core.choicesCarried(slot))
-              if (app.choice(key, '!') case final value when core.choiceCarried(key, value)) key: value,
-          },
-          const <String>[],
-        ),
-      PortableTopic.reminders => (timers.spaceTimers, [for (final key in timers.spaceTimers.keys) if (timers.mirrored(key)) key]),
-      PortableTopic.packs => (
-          {
+    final source = core.registrySource(slot);
+    return [
+      core.registryRead(slot, (
+        connections: source == core.RegistrySource.connections ? _look() : const <core.PortableMatch>[],
+        choices: [
+          if (source == core.RegistrySource.choices)
+            for (final key in _choices[slot] ??= core.choicesCarried(slot)) (name: key, value: app.choice(key, '!')),
+        ],
+        timers: [
+          if (source == core.RegistrySource.reminders)
+            for (final timer in timers.spaceTimers.entries)
+              (name: timer.key, until: timer.value, mirrored: timers.mirrored(timer.key)),
+        ],
+        packs: [
+          if (source == core.RegistrySource.packs)
             for (final e in _settings().entries)
-              e.key: ?core.pluginSettingValue(e.value.prefs.get(e.value.key), e.value.values),
-          },
-          const <String>[],
-        ),
-      PortableTopic.drafts => (const <String, Object?>{}, const <String>[]),
-    };
-    final ready = switch (PortableTopic.values[slot]) {
-      PortableTopic.reminders => timers.loaded,
-      PortableTopic.packs => _shared != null,
-      _ => true,
-    };
-    return [(id: '', ready: ready, damaged: false, covers: const [], lines: jsonEncode(lines), others: others)];
+              (name: e.key, allowed: e.value.values, value: e.value.prefs.get(e.value.key)),
+        ],
+        remindersReady: timers.loaded, packsReady: _shared != null,
+      )),
+    ];
   }
 
   static final _choices = <int, List<String>>{};
 
   @override
   FutureOr<void> put(int slot, Map<String, Map<String, Object?>> parts) {
-    final lines = parts['']!, timers = Snoozed.instance;
-    switch (PortableTopic.values[slot]) {
-      case PortableTopic.connections:
-        for (final MapEntry(:key, :value as Map<String, Object?>) in lines.entries) {
-          if (_matches[key] case (network: _, spaces: final spaces?, workspace: final id?, connected: _)) {
-            if (value['enabled'] case final bool on) spaces.setSynced(id, on);
-            if (value['hidden'] case final bool hide) spaces.setHidden(id, hide);
-          }
-        }
-      case PortableTopic.preferences || PortableTopic.filters:
-        for (final MapEntry(:key, :value as String) in lines.entries) {
-          _app!.set(key, value);
-        }
-      case PortableTopic.packs:
-        final settings = _settings();
-        for (final MapEntry(:key, :value as String) in lines.entries) {
-          final it = settings[key];
-          if (it == null) continue;
-          if (core.pluginSettingValue(value, it.values) case final accepted?) it.prefs.set(it.key, accepted);
-        }
-      case PortableTopic.reminders:
-        for (final MapEntry(:key, :value) in lines.entries) {
-          if (value == null) timers.unsnooze(key).ignore();
-        }
-        return timers.mirror({for (final MapEntry(:key, :value) in lines.entries) if (value is int) key: value});
-      case PortableTopic.drafts:
+    final settings = core.registrySource(slot) == core.RegistrySource.packs ? _settings() : null;
+    final writes = core.registryPut(
+      slot: slot, lines: jsonEncode(parts['']!),
+      packs: [
+        if (settings != null)
+          for (final e in settings.entries) (name: e.key, allowed: e.value.values, value: null),
+      ],
+    );
+    for (final change in writes.workspaces) {
+      if (_matches[change.name] case (network: _, spaces: final spaces?, workspace: final id?, connected: _)) {
+        if (change.enabled case final on?) spaces.setSynced(id, on);
+        if (change.hidden case final hide?) spaces.setHidden(id, hide);
+      }
     }
+    for (final choice in writes.choices) {
+      if (settings == null) {
+        _app!.set(choice.name, choice.value);
+      } else {
+        final item = settings[choice.name]!;
+        item.prefs.set(item.key, choice.value);
+      }
+    }
+    final timers = Snoozed.instance;
+    for (final key in writes.clear) {
+      timers.unsnooze(key).ignore();
+    }
+    if (writes.mirror) return timers.mirror({for (final timer in writes.timers) timer.name: timer.until});
   }
 
   static String? _identity(InboxNetwork n) => switch (n) {
@@ -251,9 +247,7 @@ class PortableSync extends ChangeNotifier implements RecordParts {
   };
 
   /// The accounts signed in to on this device, and their workspaces, each by a name that says nothing of it.
-  Map<String, Object?> _look() {
-    final was = {for (final e in _matches.entries) e.key: e.value.connected}, lines = <String, Object?>{};
-    _matches.clear();
+  List<core.PortableMatch> _look() {
     final providers = <(InboxNetwork, InboxWorkspaces?)>[];
     final networks = <core.PortableNetwork>[];
     final available = _networks;
@@ -272,13 +266,17 @@ class PortableSync extends ChangeNotifier implements RecordParts {
         ],
       ));
     }
-    for (final match in core.pluginConnections(account, networks)) {
+    final links = core.registryLinks(
+      account: account, networks: networks,
+      previous: [for (final e in _matches.entries) (id: e.key, connected: e.value.connected)],
+    );
+    _matches.clear();
+    for (final match in links.rows) {
       final (n, spaces) = providers[match.index];
-      lines[match.name] = jsonDecode(match.record);
       _matches[match.name] = (network: n, spaces: match.workspace == null ? null : spaces, workspace: match.workspace, connected: match.connected);
     }
-    if (!mapEquals(was, {for (final e in _matches.entries) e.key: e.value.connected})) notifyListeners();
-    return lines;
+    if (links.changed) notifyListeners();
+    return links.rows;
   }
 
   /// The switches and menus of the reviewed packs, each by a name that says nothing of it.
@@ -313,7 +311,7 @@ class PortableSync extends ChangeNotifier implements RecordParts {
   /// Keeps what is being written in [chat], or, where it is empty, that it was sent. Two devices that wrote on make two
   /// copies: only [previous], the one that was loaded here, is replaced. None where drafts are not carried.
   Future<DraftCopy?> saveDraft(String chat, String text, {DraftCopy? previous}) async =>
-      chat.isNotEmpty ? _core.draftWrite(chat: chat, text: text, from: previous) : null;
+      core.registryDraft(chat) ? _core.draftWrite(chat: chat, text: text, from: previous) : null;
 
   // --- the list of connections
 

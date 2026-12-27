@@ -57,9 +57,11 @@ class DevSource {
 
   factory DevSource.fromJson(Map j) => _read(jsonEncode(j)) ?? (throw const FormatException("Not a plugin's source"));
 
+  static DevSource _from(core.DevelopmentSource s) => DevSource(s.kind, url: s.url, path: s.path, name: s.name);
+
   static DevSource? _read(String raw) {
     final s = core.pluginSourceRead(raw);
-    return s == null ? null : DevSource(s.kind, url: s.url, path: s.path, name: s.name);
+    return s == null ? null : _from(s);
   }
 }
 
@@ -264,7 +266,7 @@ class InstalledPlugins extends ChangeNotifier {
 
   final _store = <String, InstalledPack>{}; // by pack id, in install order
   final _dev = <String, DevPack>{}; // by pack id, in load order
-  final _revocations = <String, PackRevocation>{}; // by '<plugin> <sha256>'
+  final _revocations = <(String, String), PackRevocation>{};
   Set<String> _retired = const {}; // by key
 
   bool get loaded => _loaded;
@@ -287,8 +289,8 @@ class InstalledPlugins extends ChangeNotifier {
   /// plugin it names: the reviewer signs it over a plugin and a package, and one signed over another plugin's hash (a
   /// relay broken into could hand the review screen one) must not switch off a plugin it never named (review,
   /// 2026-11-20).
-  bool isRevoked(String plugin, String sha256) => _revocations.containsKey('$plugin $sha256');
-  PackRevocation? _revocationOf(String plugin, String sha256) => _revocations['$plugin $sha256'];
+  bool isRevoked(String plugin, String sha256) => _revocations.containsKey((plugin, sha256));
+  PackRevocation? _revocationOf(String plugin, String sha256) => _revocations[(plugin, sha256)];
 
   // The registry load listens to: the app's own may be another by the time this goes (a test puts its own in place).
   PluginRegistry? _listened;
@@ -354,11 +356,13 @@ class InstalledPlugins extends ChangeNotifier {
   }
 
   void _tell(String what, String id) {
+    final kind = core.packHostNotice(what);
+    if (kind == null) return;
     final name = _store[id]?.pack?.name ?? _dev[id]?.pack?.name ?? _store[id]?.listing['name'] ?? id;
-    final notice = switch (what) {
-      'withdrawn' => PackNotice(what, id, '$name was withdrawn from the Marketplace and is off.'),
-      'paused' => PackNotice(what, id, '$name was paused: it was slowing the app down. Turn it back on from its page in Settings › Plugins.'),
-      'loaded' => PackNotice('api_loaded', id, '$name was loaded from the API'),
+    final notice = switch (kind) {
+      'withdrawn' => PackNotice(kind, id, '$name was withdrawn from the Marketplace and is off.'),
+      'paused' => PackNotice(kind, id, '$name was paused: it was slowing the app down. Turn it back on from its page in Settings › Plugins.'),
+      'api_loaded' => PackNotice(kind, id, '$name was loaded from the API'),
       _ => null,
     };
     if (notice != null && !_notices.isClosed) _notices.add(notice);
@@ -417,8 +421,9 @@ class InstalledPlugins extends ChangeNotifier {
 
   /// Reads the folder, once however often it is called, and puts what checks out into the registry. Returns when that
   /// is done or after [within], whichever comes first, so a slow disk never holds up the app's start.
-  Future<void> load(AppState app, {required String appVersion, Duration within = const Duration(seconds: 3)}) async {
-    if (_loading == null) {
+  Future<void> load(AppState app, {required String appVersion, Duration? within}) async {
+    final plan = core.packHostLoad(_loading != null, within?.inMicroseconds);
+    if (plan.start) {
       _loading = _serial(() => _load(app, appVersion));
       // Right behind it: before any Add, Remove or withdrawal asked for from here on.
       _dueChecked = _serial(_checkDue);
@@ -430,7 +435,7 @@ class InstalledPlugins extends ChangeNotifier {
 
     unawaited(_loading!.then(end, onError: end));
 
-    final timer = Timer(within, end);
+    final timer = Timer(Duration(microseconds: plan.waitUs), end);
     await done.future;
     timer.cancel();
   }
@@ -468,10 +473,10 @@ class InstalledPlugins extends ChangeNotifier {
 
   /// Start after Tunnel.useForApp so the first roster lookup uses the app's connection settings.
   void prepare(String appVersion) {
-    if (!storeAllowed || _loading != null || _prepared != null) return;
+    if (!core.packHostPreload(allowed: storeAllowed, loading: _loading != null, prepared: _prepared != null)) return;
     final scan = _prepared = _readFolder();
     scan.then((folder) {
-      if (_loading == null && folder.plan.ask) team.ask();
+      if (core.packHostRoster(_loading != null, folder.plan.ask)) team.ask();
     }).ignore();
   }
 
@@ -482,6 +487,7 @@ class InstalledPlugins extends ChangeNotifier {
   }
 
   static _Folder _scan(String path, bool store, bool drafts, (List<Map<String, Object?>>, List<Map<String, Object?>>) given) {
+    final files = core.packHostFiles(store, drafts);
     List<Directory> folders(String path) {
       try {
         return Directory(path).listSync(followLinks: false).whereType<Directory>().toList();
@@ -492,8 +498,8 @@ class InstalledPlugins extends ChangeNotifier {
 
     Uint8List? read(String path) {
       try {
-        final file = File('$path/package.ghostplugin');
-        if (file.lengthSync() > PackLimits.packageBytes) return Uint8List(PackLimits.packageBytes + 1);
+        final file = File('$path/${files.package}');
+        if (core.packHostOversize(file.lengthSync()) case final rejected?) return Uint8List(rejected);
         return file.readAsBytesSync();
       } on FileSystemException {
         return null;
@@ -501,16 +507,16 @@ class InstalledPlugins extends ChangeNotifier {
     }
 
     final copies = <core.PackCopy>[];
-    if (store) {
-      for (final pack in folders('$path/store')) {
+    if (files.store case final folder?) {
+      for (final pack in folders('$path/$folder')) {
         for (final version in folders(pack.path)) {
           final dir = version.path;
           copies.add((
             id: _nameOf(pack),
             version: _nameOf(version),
             package: read(dir),
-            approval: _readText('$dir/approval.json'),
-            listing: _readText('$dir/listing.json'),
+            approval: _readText('$dir/${files.approval}'),
+            listing: _readText('$dir/${files.listing}'),
             changed: _modified(dir).millisecondsSinceEpoch,
           ));
         }
@@ -519,19 +525,19 @@ class InstalledPlugins extends ChangeNotifier {
     return (
       copies: copies,
       plan: core.pluginFolder(
-        saved: _readText('$path/revoked.json'),
+        saved: _readText('$path/${files.revoked}'),
         shipped: jsonEncode({'revoked': given.$1, 'retired': given.$2}),
         approvals: [for (final copy in copies) copy.approval],
       ),
-      unverified: _readText('$path/unverified.json'),
+      unverified: _readText('$path/${files.unverified}'),
       sources: [
-        if (drafts)
-          for (final dir in folders('$path/dev'))
+        if (files.drafts case final folder?)
+          for (final dir in folders('$path/$folder'))
             if (read(dir.path) case final bytes?)
               (
                 id: _nameOf(dir),
                 package: bytes,
-                source: _readText('${dir.path}/source.json'),
+                source: _readText('${dir.path}/${files.source}'),
                 changed: _modified(dir.path).millisecondsSinceEpoch,
                 shown: null,
               ),
@@ -596,17 +602,17 @@ class InstalledPlugins extends ChangeNotifier {
     if (view.reset) _revocations.clear();
     for (final text in view.revoked) {
       final rev = PackRevocation.fromJson(jsonDecode(text) as Map);
-      _revocations['${rev.plugin} ${rev.sha256}'] = rev;
+      _revocations[(rev.plugin, rev.sha256)] = rev;
     }
     signaturesChecked = view.signatures;
     updates = Set.unmodifiable(view.updates);
     changedDevelopers = Set.unmodifiable(view.changed);
     _retired = Set.unmodifiable(view.retired);
+    final oldStore = store, oldDrafts = dev;
+    final mounted = core.packHostMounts([for (final s in oldStore) s.running], [for (final d in oldDrafts) d.running]);
     final had = <String, PackPlugin>{
-      for (final one in _store.values)
-        if (one.running) one.id: one.plugin!,
-      for (final one in _dev.values)
-        if (one.running) one.id: one.plugin!,
+      for (final i in mounted.store) oldStore[i].id: oldStore[i].plugin!,
+      for (final i in mounted.drafts) oldDrafts[i].id: oldDrafts[i].plugin!,
     };
     ({bool active, String? problem}) register(String id, PackPlugin? plugin, bool requested, String? problem, {bool? development}) {
       final previous = had[id];
@@ -663,7 +669,7 @@ class InstalledPlugins extends ChangeNotifier {
     final drafts = <String, DevPack>{};
     for (final item in view.drafts) {
       final parsed = _sources[item.id];
-      final source = DevSource._read(item.source) ?? const DevSource('paste');
+      final source = DevSource._from(core.packHostSource(item.source));
       final old = _dev[item.id];
       final pack = item.sha256 == null ? null : parsed?.pack;
       final step = core.pluginDraftCopy(
@@ -676,12 +682,13 @@ class InstalledPlugins extends ChangeNotifier {
         _ => null,
       };
       final mount = register(item.id, plugin, item.running, item.problem, development: _devOn);
-      plugin?.effectsGranted = pack != null && item.effects;
+      final grant = core.packHostDraft(mounted: plugin != null, running: mount.active, valid: pack != null, effects: item.effects);
+      plugin?.effectsGranted = grant.effects;
       drafts[item.id] = DevPack(
         id: item.id, source: source, loadedAt: _at(item.since), pack: pack, plugin: plugin,
         sha256: item.sha256, issues: parsed?.issues ?? const [], errors: old?.errors ?? const [],
         agreed: item.agreed == null ? null : List.unmodifiable(item.agreed!), needsConsent: item.consent,
-        running: mount.active, problem: mount.problem,
+        running: grant.running, problem: mount.problem,
       );
     }
     for (final plugin in had.values) {
@@ -697,7 +704,7 @@ class InstalledPlugins extends ChangeNotifier {
     _later();
   }
 
-  static DateTime _at(int ms) => DateTime.fromMillisecondsSinceEpoch(ms.clamp(-8640000000000000, 8640000000000000));
+  static DateTime _at(int ms) => DateTime.fromMillisecondsSinceEpoch(core.packHostDate(ms));
   static DateTime _modified(String path) {
     try {
       return Directory(path).statSync().modified;
@@ -721,10 +728,10 @@ class InstalledPlugins extends ChangeNotifier {
       PackPlugin(pack, source: PluginSource.dev, onError: (p, e) => _reg.failed(p, e), onTrouble: _trouble, openLink: _openLink, now: _now, paused: paused);
 
   void _onApp() {
+    if (_gone) return;
     final on = _app!.flag('dev_mode', fallback: false);
-    if (_gone || on == _devOn) return;
     final drafts = dev;
-    final stop = core.pluginDeveloperChange(allowed: devAllowed, on: on, running: [for (final d in drafts) d.running]);
+    final stop = core.packHostChange(allowed: devAllowed, on: on, previous: _devOn, running: [for (final d in drafts) d.running]);
     if (stop == null) return;
     _devOn = on;
     for (final i in stop) {
@@ -737,10 +744,10 @@ class InstalledPlugins extends ChangeNotifier {
   }
 
   void _heard(GhostPlugin plugin, Object error) {
-    if (plugin is! PackPlugin || plugin.source != PluginSource.dev) return;
+    if (plugin is! PackPlugin) return;
     final d = _dev[plugin.pack.id];
-    if (d == null || !identical(d.plugin, plugin)) return;
-    if (!_diagnostic(d, '$error')) return;
+    if (!core.packHostDiagnostic(plugin.source.name, identical(d?.plugin, plugin))) return;
+    if (!_diagnostic(d!, '$error')) return;
     _later();
   }
 
@@ -815,7 +822,7 @@ class InstalledPlugins extends ChangeNotifier {
     String? approvedEffects,
     InstalledPack? replacing,
   }) => _serial(() async {
-    if (!_loaded || _gone) return _notLoaded;
+    if (!core.packHostReady(_loaded, _gone)) return _notLoaded;
     final review = core.pluginReview(
       version: approval.v, revoked: isRevoked(approval.plugin, approval.sha256), plugin: approval.plugin, replacing: replacing?.id,
     );
@@ -860,7 +867,7 @@ class InstalledPlugins extends ChangeNotifier {
   });
 
   Future<PackOutcome> removeStore(String packId, {bool forget = false}) => _serial(() async {
-    if (!_loaded || _gone) return _notLoaded;
+    if (!core.packHostReady(_loaded, _gone)) return _notLoaded;
     final pack = _store[packId];
     if (pack == null || !await running.packRemove(packId, forget)) return const PackOutcome.failed('not_found', "It isn't on this device.");
     Analytics.instance.capture(UsageEvent.pluginRemoved, {'plugin': packId});
@@ -871,8 +878,10 @@ class InstalledPlugins extends ChangeNotifier {
   /// Why nothing in development may be loaded now; null where it may.
   PackOutcome? _devRefused() {
     final app = _app;
-    if (app == null || _gone) return _notLoaded;
-    final problem = core.pluginDevelopmentProblem(devAllowed, app.flag('dev_mode', fallback: false));
+    final problem = core.packHostDevelopment(
+      attached: app != null, gone: _gone, allowed: devAllowed, on: app?.flag('dev_mode', fallback: false) ?? false,
+    );
+    if (problem == 'not_loaded') return _notLoaded;
     return problem == null ? null : _refused(problem, const PackParse(), dev: true);
   }
 
@@ -994,7 +1003,7 @@ class InstalledPlugins extends ChangeNotifier {
   }
 
   Future<PackOutcome> removeDev(String packId) => _serial(() async {
-    if (!_loaded || _gone) return _notLoaded;
+    if (!core.packHostReady(_loaded, _gone)) return _notLoaded;
     final d = _dev[packId];
     if (d == null || !await running.packDrop(packId)) return const PackOutcome.failed('not_found', "It isn't loaded on this device.");
     _sources.remove(packId);
@@ -1002,7 +1011,7 @@ class InstalledPlugins extends ChangeNotifier {
   });
 
   Future<PackOutcome> agreeDev(String packId, {PluginPack? expected}) => _serial(() async {
-    if (!_loaded || _gone) return _notLoaded;
+    if (!core.packHostReady(_loaded, _gone)) return _notLoaded;
     final d = _dev[packId];
     final problem = core.pluginConsentProblem(
       present: d != null, mounted: d?.plugin != null, digest: d?.sha256 != null,
@@ -1030,7 +1039,7 @@ class InstalledPlugins extends ChangeNotifier {
       if (withdrawalsDue case final due?) await due;
       await team.refresh();
     }
-    return _serial(() => _gone || !_loaded ? Future.value(0) : running.packsWithdraw(list, team.admins));
+    return _serial(() => core.packHostReady(_loaded, _gone) ? running.packsWithdraw(list, team.admins) : Future.value(0));
   }
 }
 

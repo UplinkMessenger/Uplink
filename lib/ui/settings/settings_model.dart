@@ -225,7 +225,7 @@ class SettingsModel extends ChangeNotifier {
   core.SettingsReads _reads;
 
   /// A refused answer also ends the initial wait.
-  bool waiting(String what) => _reads.waiting.contains(what);
+  bool waiting(String what) => core.pageItem(_reads.waiting, what) != null;
 
   void _chosen() {
     unawaited(_read(core.SettingsReadEvent.preferences, quietly: true));
@@ -460,9 +460,19 @@ class SettingsSection {
 
 /// Open the first core destination, even when the plugin catalog comes first.
 SettingsSection? settingsFirst(Iterable<SettingsSection> sections) {
-  final listed = [for (final section in sections) if (section.listed) section];
+  final all = sections.toList(growable: false);
+  final listed = [for (final i in core.windowIndexes([for (final s in all) s.listed])) all[i]];
   final index = core.settingsFirst([for (final section in listed) section.group]);
   return index == null ? null : listed[index];
+}
+
+/// Keep the visibility callbacks lazy. They can read platform state.
+SettingsSection? settingsNamed(List<SettingsSection> all, String id, SettingsModel model, {bool filtered = false}) {
+  for (final i in core.inspectionNamed([for (final s in all) s.id], id)) {
+    final section = all[i];
+    if (filtered ? (section.when?.call(model) ?? true) : settingsHere(section, model)) return section;
+  }
+  return null;
 }
 
 /// Whether [s] is in Settings on this device as [model] stands: for its kind of device, in this build, and its [when].

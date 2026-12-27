@@ -70,7 +70,11 @@ class HumanCheckPlugin extends UplinkPlugin {
   static const pluginId = 'humancheck';
 
   /// The choice that guards a network, by its id.
-  static String netKey(String network) => 'net_$network';
+  static String netKey(String network) => core.hostNetworkKey(network);
+
+  static List<int> _selected(PluginPrefs prefs) => core.hostListMatches([
+    for (final (id, _) in networks) prefs.flag(netKey(id), fallback: false),
+  ], true);
 
   @override
   String get description => 'A first message from someone new on the networks you choose waits out of sight, without a notification, until they answer a small question sent back automatically.';
@@ -103,11 +107,14 @@ class HumanCheckPlugin extends UplinkPlugin {
 
   /// The person's choices while it is on, for lib/inbox/human_check.dart; null while it is off.
   static HumanCheckChoices? choicesIn(PluginRegistry registry, PluginStore store) {
-    final plugin = registry.plugins.whereType<HumanCheckPlugin>().firstOrNull;
-    if (plugin == null || !registry.isOn(plugin, store)) return null;
+    final plugins = registry.plugins;
+    final index = core.hostListFirst([for (final p in plugins) p is HumanCheckPlugin]);
+    if (index == null) return null;
+    final plugin = plugins[index];
+    if (!registry.isOn(plugin, store)) return null;
     final prefs = registry.prefsOf(plugin, store);
     return HumanCheckChoices(
-      networks: core.workspaceGuarded(true, [for (final (id, _) in networks) if (prefs.flag(netKey(id), fallback: false)) id]).toSet(),
+      networks: core.workspaceGuarded(true, [for (final i in _selected(prefs)) networks[i].$1]).toSet(),
       groups: prefs.flag('groups', fallback: false),
     );
   }
@@ -117,7 +124,7 @@ class HumanCheckPlugin extends UplinkPlugin {
         hue: 'green',
         intro: 'Someone new on the networks you choose answers a small question before their message reaches you.',
         summary: (prefs) {
-          final on = [for (final (id, name) in networks) if (prefs.flag(netKey(id), fallback: false)) name];
+          final on = [for (final i in _selected(prefs)) networks[i].$2];
           return on.isEmpty ? 'No networks chosen' : on.join(', ');
         },
       );

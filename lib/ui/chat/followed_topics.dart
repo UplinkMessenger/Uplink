@@ -38,9 +38,10 @@ Choice? followTextChoice(BuildContext context, int thread, Message? message) {
     if (!context.mounted || !store.active) return;
     // Message IDs and timestamps survive edits. Follow only the revision
     // that was visible when the user opened the message menu.
-    if (source == null ||
-        source.ref.at != message.date.millisecondsSinceEpoch ||
-        TopicSource.text(source.conversation!, message)?.ref.version != source.ref.version) {
+    if (source == null || !core.screenTopicAttach(
+      at: source.ref.at, shown: message.date.millisecondsSinceEpoch,
+      current: TopicSource.text(source.conversation!, message)?.ref.version, expected: source.ref.version,
+    )) {
       toast(context, 'This message is unavailable for topics.');
       return;
     }
@@ -53,13 +54,17 @@ Choice? followInboxChoice(BuildContext context, InboxNetwork network, String cha
   if (network is MergedChats) {
     final key = MergedChats.split(message.id);
     if (key == null) return null;
-    final member = network.membersOf(chat).where((m) => m.address == key.$1).firstOrNull;
-    if (member == null) return null;
+    final members = network.membersOf(chat);
+    final memberIndex = core.threadIndex([for (final m in members) m.address], key.$1);
+    if (memberIndex == null) return null;
+    final member = members[memberIndex];
     final n = member.network;
     if (n == null) {
       return followTextChoice(context, member.text!.id, network.originalText(key.$1, key.$2));
     }
-    final original = n.shownMessages(member.chatId).where((m) => m.id == key.$2).firstOrNull;
+    final messages = n.shownMessages(member.chatId);
+    final index = core.threadIndex([for (final m in messages) m.id], key.$2);
+    final original = index == null ? null : messages[index];
     return followInboxChoice(context, n, member.chatId, original);
   }
   final source = TopicSource.linked(network, chat, message);
@@ -226,7 +231,7 @@ class _TopicsState extends State<_Topics> {
       openFollowedTopics(context, store: widget.store, name: name);
       return;
     }
-    if (name.trim().isEmpty) {
+    if (core.screenTopicWords(name) == null) {
       toast(context, 'Give your topic a name.');
       return;
     }
@@ -747,17 +752,24 @@ class _ReviewState extends State<_Review> {
 
   Future<void> _prepare() async {
     if (_busy) return;
-    final words = _words.trim();
-    if (words.isEmpty) {
+    final words = core.screenTopicWords(_words);
+    if (words == null) {
       toast(context, 'Write the corrected details first.');
       return;
     }
     _busy = true;
     final recipient = await widget.store.destination(widget.name, widget.guard.change, to: widget.recipient.ref);
     _busy = false;
-    if (!mounted || words != _words.trim() || !widget.guard.value) return;
-    if (recipient == null || recipient.destination != widget.recipient.destination || recipient.network != widget.recipient.network) {
-      toast(context, 'Review the topic again. The destination or a source changed.');
+    if (!mounted) return;
+    final guard = widget.guard.value;
+    final unchanged = words == core.screenTopicWords(_words);
+    final allowed = core.screenTopicTarget(
+      guard: guard, unchanged: unchanged,
+      sameDestination: recipient?.destination == widget.recipient.destination,
+      sameNetwork: recipient?.network == widget.recipient.network,
+    );
+    if (recipient == null || !allowed) {
+      if (guard && unchanged) toast(context, 'Review the topic again. The destination or a source changed.');
       return;
     }
     await _openChat(
@@ -780,14 +792,7 @@ class _ReviewState extends State<_Review> {
       listenable: Listenable.merge([FollowedTopics.accounts, recipient.network, widget.guard]),
       builder: (context, _) {
         final n = recipient.network;
-        final live =
-            n == null ||
-            n
-                .shownMessages(recipient.ref.chat)
-                .any(
-                  (m) =>
-                      m.id == recipient.ref.message && TopicSource.linked(n, recipient.ref.chat, m)?.ref.version == recipient.ref.version,
-                );
+        final live = _sourceLive(recipient, n, revision: true);
         return GhostPage(
           title: 'Draft update',
           body: !widget.store.active || !live || !widget.guard.value
@@ -798,17 +803,34 @@ class _ReviewState extends State<_Review> {
                   GlacierInput(
                     placeholder: 'Write just the corrected details'.t,
                     ariaLabel: 'Corrected details'.t,
-                    maxLength: 500,
+                    maxLength: core.screenTopicWordLimit(),
                     onChange: (s) => setState(() => _words = s),
                   ),
                   _Note('Only your words will appear in the composer. You can review them there before sending.'.t),
-                  if (_words.trim().isNotEmpty) Text(_words.trim(), style: pageText(context.tokens, context.tokens.fontSize('md'))),
+                  if (core.screenTopicWords(_words) case final words?) Text(words, style: pageText(context.tokens, context.tokens.fontSize('md'))),
                   _Action('Open draft for {to}'.tf({'to': recipient.destination}), _prepare, icon: Lucide.pencil, selected: true),
                 ]),
         );
       },
     );
   }
+}
+
+/// Re-read only candidate messages for the selected provider ID. A draft
+/// requires the same revision. A page may still show an edit of the source.
+bool _sourceLive(TopicSource source, InboxNetwork? network, {required bool revision}) {
+  final ref = source.ref;
+  final ready = revision || network?.state == InboxState.ready;
+  final messages = ready ? network?.shownMessages(ref.chat) ?? const <InboxMessage>[] : const <InboxMessage>[];
+  final positions = core.screenTopicPositions([for (final m in messages) m.id], ref.message);
+  final current = <String?>[];
+  if (network != null) {
+    for (final i in positions) {
+      final row = TopicSource.linked(network, ref.chat, messages[i])?.ref;
+      current.add(revision ? row?.version : row?.id);
+    }
+  }
+  return core.screenTopicLive(linked: network != null, ready: ready, current: current, expected: revision ? ref.version : ref.id);
 }
 
 Future<void> _openChat(
@@ -838,13 +860,7 @@ Future<void> _openChat(
     (_) => ListenableBuilder(
       listenable: Listenable.merge([FollowedTopics.accounts, n, guard]),
       builder: (context, _) {
-        if (guard?.value != false &&
-            store.active &&
-            (n == null ||
-                (n.state == InboxState.ready &&
-                    n
-                        .shownMessages(source.ref.chat)
-                        .any((m) => m.id == id && TopicSource.linked(n, source.ref.chat, m)?.ref.id == source.ref.id)))) {
+        if (guard?.value != false && store.active && _sourceLive(source, n, revision: false)) {
           return page;
         }
         return const GhostPage(title: 'Followed topic', body: _Unavailable());

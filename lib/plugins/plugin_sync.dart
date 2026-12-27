@@ -58,7 +58,7 @@ mixin SwitchesHost implements core.Host {
       });
 
   @override
-  void packFetch(String id, String? version) => _does(id, () async => await _plugins.fetch(core.pluginSyncId(id), version) != PackFetch.later);
+  void packFetch(String id, String? version) => _does(id, () async => core.registryAcknowledge((await _plugins.fetch(core.pluginSyncId(id), version)).name));
 
   Future<void> _does(String id, Future<bool> Function() what) async => running.pluginDone(id, await _plugins.byItself(id, what)).ignore();
 }
@@ -121,7 +121,7 @@ class PluginSync {
 
   /// Whether the person last switched [id] on, here or on another of their devices, so far as this one knows. False where
   /// nothing is synced.
-  bool saidOn(String id) => saidOnAt(id) > 0;
+  bool saidOn(String id) => core.registrySaid(_said[id], enabled);
 
   /// When they did; 0 where [saidOn] is false, and [onBefore] at most where it was on before the list began, which is no
   /// press of a switch.
@@ -192,8 +192,10 @@ class PluginSync {
 
   /// Switches [id] on or off here, as its switch does (a network: started, or stopped where it isn't signed in to).
   Future<void> turn(String id, bool on) async {
-    final p = _registry.plugins.where((p) => p.id == id).firstOrNull;
-    if (p == null) return;
+    final plugins = _registry.plugins;
+    final index = core.pageItem([for (final plugin in plugins) plugin.id], id);
+    if (index == null) return;
+    final p = plugins[index];
     switch (core.pluginSyncTurn(_local(p), on)) {
       case 'network':
         return (p as NetworkPlugin).turn(on);
@@ -218,11 +220,17 @@ class PluginSync {
   Future<PackFetch> fetch(String packId, String? version) async {
     final installed = InstalledPlugins.instance;
     final market = MarketState.instance;
-    final l = market.listings.where((l) => l.pack.id == packId).firstOrNull;
+    final listings = market.listings.toList();
+    final catalog = market.catalog;
+    final match = core.registryListing(
+      id: packId, listings: [for (final l in listings) l.pack.id],
+      catalog: catalog == null ? null : [for (final entry in catalog.plugins) entry.id],
+    );
+    final l = match.index == null ? null : listings[match.index!];
     final plan = core.pluginSyncFetch(
       allowed: installed.storeAllowed, installed: installed.storeOf(packId) != null,
       listing: l == null ? null : (version: l.pack.version, portable: l.pack.portable, effects: l.pack.effects != null, newer: l.needsNewerApp),
-      withdrawn: market.catalog?.plugins.any((e) => e.id == packId) == false, synced: version,
+      withdrawn: match.withdrawn, synced: version,
       retry: _tried[l?.entry.sha256], now: DateTime.now().microsecondsSinceEpoch,
     );
     switch (_checked(plan)) {

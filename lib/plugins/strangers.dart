@@ -52,10 +52,18 @@ class StrangersPlugin extends UplinkPlugin {
   @override
   List<SlotFill> get slots => [
         Slots.aboveComposer.fill((context, place, prefs) {
-          if (place.contact || place.group || Sms.remote || place.senders.isEmpty) return const [];
-          if (prefs.flag('away_${place.thread}', fallback: false)) return const [];
-          final words = place.lastIn ?? place.lastOut ?? '';
-          return [StrangerLine(address: place.senders.first, guess: core.strangerGuess(place.senders.first, words), away: () => prefs.setFlag('away_${place.thread}', true))];
+          final key = core.hostStrangerKey(place.thread);
+          final stranger = core.hostStranger(
+            contact: place.contact, group: place.group, remote: Sms.remote,
+            away: prefs.flag(key, fallback: false), senders: place.senders,
+            lastIn: place.lastIn, lastOut: place.lastOut,
+          );
+          if (stranger == null) return const [];
+          return [StrangerLine(
+            address: stranger.address,
+            guess: core.strangerGuess(stranger.address, stranger.words),
+            away: () => prefs.setFlag(key, true),
+          )];
         }),
       ];
 

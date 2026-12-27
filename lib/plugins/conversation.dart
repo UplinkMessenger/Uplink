@@ -76,36 +76,38 @@ class ConversationPlugins {
   /// with the switches and the words they said it of: a build asks each bubble's menu and what goes under it, and
   /// without this every bubble was classified again on every build, sixteen packs' phrases each (A.10.9).
   final _tagged = <String, (String, TagSet)>{};
-  static final _kept = core.pluginTagLimit();
 
   /// [PluginRegistry.switches], worked out once for all that ask in one turn: every message near the screen does at
   /// each build, and it goes through every plugin there is. Let go as the turn ends, since a plugin with a switch of
   /// its own (a network signed in, a pack allowed its effects) changes it with no choice written and nobody told.
   String _switchesNow(PluginStore store) {
-    final at = (store is AppStore ? store.app : store, store.stamp, registry.version, SmsFacts.contactsReadable);
-    if (at != _switchesAt) {
-      if (_switchesAt == null) scheduleMicrotask(() => _switchesAt = null);
-      _switchesAt = at;
+    final owner = store is AppStore ? store.app : store;
+    final at = (choices: store.stamp, version: registry.version, contacts: SmsFacts.contactsReadable);
+    final plan = core.hostSwitchPlan(previous: _switchesAt?.$2, current: at, sameStore: owner == _switchesAt?.$1);
+    if (plan.release) scheduleMicrotask(() => _switchesAt = null);
+    if (plan.ask) {
+      _switchesAt = (owner, at);
       _switches = registry.switches(store);
     }
     return _switches;
   }
 
   /// What [_switches] was worked out from this turn; null where it has not been.
-  (Object, int, int, bool)? _switchesAt;
+  (Object, core.HostSwitchStamp)? _switchesAt;
   String _switches = '';
 
   /// The tags of the message kept under [key], classified again only when its words or the plugins' switches change.
   TagSet _tagsOf(String key, MessageFacts facts, PluginStore store) {
-    final mark = '${_switchesNow(store)}\u0000${facts.text}';
     final had = _tagged[key];
-    if (had != null && had.$1 == mark) return had.$2;
+    final plan = core.hostTagPlan(switches: _switchesNow(store), text: facts.text, previous: had?.$1, size: _tagged.length);
+    final mark = plan.mark;
+    if (mark == null) return had!.$2;
     final tags = registry.classify(facts, store);
     _tagged
       ..remove(key)
       ..[key] = (mark, tags);
     // The oldest go first.
-    while (_tagged.length > _kept) {
+    for (var i = 0; i < plan.evict; i++) {
       _tagged.remove(_tagged.keys.first);
     }
     return tags;
@@ -116,7 +118,7 @@ class ConversationPlugins {
   List<Widget> header(BuildContext context, {Message? newest}) {
     final store = AppStore(AppState.of(context));
     final facts = _conversation(newest);
-    final tags = _tagsOf('header:${newest?.key ?? ''}', facts, store);
+    final tags = _tagsOf(core.hostHeaderKey(newest?.key), facts, store);
     final place = ConversationPlace(facts, tags, section: registry.sectionOf(facts, tags, store)?.id);
     return [
       for (final b in registry.actions(Slots.conversationHeader, place, store))
@@ -161,8 +163,11 @@ class ConversationPlugins {
   /// receives placeholder messages and no inference is started for them.
   Widget? pendingReplies(BuildContext context) {
     final store = AppStore(AppState.of(context));
-    final plugin = registry.plugins.whereType<RepliesPlugin>().firstOrNull;
-    if (plugin == null || !registry.isOn(plugin, store) || !registry.prefsOf(plugin, store).flag('suggest')) return null;
+    final plugins = registry.plugins;
+    final index = core.hostListFirst([for (final p in plugins) p is RepliesPlugin]);
+    if (index == null) return null;
+    final plugin = plugins[index];
+    if (!core.hostReplySlot(registry.isOn(plugin, store), registry.prefsOf(plugin, store).flag('suggest'))) return null;
     return const ReplyChips(replies: ['Yes', 'Sounds good', 'Okay']);
   }
 
@@ -254,7 +259,7 @@ class _Host implements PluginHost {
   /// Files this conversation; another's is the list's to file, which has its facts.
   @override
   void move(int thread, String? section) {
-    if (thread == facts.thread && context.mounted) owner.registry.move(facts, tags, section, _store);
+    if (context.mounted && core.hostThreadMove(facts.thread, thread)) owner.registry.move(facts, tags, section, _store);
   }
 
   @override

@@ -41,7 +41,7 @@ import '../../claude/claude_network.dart' show ClaudeNetwork;
 import '../../work/work_from_card.dart' show workLinkOf;
 import '../../inbox/helper_store.dart';
 import '../../inbox/inbox.dart';
-import '../../inbox/workspaces.dart' show InboxWorkspace, WorkspaceFeature, WorkspaceMember, workspacesOf;
+import '../../inbox/workspaces.dart' show WorkspaceFeature, WorkspaceMember, workspacesOf;
 import '../../inbox/mastodon.dart';
 import '../../inbox/signal.dart';
 import '../../inbox/office_flutter.dart' show TeamsConnection;
@@ -2292,14 +2292,20 @@ List<Widget> _connectionsBody(BuildContext context) {
     if (off.isNotEmpty) PaneSection(title: on.isEmpty ? 'Official networks' : 'Add a connection', description: on.isEmpty ? intro : null, children: [for (final n in off) row(n)]),
     if (DiscordProfileCheck.available) const DiscordProfileCheck(),
     if (pluginRows.isNotEmpty)
-      PaneSection(title: 'Plugins', description: on.isEmpty && off.isEmpty ? const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [intro, SizedBox(height: 8), pluginIntro]) : pluginIntro, children: [for (final n in pluginRows) row(n, hint: !n.canConnect ? 'Unavailable' : n.enabled ? _summary(n) : _elsewhere(n) ? 'On your other devices, not on this one yet'.t : null)]),
+      PaneSection(title: 'Plugins', description: on.isEmpty && off.isEmpty ? const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [intro, SizedBox(height: 8), pluginIntro]) : pluginIntro, children: [for (final n in pluginRows) row(n, hint: _pluginHint(n))]),
     if (soon.isNotEmpty) PaneSection(title: 'Coming soon', children: [for (final n in soon) row(n)]),
   ];
 }
 
-/// On a phone: the person has [n] on on another device, and it is not on here. What can come by itself does, a moment
-/// after the sign-in there (lib/inbox/curl_sync.dart); the others are signed in to here.
-bool _elsewhere(InboxNetwork n) => NativeClient.current == NativeClient.android && PluginSync.instance.saidOn('net${n.id}');
+String? _pluginHint(InboxNetwork n) => switch (core.loginPluginHint(
+  available: n.canConnect, enabled: n.enabled, android: NativeClient.current == NativeClient.android,
+  elsewhere: PluginSync.instance.saidOn('net${n.id}'),
+)) {
+  core.LoginPluginHint.unavailable => 'Unavailable',
+  core.LoginPluginHint.summary => _summary(n),
+  core.LoginPluginHint.otherDevice => 'On your other devices, not on this one yet'.t,
+  core.LoginPluginHint.none => null,
+};
 
 /// The line under a network's name on the Connections page: whose account it is, or what is under way or in the way. One
 /// that is simply not signed in to, or still to come, has the title over it to say so, and one that is off with its helper
@@ -2445,26 +2451,27 @@ Widget _accountCard(BuildContext context, InboxNetwork n, {required String title
 /// the way to show it again beside its switch (GMFB-171).
 Widget? workspacesSyncSection(InboxNetwork n) {
   final w = workspacesOf(n);
-  if (w == null || !w.offers(WorkspaceFeature.chooseSynced) || n.state != InboxState.ready) return null;
+  if (w == null || !core.loginWorkspacePicker(w.offers(WorkspaceFeature.chooseSynced), n.state == InboxState.ready)) return null;
   final all = w.everyWorkspace;
-  if (all.isEmpty) return null;
-  // One switched off is not on the rail whether hidden or not, so it offers no showing.
-  bool hiddenOn(InboxWorkspace ws) => w.synced(ws.id) && w.hidden(ws.id);
+  final rows = core.loginWorkspaceRows([
+    for (final ws in all) (synced: w.synced(ws.id), hidden: w.hidden(ws.id)),
+  ]);
+  if (rows.isEmpty) return null;
   return PaneSection(
     key: ValueKey('workspaces-sync-${n.id}'),
     title: 'Servers',
     description: const Tr('Choose which of your servers are in Uplink. One switched off is left out: not on the navigation rail, and nothing from it is loaded, counted or notified. Servers you join later are on.'),
     children: [
-      for (final ws in all)
+      for (final (i, ws) in all.indexed)
         SettingRow(
           key: ValueKey('workspace-sync-${ws.key}'),
           icon: WorkspaceFace(workspace: ws, size: 22),
           label: ws.name,
-          hint: hiddenOn(ws) ? const Tr('Hidden from the navigation rail') : null,
+          hint: rows[i].hidden ? const Tr('Hidden from the navigation rail') : null,
           control: Row(mainAxisSize: MainAxisSize.min, children: [
-            if (hiddenOn(ws))
+            if (rows[i].hidden)
               IconTap(key: ValueKey('workspace-show-${ws.key}'), icon: Lucide.eye, label: 'Show on the navigation rail', onPressed: () => w.setHidden(ws.id, false)),
-            GlacierSwitch(checked: w.synced(ws.id), ariaLabel: ws.name, onCheckedChange: (on) => w.setSynced(ws.id, on)),
+            GlacierSwitch(checked: rows[i].synced, ariaLabel: ws.name, onCheckedChange: (on) => w.setSynced(ws.id, on)),
           ]),
         ),
     ],
@@ -3191,11 +3198,13 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
 
   bool get _canCreate {
     final route = _replying == null ? _n : _bound?.$1;
-    return !_sendingFiles && _editing == null && _recording == null && _files.length < 10 &&
-        route != null && route is! ClaudeNetwork && route.canSendFiles && route.canSendEmoji &&
-        (widget.thread == null || _n.canSendFilesInThreads) &&
-        (_replying == null || route is AccountHelper && route.workspaceMessaging) &&
-        workspaceCanWrite(_n, widget.chatId);
+    if (route == null) return false;
+    return core.inboxCanCreate((
+      sending: _sendingFiles, editing: _editing != null, recording: _recording != null, files: _files.length,
+      assistant: route is ClaudeNetwork, upload: route.canSendFiles, emoji: route.canSendEmoji,
+      thread: widget.thread != null, threadFiles: _n.canSendFilesInThreads, replying: _replying != null,
+      workspace: route is AccountHelper && route.workspaceMessaging, writable: workspaceCanWrite(_n, widget.chatId),
+    ));
   }
 
   void _attachmentMenu() {
@@ -3209,11 +3218,17 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
   Future<void> _createImage(McpImageKind initial, [InboxMessage? reaction]) async {
     if (!mounted || !_canCreate) return;
     final destination = _mediaDestination;
-    final quote = reaction != null && _replying == null && _files.isEmpty && widget.thread == null &&
-        _n.canReply && _n is AccountHelper && (_n as AccountHelper).workspaceMessaging && (!_n.threadsIn(widget.chatId) || !_n.replyIsThread);
+    final n = _n;
+    final quote = core.inboxQuoteImage((
+      reaction: reaction != null, replying: _replying != null, files: _files.length, thread: widget.thread != null,
+      reply: n.canReply, workspace: n is AccountHelper && n.workspaceMessaging,
+      threads: n.threadsIn(widget.chatId), replyIsThread: n.replyIsThread,
+    ));
     await attachMcpImage(context, initial: initial, attach: (path, kind) {
       if (!mounted || destination != _mediaDestination || !_canCreate) return false;
-      if (quote && kind == McpImageKind.reaction && _files.isEmpty) _startReply(reaction);
+      if (reaction != null && core.inboxAttachAsReply(eligible: quote, reaction: kind == McpImageKind.reaction, files: _files.length)) {
+        _startReply(reaction);
+      }
       setState(() {
         _files.add(path);
         _generated[path] = (kind: kind, destination: _mediaDestination);
@@ -3274,7 +3289,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     final destination = _mediaDestination;
     try {
       final kept = await Sms.instance.cacheCopy(path);
-      if (_sameMediaDestination(destination) && _files.length < 10) setState(() => _files.add(kept));
+      if (_sameMediaDestination(destination) && core.inboxAttachmentRoom(_files.length)) setState(() => _files.add(kept));
     } catch (e) {
       if (mounted) toast(context, 'Couldn\'t add that picture: $e', tone: GlacierToastTone.danger);
     }
@@ -3291,11 +3306,11 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
       return;
     }
     for (final p in picked) {
-      if (!_sameMediaDestination(destination) || _files.length >= 10) return;
+      if (!_sameMediaDestination(destination) || !core.inboxAttachmentRoom(_files.length)) return;
       try {
         final path = await Sms.instance.cacheCopy(p);
         if (!_sameMediaDestination(destination)) return;
-        if (_files.length < 10) setState(() => _files.add(path));
+        if (core.inboxAttachmentRoom(_files.length)) setState(() => _files.add(path));
       } catch (e) {
         if (mounted) toast(context, 'Couldn\'t add that file: $e', tone: GlacierToastTone.danger);
       }
@@ -3941,7 +3956,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
                     // (lib/ui/chat/paste_images.dart).
                     PasteImages(
                       focusNode: _focus,
-                      enabled: files && _files.length < 10,
+                      enabled: files,
                       onImage: _pasted,
                       child: ComposerNewLine(controller: _text, child: TextSelectGestures(editableKey: _field, child: EditableText(
                       inputFormatters: ComposerEffects.formatters(context, _field),
@@ -3949,7 +3964,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
                       undoController: _undo,
                       selectionControls: GlacierTextSelectionControls(color: t.color('app-accent')),
                       contextMenuBuilder: (_, state) => composerMenu(state, _undo,
-                        emoji: _n.canSendEmoji ? emoji : null, attach: files && _files.length < 10 ? _attach : null),
+                        emoji: _n.canSendEmoji ? emoji : null, attach: files ? _attach : null),
                       // Its words chosen by mouse as in any field (GMFB-99).
                       rendererIgnoresPointer: true,
                       controller: _text,

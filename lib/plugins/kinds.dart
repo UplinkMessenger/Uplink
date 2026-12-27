@@ -21,7 +21,7 @@ import '../art/app_icon.dart';
 
 /// One kind of text, as the screens say it.
 class TextKind {
-  const TextKind(this.kind, {required this.label, required this.one, required this.icon, required this.about, this.hidden = false});
+  const TextKind(this.kind, {required this.label, required this.one, required this.icon, required this.about});
 
   final core.TextKind kind;
 
@@ -39,7 +39,9 @@ class TextKind {
   final String about;
 
   /// Hidden from Messages until the person shows it.
-  final bool hidden;
+  bool get hidden => rules.hidden;
+  core.RegistryKind get rules => _fields[kind]!;
+  static final _fields = {for (final kind in core.TextKind.values) kind: core.registryKind(kind.name)};
 }
 
 /// The kinds, in the order a text is asked about them: the first that takes it has it.
@@ -49,7 +51,6 @@ const List<TextKind> textKinds = [
     label: 'Debt collectors',
     one: 'a debt collector',
     icon: LucideMore.circleDollarSign,
-    hidden: true,
     about: 'Collection agencies: an attempt to collect a debt, an account in collections, settling a balance.',
   ),
   TextKind(
@@ -57,7 +58,6 @@ const List<TextKind> textKinds = [
     label: 'Political',
     one: 'political',
     icon: LucideMore.landmark,
-    hidden: true,
     about: 'Campaigns, candidates and causes: a vote, a ballot, a donation, "paid for by".',
   ),
   TextKind(
@@ -65,7 +65,6 @@ const List<TextKind> textKinds = [
     label: 'Sales & solicitors',
     one: 'sales',
     icon: Lucide.megaphone,
-    hidden: true,
     about: 'Door-to-door and other selling: tree trimming, gutters, roofs, solar, "we buy houses", offers and promo codes.',
   ),
   TextKind(
@@ -73,7 +72,6 @@ const List<TextKind> textKinds = [
     label: 'Likely scams',
     one: 'a likely scam',
     icon: Lucide.triangleAlert,
-    hidden: true,
     about: 'Wrong-number openers, strangers who are single, job offers out of nowhere, a club that wants you.',
   ),
   TextKind(
@@ -157,11 +155,21 @@ class KindsPlugin extends UplinkPlugin {
   ];
 
   /// What the person has set, as the core asks for it.
-  static core.KindChoices choicesOf(PluginPrefs prefs) => (
-        on: [for (final k in textKinds) if (prefs.flag('kind_${k.id}')) (kind: k.kind, words: wordsOf(prefs, 'words_${k.id}'))],
-        lesser: core.kindThreshold(prefs.get('level')),
-        spamFirst: prefs.flag('spam_first'),
-      );
+  static core.RegistryKinds _plan(PluginPrefs prefs) => core.registryKinds(
+    prefs.get('level'), [for (final k in textKinds) prefs.flag(k.rules.switchKey)],
+  );
+
+  static core.KindChoices choicesOf(PluginPrefs prefs) {
+    final plan = _plan(prefs);
+    return (
+      on: [
+        for (final i in plan.enabled)
+          (kind: textKinds[i].kind, words: core.registryTerms(prefs.get(textKinds[i].rules.wordsKey))),
+      ],
+      lesser: plan.lesser,
+      spamFirst: prefs.flag('spam_first'),
+    );
+  }
 
   @override
   List<TunedClassifier> get tuned => [
@@ -204,8 +212,7 @@ class KindsPlugin extends UplinkPlugin {
   List<SlotFill> get slots => [
         // A conversation's long press: out of its kind for good.
         Slots.conversationMenu.fill((place, prefs) => [
-              for (final k in textKinds)
-                if (place.section == k.id) _not(k, place.facts.thread),
+              if (core.pageItem([for (final k in textKinds) k.id], place.section) case final i?) _not(textKinds[i], place.facts.thread),
             ]),
       ];
 
@@ -214,8 +221,9 @@ class KindsPlugin extends UplinkPlugin {
         hue: 'slate',
         intro: 'Texts from numbers that are not in your contacts, sorted by what they are about. The filter beside the tabs shows or hides each kind.',
         summary: (prefs) {
-          final on = textKinds.where((k) => prefs.flag('kind_${k.id}')).length;
-          final level = levels.firstWhere((o) => o.value == (prefs.get('level') ?? 'balanced'), orElse: () => levels[1]).label;
+          final plan = _plan(prefs);
+          final on = plan.enabled.length;
+          final level = levels[plan.level].label;
           return '$level · $on of ${textKinds.length} kinds';
         },
       );
@@ -225,9 +233,9 @@ class KindsPlugin extends UplinkPlugin {
         const PluginSetting.heading(label: 'How strict', hint: 'Each kind has sure signs and lesser ones. How many it takes to sort a text:'),
         const PluginSetting.choice(key: 'level', label: 'Strictness', options: levels, choice: 'balanced'),
         const PluginSetting.heading(label: 'Kinds', hint: 'Switch off a kind to stop sorting texts into it. Whether a kind shows in Messages is chosen in the filter beside the tabs.'),
-        for (final k in textKinds) PluginSetting.toggle(key: 'kind_${k.id}', label: k.label, hint: '${k.about}${k.hidden ? ' Hidden from Messages until you show it.' : ''}', icon: k.icon),
+        for (final k in textKinds) PluginSetting.toggle(key: k.rules.switchKey, label: k.label, hint: '${k.about}${k.hidden ? ' Hidden from Messages until you show it.' : ''}', icon: k.icon),
         const PluginSetting.heading(label: 'Your own words', hint: 'A text from someone not in your contacts with any of these is sorted into that kind, as a sure sign is. Commas between them.'),
-        for (final k in textKinds) PluginSetting.words(key: 'words_${k.id}', label: 'Words for ${k.label.toLowerCase()}', icon: k.icon, placeholder: _examples[k.id]),
+        for (final k in textKinds) PluginSetting.words(key: k.rules.wordsKey, label: 'Words for ${k.label.toLowerCase()}', icon: k.icon, placeholder: _examples[k.id]),
         const PluginSetting.heading(label: 'Where it looks'),
         const PluginSetting.toggle(key: 'groups', label: 'Group chats with strangers', hint: 'A group in which nobody is in your contacts is sorted too.', icon: Lucide.users),
         const PluginSetting.toggle(key: 'networks', label: 'Signal and Telegram', hint: 'Chats there from people you have not added, as texts are.', icon: Lucide.messageSquare),

@@ -33,6 +33,11 @@ import 'network.dart' show dayWords;
 import '../wallet/wallet_screen.dart' show WalletScreen, walletCopy;
 import '../motion/motion.dart';
 
+/// The settings page and title bar show the same live VPN.
+core.InspectionVpn vpnInspection(Vpn v) => core.inspectionVpn(
+  phase: v.phase, wanted: v.wanted, on: v.on, nodes: v.nodes.length, asked: v.nodesAsked,
+);
+
 /// The VPN row's line in Settings' list.
 String vpnSummary({Vpn? vpn}) {
   final v = vpn ?? Vpn.instance;
@@ -73,13 +78,14 @@ Widget _icon(LucideIcon icon) => AppIcon(icon, size: 18);
 /// The relays to leave through: each by its city, with its ping where Uplink has one and "Full" where it has no room.
 PaneSection _relays(Vpn v, OfficialRelays relays) {
   final nodes = v.nodes;
+  final locations = vpnInspection(v).locations;
   final choices = [for (final n in nodes) core.vpnPlace(code: n.code, chosen: v.node?.code, full: n.full, lat: n.lat, lon: n.lon)];
   return PaneSection(
     title: 'Exit relay',
     children: [
-      if (v.nodes.isEmpty && !v.nodesAsked)
+      if (locations == core.InspectionLocations.finding)
         ...BonedRow.many(6, icon: _icon(Lucide.mapPin), label: 10, hint: 6, control: Pick(checked: false, label: '', onPress: () {}), press: true, said: 'Finding relays…')
-      else if (v.nodes.isEmpty)
+      else if (locations == core.InspectionLocations.empty)
         SettingRow(
           key: const ValueKey('vpn-no-nodes'),
           icon: _icon(Lucide.mapPin),
@@ -132,6 +138,7 @@ class _FullBadge extends StatelessWidget {
 /// This month's data: the ring, and what makes it up.
 PaneSection _usage(Vpn v) {
   final u = v.usage;
+  final remaining = core.inspectionVpnCredit(u?.extra ?? 0, u?.usedBought ?? 0);
   return PaneSection(
     title: 'This month',
     children: [
@@ -159,8 +166,8 @@ PaneSection _usage(Vpn v) {
                   style: pageText(t, t.fontSize('md'), weight: 'medium', color: t.color('app-ink')),
                 ),
                 SizedBox(height: t.lenOf('0.2rem')),
-                if (u != null && u.extra > 0)
-                  Text('{n} bought, {left} left'.tf({'n': meterBytes(u.extra), 'left': meterBytes(u.extra - u.usedBought)}), key: const ValueKey('vpn-bought'), style: quiet)
+                if (u != null && remaining != null)
+                  Text('{n} bought, {left} left'.tf({'n': meterBytes(u.extra), 'left': meterBytes(remaining)}), key: const ValueKey('vpn-bought'), style: quiet)
                 else if (v.packs.isEmpty)
                   Text('Buying more is coming later.'.t, style: quiet),
                 if (reset != null) Text('Starts again {day}'.tf({'day': dayWords(reset.millisecondsSinceEpoch)}), key: const ValueKey('vpn-reset'), style: quiet),
@@ -351,7 +358,7 @@ class _VpnHeroState extends State<VpnHero> {
       widget.relays.addListener(_changed);
       unawaited(() async {
         await v.load();
-        if (v.nodes.isEmpty) await v.loadNodes();
+        if (vpnInspection(v).loadNodes) await v.loadNodes();
         await v.refreshUsage();
       }());
     }
@@ -375,7 +382,8 @@ class _VpnHeroState extends State<VpnHero> {
     final t = context.tokens;
     final hue = settingsHue(t);
     final side = t.lenOf('4.5rem');
-    final busy = v.phase == VpnPhase.connecting || v.phase == VpnPhase.signing;
+    final plan = vpnInspection(v);
+    final busy = plan.busy;
     final title = !v.offered
         ? 'Coming soon'.t
         : switch (v.phase) {
@@ -434,7 +442,7 @@ class _VpnHeroState extends State<VpnHero> {
             ],
             if (v.offered) ...[
               SizedBox(height: t.space(4)),
-              GlacierSwitch(key: const ValueKey('vpn-switch'), checked: v.wanted || v.on, onCheckedChange: _flip, ariaLabel: 'VPN'),
+              GlacierSwitch(key: const ValueKey('vpn-switch'), checked: plan.checked, onCheckedChange: _flip, ariaLabel: 'VPN'),
             ],
           ]),
         ),

@@ -66,7 +66,9 @@ Color workspaceInk(Tokens t, [String network = 'slack']) => circleHueInk(t, work
 /// Opens [ws]'s chat [chatId] in the pane beside the list, or over it on a phone: the network's own chat page, with the
 /// workspace's bar over it (lib/ui/workspace/workspace_pages.dart WorkspaceChatBar).
 void openWorkspaceChat(BuildContext context, InboxNetwork n, String chatId, {String? title, String? message, String? root}) {
-  final chat = n.chats.where((c) => c.id == chatId).firstOrNull ??
+  final chats = n.chats;
+  final index = core.threadIndex([for (final c in chats) c.id], chatId);
+  final chat = index != null ? chats[index] :
       InboxChat(network: n.id, id: chatId, title: title ?? chatId, date: DateTime.fromMillisecondsSinceEpoch(0), group: workspacesOf(n)?.kindOf(chatId) != WorkspaceChatKind.dm);
   openInboxChat(context, n, chat, message:message,root:root);
 }
@@ -208,10 +210,18 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     }
   }
 
-  InboxWorkspace? get _ws => _w.workspaces.where((w) => w.id == widget.workspace).firstOrNull;
+  InboxWorkspace? get _ws {
+    final spaces = _w.workspaces;
+    final index = core.threadIndex([for (final w in spaces) w.id], widget.workspace);
+    return index == null ? null : spaces[index];
+  }
 
   /// The workspace's chats the network lists.
-  List<InboxChat> _chats() => [for (final c in _n.shownChats) if (_w.workspaceOf(c.id)?.id == widget.workspace) c];
+  List<InboxChat> _chats() {
+    final chats = _n.shownChats;
+    final rows = core.screenWorkspaceRows([for (final c in chats) _w.workspaceOf(c.id)?.id], widget.workspace);
+    return [for (final i in rows) chats[i]];
+  }
 
   /// Everything the network says, and every other one, and with voice channels Uplink's own rooms: its lists of what is
   /// archived, deleted or blocked, and a mute that has run out, show with the next word from any of them.
@@ -485,7 +495,11 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
               key: const ValueKey('workspace-drop-top'),
               halves: false,
               takes: (d) => d is CircleSpaceDrag && d.grouping == ws.key,
-              onDrop: (d, {required after}) => arrange.move((d as CircleSpaceDrag).seed, '', before: core.workspaceMoveBefore(drawn.where((g) => g.id == '').firstOrNull?.channels ?? const [], d.seed)),
+              onDrop: (d, {required after}) {
+                final seed = (d as CircleSpaceDrag).seed;
+                final index = core.threadIndex([for (final g in drawn) g.id], '');
+                arrange.move(seed, '', before: core.workspaceMoveBefore(index == null ? const [] : drawn[index].channels, seed));
+              },
               child: SizedBox(height: t.space(1)),
             ),
             // One heading per section, including the ungrouped channels. A
@@ -666,9 +680,8 @@ class _Arrangement {
           takes: (d) => d is CircleSpaceDrag && d.grouping == workspace && d.seed != id,
           onDrop: (d, {required after}) {
             final moved = (d as CircleSpaceDrag).seed;
-            final rest = [for (final i in g.channels) if (i != moved) i];
-            final at = rest.indexOf(id);
-            move(moved, g.id, before: after ? (at + 1 < rest.length ? rest[at + 1] : null) : id);
+            final target = core.threadIndex(g.channels, id);
+            move(moved, g.id, before: core.circleSpaceDrop(rows: g.channels, source: moved, target: target, after: after));
           },
           child: child,
         ),
@@ -687,9 +700,8 @@ class _Arrangement {
               case CircleSpaceDrag():
                 move(d.seed, g.id, before: core.workspaceMoveBefore(g.channels, d.seed));
               case CircleGroupingDrag():
-                final rest = [for (final x in drawn) if (x.id != d.name) x.id];
-                final at = rest.indexOf(g.id);
-                if (at >= 0) moveGroup(d.name, at + (after ? 1 : 0));
+                final at = core.circleGroupDrop(groups: [for (final x in drawn) x.id], source: d.name, target: g.id, after: after);
+                if (at != null) moveGroup(d.name, at);
             }
           },
           child: _Heading(

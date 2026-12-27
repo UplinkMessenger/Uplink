@@ -136,8 +136,9 @@ const List<SpamRule> spamRules = [
 /// How strict the filter is, and what else the person has set (Settings › Spam filter), as the core asks for it.
 core.SpamChoices spamChoicesOf(PluginPrefs prefs) {
   final limits = core.spamThreshold(level: prefs.get('level'), codes: prefs.flag('codes_lenient'), short: prefs.flag('short_lenient'));
+  final off = core.hostListMatches([for (final r in spamRules) prefs.flag('rule_${r.id}')], false);
   return (
-    off: [for (final r in spamRules) if (!prefs.flag('rule_${r.id}')) r.sign],
+    off: [for (final i in off) spamRules[i].sign],
     signs: limits.signs,
     spareCodes: limits.spareCodes,
     spareShortCodes: limits.spareShortCodes,
@@ -158,9 +159,12 @@ const _levels = [
 
 /// Why a text is spam, in words: "a link, prize wording".
 String spamWhy(core.SpamVerdict verdict) {
-  if (verdict.word case final word?) return 'says "$word"';
-  if (verdict.sender) return 'a sender on your list';
-  return [for (final r in spamRules) if (verdict.signs.contains(r.sign)) r.says].join(', ');
+  final why = core.hostSpamWhy(word: verdict.word, sender: verdict.sender, matched: [
+    for (final r in spamRules) verdict.signs.contains(r.sign),
+  ]);
+  if (why.word case final word?) return 'says "$word"';
+  if (why.sender) return 'a sender on your list';
+  return [for (final i in why.indices) spamRules[i].says].join(', ');
 }
 
 /// Whether [facts] are a chat on another network (Signal's, Telegram's), by its number (ListPlugins.chatThread).
@@ -211,17 +215,18 @@ class SpamPlugin extends UplinkPlugin {
         icon: Lucide.check,
         run: (host) {
           host.move(thread, null);
-          if (senders.isNotEmpty && host.prefs.flag('learn')) _learn(host.prefs, senders, keep: 'never_senders', drop: 'always_senders');
+          _learn(host.prefs, senders, spam: false);
           host.say('Moved to Messages');
         },
       );
 
-  /// Adds [senders] to the list kept under [keep] and takes them out of the one under [drop]: a sender is always
-  /// spam or never spam, not both.
-  static void _learn(PluginPrefs prefs, List<String> senders, {required String keep, required String drop}) {
-    final learned = core.spamSenders(keep: wordsOf(prefs, keep), dropFrom: wordsOf(prefs, drop), senders: senders);
-    prefs.set(keep, learned.keep);
-    prefs.set(drop, learned.dropFrom);
+  /// The filter chooses which sender list is taught and which one must forget.
+  static void _learn(PluginPrefs prefs, List<String> senders, {required bool spam}) {
+    final keys = core.hostSpamLearn(spam: spam, enabled: prefs.flag('learn'), senders: senders.isNotEmpty);
+    if (keys == null) return;
+    final learned = core.spamSenders(keep: wordsOf(prefs, keys.keep), dropFrom: wordsOf(prefs, keys.remove), senders: senders);
+    prefs.set(keys.keep, learned.keep);
+    prefs.set(keys.remove, learned.dropFrom);
   }
 
   @override
@@ -265,16 +270,17 @@ class SpamPlugin extends UplinkPlugin {
         Slots.conversationMenu.fill((place, prefs) {
           final thread = place.facts.thread;
           final senders = place.facts.senders;
+          final filing = core.hostSpamMenu(place.section, place.facts.contact);
           return [
-            if (place.section == section)
+            if (filing == core.HostFiling.clear)
               _notSpam(thread, senders)
-            else if (!place.facts.contact)
+            else if (filing == core.HostFiling.file)
               PluginAction(
                 label: 'Move to Spam',
                 icon: Lucide.triangleAlert,
                 run: (host) {
                   host.move(thread, section);
-                  if (host.prefs.flag('learn')) _learn(host.prefs, senders, keep: 'always_senders', drop: 'never_senders');
+                  _learn(host.prefs, senders, spam: true);
                   host.say('Moved to Spam');
                 },
               ),
@@ -298,7 +304,7 @@ class SpamPlugin extends UplinkPlugin {
         hue: 'red',
         intro: 'What looks like spam, from numbers that are not in your contacts, in a tab of its own.',
         summary: (prefs) {
-          final level = _levels.firstWhere((o) => o.value == (prefs.get('level') ?? 'balanced'), orElse: () => _levels[1]).label;
+          final level = _levels[core.hostSpamLevel(prefs.get('level'))].label;
           return '$level · ${prefs.flag('mute') ? 'muted' : 'still notifies'}';
         },
       );

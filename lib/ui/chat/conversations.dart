@@ -207,7 +207,16 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
       : section.section.filter && !_plugins.shown(section);
 
   @override
-  List<Conversation> get every => [for (final c in _all ?? const <Conversation>[]) if (!c.archived) c];
+  List<Conversation> get every {
+    final rows = _all ?? const <Conversation>[];
+    return [for (final i in core.hostListMatches([for (final c in rows) c.archived], false)) rows[i]];
+  }
+
+  Conversation? _heldText(int thread) {
+    final rows = _all ?? const <Conversation>[];
+    final index = core.screenTextIndex([for (final c in rows) c.id], thread);
+    return index == null ? null : rows[index];
+  }
 
   @override
   void openConversation(Conversation c) => unawaited(_open(c));
@@ -402,7 +411,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
       _summed();
     },
     open: (thread) {
-      final c = _all?.where((c) => c.id == thread).firstOrNull;
+      final c = _heldText(thread);
       if (c != null) _open(c);
     },
     refresh: _load,
@@ -514,9 +523,11 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     // out), or one it holds as archived (a text brings it back out). On every change it read the whole archive twice
     // over on Android (review, 2026-12-04).
     _changes = Sms.instance.changes.stream.listen((thread) {
-      final held = thread == -1 ? null : _all?.where((c) => c.id == thread).firstOrNull;
+      final recount = core.screenArchiveChanged(thread, [
+        for (final c in _all ?? const <Conversation>[]) (id: c.id, archived: c.archived),
+      ]);
       _feed.changed(thread);
-      if (held == null || held.archived) _recountSoon();
+      if (recount) _recountSoon();
     });
     // A conversation was marked read from here: its row alone.
     _readsHere = Sms.instance.reads.stream.listen((thread) => _feed.refresh(thread));
@@ -797,12 +808,18 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     // is its archive's length (review, 2026-12-04: on Android the two were each a whole reading of it).
     Sms.instance.conversationsPage(archived: true).then((page) {
       if (!mounted || asked != _counted) return;
-      final linked = page.items.where(linkedText).toList();
+      final archive = core.screenArchive([
+        for (final c in page.items) (
+          group: c.group, people: c.people.length, archived: c.archived,
+          linked: ChatLinks.instance.personOf(ChatLinks.text(c.people.firstOrNull?.address ?? '')) != null,
+          mark: (key: listKey(c), unread: c.unread),
+        ),
+      ]);
+      final linked = [for (final i in archive.linked) page.items[i]];
       if (!sameConversations(linked, _archiveLinks)) _changeList(() => _archiveLinks = linked);
-      final n = page.items.length;
-      _archivedIs(n);
-      _shell?.archived.value = n;
-      _shell?.archivedUnread.value = archivedTextCount(page.items);
+      _archivedIs(archive.total);
+      _shell?.archived.value = archive.total;
+      _shell?.archivedUnread.value = archive.unread;
     }).catchError((_) {});
   }
 
@@ -942,24 +959,28 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     final checkSpam = _spamHost != null;
     for (final n in Inbox.instance.ready) {
       final trusted = checkSpam ? n.localList('notspam') : const <String>{};
-      for (final c in n.shownChats) {
-        if (workspaceOnly(c)) continue;
-        final key = '${c.network}:${c.id}';
-        if (trusted.contains(c.id)) {
-          networkSpam[key] = false;
-        } else if (checkSpam && scamOf(c) != null) {
-          networkSpam[key] = true;
-        }
+      final shown = n.shownChats;
+      final rows = core.screenNetworkRows([
+        for (final c in shown) (
+          network: c.network, id: c.id, workspace: workspaceOnly(c), stranger: c.stranger,
+          service: c.service, unread: c.unread, trusted: trusted.contains(c.id),
+        ),
+      ], checkSpam);
+      for (final row in rows) {
+        final c = shown[row.index];
+        final key = row.key;
+        if (row.trusted) networkSpam[key] = false;
+        if (row.inspect && scamOf(c) != null) networkSpam[key] = true;
         chats.add((
           key: key,
           facts: MessageFacts(
             thread: ListPlugins.chatThread(key),
             senders: [c.title],
             text: c.snippet,
-            contact: !c.stranger && !c.service,
+            contact: row.contact,
             group: c.group,
             date: c.date,
-            unread: c.unread > 0,
+            unread: row.unread,
             muted: c.muted,
             outgoing: c.lastFromMe,
           ),
@@ -1048,9 +1069,10 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     // A group of friends' space is its conversation (he chose
     // one chat for both): it opens there, where its call is joined from the top.
     final group = c.group == null ? null : Groups.instance.of(c.group!);
-    if (group != null && !group.gone && group.thread >= 0 && Voice.instance.session?.channel.room != c.room) {
-      final held = (_all ?? const <Conversation>[]).where((x) => x.id == group.thread).firstOrNull;
-      await _open(held ?? Conversation(id: group.thread, date: DateTime.now(), people: [for (final m in group.others) m.person], snippet: '', unread: false, error: false, archived: false));
+    final thread = core.screenGroupChat(thread: group?.thread, gone: group?.gone ?? false, inCall: Voice.instance.session?.channel.room == c.room);
+    if (group != null && thread != null) {
+      final held = _heldText(thread);
+      await _open(held ?? Conversation(id: thread, date: DateTime.now(), people: [for (final m in group.others) m.person], snippet: '', unread: false, error: false, archived: false));
       return;
     }
     // In its call already, where no shell draws it: its page (lib/ui/space_designs).
@@ -1414,7 +1436,9 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     final name = _plugins.tabName(section);
     // The plugin a tab is from, so a puzzling new tab leads back to it: its page in Settings › Plugins, its settings,
     // Report and Remove (Plugins since 2026-12-04).
-    final from = section == null ? null : _plugins.registry.sections(AppStore(AppState.of(context))).where((s) => s.id == section).firstOrNull?.plugin;
+    final sections = section == null ? const <PluginSection>[] : _plugins.registry.sections(AppStore(AppState.of(context)));
+    final index = core.hostListIndex([for (final s in sections) s.id], section);
+    final from = index == null ? null : sections[index].plugin;
     showChoices(context, title: '$name · ${unread == 0 ? 'nothing unread' : '$unread unread'}', choices: [
       Choice('Mark all as read', Lucide.checkCheck, () => _markAllRead(section)),
       // Every conversation of the tab chosen at once, for the bar at the top to archive or delete.
@@ -1519,9 +1543,9 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
       Choice(c.muted ? 'Unmute' : 'Mute notifications', c.muted ? Lucide.bell : GhostIcons.bellOff, () => _mute(c)),
       Choice(c.archived ? 'Unarchive' : 'Archive', c.archived ? Lucide.archiveRestore : Lucide.archive, () => _archive(c)),
       // A conversation with one person linked to their chats elsewhere (lib/ui/chat/merged_chat_ui.dart).
-      if (c.people.length == 1 && !c.group) combineChoice(context, ChatLinks.text(c.people.first.address), c.title),
+      if (core.mergedPrivate(c.people.length, c.group)) combineChoice(context, ChatLinks.text(c.people.first.address), c.title),
       // On a computer, blocking and deleting are offered when the phone it is paired with does them for one.
-      if (!c.group && c.people.isNotEmpty && Sms.can('setBlocked'))
+      if (core.screenBlockContact(group: c.group, eligible: c.people.isNotEmpty, allowed: Sms.can('setBlocked')))
         blockChoice(context, BlockTarget.number(c.people.first.address, c.title, thread: c.id), blocked: c.blocked, done: _load),
       if (Sms.can('deleteThreads')) Choice('Delete conversation', Lucide.trash2, () => _confirmDelete(c), danger: true),
     ]);
@@ -2040,7 +2064,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
                         // One person's chats as one (lib/ui/chat/merged_chat_ui.dart): linked from here, or let go.
                         if (network is MergedChats) Choice('Linked chats…', Lucide.link, () => showMergedMenu(context, chat.id, title: chat.title)),
                         if (linkable(chat)) combineChoice(context, chatAddressOf(network, chat), chat.title),
-                        if (!chat.group && !chat.service && network.canBlock) Choice('Block', Lucide.ban, () => showPersonBlock(context, BlockTarget.network(network, chat.id, chat.title)), danger: true),
+                        if (core.screenBlockContact(group: chat.group, eligible: !chat.service, allowed: network.canBlock)) Choice('Block', Lucide.ban, () => showPersonBlock(context, BlockTarget.network(network, chat.id, chat.title)), danger: true),
                         Choice('Delete', Lucide.trash2, () => confirmInboxDelete(context, network, chat),
                             hint: network is MergedChats ? 'All linked chats on every network' : chat.group ? 'Leave and delete on ${network.name}' : 'On ${network.name}', danger: true),
                       ]),

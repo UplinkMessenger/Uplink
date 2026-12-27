@@ -58,7 +58,7 @@ class _PerformanceUnderState extends State<PerformanceUnder> {
     final app = AppState.maybeOf(context);
     final registry = PluginRegistry.instance;
     final plugin = registry.plugins.whereType<PerformancePlugin>().firstOrNull;
-    final on = !StoreBuild.on && app != null && plugin != null && registry.isOn(plugin, AppStore(app));
+    final on = core.inspectionProfile(StoreBuild.on, app == null || plugin == null ? null : registry.isOn(plugin, AppStore(app)));
     if (on == _on) return;
     _on = on;
     if (on) {
@@ -139,7 +139,8 @@ class PerformanceRow extends StatelessWidget {
         final high = heightOf();
         final now = usage.last;
         final cpu = now?.cpu;
-        final busy = cpu != null && cpu >= AppUsage.spikeAt;
+        final meter = core.inspectionMeter(cpu: cpu, frames: now?.frames, seen: now?.seen ?? true);
+        final busy = meter.spike;
         final recording = usage.profile?.running == true;
         final quiet = t.color('app-ink-2');
         TextStyle words({Color? color, bool bold = false}) => pageText(
@@ -150,8 +151,7 @@ class PerformanceRow extends StatelessWidget {
           mono: true,
         ).copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
         // Frames a second over the last reading: none while nothing on the screen changes, which is how it should be.
-        final seconds = (now == null || now.seen ? AppUsage.every : AppUsage.awayEvery).inSeconds;
-        final fps = now == null ? null : (now.frames / seconds).round();
+        final fps = meter.fps;
         final memory = now?.memory;
         Widget gap() => SizedBox(width: t.space(3));
         // The app's own round icon buttons, as a page's header has, at the bar's size: IconTap, which is

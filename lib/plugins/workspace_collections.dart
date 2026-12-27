@@ -10,12 +10,12 @@ import 'workspace_access.dart';
 
 Iterable<PackPlugin> spacePacks(AppState app) {
   final registry = PluginRegistry.instance;
-  return registry.plugins.whereType<PackPlugin>().where(
-    (p) =>
-        p.pack.spaces.isNotEmpty &&
-        !p.paused &&
-        registry.isOn(p, AppStore(app)),
-  );
+  final packs = registry.plugins.whereType<PackPlugin>().toList();
+  final store = AppStore(app);
+  final indexes = core.workspaceForms([
+    for (final p in packs) (form: p.pack.spaces.isNotEmpty, paused: p.paused, enabled: registry.isOn(p, store)),
+  ]);
+  return indexes.map((i) => packs[i]);
 }
 
 /// Local host state, never part of a plugin's synced preferences. Channel
@@ -50,11 +50,12 @@ class WorkspaceCollection {
 
 /// Only user-selected channels are silenced. A quiet space wins on overlap.
 bool spaceQuiet(AppState app, InboxNetwork n, String chat) {
-  if (n.id != 'discord' && n.id != 'slack') return false;
+  if (!core.workspaceCollectionSources(n.id, true)) return false;
   final ref = WorkspaceRef.capture(n, chat);
   if (ref == null) return false;
-  return core.workspaceQuiet([
-    for (final p in spacePacks(app))
-      if (p.pack.spaces.contains('quiet')) app.choice(WorkspaceCollection.key(p), '[]'),
-  ]).contains(ref.handle);
+  final packs = spacePacks(app).toList();
+  final sources = core.pluginQuietSources([for (final p in packs) p.pack.spaces.toList()]);
+  return core.pluginSpaceQuiet(ref.handle, [
+    for (final i in sources) app.choice(WorkspaceCollection.key(packs[i]), '[]'),
+  ]);
 }

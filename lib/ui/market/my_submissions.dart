@@ -126,7 +126,11 @@ class _MySubmissionsScreenState extends State<MySubmissionsScreen> {
       if (!mounted) return;
       final mine = _mine;
       if (mine != null) {
-        _mine = MyMarket(blocked: mine.blocked, submissions: mine.submissions, plugins: [for (final x in mine.plugins) x.id == p.id ? now : x]);
+        final plugins = mine.plugins.toList();
+        for (final i in core.authorReplaced([for (final x in plugins) x.id], p.id)) {
+          plugins[i] = now;
+        }
+        _mine = MyMarket(blocked: mine.blocked, submissions: mine.submissions, plugins: plugins);
         unawaited(_market.seenMine(_mine!));
       }
       toast(context, listed ? '${_nameOf(p.id)} is listed again' : '${_nameOf(p.id)} was taken off the Marketplace', tone: GlacierToastTone.success);
@@ -138,10 +142,18 @@ class _MySubmissionsScreenState extends State<MySubmissionsScreen> {
     }
   }
 
-  String _nameOf(String plugin) => _mine?.submissions.where((s) => s.plugin == plugin).firstOrNull?.name.ifEmpty(plugin) ?? plugin;
+  String _nameOf(String plugin) {
+    final rows = _mine?.submissions ?? const <SubmissionView>[];
+    final i = core.pluginScreenIndex([for (final s in rows) s.plugin], plugin);
+    return i == null ? plugin : rows[i].name.ifEmpty(plugin);
+  }
 
   Future<void> _open(SubmissionView s) async {
-    await push<void>(context, (_) => MySubmissionScreen(view: s, api: _api, market: widget.market, current: _mine?.plugins.where((p) => p.id == s.plugin).firstOrNull?.current));
+    await push<void>(context, (_) {
+      final plugins = _mine?.plugins ?? const <PluginState>[];
+      final i = core.pluginScreenIndex([for (final p in plugins) p.id], s.plugin);
+      return MySubmissionScreen(view: s, api: _api, market: widget.market, current: i == null ? null : plugins[i].current);
+    });
     if (mounted) unawaited(_read());
   }
 
@@ -227,14 +239,15 @@ class _MySubmissionsScreenState extends State<MySubmissionsScreen> {
   Widget _plugin(BuildContext context, Tokens t, String id, PluginState? p, List<SubmissionView> subs) {
     final name = subs.first.name.ifEmpty(id);
     final busy = _busy.contains(id);
+    final listing = core.authorListingChoice(p?.listing, p?.by);
     return PaneSection(
       key: ValueKey('market-mine-plugin-$id'),
       title: name,
       description: Text([listingWords(p), if ((p?.note ?? '').isNotEmpty) p!.note!].join(' · '), key: ValueKey('market-mine-listing-$id')),
       children: [
-        if (p?.listing == 'listed')
+        if (listing == false)
           SettingRow(key: ValueKey('market-mine-unlist-$id'), icon: const AppIcon(Lucide.eyeOff, size: 18), label: busy ? 'Taking it off…' : 'Take it off the Marketplace', disabled: busy, onPress: () => unawaited(_setListed(p!, false)))
-        else if (p?.listing == 'unlisted' && p?.by == 'owner')
+        else if (listing == true)
           SettingRow(key: ValueKey('market-mine-relist-$id'), icon: const AppIcon(Lucide.store, size: 18), label: busy ? 'Listing it…' : 'List it again', disabled: busy, onPress: () => unawaited(_setListed(p!, true))),
         for (final s in subs) _row(t, s),
       ],
@@ -327,7 +340,7 @@ class _MySubmissionScreenState extends State<MySubmissionScreen> {
       Uint8List? verified;
       try {
         final bytes = await _api.submissionShot(_s.sid, n);
-        if (mounted && sha256Hex(bytes) == sha) verified = bytes;
+        if (mounted && core.pluginShotAccept(key: sha, bytes: bytes, wanted: [sha])) verified = bytes;
       } catch (_) {
         // A failed or unverified screenshot has finished loading too.
       }

@@ -885,7 +885,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
 
   /// The friend by username this conversation is with, where it is with one: who started over with new keys is said
   /// here (lib/net/moves.dart).
-  Buddy? get _movedFriend => !_group && _people.length == 1 ? Buddies.instance.byAddress(_people.first.address) : null;
+  Buddy? get _movedFriend => core.mergedPrivate(_people.length, _group) ? Buddies.instance.byAddress(_people.first.address) : null;
 
   /// A line for each time the friend started over with new keys, and one where their old keys were moved twice and this
   /// person is to pick (docs/security/compromise-recovery.md, section 5).
@@ -1488,7 +1488,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   /// The facts the plugins are asked [m]'s words by (a translation): its words as its bubble shows them, and none while
   /// it is invisible ink not yet tapped open, whose words a card over it would give away. [sent]: [sentWith] of them.
   MessageFacts? _wordsFacts(Message m, SentWith sent) {
-    if (sent.bubble == BubbleEffect.invisibleInk && !_revealed.contains(m.key)) return null;
+    if (!core.screenChatWords(sent.bubble == BubbleEffect.invisibleInk, _revealed.contains(m.key))) return null;
     return _plugins.words(m, sent.text);
   }
 
@@ -1875,16 +1875,18 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   /// sheets behind an album were bare until each was decoded again. The page's own, gone when it is closed: a card has
   /// its files' keys.
   final _fileCards = <String, ({String body, String by, int at, FileCard? card})>{};
-  static const _fileCardsKept = 100;
 
   /// [m] as a card of files a friend sent, or you sent them ([FileCard]); null for every other message.
   FileCard? _fileCardOf(Message m) {
     if (!_byName || !_cards(m).file) return null;
     final body = m.body, by = m.outgoing ? 'me' : m.address, at = m.date.millisecondsSinceEpoch;
-    var read = _fileCards.remove(m.key);
-    if (read == null || read.at != at || read.by != by || read.body != body) read = (body: body, by: by, at: at, card: FileCard.of(body, by: by, at: at));
+    final old = _fileCards.remove(m.key);
+    final cache = core.screenFileCardCache(
+      sameTime: old?.at == at, sameSender: old?.by == by, sameBody: old?.body == body, others: _fileCards.length,
+    );
+    final read = cache.read ? (body: body, by: by, at: at, card: FileCard.of(body, by: by, at: at)) : old!;
     _fileCards[m.key] = read;
-    if (_fileCards.length > _fileCardsKept) _fileCards.remove(_fileCards.keys.first);
+    if (cache.evict) _fileCards.remove(_fileCards.keys.first);
     return read.card;
   }
 
@@ -1894,10 +1896,11 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   /// conversation has a safety number, pressed to compare it (the safety number covers the phones' keys, which a copied
   /// device holds too; comparing still shows who is on the other end).
   Widget _deviceLine(Message m, {required bool busy}) {
-    final n = int.tryParse(m.body) ?? 1;
+    final notice = core.screenDeviceNotice(body: m.body, safety: _e2e.safety?.length ?? 0, people: _people.isNotEmpty);
+    final n = notice.count;
     final who = _people.isEmpty ? '' : _people.first.label;
     final said = n == 1 ? '{name}\'s account has a new device'.tf({'name': who}) : '{name}\'s account has {n} new devices'.tf({'name': who, 'n': n});
-    final safety = _e2e.safety != null && _e2e.safety!.isNotEmpty && _people.isNotEmpty;
+    final safety = notice.compare;
     return _Notice(
       key: ValueKey('device-line-${m.date.millisecondsSinceEpoch}'),
       icon: Lucide.smartphone,
@@ -1913,6 +1916,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     final b = _movedFriend;
     final who = _people.isEmpty ? '' : _people.first.label;
     final contested = m.notice == 'contested';
+    final action = core.screenMoveNotice(m.notice, b == null ? null : b.state == Buddies.contestedState);
     return _Notice(
       key: ValueKey('${m.notice}-line-${m.date.millisecondsSinceEpoch}'),
       icon: contested ? Lucide.triangleAlert : Lucide.keyRound,
@@ -1920,16 +1924,24 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
           ? '{name}\'s old keys were moved twice, to two different new keys. One of them isn\'t {name}. Check with {name} in person which is theirs. Until then nothing is sent to either.'.tf({'name': who})
           : '{name} started over with new keys. Messages now go to the new ones. Compare the safety number to be sure it\'s {name}.'.tf({'name': who}),
       busy: busy,
-      onTap: b == null
-          ? null
-          : contested
-              ? (b.state == Buddies.contestedState ? () => showContestedFriend(context, b) : null)
-              : () => showFriendSafetyNumber(context, b),
+      onTap: switch (action) {
+        core.DeviceAction.none => null,
+        core.DeviceAction.resolve => () => showContestedFriend(context, b!),
+        core.DeviceAction.compare => () => showFriendSafetyNumber(context, b!),
+      },
     );
   }
 
   /// Who wrote [m]; null for you.
-  Person? _speakerOf(Message m) => m.outgoing ? null : _senders[m.address] ?? (_people.length == 1 ? _people.first : Person(address: m.address));
+  Person? _speakerOf(Message m) {
+    final known = _senders[m.address];
+    return switch (core.screenChatSpeaker(outgoing: m.outgoing, known: known != null, people: _people.length)) {
+      core.ChatSpeaker.mine => null,
+      core.ChatSpeaker.known => known,
+      core.ChatSpeaker.only => _people.first,
+      core.ChatSpeaker.address => Person(address: m.address),
+    };
+  }
 
   Widget _fileCard(Tokens t, FileCard card, Message m, {required double maxWidth, required Color ground, required Color ink}) {
     return GestureDetector(
@@ -2010,7 +2022,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   }
 
   /// The face at the top of a conversation with one person, pressed for their profile.
-  Widget _headFace(Widget face) => _group || _people.length != 1 ? face : FaceToProfile(address: _people.first.address, child: face);
+  Widget _headFace(Widget face) => !core.mergedPrivate(_people.length, _group) ? face : FaceToProfile(address: _people.first.address, child: face);
 
   /// Opens the conversation's own settings (lib/ui/chat/chat_settings.dart): its people, its background and bubbles, its
   /// encryption, whether it is muted or pinned. From the cog at the top, and from a tap on the name. Reads the
@@ -2018,8 +2030,10 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   List<Choice> _chatChoices() {
     final latest = _messages.firstOrNull;
     final list = ConversationsScreen.live;
-    final existing = list?.every.where((c) => c.id == widget.thread).firstOrNull;
-    final profile = !_group && _people.length == 1 ? subjectOfAddress(_people.first.address, name: _titleNow) : null;
+    final rows = list?.every ?? const <Conversation>[];
+    final index = core.screenTextIndex([for (final c in rows) c.id], widget.thread);
+    final existing = index == null ? null : rows[index];
+    final profile = core.mergedPrivate(_people.length, _group) ? subjectOfAddress(_people.first.address, name: _titleNow) : null;
     final c = existing ?? Conversation(name: _titleNow, id: widget.thread, date: latest?.date ?? DateTime.now(),
         people: _people, snippet: latest?.body ?? '', unread: false, error: false, archived: false);
     return [

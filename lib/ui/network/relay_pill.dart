@@ -239,8 +239,9 @@ class _RelayPillState extends State<RelayPill> {
         // found its way), in the warning colour while a way out is still being found or can't be.
         final through = _tunnel.on;
         _drawnFor((hub, through));
-        final stuck = through && (!_tunnel.ready || _tunnel.trouble != null);
-        final shielded = !stuck && (_net.masked || through);
+        final mask = routeMask(through: through, ready: _tunnel.ready, problem: _tunnel.trouble != null, masked: _net.masked);
+        final stuck = mask.stuck;
+        final shielded = !stuck && mask.masked;
         final shieldHue = stuck ? t.warn : shielded ? t.online : t.color('app-ink-3');
         final shieldWords = stuck ? (tunnelStatusWords(_tunnel) ?? 'Not masked'.t) : shielded ? (through ? (tunnelStatusWords(_tunnel) ?? 'Masked'.t) : 'Masked'.t) : 'Not masked'.t;
         final here = officialRelayAt(hub);
@@ -482,7 +483,7 @@ class RelayCard extends StatelessWidget {
   Widget _addedRow(BuildContext context, String url) {
     final t = context.tokens;
     final s = added!.statusOf(url);
-    final inUse = url == hubUrl || url == relayTidy(hubUrl);
+    final inUse = routeAdded(hubUrl, [url]) != null;
     final host = AddedRelays.hostOf(url);
     return GlacierPressable(
       key: ValueKey('relay-row-added-$url'),

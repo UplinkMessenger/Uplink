@@ -35,7 +35,7 @@ import '../circles/new_circle.dart' show askCircleWords;
 import '../common/common.dart';
 import '../shell/shell.dart';
 import 'workspace_screen.dart';
-import 'workspace_tools.dart' show sourceChoices;
+import 'workspace_tools.dart' show matchWorkspaceSource, sourceChoices;
 import '../../plugins/workspace_access.dart';
 import '../inbox/inbox_ui.dart' show InboxChatScreen;
 
@@ -395,7 +395,7 @@ class _WorkspaceMembersPageState extends State<WorkspaceMembersPage> {
   String _lastQuery = '';
 
   void _typed() {
-    final q = _query.text.trim();
+    final q = core.screenForm(text: _query.text, busy: false, allowEmpty: true)!;
     if (q == _lastQuery) return;
     _lastQuery = q;
     final delay = core.panelPeopleDelay(widget.channel != null);
@@ -428,12 +428,12 @@ class _WorkspaceMembersPageState extends State<WorkspaceMembersPage> {
           _next = page.next;
         });
       } else {
-        final list = await _w.members(widget.workspace, query: _query.text.trim());
+        final list = await _w.members(widget.workspace, query: core.screenForm(text: _query.text, busy: false, allowEmpty: true)!);
         if (!mounted || ask != _asked) return;
         added = list;
         setState(() => _people = list);
       }
-      final ids = [for (final p in added) if (p.presence.isEmpty && !p.bot) p.id];
+      final ids = core.screenWorkspacePresence([for (final p in added) (id: p.id, known: p.presence.isNotEmpty, bot: p.bot)]);
       if (ids.isNotEmpty) {
         unawaited(_w.presence(widget.workspace, ids).then((_) {
           if (mounted && ask == _asked) setState(() {});
@@ -1051,8 +1051,8 @@ class _WorkspaceSearchPageState extends State<WorkspaceSearchPage> {
   }
 
   Future<void> _search() async {
-    final q = _query.text.trim();
-    if (q.isEmpty) return;
+    final q = core.screenForm(text: _query.text, busy: false, allowEmpty: false);
+    if (q == null) return;
     final ask = ++_asked;
     setState(() {
       if (_foundFor != q) _found = null;
@@ -1312,7 +1312,9 @@ WorkspaceChatPlace? workspaceChatPlace(InboxNetwork n, String chatId) {
   final ws = w?.workspaceOf(chatId);
   if (w == null || ws == null) return null;
   final ch = w.channelOf(chatId);
-  final title = n.chats.where((c) => c.id == chatId).firstOrNull?.title ?? (ch == null ? chatId : '#${ch.name}');
+  final chats = n.chats;
+  final index = core.threadIndex([for (final c in chats) c.id], chatId);
+  final title = index == null ? (ch == null ? chatId : '#${ch.name}') : chats[index].title;
   return WorkspaceChatPlace(
     network: n.id,
     workspace: ws.id,
@@ -1437,12 +1439,14 @@ List<Choice> workspaceMessageChoices(BuildContext context, InboxNetwork n, Strin
   if (w == null || ws == null || m.state == 'sending') return [?original];
   final place = WorkspaceMessagePlace(network: n.id, workspace: ws.id, chat: chatId, message: m.id, text: m.text, from: m.senderId, mine: m.mine, thread: m.thread);
   final reg = PluginRegistry.instance;
+  final thread = n is AccountHelper
+      ? core.screenSourceThread(canStart: n.canStartThread(chatId), url: url != null, child: n.childThread(chatId, m.id) != null, local: n.discordThreadActions)
+      : core.SourceThread.none;
   return [
-    if (n is AccountHelper && n.canStartThread(chatId) && url != null && n.childThread(chatId, m.id) == null)
-      if (n.discordThreadActions)
-        Choice('Start thread', Lucide.messageSquare, () => _askDiscordThread(context, n, chatId, message: m))
-      else
-        Choice('Start thread in Discord', Lucide.messageSquare, () => Sms.instance.openLink(url), hint: 'Opens this message to finish in Discord.'),
+    if (thread == core.SourceThread.local && n is AccountHelper)
+      Choice('Start thread', Lucide.messageSquare, () => _askDiscordThread(context, n, chatId, message: m))
+    else if (thread == core.SourceThread.external && url != null)
+      Choice('Start thread in Discord', Lucide.messageSquare, () => Sms.instance.openLink(url), hint: 'Opens this message to finish in Discord.'),
     ?original,
     ...sourceChoices(context, n, chatId, m),
     if (w.offers(WorkspaceFeature.pins))
@@ -1500,9 +1504,10 @@ class WorkspacePluginHost implements PluginHost, WorkspaceActions {
 
   @override
   WorkspaceResult removeSource(String handle) {
-    final source = _items.where((s) => s.ref.handle == handle).firstOrNull;
-    if (source == null) return WorkspaceResult.denied;
-    _helper!.sources.remove(source);
+    final items = _items;
+    final index = matchWorkspaceSource(items, handle).previous;
+    if (index == null) return WorkspaceResult.denied;
+    _helper!.sources.remove(items[index]);
     return WorkspaceResult.completed;
   }
 
@@ -1532,7 +1537,7 @@ class WorkspacePluginHost implements PluginHost, WorkspaceActions {
   @override
   Future<WorkspaceResult> saveSelected(String label, {bool follow = false}) async {
     final ref = selected;
-    if (ref == null || ref.message.isEmpty || label.trim().isEmpty || label.length > 80) return WorkspaceResult.denied;
+    if (ref == null || !core.screenCanSaveSource(ref.message, label)) return WorkspaceResult.denied;
     var saved = WorkspaceResult.cancelled;
     final result = await _confirm(ref,follow ? WorkspaceEffect.follow : WorkspaceEffect.save,
         follow ? 'Save and follow changes on this device' : 'Save on this device',(){
@@ -1544,9 +1549,12 @@ class WorkspacePluginHost implements PluginHost, WorkspaceActions {
 
   @override
   Future<WorkspaceResult> openSource(String handle) async {
-    final item = _items.where((i)=>i.ref.handle==handle).firstOrNull;
-    final ref = selectedHandle == handle ? selected : item?.ref;
-    if (ref==null || item?.change==SelectedChange.deleted) return WorkspaceResult.stale;
+    final items = _items;
+    final match = matchWorkspaceSource(items, handle, selected: selectedHandle);
+    final index = match.previous;
+    final item = index == null ? null : items[index];
+    final ref = match.selected ? selected : item?.ref;
+    if (ref == null || !match.open) return WorkspaceResult.stale;
     return _confirm(ref,WorkspaceEffect.openSource,'Open original'.t,(){
       if (item!=null && !_items.contains(item)) return false;
       push<void>(context,(_)=>InboxChatScreen(network:_helper!,chatId:ref.chat,source:ref.message.isEmpty ? null : ref));
@@ -1559,7 +1567,7 @@ class WorkspacePluginHost implements PluginHost, WorkspaceActions {
     final ref = selected;
     final before = draft?.call();
     if (ref==null || before==null || insert==null || !core.workspaceDraft(text, true)) return WorkspaceResult.denied;
-    final next = before.isEmpty ? text : '$before\n$text';
+    final next = core.screenWorkspacePreview(before, text);
     return _confirm(ref,WorkspaceEffect.draft,'Insert draft',()=>insert!(before,next),preview:next);
   }
   final PluginRegistry registry;

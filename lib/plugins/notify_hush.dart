@@ -31,19 +31,19 @@ class NotifyHush {
   /// Whether the filter shows [s] in Messages: the person's choice, else the kind's own default (ListPlugins.kindShown,
   /// read from the store so a test can hand its own).
   static bool shown(PluginSection s, PluginStore store) {
-    final v = store.read('filter_${s.id}');
-    return v == null ? !s.section.hidden : v == 'on';
+    final filter = core.pluginFilter(id: s.id, hidden: s.section.hidden, leaves: s.section.leavesMain);
+    return core.hostListVisible(store.read(filter.key), filter.fallback);
   }
 
   /// The choices, as the core reads them. Null parts are plugins that are off.
-  static Map<String, Object?> export(PluginRegistry registry, PluginStore store) {
-    final raw = core.notificationChoices(
+  static Map<String, Object?> export(PluginRegistry registry, PluginStore store) =>
+      (jsonDecode(_raw(registry, store)) as Map).cast<String, Object?>();
+
+  static String _raw(PluginRegistry registry, PluginStore store) => core.notificationChoices(
       rules: registry.classificationRules(store),
       sections: [for (final s in registry.sections(store)) (id: s.id, filter: s.section.filter, hidden: s.section.hidden)],
       filed: [for (final e in registry.filing(store).all.entries) (thread: e.key, section: e.value)],
     );
-    return (jsonDecode(raw) as Map).cast<String, Object?>();
-  }
 
   /// A write is waiting to run: further changes in the same run add nothing.
   static bool _due = false;
@@ -55,7 +55,7 @@ class NotifyHush {
     void write() {
       _due = false;
       try {
-        app.keep(key, jsonEncode(export(registry ?? PluginRegistry.instance, AppStore(app))));
+        app.keep(key, _raw(registry ?? PluginRegistry.instance, AppStore(app)));
       } catch (_) {}
     }
 

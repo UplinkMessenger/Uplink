@@ -21,7 +21,7 @@ Widget pluginSyncSection(BuildContext context, AppState app) => ListenableBuilde
       builder: (context, _) {
         final account = Account.instance.signedIn;
         final portable = PortableSync.instance;
-        final on = app.choice(PluginSync.onKey, '') != 'off';
+        final on = core.pluginSyncEnabled(account ? app.choice(PluginSync.onKey, '') : null);
         return PaneSection(
           key: const ValueKey('plugin-sync'),
           title: 'Your devices',
@@ -34,7 +34,7 @@ Widget pluginSyncSection(BuildContext context, AppState app) => ListenableBuilde
                   : 'Sign in to an Uplink account to sync which plugins are on across your devices.'),
               disabled: !account,
               control: GlacierSwitch(
-                checked: account && on,
+                checked: on,
                 ariaLabel: 'Sync plugins across my devices',
                 onCheckedChange: account
                     ? (yes) {
@@ -121,7 +121,10 @@ class _ConnectionListState extends State<_ConnectionList> {
           showChoices(context, title: 'Rename in my list', header: GlacierInput(
             placeholder: item.label, ariaLabel: 'Connection label', onChange: (value) => name = value,
           ), choices: [
-            Choice('Save label', Lucide.check, () { if (mounted && name.trim().isNotEmpty) sync.rename(item.id, name); }),
+            Choice('Save label', Lucide.check, () {
+              if (!mounted) return;
+              if (core.pluginConnectionLabel(name) case final label?) sync.rename(item.id, label);
+            }),
             Choice('Use original name', Lucide.refreshCw, () { if (mounted) sync.rename(item.id, ''); }),
           ]);
         }),

@@ -21,7 +21,7 @@ import 'registry.dart';
 /// Keeps each message's answer from the text rules, which are asked off the build: a bubble reads what is held and is
 /// drawn again, through this notifier, when the answer comes or changes.
 class ShownStore extends ChangeNotifier {
-  ShownStore({PluginRegistry? registry, this.most = 600}) : _registry = registry;
+  ShownStore({PluginRegistry? registry, int? most}) : _registry = registry, most = most ?? core.hostListLimits().shown;
 
   /// The app's own, for every conversation's bubbles. A test puts its own here.
   static ShownStore instance = ShownStore();
@@ -51,27 +51,17 @@ class ShownStore extends ChangeNotifier {
   }
 
   void _changes(List<core.ShownChange> changes) {
-    var refresh = false;
-    for (final change in changes) {
-      final key = change.id;
-      if (change.forget) {
-        _held.remove(key);
-        _flipped.remove(key);
-        _due.remove(key);
-        continue;
-      }
-      if (change.stale) {
-        if (_due.add(key)) refresh = true;
-      } else {
-        _due.remove(key);
-      }
-      if (change.flipped) {
-        _flipped.add(key);
-      } else {
-        _flipped.remove(key);
-      }
+    final patch = core.hostShownPatch(changes, _due.toList());
+    for (final key in patch.forget) {
+      _held.remove(key);
     }
-    if (refresh) _refresh();
+    _due
+      ..removeAll(patch.current)
+      ..addAll(patch.due);
+    _flipped
+      ..removeAll(patch.plain)
+      ..addAll(patch.flipped);
+    if (patch.refresh) _refresh();
   }
 
   void _refresh() {
@@ -134,13 +124,13 @@ class ShownStore extends ChangeNotifier {
   }
 
   void again(String id) {
-    if (_held.containsKey(id)) _due.add(id);
+    _due.addAll(core.hostShownAgain(id, _held.keys.toList()));
     unawaited(_running?.shownAgain(id));
     _refresh();
   }
 
   void askAll() {
-    _due.addAll(_held.keys);
+    _due.addAll(core.hostShownAgain(null, _held.keys.toList()));
     unawaited(_running?.shownAgain(null));
     _refresh();
   }
@@ -148,7 +138,11 @@ class ShownStore extends ChangeNotifier {
   bool flipped(String id) => _flipped.contains(id);
 
   void flip(String id) {
-    if (!_flipped.remove(id)) _flipped.add(id);
+    if (core.hostShownFlip(_flipped.contains(id))) {
+      _flipped.add(id);
+    } else {
+      _flipped.remove(id);
+    }
     unawaited(_running?.shownFlip(id));
     _refresh();
   }

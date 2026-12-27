@@ -1,6 +1,6 @@
 # Rust core review of screen and adapter decisions
 
-This pass covers the 22 remaining adapter files, their related network card adapter and all 409 Dart files in `lib/ui`. The table records why each file still has Dart branches. The counts include `if`, `for`, `while`, `switch`, `??`, `&&` and `||` in the source, including comments and widget collections. They can include several tokens for a single widget.
+This pass covers the 22 remaining adapter files, their related network card adapter and all 409 Dart files in `lib/ui`. It also covers 58 files in `lib/plugins` assigned after the screen review. The table records why each file still has Dart branches. The counts include `if`, `for`, `while`, `switch`, `??`, `&&` and `||` in the source, including comments and widget collections. They can include several tokens for a single widget.
 
 Screens pass facts to the core and draw its answers. Flutter owns the active widget and controller handles, the platform calls, user-facing text, layout and animation. Decisions about what to do with device results belong in the core.
 
@@ -112,12 +112,12 @@ Screens pass facts to the core and draw its answers. Flutter owns the active wid
 | `lib/ui/chat/compose.dart` | 62 | Owns the contact lookup futures and input focus. It draws the core recipient and lookup plan and drops replies to stale searches. |
 | `lib/ui/chat/composer_box.dart` | 92 | Measures typing controls, lays out the field, hosts text selection, and dispatches keyboard, paste and pointer actions. |
 | `lib/ui/chat/composer_effects.dart` | 68 | Animates installed typing effects and controls GPU layers. The core selects effects in registration order. Flutter supplies motion settings and field geometry. |
-| `lib/ui/chat/conversations.dart` | 686 | Listens to the app, chat, voice and account models and dispatches taps and menus. Flutter builds and animates rows and formats accessible text from core list, badge and preview results. |
+| `lib/ui/chat/conversations.dart` | 685 | The list keeps phone pages, account handles, device subscriptions, drag and selection UI, and navigation callbacks. Rust chooses linked archive rows, badges, whether to recount, network chat facts, and route and menu eligibility. |
 | `lib/ui/chat/day_chapter.dart` | 34 | Supplies the local calendar boundaries, then draws the quarter-hour activity returned by Rust with smoothed heights and a localized heading. |
 | `lib/ui/chat/emoji_picker.dart` | 39 | Loads emoji assets, hosts text input, scrolls groups, and paints results for the core search query. |
 | `lib/ui/chat/emoji_suggestions.dart` | 32 | Owns keyboard events, focus and the current editor selection. The core checks the shortcode range and returns replacement text and cursor offset. |
 | `lib/ui/chat/flat_line.dart` | 36 | Draws author, avatar and message at the spacing and type size for the theme. The core identifies a gap between turns. |
-| `lib/ui/chat/followed_topics.dart` | 136 | Reads the selected sources for the view and paints the comparisons, highlighting and controls using core result and draft indexes. |
+| `lib/ui/chat/followed_topics.dart` | 137 | The screen owns listeners, revision handles, draft controls and mounted checks. Rust matches message IDs and revisions, validates draft destinations and selects the comparison and timeline. |
 | `lib/ui/chat/jump_to_latest.dart` | 94 | Tracks scroll position across view and width changes, listens for drags and controls arrow animation. The core computes the unread badge for the current cursor. |
 | `lib/ui/chat/link_cards.dart` | 21 | Looks up installed link providers and builds cards from core link decisions. |
 | `lib/ui/chat/markdown_field.dart` | 23 | Maps the ordered UTF-16 segments from Rust to Flutter text styles, IME underlines and selection controls. |
@@ -128,7 +128,7 @@ Screens pass facts to the core and draw its answers. Flutter owns the active wid
 | `lib/ui/chat/message_card_view.dart` | 18 | Draws the fields, links, buttons and localized placeholders supplied on the message card. |
 | `lib/ui/chat/message_hover_bar.dart` | 67 | Implements hover and focus events, delayed appearance, positioning and painting of the available actions. |
 | `lib/ui/chat/message_line.dart` | 22 | Lays out mentions, status, time and reactions and supplies the compact wording used by accessibility services. |
-| `lib/ui/chat/message_popover.dart` | 19 | Positions the popover against the message and keyboard and separates destructive rows visually. Animation and focus live on the widget. |
+| `lib/ui/chat/message_popover.dart` | 21 | Flutter measures the bubble and safe area, sizes reminder rows, draws reactions and effects, and invokes the chosen callback. Rust groups ordinary and destructive actions in the supplied order. |
 | `lib/ui/chat/notes_screen.dart` | 25 | Hooks the native document and editor to the page selected by Rust. Flutter owns editor actions and translations. |
 | `lib/ui/chat/paste_images.dart` | 30 | Tracks which live field owns clipboard focus and forwards platform paste callbacks to that field. |
 | `lib/ui/chat/picture_overlay.dart` | 71 | Hosts the zoom surface, native download, clipboard, memory and file handles. Rust recognizes the header, suffix and MIME type. |
@@ -145,7 +145,7 @@ Screens pass facts to the core and draw its answers. Flutter owns the active wid
 | `lib/ui/chat/synced_draft.dart` | 25 | Owns a field listener and the timer for the draft action and delay supplied by Rust. |
 | `lib/ui/chat/text_attachment.dart` | 30 | Opens an attachment and shows a localized label. The safe file name and recognized suffix come from the core. |
 | `lib/ui/chat/text_select_gestures.dart` | 7 | Adapts pointer and selection events to Flutter text controls. |
-| `lib/ui/chat/thread.dart` | 921 | Owns the widget tree, composer and scroll state, media and plugin callbacks, message handles, notifications and transient selection. Rust prepares row actions, attachment ownership, counts and report context. |
+| `lib/ui/chat/thread.dart` | 914 | The thread draws notices, renders media, keeps per-screen handles, and opens comparison and profile sheets. Rust parses device counts, enables comparison, identifies speakers, protects unrevealed ink and decides file card reuse. |
 | `lib/ui/chat/thread_aside.dart` | 27 | Lays out a side thread with reply controls, avatars and compact labels using core age buckets. |
 | `lib/ui/chat/translated_card.dart` | 29 | Hosts the installed translator and text selection controls and presents the core translation state and original or translated text. |
 
@@ -185,7 +185,7 @@ Screens pass facts to the core and draw its answers. Flutter owns the active wid
 
 | File | Count | Remaining Dart responsibilities |
 | --- | ---: | --- |
-| `lib/ui/command_palette/command_filters.dart` | 120 | Draws filters and keyboard suggestions and binds core matches to the app’s search fields. |
+| `lib/ui/command_palette/command_filters.dart` | 113 | Draws filters and keyboard suggestions and binds core matches to the app’s search fields. |
 | `lib/ui/command_palette/command_palette.dart` | 109 | Connects command callbacks to the focused chat, contacts permission, keyboard and current routes. |
 | `lib/ui/command_palette/command_preview.dart` | 260 | Draws highlighted results and preview panels and keeps scroll, focus and keyboard handles. |
 | `lib/ui/command_palette/command_results.dart` | 97 | Maps ranked rows to destinations and handlers for opening people, files and messages. |
@@ -229,7 +229,7 @@ Screens pass facts to the core and draw its answers. Flutter owns the active wid
 
 | File | Count | Remaining Dart responsibilities |
 | --- | ---: | --- |
-| `lib/ui/inbox/connect_apps.dart` | 27 | Maps provider setup steps to native sign-in routes and screen transitions. |
+| `lib/ui/inbox/connect_apps.dart` | 26 | Opens the selected service and displays the desktop connection list and actions supplied by Rust. |
 | `lib/ui/inbox/connect_logos.dart` | 9 | Cycles provider artwork while its animation is visible. |
 | `lib/ui/inbox/connection_status.dart` | 31 | Draws connection labels and elapsed time and owns the refresh timer and retry callback. |
 | `lib/ui/inbox/discord_archive_view.dart` | 60 | Opens archive files and keeps page reads attached to the current channel and scroll position. |
@@ -251,7 +251,7 @@ Screens pass facts to the core and draw its answers. Flutter owns the active wid
 | `lib/ui/inbox/inbox_signin_teams.dart` | 11 | Shows the sign-in code, exposes copy actions and releases listeners on exit. |
 | `lib/ui/inbox/inbox_signin_whatsapp.dart` | 29 | Presents QR and phone-number entry and hands off to the native WhatsApp flow. |
 | `lib/ui/inbox/inbox_thread.dart` | 55 | Maps core reply windows to message widgets and reports visible scroll position to the network. |
-| `lib/ui/inbox/inbox_ui.dart` | 984 | Hosts composer, picker and upload handles, viewport caches and gestures. Maps core message and preview results to provider controls. |
+| `lib/ui/inbox/inbox_ui.dart` | 962 | Hosts composer, picker and upload handles, viewport caches and gestures. Applies core message, image approval, reaction, late attachment and preview results to provider controls. |
 | `lib/ui/inbox/notion_settings.dart` | 20 | Displays Notion account options and connects token and disconnect controls. |
 | `lib/ui/inbox/phone_code_window.dart` | 12 | Binds a desktop pairing window to the active provider and displays progress. |
 | `lib/ui/inbox/rcs_setup.dart` | 27 | Presents Android messaging setup and opens device settings and permission dialogs. |
@@ -292,18 +292,18 @@ Screens pass facts to the core and draw its answers. Flutter owns the active wid
 | File | Count | Remaining Dart responsibilities |
 | --- | ---: | --- |
 | `lib/ui/market/admin_sign_in.dart` | 7 | Owns the password controller and account request, then displays the core’s login result. |
-| `lib/ui/market/dev_plugins.dart` | 74 | Owns file, clipboard, link and pack handles. Presents validation findings and consent prompts from core results. |
+| `lib/ui/market/dev_plugins.dart` | 75 | Binds the running draft chosen by Rust to the SDK settings controller, file picker, clipboard and feedback dialogs. |
 | `lib/ui/market/market_consent.dart` | 31 | Renders permission changes and returns the user’s approval choice. |
 | `lib/ui/market/market_flows.dart` | 66 | Shows consent sheets and binds the core’s permitted update and install results to installer callbacks. |
-| `lib/ui/market/market_forms.dart` | 29 | Adapts plugin sections to core records and renders fields, status words, issue lines and sign-in sheets. |
-| `lib/ui/market/marketplace_screen.dart` | 62 | Draws core-selected sections and developer counts, holds search focus and owns the refresh timer. |
-| `lib/ui/market/my_submissions.dart` | 79 | Binds ordered submission groups to detail pages, screenshot reads and withdrawal confirmations. |
+| `lib/ui/market/market_forms.dart` | 30 | Renders section names, issue text, dates and editor selection from the core's field and section results. |
+| `lib/ui/market/marketplace_screen.dart` | 60 | Provides device, session and plugin availability facts to the core and turns its allowed page IDs into Flutter tabs, icons and navigation callbacks. |
+| `lib/ui/market/my_submissions.dart` | 82 | Shows the core's listing choices, keeps local request and scroll handles, and applies the author's confirmation and the returned listing to the screen. |
 | `lib/ui/market/people_reports_page.dart` | 38 | Obtains device key handles and shows opened report rows and completion acknowledgments. |
 | `lib/ui/market/reports_page.dart` | 26 | Renders grouped reports, links the sign-in prompt and displays progress for in-flight resolutions. |
-| `lib/ui/market/review_item.dart` | 227 | Renders the selected history, developer note, review differences and screenshots. Holds approval callbacks and rejects stale responses. |
+| `lib/ui/market/review_item.dart` | 227 | Displays review warnings, diffs, section names and image checks, retains the explicit confirmation dialogs, and binds review actions to the live request handles. |
 | `lib/ui/market/review_queue.dart` | 60 | Draws core-selected review sections and holds the search input, credential prompt, reviewer subscription and refresh timer. |
-| `lib/ui/market/submit_screen.dart` | 222 | Owns field controllers, file and image pickers, in-flight checks and the draft’s screen lifecycle. Renders core validation results. |
-| `lib/ui/market/try_pack.dart` | 43 | Collects sample text and presents the kit’s result and the selected section label. |
+| `lib/ui/market/submit_screen.dart` | 198 | Owns text controllers, file and clipboard pickers, screenshot drawing, local draft handles and confirmation dialogs. Rust chooses the opening draft, control availability and issue fields. |
+| `lib/ui/market/try_pack.dart` | 43 | Invokes the SDK on the sample texts and formats the core's section choice, timings and sample results. |
 
 ## Motion screens
 
@@ -345,22 +345,22 @@ Screens pass facts to the core and draw its answers. Flutter owns the active wid
 | --- | ---: | --- |
 | `lib/ui/network/added_relays_section.dart` | 20 | Displays configured relay rows and opens the edit or removal dialog. |
 | `lib/ui/network/circle_fallback_ui.dart` | 4 | Presents the fallback notice and routes taps to the supplied action. |
-| `lib/ui/network/community_relays.dart` | 27 | Displays community relay choices, confirmation dialogs and connection feedback. |
+| `lib/ui/network/community_relays.dart` | 26 | Flutter reads the address field and current identity handle, renders the eligibility returned by Rust and drives the existing request, error and cancellation callbacks. |
 | `lib/ui/network/connecting_banner.dart` | 37 | Attaches to the current call and network listenables and schedules banner changes at the deadlines supplied by Rust. |
 | `lib/ui/network/hide_from_relay.dart` | 41 | Displays transport options and explanations and forwards changes to connection settings. |
-| `lib/ui/network/host_relay.dart` | 183 | Owns the hosting wizard, input controllers, drive discovery, dashboard charts, dialogs and callbacks for applying the hosting plan. |
+| `lib/ui/network/host_relay.dart` | 181 | Dart binds the hosting controller, live disk and traffic counters and selected circle handles to Rust’s setup and sharing plans. The sliders, chart geometry, labels and async progress belong to Flutter. |
 | `lib/ui/network/host_relay_public.dart` | 14 | Renders the public relay settings and explanatory text. |
 | `lib/ui/network/ip_mask.dart` | 13 | Shows the mask status and opens the matching connection controls. |
-| `lib/ui/network/network.dart` | 252 | Builds the network settings and diagnostic rows, observes live carriers and runs platform permission and device actions. |
+| `lib/ui/network/network.dart` | 241 | Flutter asks the active board for carrier handles, binds enabled route controls and renders Rust’s activity order, elapsed times and status rows. Calendar labels use the device time zone. |
 | `lib/ui/network/network_warning.dart` | 3 | Displays the network warning and its recovery action. |
 | `lib/ui/network/relay_host_section.dart` | 52 | Renders hosting and port controls and forwards validated entries to the device host. |
-| `lib/ui/network/relay_pill.dart` | 100 | Displays relay connection status and menus and positions the popup over the current page. |
+| `lib/ui/network/relay_pill.dart` | 96 | The title bar listens to relay, ping and tunnel controllers. It maps the core’s mask and relay selection to shield colors and manages the overlay, keyboard focus and menu gestures. |
 | `lib/ui/network/relay_web.dart` | 65 | Projects the core-selected roads and markers and checks label collisions using measured Flutter rectangles. |
 | `lib/ui/network/remote_relay_ui.dart` | 13 | Presents remote relay status and confirmation prompts and dispatches device commands. |
 | `lib/ui/network/tor_chip.dart` | 22 | Presents the selected Tor status with localized text, icon and settings navigation. |
 | `lib/ui/network/uplink_relay_section.dart` | 25 | Displays first-party relay controls, navigation and feedback. |
-| `lib/ui/network/vpn_page.dart` | 64 | Draws location and data choices and handles purchase confirmation, progress and device permission dialogs. |
-| `lib/ui/network/vpn_pill.dart` | 64 | Presents tunnel status and location menus and connects map taps to the selected server. |
+| `lib/ui/network/vpn_page.dart` | 63 | The settings page binds VPN and wallet handles to the core’s location and usage plans. The host converts reset dates to the local calendar, draws controls and awaits user actions. |
+| `lib/ui/network/vpn_pill.dart` | 60 | The title bar reads the same VPN plan as the settings page. Flutter handles overlay focus, map coordinates, meter geometry, labels and device callbacks. |
 | `lib/ui/network/world_land.dart` | 3 | Holds the land geometry used to paint the relay map. |
 | `lib/ui/network/world_tiles.dart` | 50 | Loads map imagery and projects and clips tiles for the current pan, zoom and screen scale. |
 
@@ -410,7 +410,7 @@ Screens pass facts to the core and draw its answers. Flutter owns the active wid
 | `lib/ui/people/username_prompt.dart` | 20 | Presents the reminder when requested by the core, keeps field focus and records dismissal through app preferences. |
 | `lib/ui/people/verified_badge.dart` | 3 | Paints the verified mark and its explanatory tooltip. |
 | `lib/ui/people/vouches_ui.dart` | 42 | Displays vouches, confirmation sheets, copy actions and progress for account requests. |
-| `lib/ui/people/your_callsign.dart` | 57 | Plays and animates a callsign, handles keyboard and pointer input and shows the history returned by the core. |
+| `lib/ui/people/your_callsign.dart` | 61 | Plays and animates a callsign, handles keyboard and pointer input and shows the history returned by the core. |
 
 ## Plugins page screens
 
@@ -421,30 +421,30 @@ Screens pass facts to the core and draw its answers. Flutter owns the active wid
 | `lib/ui/plugins_page/plugin_art.dart` | 15 | Renders plugin icons, color contrast and fallback network marks. |
 | `lib/ui/plugins_page/plugin_cards.dart` | 37 | Draws plugin cards, labels, status words and loading placeholders. |
 | `lib/ui/plugins_page/plugin_detail.dart` | 142 | Draws the package page and consent actions, holds pending image reads and decodes approved screenshots. |
-| `lib/ui/plugins_page/plugin_sync_row.dart` | 29 | Renders connection and sync status and forwards the person’s visibility and rename choices. |
+| `lib/ui/plugins_page/plugin_sync_row.dart` | 28 | Renders sync switches and connection dialogs, applies the core's label and account choices to the current sync service and keeps the expanded state. |
 | `lib/ui/plugins_page/plugins_band.dart` | 7 | Lays out recommendation tiles for narrow and wide screens. |
-| `lib/ui/plugins_page/plugins_page.dart` | 226 | Hosts search and navigation, resolves plugin handles and maps core shelf actions to app callbacks. |
+| `lib/ui/plugins_page/plugins_page.dart` | 226 | Applies the core's allowed circles, ordered shelves, available updates and loading choices to live plugin objects, routes and responsive cards. |
 | `lib/ui/plugins_page/spotlight.dart` | 16 | Draws featured artwork and recommendation card layouts. |
 
 ## Settings screens
 
 | File | Count | Remaining Dart responsibilities |
 | --- | ---: | --- |
-| `lib/ui/settings/agents_pane.dart` | 39 | Hosts the agent setup form and scope picker and displays the account’s connection details. |
-| `lib/ui/settings/api_pane.dart` | 23 | Shows API methods and examples, collects explicit confirmation and displays execution results. |
+| `lib/ui/settings/agents_pane.dart` | 40 | Flutter collects agent form fields and looks up the circle object at the index Rust returns. It owns dialogs, the async controller and navigation. |
+| `lib/ui/settings/api_pane.dart` | 24 | Dart binds groups and recent rows to registered method handles, shows confirmation when requested by Rust, calls the API through the existing host and handles text editing, copy actions and error messages. |
 | `lib/ui/settings/export_ui.dart` | 23 | Owns export file selection and save or share callbacks. |
 | `lib/ui/settings/feedback_screen.dart` | 46 | Hosts the feedback form, attachment picker and platform submission progress. |
 | `lib/ui/settings/feedback_tab.dart` | 9 | Listens to app changes and draws the feedback affordance from its timing plan. |
-| `lib/ui/settings/performance_row.dart` | 53 | Paints performance traces and links the profile log and clipboard actions. |
-| `lib/ui/settings/settings.dart` | 127 | Handles search, pane navigation, focus restoration and narrow or wide layouts. |
-| `lib/ui/settings/settings_appearance.dart` | 36 | Draws theme and appearance controls and applies preview changes. |
-| `lib/ui/settings/settings_model.dart` | 125 | Keeps live platform read handles, listeners and widget invalidation snapshots for settings summaries. |
-| `lib/ui/settings/settings_notifications.dart` | 28 | Hosts platform permission, notification and bubble controls. |
-| `lib/ui/settings/settings_panes.dart` | 195 | Defines section wording and icons and maps core visibility and order to platform settings controls. |
+| `lib/ui/settings/performance_row.dart` | 50 | The host listens to the platform sampler and starts or stops collection as directed by Rust. Flutter displays the returned frame rate and spike status and paints the graph at the actual widget size. |
+| `lib/ui/settings/settings.dart` | 121 | Flutter owns navigation, the search field, focus, scrolling and the model lifecycle. It uses Rust to decide which section to open and whether opening it starts phone reads. |
+| `lib/ui/settings/settings_appearance.dart` | 35 | Flutter previews fonts, palettes and chat backgrounds with the current device theme. It binds pickers to the saved settings and draws the bubble selection returned by Rust. |
+| `lib/ui/settings/settings_model.dart` | 129 | The model retains subscriptions and widget handles. It asks matching sections for their live visibility and summary callbacks lazily, then notifies Flutter when a rendered value changes. |
+| `lib/ui/settings/settings_notifications.dart` | 27 | Flutter binds notification permissions, platform sound previews and volume controls and opens the visible plugin section selected from the core catalog. |
+| `lib/ui/settings/settings_panes.dart` | 192 | The host maps Rust’s grouped links, feature availability and supported model choices to translated cards and controls. It invokes platform settings, downloads and navigation callbacks only through those controls. |
 | `lib/ui/settings/settings_profile.dart` | 3 | Renders profile controls and links account and identity pages. |
-| `lib/ui/settings/settings_shortcuts.dart` | 35 | Captures physical key events and displays shortcut bindings and reset controls. |
+| `lib/ui/settings/settings_shortcuts.dart` | 33 | Dart captures keyboard events and invokes shortcut editors. Flutter draws the ordered groups and reset availability returned by Rust. |
 | `lib/ui/settings/settings_sound_previews.dart` | 10 | Draws sound samples and forwards preview button actions to playback handles. |
-| `lib/ui/settings/sync_watch.dart` | 30 | Observes network and frame timings, draws the sync overlay and owns the display timer. |
+| `lib/ui/settings/sync_watch.dart` | 36 | The host listens to room streams and engine frame timings, caches the most recent room decision and reports task completions. Rust chooses accepted rooms, readiness, frame thresholds and monitor status. Flutter manages overlay placement and repaint timing. |
 | `lib/ui/settings/test_status_pane.dart` | 64 | Renders test progress, elapsed-time labels and status charts. |
 
 ## Shell screens
@@ -530,7 +530,7 @@ Screens pass facts to the core and draw its answers. Flutter owns the active wid
 | `lib/ui/wallet/coin_icon.dart` | 6 | Paints currency marks. |
 | `lib/ui/wallet/engraved.dart` | 20 | Paints and animates engraved card surfaces. |
 | `lib/ui/wallet/own_approve.dart` | 22 | Shows the wallet approval sheet and returns the person’s decision. |
-| `lib/ui/wallet/stardust_guide.dart` | 34 | Displays the guided setup flow and attaches wallet status listeners. |
+| `lib/ui/wallet/stardust_guide.dart` | 31 | Presents the current guide tab, user-facing labels and the wallet actions supplied by the core. It binds those actions to the existing device handles. |
 | `lib/ui/wallet/stardust_links.dart` | 10 | Draws abbreviated identifiers and opens the selected explorer link. |
 | `lib/ui/wallet/stardust_move.dart` | 35 | Binds amount fields and wallet reads to core limits and displays the voucher list and confirmation controls. |
 | `lib/ui/wallet/stardust_onchain.dart` | 24 | Renders wallet linkage state and approval prompts and owns wallet listeners. |
@@ -567,6 +567,69 @@ Screens pass facts to the core and draw its answers. Flutter owns the active wid
 | `lib/ui/workspace/discord_thread_actions.dart` | 45 | Owns thread creation and reopening prompts and guards navigation against account changes. |
 | `lib/ui/workspace/discord_voice_rows.dart` | 37 | Renders voice participants and connects join and leave actions to call handles. |
 | `lib/ui/workspace/workspace_collections.dart` | 69 | Hosts collection edit forms and maps captured workspace references to destinations. |
-| `lib/ui/workspace/workspace_pages.dart` | 281 | Renders core-selected channel and activity rows, adapts provider references and owns search controllers and read handles. |
-| `lib/ui/workspace/workspace_screen.dart` | 200 | Draws the sidebar, binds move destinations to drag gestures and menus, and tracks expanded groups. |
-| `lib/ui/workspace/workspace_tools.dart` | 47 | Binds eligible forms and pin targets to widgets and verifies active account handles before using a grant. |
+| `lib/ui/workspace/workspace_pages.dart` | 276 | Pages hold text fields, provider objects, dialogs, and revocable source grants. Rust chooses presence requests, source and thread actions, label validity, and draft composition. The original saved object still has to be active on the final tap. |
+| `lib/ui/workspace/workspace_screen.dart` | 198 | Flutter handles pointer positions, folding, appearance and navigation. Rust selects the current workspace and its chats and resolves channel and category drop positions. |
+| `lib/ui/workspace/workspace_tools.dart` | 48 | The host keeps provider handles, permission callbacks, form controllers, and SDK actions. Rust matches saved sources, determines follow state, and combines draft text without exposing the existing draft to the plugin. |
+
+## Plugin adapters
+
+| File | Count | Remaining Dart responsibilities |
+| --- | ---: | --- |
+| `lib/plugins/actions.dart` | 31 | Device-local calendar conversion, localized button labels, chip drawing, cached widget data, and clipboard, phone, map, link, and calendar calls. Rust chooses offers, cache reuse, relative days, and calendar titles. |
+| `lib/plugins/auto_leveler.dart` | 1 | Plugin metadata, consent display and audio control bindings. |
+| `lib/plugins/bundled.dart` | 2 | The host constructs the built-in SDK plugin objects and binds them by ID to the catalog returned by Rust, which already controls shipping and dispatch order. |
+| `lib/plugins/call_switch.dart` | 3 | Reads the live registry and presents the scoped switch state supplied by the core. |
+| `lib/plugins/catalog.dart` | 7 | The SDK adapter maps core feature areas to SDK enum values, reads the installed network adapter and supplies user-facing labels and hints for the placement and availability returned by Rust. |
+| `lib/plugins/cleaner.dart` | 23 | Flutter renders the sheet and its animated progress. It retains the confirmed selection for the running core, calls the device deletion and reload hooks, and reports attempts back to Rust. |
+| `lib/plugins/codes.dart` | 15 | Settings and labels, code row art, clipboard and mark-read callbacks, and lazy availability of device texts or linked inboxes. Rust selects the code, sender, section, and menu actions. |
+| `lib/plugins/companies.dart` | 5 | Company objects expose the core catalogue to Flutter, with a domain constant for the app icon. Company detection and unknown sender matching already run in Rust. |
+| `lib/plugins/company_marks.g.dart` | 2 | Generated company icon paths used for drawing only. No message decisions. |
+| `lib/plugins/conversation.dart` | 40 | The conversation slots draw controls, invoke SDK callbacks, and hold TagSet and store handles for the current screen. Rust chooses when those handles can be reused and which actions are available. |
+| `lib/plugins/discord_cloner.dart` | 1 | Plugin identity, scope descriptions and links to existing import controls. |
+| `lib/plugins/embed_marks.g.dart` | 0 | Generated provider artwork. |
+| `lib/plugins/embeds.dart` | 64 | The host steers HTTP and URI resolution, drains byte-limited streams, holds pending requests and paints previews. Rust validates URLs and supplies fetch steps, budgets and results. |
+| `lib/plugins/game_activity.dart` | 5 | Plugin description, consent text and platform activity integration. |
+| `lib/plugins/github.dart` | 3 | SDK declaration, description and settings display. |
+| `lib/plugins/human_check.dart` | 33 | Settings labels, network handles, and the held-chat page remain in Flutter. Rust selects network choices, with the existing inbox engine owning challenge and hold behavior. |
+| `lib/plugins/kinds.dart` | 24 | Dart supplies the translated names, descriptions, examples and icons used by the SDK, binds the tag and setting callbacks and renders the section selected by the core. |
+| `lib/plugins/list.dart` | 130 | Flutter rows, tabs, callbacks, and handles to the current list, SDK sections, tags, and plugin instances. It requests Rust sort, visibility, delivery, and filing plans, then performs the requested device effects. |
+| `lib/plugins/live_captions.dart` | 12 | Receives the device transcript and renders the core translation result and caption controls. |
+| `lib/plugins/music_activity.dart` | 4 | Plugin metadata, consent display and media status callbacks. |
+| `lib/plugins/networks.dart` | 9 | The network cards supply localized copy, icons and caution text. Dart obtains the live Inbox adapter and awaits its enable or disable operation after Rust checks eligibility. |
+| `lib/plugins/notify_hush.dart` | 9 | The Android preference writer coalesces writes within a Dart event turn and exposes decoded data for tests. Rust provides filter defaults, visibility, and the notification payload. |
+| `lib/plugins/notion.dart` | 20 | The adapter reads local credentials, invokes the host editor and draws status. Rust supplies work limits, text and the circle check for late responses. |
+| `lib/plugins/pack/call_media.dart` | 47 | Owns live call, registry, player and soundboard handles. Keeps opaque installation tokens and applies the core's grant and playback choices. |
+| `lib/plugins/pack/checked.dart` | 17 | Converts checked bytes into the SDK's typed view and translates validation codes and decoding failures for display. |
+| `lib/plugins/pack/format.dart` | 56 | Collects platform and contact facts and renders the core's disclosure codes with the app's exact consent words and icons. |
+| `lib/plugins/pack/gated_host.dart` | 13 | Binds approved commands to host capabilities and keeps the per-plugin allowance record. Does not expose arbitrary widgets or destructive host methods. |
+| `lib/plugins/pack/installed.dart` | 170 | Owns directory and HTTP handles, serializes in-flight SDK operations, and binds core installation and revocation plans to live registry objects and translated notices. |
+| `lib/plugins/pack/pack.dart` | 1 | Reexports the plugin SDK adapters. |
+| `lib/plugins/pack/pack_plugin.dart` | 69 | Adapts the core's section, settings and action plans to typed SDK callbacks and retains per-message caches and timing observations. |
+| `lib/plugins/pack/packs_host.dart` | 6 | Connects the core's write, remove, preference, registration and notification callbacks to the active installation. |
+| `lib/plugins/pack/portable_ui.dart` | 69 | Draws tool forms and audio controls, keeps field and frame callbacks, and shows the user's sharing confirmation before invoking a grant. |
+| `lib/plugins/pack/review.dart` | 0 | Adapts the SDK's approval and revocation records to the existing Rust verification calls. |
+| `lib/plugins/pack/trial.dart` | 22 | Runs a disposable SDK registry against sample text, times callbacks and renders the core's chosen labels and tags. |
+| `lib/plugins/performance.dart` | 3 | SDK metadata and device performance settings. |
+| `lib/plugins/plugin.dart` | 10 | Dart converts SMS, conversation and person objects to core records and returns the resulting facts through the public plugin SDK. |
+| `lib/plugins/plugin_sync.dart` | 39 | Dart subscribes to account and switch events, tracks callbacks in flight, reports the device clock and performs network switches and marketplace installation requests chosen by Rust. |
+| `lib/plugins/portable_sync.dart` | 65 | The adapter watches account changes, cancels obsolete subscriptions and passes workspace, timer and setting snapshots to Rust. It maps returned writes to the current device handles and awaits storage. |
+| `lib/plugins/quiet.dart` | 3 | Localized settings and the incoming-rule SDK callback. Rust supplies the quiet categories and determines whether to mute. |
+| `lib/plugins/record_call.dart` | 51 | Rust selects recording spaces, header actions, card facts and elapsed units. Flutter presents consent, passes live file permissions and draws the result. |
+| `lib/plugins/registry.dart` | 152 | Dart binds typed SDK slots, retains object identity and subscription lifetimes, calls each plugin in core order, catches plugin exceptions and dispatches asynchronous effects. A section callback must answer before the host can ask the next one. |
+| `lib/plugins/replies.dart` | 44 | The view presents suggested replies and summary status, runs selected model and editor callbacks and holds active widget state. Rust supplies the choices. |
+| `lib/plugins/scribe.dart` | 6 | Resolves live call and device handles for the storage space selected in Rust and draws the controls. |
+| `lib/plugins/settings.dart` | 63 | Flutter builds translated cards, pages and controls from core selections. It measures the available width and text, checks the active settings search and invokes the selected SDK callback. |
+| `lib/plugins/shown_store.dart` | 23 | ChangeNotifier, the running core subscription, SDK translation objects, callback execution, and synchronous mirrors for painting. Rust manages request tickets, retry times, invalidation, and notification changes. |
+| `lib/plugins/soundboard.dart` | 10 | The host holds live sound and call objects and draws header actions chosen in Rust. |
+| `lib/plugins/spam.dart` | 33 | Localized descriptions of rules and settings, plugin preferences, and host commands to move and mute. Rust returns thresholds, classification, reason order, filing actions, and which sender lists to update. |
+| `lib/plugins/spotify.dart` | 9 | Connects the core header action to live playback controls and their icon and text. |
+| `lib/plugins/strangers.dart` | 9 | The composer renders a Rust-selected suggestion and calls phone contact and blocking APIs on a tap. Device preference storage remembers dismissal. |
+| `lib/plugins/tag_store.dart` | 31 | TagSet and message handles, stopwatch, timer, and SDK callback execution. Rust specifies the first batch, time budget, queue reuse, subsequent slices, and notification plan. |
+| `lib/plugins/translate.dart` | 49 | Rust supplies the message text, menu actions, language search rows, selection changes and retry status. Flutter draws settings and calls the device translator. |
+| `lib/plugins/translate_host.dart` | 8 | Handles the device translation channel and platform return types. |
+| `lib/plugins/ui.dart` | 53 | Flutter lays out tabs and rows, measures text, maps pointer positions with the current text direction and wires the callbacks chosen by Rust to gestures, menus and accessibility labels. |
+| `lib/plugins/voice_changer.dart` | 13 | Binds the core setup role to platform audio and settings widgets. |
+| `lib/plugins/wallet.dart` | 2 | Plugin identity, display text and links to existing wallet callbacks. |
+| `lib/plugins/watch_together.dart` | 17 | Flutter binds the selected circle or device file stream to the player and draws shared playback controls. |
+| `lib/plugins/workspace_access.dart` | 35 | Live network, account and card handles stay here. Rust checks grants and returns entries, persisted data, cache replacement and notification effects together. |
+| `lib/plugins/workspace_collections.dart` | 9 | Binds SDK actions to the workspace forms and source choices and invokes mute changes requested by the core. |

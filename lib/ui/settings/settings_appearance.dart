@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../../app_state.dart';
 import '../../appearance/appearance.dart';
@@ -259,7 +260,7 @@ List<Widget> _appearance(BuildContext context, SettingsModel m, OpenSettingsSect
       SettingRow(
         label: 'Your bubbles',
         layout: SettingRowLayout.adaptive,
-        control: BubbleSwatches(compact: compact, chosen: app.bubble == 'wallpaper' && !palette ? 'white' : app.bubble, onPick: app.setBubble),
+        control: BubbleSwatches(compact: compact, chosen: core.inspectionBubble(app.bubble, palette), onPick: app.setBubble),
       ),
       SettingRow(
         key: const ValueKey('settings-part-background'),

@@ -7,6 +7,7 @@
 /// the circle's own sounds beside the app's (Circle settings › Plugins).
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
@@ -64,7 +65,7 @@ class SoundboardPlugin extends UplinkPlugin {
   @override
   List<SlotFill> get slots => [
         // In the space's header while in its call, and in every call's menu.
-        Slots.spaceHeader.fill((place, prefs) => place.voice && place.inCall ? [_open()] : const []),
+        Slots.spaceHeader.fill((place, prefs) => core.pluginVoiceHeader(place.voice, place.inCall) ? [_open()] : const []),
         Slots.callControls.fill((place, prefs) => [_open()]),
         Slots.callBanner.fill((context, place, prefs) => const [SoundPlayedLine()]),
       ];

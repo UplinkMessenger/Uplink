@@ -32,6 +32,7 @@ import 'relay_pill.dart' show RelaySources, pingText, pingWords, relayHue;
 import '../settings/settings.dart' show SettingsSectionScreen;
 import '../shell/shell.dart' show AppShell, AppShellState;
 import 'world_tiles.dart';
+import 'vpn_page.dart' show vpnInspection;
 import '../motion/motion.dart';
 
 /// The whole world as the relay map frames it (lib/ui/network/relay_web.dart).
@@ -123,7 +124,7 @@ class _VpnPillState extends State<VpnPill> {
       if (_vpn.offered) {
         unawaited(() async {
           await _vpn.load();
-          if (_vpn.nodes.isEmpty) await _vpn.loadNodes();
+          if (vpnInspection(_vpn).loadNodes) await _vpn.loadNodes();
           await _vpn.refreshUsage();
         }());
       }
@@ -159,7 +160,8 @@ class _VpnPillState extends State<VpnPill> {
       listenable: _vpn,
       builder: (context, _) {
         final v = _vpn;
-        final busy = v.phase == VpnPhase.connecting || v.phase == VpnPhase.signing;
+        final plan = vpnInspection(v);
+        final busy = plan.busy;
         final hue = !v.offered ? t.color('app-ink-3') : (v.on ? t.online : (busy ? t.warn : t.color('app-ink-3')));
         final node = v.node;
         final flag = v.on && node != null ? countryFlag(vpnCountryOf(node)) : '';
@@ -270,7 +272,8 @@ class VpnCard extends StatelessWidget {
       sources: [vpn, relays, vpn.wallet],
       builder: (context, _) {
         final v = vpn;
-        final busy = v.phase == VpnPhase.connecting || v.phase == VpnPhase.signing;
+        final plan = vpnInspection(v);
+        final busy = plan.busy;
         final city = v.node?.city;
         final line = !v.offered
             ? 'The VPN is coming soon on this device.'.t
@@ -307,7 +310,7 @@ class VpnCard extends StatelessWidget {
                     Text(line, maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
                   ]),
                 ),
-                if (v.offered) GlacierSwitch(key: const ValueKey('vpn-card-switch'), checked: v.wanted || v.on, onCheckedChange: (on) => unawaited(on ? v.turnOn() : v.turnOff()), ariaLabel: 'VPN'),
+                if (v.offered) GlacierSwitch(key: const ValueKey('vpn-card-switch'), checked: plan.checked, onCheckedChange: (on) => unawaited(on ? v.turnOn() : v.turnOff()), ariaLabel: 'VPN'),
               ]),
             ),
             if (v.problem != null)
@@ -347,14 +350,14 @@ class VpnCard extends StatelessWidget {
               ),
               ConstrainedBox(
                 constraints: const BoxConstraints(maxHeight: 248),
-                child: v.nodes.isEmpty && !v.nodesAsked
+                child: plan.locations == core.InspectionLocations.finding
                     ? Boned(
                         label: 'Finding relays…',
                         child: ListView(shrinkWrap: true, padding: EdgeInsets.zero, children: [
-                          for (final r in officialRelays.take(8)) _place(context, v, VpnNodeInfo(code: r.code, city: r.city, endpoint: '', server: '', api: ''), family),
+                          for (final r in officialRelays.take(plan.placeholders)) _place(context, v, VpnNodeInfo(code: r.code, city: r.city, endpoint: '', server: '', api: ''), family),
                         ]),
                       )
-                    : v.nodes.isEmpty
+                    : plan.locations == core.InspectionLocations.empty
                     ? Padding(
                         padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
                         child: Text('No relays offer the VPN yet'.t, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),

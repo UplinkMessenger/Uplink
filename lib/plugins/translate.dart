@@ -91,13 +91,13 @@ class TranslatePlugin extends UplinkPlugin {
 
   /// The rule: what a message from someone else is shown as.
   static Future<ShownText?> shown(MessageFacts facts, PluginPrefs prefs, TextHost host) async {
-    final words = facts.text.trim();
     final byHand = asked.contains(ShownStore.keyOf(facts));
     final decision = core.translationDecision((
-      text: words, outgoing: facts.outgoing, hasId: facts.id != null, canTranslate: host.canTranslate,
+      text: facts.text, outgoing: facts.outgoing, hasId: facts.id != null, canTranslate: host.canTranslate,
       auto: prefs.flag('auto'), asked: byHand, held: false, translated: false, flipped: false,
     ));
-    if (!decision.request) return null;
+    final words = decision.words;
+    if (words == null) return null;
     final answer = await host.translate(words, to: targetOf(prefs, host), known: knownOf(prefs), fetch: true, wifiOnly: prefs.flag('wifi'));
     return shownOf(words, answer, byHand: byHand, into: targetOf(prefs, host));
   }
@@ -352,25 +352,23 @@ class _LanguagePage extends StatefulWidget {
 
 class _LanguagePageState extends State<_LanguagePage> {
   String _query = '';
-  late final Set<String> _chosen = {...widget.chosen};
+  late List<String> _chosen = widget.chosen.toSet().toList();
   late bool _first = widget.firstRow?.$2 ?? false;
 
   /// With many, a tap ticks or unticks and the page stays; with one, it is chosen and the page closes.
   void _pick(String tag) {
-    if (widget.many) {
-      final on = !_chosen.contains(tag);
-      setState(() => on ? _chosen.add(tag) : _chosen.remove(tag));
-      widget.onPick(tag, on);
-      return;
-    }
-    widget.onPick(tag, true);
-    Navigator.of(context).maybePop();
+    final change = core.pluginLanguageChange(tag: tag, many: widget.many, selected: _chosen);
+    if (!change.close) setState(() => _chosen = change.selected);
+    widget.onPick(tag, change.on);
+    if (change.close && mounted) Navigator.of(context).maybePop();
   }
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final list = [for (final tag in core.translationFind(_query)) MapEntry(tag, translateLanguages[tag]!)];
+    final page = core.pluginLanguagePage(
+      query: _query, defaultRow: widget.firstRow != null, automatic: _first, many: widget.many, selected: _chosen,
+    );
     return GhostPage(
       title: widget.title,
       body: ListView(
@@ -378,7 +376,7 @@ class _LanguagePageState extends State<_LanguagePage> {
         children: [
           GlacierSearchField(placeholder: 'Search languages'.t, onValueChange: (v) => setState(() => _query = v)),
           SizedBox(height: t.space(3)),
-          if (widget.firstRow != null && _query.trim().isEmpty) ...[
+          if (page.showDefault) ...[
             PaneSection(children: [
               SettingRow(
                 label: widget.firstRow!.$1,
@@ -395,22 +393,26 @@ class _LanguagePageState extends State<_LanguagePage> {
             ]),
             SizedBox(height: t.space(3)),
           ],
-          if (list.isEmpty)
+          if (page.rows.isEmpty)
             Padding(
               padding: EdgeInsets.all(t.space(6)),
               child: Text('No language matches "$_query".', textAlign: TextAlign.center, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
             )
           else
             PaneSection(children: [
-              for (final e in list)
-                SettingRow(
-                  label: e.value.$1,
-                  hint: e.value.$2 == e.value.$1 ? null : Text(e.value.$2),
-                  control: Pick(checked: (!_first || widget.many) && _chosen.contains(e.key), label: e.value.$1, onPress: () => _pick(e.key)),
-                ),
+              for (final row in page.rows) _language(row),
             ]),
         ],
       ),
+    );
+  }
+
+  Widget _language(core.PluginLanguageRow row) {
+    final (name, local) = translateLanguages[row.tag]!;
+    return SettingRow(
+      label: name,
+      hint: local == name ? null : Text(local),
+      control: Pick(checked: row.checked, label: name, onPress: () => _pick(row.tag)),
     );
   }
 }

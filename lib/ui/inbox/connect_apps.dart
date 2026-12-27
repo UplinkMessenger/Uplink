@@ -26,7 +26,7 @@ import 'inbox_ui.dart' show openInboxSignIn;
 import '../shell/shell.dart' show AppShellState;
 
 /// Whether the rail has it: on a computer. A browser has none of the networks, and a phone its own ways in.
-bool get connectHere => Sms.computer && !Sms.browser;
+bool get connectHere => core.loginOnDesktop(Sms.computer, Sms.browser);
 
 /// What can be connected on this device: the best known first, as setting up shows them, then the others by the order
 /// Settings has them in. One this build has no way in to is left out.

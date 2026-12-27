@@ -133,7 +133,7 @@ class _CommunityRelaysScreenState extends State<CommunityRelaysScreen> {
                   onPress: () => copyWithFeedback(context, lines, 'Copied.'.t),
                 ),
                 SettingRowBox(child: GlacierInput(key: const ValueKey('reward-hub'), controller: _hub, ariaLabel: 'Your relay\'s address'.t, placeholder: 'wss://relay.example.com/hub', size: GlacierFieldSize.md, onSubmitted: (_) => _claim())),
-                SettingRow(key: const ValueKey('reward-claim'), icon: icon(Lucide.circleCheck), label: 'Claim my relay', disabled: _claiming || id.isEmpty, onPress: _claim),
+                SettingRow(key: const ValueKey('reward-claim'), icon: icon(Lucide.circleCheck), label: 'Claim my relay', disabled: core.inspectionClaiming(_claiming, id), onPress: _claim),
               ],
             ),
             PaneSection(

@@ -264,23 +264,29 @@ class SmartReplyChips extends StatefulWidget {
 class _SmartReplyChipsState extends State<SmartReplyChips> {
   LocalAi get _ai => LocalAi.instance;
   List<String>? _smart;
-  bool _canSum = false;
+  String? _status;
   bool _summing = false;
   String? _summary;
   bool _shut = false;
+
+  core.PluginReplyStrip get _strip => core.pluginReplyStrip(
+    recent: widget.recent.isNotEmpty, catchUp: widget.catchUp != null, status: _status,
+    summary: _summary != null, dismissed: _shut, pending: _summing,
+  );
 
   @override
   void initState() {
     super.initState();
     SummaryLanguage.changes.addListener(_languageChanged);
-    if (widget.recent.isNotEmpty) {
+    final plan = _strip;
+    if (plan.request) {
       unawaited(_ai.replies(widget.recent, wanted: () => mounted).then((r) {
         if (mounted && r != null && r.isNotEmpty) setState(() => _smart = r);
       }));
     }
-    if (widget.catchUp != null) {
+    if (plan.check) {
       unawaited(_ai.status().then((s) {
-        if (mounted && s == 'available') setState(() => _canSum = true);
+        if (mounted) setState(() => _status = s);
       }));
     }
   }
@@ -298,7 +304,7 @@ class _SmartReplyChipsState extends State<SmartReplyChips> {
   Future<void> _sum() async {
     final target = SummaryLanguage.code;
     final c = widget.catchUp;
-    if (c == null || _summing) return;
+    if (c == null || !_strip.summarize) return;
     setState(() => _summing = true);
     final said = await _ai.summarize(c.text, kind: c.message ? SummaryKind.message : SummaryKind.conversation);
     if (!mounted) return;
@@ -313,10 +319,11 @@ class _SmartReplyChipsState extends State<SmartReplyChips> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final c = widget.catchUp;
+    final plan = _strip;
     final summary = _summary;
     final replies = _smart ?? widget.rules;
     return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      if (summary != null && !_shut)
+      if (plan.show && summary != null)
         Padding(
           padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2), t.space(3), 0),
           child: Container(
@@ -345,8 +352,8 @@ class _SmartReplyChipsState extends State<SmartReplyChips> {
           key: ValueKey(replies.join('\u0000')),
           replies: replies,
           lead: [
-            if (c != null && _canSum && summary == null)
-              replyChip(context, _summing ? 'Summing up…' : c.message ? 'Summarize' : 'Summarize ${c.count} messages', _summing ? null : _sum, icon: Lucide.sparkles, semantic: 'Summarize what came in'),
+            if (plan.offer && c != null)
+              replyChip(context, _summing ? 'Summing up…' : c.message ? 'Summarize' : 'Summarize ${c.count} messages', plan.summarize ? _sum : null, icon: Lucide.sparkles, semantic: 'Summarize what came in'),
           ],
         ),
       ),

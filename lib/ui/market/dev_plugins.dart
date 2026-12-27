@@ -46,7 +46,11 @@ String _fromWords(DevSource s) => switch (s.kind) {
     };
 
 /// The running copy of [packId] in [registry], where there is one.
-GhostPlugin? _plugin(String packId, PluginRegistry registry) => registry.plugins.where((p) => p.id == registryIdOf(packId) && p.source == PluginSource.dev).firstOrNull;
+GhostPlugin? _plugin(String packId, PluginRegistry registry) {
+  final plugins = registry.plugins;
+  final i = core.pluginDraftIndex(ids: [for (final p in plugins) p.id], sources: [for (final p in plugins) p.source.name], pack: packId);
+  return i == null ? null : plugins[i];
+}
 
 /// How a dev pack stands, in a word or two, with how many problems it has and how many warnings apart: a warning
 /// doesn't stop it loading, and the docs' own Parcels, whose link button always has one, read "1 problem" for a file

@@ -20,7 +20,33 @@ import 'review.dart';
 /// Portable programs never receive a PluginHost, BuildContext or raw place.
 class PackPlugin extends UplinkPlugin {
   PackPlugin(
-    this.pack, {
+    PluginPack pack, {
+    required PluginSource source,
+    PackApproval? approval,
+    void Function(PackPlugin plugin, Object error)? onError,
+    void Function(PackPlugin plugin, String what)? onTrouble,
+    Future<bool> Function(String url)? openLink,
+    DateTime Function()? now,
+    bool paused = false,
+  }) : this._(
+    pack,
+    core.packHostLayout((
+      id: pack.id,
+      sections: [for (final s in pack.rules.sections) (key: s.key, kind: s.kind)],
+      settings: [for (final s in pack.settings) (key: s.key, kind: s.type)],
+      slots: [for (final a in pack.rules.actions) a.slots.toList()],
+      incoming: [for (final r in pack.rules.incoming) r.setting],
+      remote: Sms.remote,
+      tool: pack.permissions.contains(PackPermission.tool),
+      calls: pack.tool?.usesCall ?? false,
+    )),
+    source: source, approval: approval, onError: onError, onTrouble: onTrouble,
+    openLink: openLink, now: now, paused: paused,
+  );
+
+  PackPlugin._(
+    this.pack,
+    this._layout, {
     required this.source,
     this.approval,
     void Function(PackPlugin plugin, Object error)? onError,
@@ -36,8 +62,8 @@ class PackPlugin extends UplinkPlugin {
          id: pack.registryId,
          name: pack.name,
          shelf: PluginShelf.values.byName(pack.shelf),
-         scopes: pack.tool?.usesCall == true ? const {PluginScope.device, PluginScope.circle} : const {PluginScope.device},
-         requirements: pack.tool?.usesCall == true
+         scopes: _layout.circle ? const {PluginScope.device, PluginScope.circle} : const {PluginScope.device},
+         requirements: _layout.circle
              ? 'Each member installs and enables this version. Circle admins approve the exact file in Circle settings → Plugins.'
              : null,
        ) {
@@ -45,13 +71,9 @@ class PackPlugin extends UplinkPlugin {
     // identical(), so each getter hands back these same instances.
 
     _actionsById = {for (final a in pack.rules.actions) a.id: a};
-    _ownTabs = {
-      for (final s in pack.rules.sections)
-        if (s.kind == 'tab') sectionIdOf(pack.id, s.key),
-    };
+    _ownTabs = {for (final i in _layout.tabs) _layout.ids[i]};
     _tuned = List.unmodifiable(<TunedClassifier>[if (pack.sortsTexts) _classify]);
-    _sections = List.unmodifiable([for (final s in pack.rules.sections) _section(s)]);
-    final named = {for (final a in pack.rules.actions) ...a.slots};
+    _sections = List.unmodifiable([for (final (i, s) in pack.rules.sections.indexed) _section(i, s)]);
     _slots = List.unmodifiable(<SlotFill>[
       if (pack.rules.card != null)
         Slots.underMessage.fill((_, place, prefs) {
@@ -65,21 +87,21 @@ class PackPlugin extends UplinkPlugin {
           ToolSlot.workspace => Slots.workspaceMenu.fill(_toolActions),
           ToolSlot.channel => Slots.workspaceHeader.fill(_toolActions),
           ToolSlot.call => Slots.callControls.fill(_toolActions),
-          ToolSlot.space => Slots.spaceHeader.fill((place, prefs) => place.voice && place.inCall ? _toolActions(place, prefs) : const []),
+          ToolSlot.space => Slots.spaceHeader.fill((place, prefs) => core.packHostSpace(place.voice, place.inCall) ? _toolActions(place, prefs) : const []),
         },
-      if (named.contains('list.conversation.menu'))
+      if (_layout.menu)
         Slots.conversationMenu.fill(
           (place, prefs) => _offered('list.conversation.menu', place.facts, place.tags, prefs, section: place.section, hasSection: true),
         ),
-      if (named.contains('conversation.header'))
+      if (_layout.header)
         Slots.conversationHeader.fill(
           (place, prefs) => _offered('conversation.header', place.facts, place.tags, prefs, section: place.section, hasSection: true),
         ),
-      if (named.contains('conversation.message.menu'))
+      if (_layout.message)
         Slots.messageMenu.fill((place, prefs) => _offered('conversation.message.menu', place.facts, place.tags, prefs, hasSection: false)),
     ]);
-    _incoming = List.unmodifiable(pack.rules.incoming.isEmpty ? const <IncomingRule>[] : <IncomingRule>[_incomingRule]);
-    _settings = List.unmodifiable([for (final s in pack.settings) _setting(s)]);
+    _incoming = List.unmodifiable(<IncomingRule>[if (_layout.incoming) _incomingRule]);
+    _settings = List.unmodifiable([for (final (i, s) in pack.settings.indexed) _setting(i, s)]);
     _adds = List.unmodifiable(packAdds(pack));
     _reaches = List.unmodifiable(packReaches(pack));
   }
@@ -111,6 +133,7 @@ class PackPlugin extends UplinkPlugin {
   /// The clock its time is measured by, and its host's limits (gated_host.dart): the injected one in a test.
   DateTime Function() get clock => _now;
 
+  final core.PackHostLayout _layout;
   late final Map<String, PackAction> _actionsById;
   late final Set<String> _ownTabs;
   late final List<TunedClassifier> _tuned;
@@ -177,15 +200,23 @@ class PackPlugin extends UplinkPlugin {
 
   final _answers = Expando<({bool contacts, List<core.PackTag> choices, core.PackResult result})>();
 
+  /// A trial owns a temporary settings store. The core orders the defaults and explicit choices.
+  MemoryStore trialChoices(Map<String, String> prefs, bool switchesOn) {
+    final choices = core.packHostDefaults(
+      id: pack.id, switchKey: PluginRegistry.switchKey(this), toggles: _layout.toggles, enabled: switchesOn,
+      prefs: [for (final e in prefs.entries) (name: e.key, value: e.value)],
+    );
+    return MemoryStore({for (final field in choices) field.name: field.value});
+  }
+
   List<core.PackTag> _choices(PluginPrefs prefs) => [
-    for (final s in pack.settings)
-      if (s.key case final key?)
-        if (prefs.get(key) case final value?) (name: key, detail: value),
+    for (final key in _layout.settings)
+      if (prefs.get(key) case final value?) (name: key, detail: value),
   ];
 
   List<core.PackResult> _ask(List<core.PackText> texts, List<core.PackTag> choices, {core.PackPlace? at}) {
     List<core.PackResult>? ask(Uint8List? bytes) => core.packRun(digest: digest, package: bytes, choices: choices, texts: texts, at: at);
-    return ask(null) ?? ask(_program.bytes) ?? const [];
+    return _program.read(ask) ?? const [];
   }
 
   /// The list classifies its next slice together. Only the answer for the same text and choices is reused.
@@ -200,15 +231,17 @@ class PackPlugin extends UplinkPlugin {
     final start = _now().microsecondsSinceEpoch;
     final got = _ask(texts, choices);
     final took = _now().microsecondsSinceEpoch - start;
-    if (got.length != facts.length) return empty();
-    final count = got.where((r) => r.seen).length;
-    if (count == 0) return empty();
-    if (_compiled) {
-      var cost = core.packCost(had: _cost, at: start, took: took, count: count, again: null);
+    final charge = core.packHostCharge(
+      expected: facts.length, seen: [for (final r in got) r.seen], compiled: _compiled,
+      had: _cost, at: start, took: took,
+    );
+    if (charge == null) return empty();
+    if (charge.cost case final measured?) {
+      var cost = measured;
       if (cost.again) {
         final again = _now().microsecondsSinceEpoch;
         _ask(texts, choices);
-        cost = core.packCost(had: cost, at: start, took: _now().microsecondsSinceEpoch - again, count: count, again: again);
+        cost = core.packCost(had: cost, at: start, took: _now().microsecondsSinceEpoch - again, count: charge.count, again: again);
       }
       _cost = cost;
       if (cost.pause) {
@@ -245,13 +278,13 @@ class PackPlugin extends UplinkPlugin {
     return result;
   }
 
-  ListSection _section(PackSection s) => ListSection(
-    id: sectionIdOf(pack.id, s.key),
+  ListSection _section(int index, PackSection s) => ListSection(
+    id: _layout.ids[index],
     label: s.label,
     icon: Lucide.all[s.icon]!,
     takes: (facts, tags, prefs) => _show(facts, tags, prefs)?.sections.contains(s.key) ?? false,
     leavesMain: s.leavesMain,
-    filter: s.kind == 'filter',
+    filter: _layout.filters.contains(index),
     hidden: false,
     row: s.row == null
         ? null
@@ -273,15 +306,16 @@ class PackPlugin extends UplinkPlugin {
   String? cardFor(MessageFacts facts, TagSet tags) => _show(facts, tags, PluginPrefs.none)?.card;
 
   List<PluginAction> _toolActions(Object place, PluginPrefs prefs) {
-    if (_paused || prefs is! PluginSession || !pack.permissions.contains(PackPermission.tool)) return const [];
-    final usesCall = pack.tool!.usesCall;
+    final session = prefs is PluginSession ? prefs : null;
+    final step = core.packHostTool(step: _layout.tool, paused: _paused, session: session != null);
+    if (step == core.PackToolStep.blocked) return const [];
     final space = switch (place) {
       CallPlace(:final space) || SpacePlace(:final space) => space,
       _ => '',
     };
-    final grant = usesCall ? CallMediaRuntime.current?.bind(this, space, prefs) : null;
-    if (usesCall && grant == null) return const [];
-    bool active() => !_paused && prefs.deviceActive && (grant?.active() ?? true);
+    final grant = step == core.PackToolStep.call ? CallMediaRuntime.current?.bind(this, space, session!) : null;
+    if (!core.packHostOffered(step, grant != null)) return const [];
+    bool active() => core.packHostAction(paused: _paused, device: session!.deviceActive, grant: grant?.active());
     return [
       PluginAction(
         label: name,
@@ -310,7 +344,7 @@ class PackPlugin extends UplinkPlugin {
 
   /// Its buttons for [slot] that are offered for [facts], in the pack's order.
   List<PluginAction> _offered(String slot, MessageFacts facts, TagSet tags, PluginPrefs prefs, {String? section, required bool hasSection}) {
-    final answer = _show(facts, tags, prefs, menu: slot, place: hasSection ? section ?? '' : null);
+    final answer = _show(facts, tags, prefs, menu: slot, place: core.packHostMenu(hasSection, section));
     return [
       if (answer != null)
         for (final offer in answer.offers) ?_action(offer, facts, prefs),
@@ -324,10 +358,10 @@ class PackPlugin extends UplinkPlugin {
       label: a.label,
       icon: Lucide.all[a.icon]!,
       run: (host) async {
-        if (_paused || (prefs is PluginSession && !prefs.deviceActive)) return;
+        if (!core.packHostAction(paused: _paused, device: prefs is PluginSession ? prefs.deviceActive : null, grant: null)) return;
         final text = packText(facts);
         core.PackPress? check(Uint8List? bytes) => core.packButton(digest: digest, package: bytes, offer: offer, text: text);
-        final command = check(null) ?? check(_program.bytes);
+        final command = _program.read(check);
         if (command != null) await _run(command, host, facts.thread);
       },
     );
@@ -368,13 +402,13 @@ class PackPlugin extends UplinkPlugin {
 
   // --- its settings (A.7) ------------------------------------------------------------------------------------------
 
-  PluginSetting _setting(PackSetting s) {
+  PluginSetting _setting(int index, PackSetting s) {
     final icon = s.icon == null ? null : Lucide.all[s.icon];
     switch (s.type) {
       case 'toggle':
         var hint = s.hint;
         // A computer or a paired iPhone never runs a pack's incoming rules (ListPlugins._arrived): its switch says so.
-        if (Sms.remote && pack.rules.incoming.any((r) => r.setting == s.key)) {
+        if (_layout.phoneOnly.contains(index)) {
           hint = [?hint, 'Switch it on in Uplink on your phone: it does nothing here.'].join(' ');
         }
         return PluginSetting.toggle(key: s.key!, label: s.label, hint: hint, fallback: s.fallback, icon: icon);

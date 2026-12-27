@@ -129,11 +129,10 @@ class WorkspaceVault {
   WorkspaceVault(this.changed, {DateTime Function()? clock}) : _now = clock ?? DateTime.now;
   final void Function() changed;
   final DateTime Function() _now;
-  static const limit = 50;
   static const personal = 'uplink.saved';
   String? _provider;
-  String _saved = '[]';
-  bool get isEmpty => _saved == '[]';
+  var _snapshot = (kept: '[]', empty: true);
+  bool get isEmpty => _snapshot.empty;
 
   /// Keep the chats of current sources open in the linked account's message feed.
   Set<String> get chats => {for (final item in _project(core.WorkspaceUpdate.list).items) item.address.chat};
@@ -151,27 +150,26 @@ class WorkspaceVault {
   }
 
   core.WorkspaceProjection _project(core.WorkspaceUpdate update, {
-    String? plugin, String? account, String? team, String? chat, String? message, String? handle,
+    String? plugin, String? account, String? team, String? chat, String? message, String? handle, String? restore,
     WorkspaceRef? address, String? label, bool follow = false, bool allowed = false,
     SelectedChange? change, Object? revision,
   }) {
     final next = core.workspaceProjection((
-      provider: _provider ?? '', saved: _saved, now: _now().millisecondsSinceEpoch, update: update,
+      provider: _provider ?? '', saved: restore ?? _snapshot.kept, now: _now().millisecondsSinceEpoch, update: update,
       plugin: plugin, account: account, team: team, chat: chat, message: message, handle: handle,
       address: address?._address, label: label, follow: follow, allowed: allowed,
       change: change == null ? null : core.WorkspaceChange.values.byName(change.name),
       revision: revision == null ? null : jsonEncode(revision),
     ));
-    final effect = core.pluginWorkspaceEffect(update, _saved != next.kept);
-    _saved = next.kept;
-    if (effect.replace) {
+    _snapshot = (kept: next.kept, empty: next.empty);
+    if (next.effect.replace) {
       final keys = <(String, String, int)>{};
       for (final source in next.items) {
         keys.add((source.plugin, source.handle, source.expires));
         _card(source);
       }
       _cards.removeWhere((key, _) => !keys.contains(key));
-      if (effect.notify) changed();
+      if (next.effect.notify) changed();
     }
     return next;
   }
@@ -214,13 +212,12 @@ class WorkspaceVault {
 
   List<Map<String, Object>> encode() {
     _project(core.WorkspaceUpdate.list);
-    return [for (final data in jsonDecode(_saved) as List) Map<String, Object>.from(data)];
+    return [for (final data in jsonDecode(_snapshot.kept) as List) Map<String, Object>.from(data)];
   }
 
   void restore(Object? raw, String provider) {
     _cards.clear();
     _provider = provider;
-    _saved = raw is List ? jsonEncode(raw) : '[]';
-    _project(core.WorkspaceUpdate.restore);
+    _project(core.WorkspaceUpdate.restore, restore: raw is List ? jsonEncode(raw) : '[]');
   }
 }

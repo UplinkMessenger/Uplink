@@ -49,42 +49,35 @@ import 'my_submissions.dart';
 import 'try_pack.dart';
 import '../../l10n/words.dart';
 
-/// Where the form is drawn, as it decides what it offers: Android and a Mac choose files; Windows has no picture panel;
-/// a computer pastes pictures.
-String get _platform => SubmitPluginScreen.debugPlatform ?? (PlatformInfo.isAndroid ? 'android' : (PlatformInfo.isMacOS ? 'macos' : (PlatformInfo.isWindows ? 'windows' : (PlatformInfo.isIOS ? 'ios' : 'linux'))));
-bool get _canPickFile => SubmitPluginScreen.debugPlatform == null ? canPickPluginFile : (_platform == 'android' || _platform == 'macos');
-bool get _canChoosePicture => _platform != 'windows';
-bool get _computer => SubmitPluginScreen.debugPlatform == null ? Sms.computer : (_platform == 'macos' || _platform == 'windows' || _platform == 'linux');
-
-/// The form's name for the field at [path], for the list of problems.
-String _fieldName(String path) {
-  final top = path.split(RegExp(r'[.\[]')).first;
-  return switch (top) {
-    'name' => 'Name',
-    'tagline' => 'Short line',
-    'description' => 'Description',
-    'icon' => 'Icon',
-    'hue' => 'Colour',
-    'shelf' => 'Category',
-    'labels' => 'Tags',
-    'version' => 'Version',
-    'whatsNew' => 'What\'s new',
-    'support' => 'Help link or email',
-    'shots' => 'Screenshots',
-    'developer' => 'Username',
-    _ => 'The plugin',
-  };
+core.AuthorChooser get _chooser {
+  final debug = SubmitPluginScreen.debugPlatform;
+  return core.authorChooser(
+    platform: debug ?? PlatformInfo.operatingSystem,
+    simulated: debug != null, files: debug == null && canPickPluginFile, computer: debug == null && Sms.computer,
+  );
 }
+
+/// The form's name for the issue's field.
+String _fieldName(String field) => switch (field) {
+  'name' => 'Name',
+  'tagline' => 'Short line',
+  'description' => 'Description',
+  'icon' => 'Icon',
+  'hue' => 'Colour',
+  'shelf' => 'Category',
+  'labels' => 'Tags',
+  'version' => 'Version',
+  'whatsNew' => 'What\'s new',
+  'support' => 'Help link or email',
+  'shots' => 'Screenshots',
+  'developer' => 'Username',
+  _ => 'The plugin',
+};
 
 /// The same field label and explanation below the field and in the list above Send.
 String submissionIssue(PackIssue issue) {
-  final path = issue.path;
-  final detail = switch ((path, issue.code)) {
-    ('icon', 'missing') => 'is needed.',
-    _ when path.isNotEmpty && issue.message.startsWith('$path: ') => issue.message.substring(path.length + 2),
-    _ => issue.message,
-  };
-  return '${_fieldName(path)}: $detail';
+  final problem = core.authorIssueText(path: issue.path, code: issue.code, message: issue.message);
+  return '${_fieldName(problem.field)}: ${problem.detail ?? 'is needed.'}';
 }
 
 /// A loaded pack in a few words: its id and version, then how many tag rules, tabs, kinds and buttons it has.
@@ -222,13 +215,24 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
     // What route 9 says of this developer (blocked, their plugins' versions, earlier screenshots), read again now.
     if (_api.signer != null) unawaited(_market.readMine().then((_) => _changedLater()));
     final asked = widget.startFor == null ? null : InstalledPlugins.instance.devOf(widget.startFor!);
-    if (widget.start == null && asked != null && asked.pack == null) {
-      _fileIssues = asked.issues.isEmpty ? [PackIssue('invalid', '', '${asked.id}\'s newest copy doesn\'t load: see its problems in Settings › Developer.')] : asked.issues;
-      return;
-    }
     final remembered = _market.submitting;
-    final start = widget.start ?? (remembered == null ? null : (InstalledPlugins.instance.devOf(remembered.id)?.pack ?? remembered));
-    if (start != null) _apply(start, startVersion: widget.start != null ? widget.startVersion : null);
+    final device = remembered == null ? null : InstalledPlugins.instance.devOf(remembered.id)?.pack;
+    switch (core.authorStart(
+      given: widget.start != null, broken: asked != null && asked.pack == null,
+      kept: remembered != null, device: device != null,
+    )) {
+      case core.AuthorStart.given:
+        _apply(widget.start!, startVersion: widget.startVersion);
+      case core.AuthorStart.broken:
+        final draft = asked!;
+        _fileIssues = draft.issues.isEmpty ? [PackIssue('invalid', '', '${draft.id}\'s newest copy doesn\'t load: see its problems in Settings › Developer.')] : draft.issues;
+      case core.AuthorStart.device:
+        _apply(device!);
+      case core.AuthorStart.kept:
+        _apply(remembered!);
+      case core.AuthorStart.none:
+        return;
+    }
   }
 
   /// Written to disk as the app goes to the background: Android may end it there, Choose a picture's picker among the
@@ -367,18 +371,20 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
   /// Loads [pack], asking first where it is another plugin than the one in the form.
   Future<void> _loadPack(PluginPack pack) async {
     final had = _pack;
-    if (had != null && had.id != pack.id) {
+    final replacing = core.authorReplacing(had?.id, pack.id);
+    if (replacing) {
+      final previous = had!;
       var again = false;
-      await showChoices(context, title: 'Start again with ${pack.id}? What you filled in for ${had.id} is kept for when you load it again.', choices: [
+      await showChoices(context, title: 'Start again with ${pack.id}? What you filled in for ${previous.id} is kept for when you load it again.', choices: [
         Choice('Start again with ${pack.id}', Lucide.rotateCcw, () => again = true),
-        Choice('Keep ${had.id}', Lucide.x, () {}),
+        Choice('Keep ${previous.id}', Lucide.x, () {}),
       ]);
       if (!again || !mounted) return;
     }
     // What the form holds now is kept first: a corrected copy of the same plugin takes it back. Another plugin's is
     // written to disk too, as the sheet promised: the form writes only the plugin it holds when it goes, so what was
     // typed for this one was in memory alone, and gone with the app (review, 2026-11-20).
-    _keep(toDisk: had != null && had.id != pack.id);
+    _keep(toDisk: replacing);
     if (!mounted) return;
     setState(() {
       _refused = null;
@@ -430,7 +436,7 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
     final form = _authorForm = _pack == null ? null : core.authorForm(
       base: _base, fields: jsonEncode(_draft().toJson()), user: _username,
       shots: [for (final shot in _shots) shot.sha], app: appVersion, current: _current,
-      available: _api.signer != null && !_serverOther,
+      available: core.authorAvailable(_api.signer != null, _serverOther),
     );
     _parse = form == null ? null : checkedPack(form.check, utf8.encode(form.merged));
   }
@@ -773,8 +779,9 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
   List<Widget> _form(BuildContext context, Tokens t, Widget gap) {
     final pack = _pack;
     final errors = _errors;
-    final sections = {for (final i in _authorForm?.check.issues ?? const <core.AuthorIssue>[]) i.path: i.section};
-    List<PackIssue> under(String section) => [for (final e in errors) if ((sections[e.path] ?? 'plugin') == section) e];
+    final chooser = _chooser;
+    final groups = core.authorIssueGroups([for (final issue in errors) issue.path], _authorForm?.check.issues ?? const []);
+    List<PackIssue> under(List<int> indices) => [for (final i in indices) errors[i]];
     final quiet = pageText(t, t.fontSize('sm'), height: 1.4, color: t.color('app-ink-2'));
     final mono = TextStyle(fontFamily: 'JetBrains Mono Variable', fontSize: t.fontSize('xs'), height: 1.45, color: t.color('app-ink-2'));
     final devs = InstalledPlugins.instance.dev;
@@ -784,6 +791,10 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
     final ownerOff = core.authorUnlisted(pack?.id, [
       for (final p in _market.mine?.plugins ?? const <PluginState>[]) (id: p.id, listing: p.listing, by: p.by),
     ]);
+    final controls = core.authorControls((
+      loaded: pack != null, checking: _checking, refused: _check != null, offline: _unreachable,
+      sending: _sending, busy: _busy, listed: _list, unlisted: ownerOff,
+    ));
     final checkLine = _checking
         ? 'Asking the Marketplace whether it can take it…'
         : _check != null
@@ -814,10 +825,10 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
       PaneSection(
         title: 'The plugin',
         description: const Tr('A .uplinkplugin file: the plugin\'s rules, and what it says about itself.'),
-        footer: _issuesUnder(t, under('plugin')),
+        footer: _issuesUnder(t, under(groups.plugin)),
         children: [
-          if (_canPickFile)
-            SettingRow(key: const ValueKey('market-submit-file'), icon: const AppIcon(Lucide.folderOpen, size: 18), label: 'Choose the plugin file', disabled: _sending || _busy, onPress: _fromFile),
+          if (chooser.file)
+            SettingRow(key: const ValueKey('market-submit-file'), icon: const AppIcon(Lucide.folderOpen, size: 18), label: 'Choose the plugin file', disabled: controls.disabled, onPress: _fromFile),
           SettingRow(key: const ValueKey('market-submit-paste'), icon: const AppIcon(Lucide.clipboardPaste, size: 18), label: 'Paste the plugin', hint: const Tr('Its words, copied from anywhere.'), disabled: _sending, onPress: () => unawaited(_pasted())),
           if (devs.isNotEmpty) SettingRow(key: const ValueKey('market-submit-dev'), icon: const AppIcon(Lucide.flaskConical, size: 18), label: 'Use one in development', disabled: _sending, onPress: _fromDev),
           if (pack != null)
@@ -830,7 +841,7 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
           // Whatever the check last said but "it can take it", it can be asked again: a busy Marketplace, a day's
           // submissions or a username's week pass with time, and nothing in the form changes for them (review,
           // 2026-11-20).
-          if (pack != null && !_checking && (_check != null || _unreachable))
+          if (controls.retry)
             SettingRow(key: const ValueKey('market-submit-check-again'), icon: const AppIcon(Lucide.refreshCw, size: 18), label: 'Ask the Marketplace again', disabled: _sending, onPress: () => unawaited(_maybeCheck(force: true)))
           else if (pack == null && _fileIssues.isNotEmpty)
             SettingRowBox(
@@ -849,18 +860,18 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
         gap,
         PaneSection(
           title: 'How it\'s listed',
-          footer: _issuesUnder(t, under('listed')),
+          footer: _issuesUnder(t, under(groups.listed)),
           children: [
             SettingRow(
               key: const ValueKey('market-submit-icon'),
               icon: face == null ? const AppIcon(Lucide.image, size: 18) : PluginTile(plugin: face, size: t.lenOf('1.85rem')),
               label: 'Icon',
               hint: Text(_icon == null ? 'A square picture, 64 to 512 pixels a side. Needed to send it.' : 'Its own picture, as it shows on its card and page.'),
-              value: _canChoosePicture ? const Tr('Choose a picture') : null,
-              disabled: _sending || _busy,
-              onPress: _canChoosePicture ? () => unawaited(_iconFrom(_choose)) : null,
+              value: chooser.picture ? const Tr('Choose a picture') : null,
+              disabled: controls.disabled,
+              onPress: chooser.picture ? () => unawaited(_iconFrom(_choose)) : null,
             ),
-            if (_computer) SettingRow(key: const ValueKey('market-submit-icon-paste'), icon: const AppIcon(Lucide.clipboardPaste, size: 18), label: 'Paste a picture', hint: const Tr('A copied picture becomes its icon.'), disabled: _sending || _busy, onPress: () => unawaited(_iconFrom(widget.pastePicture ?? pastePicture))),
+            if (chooser.paste) SettingRow(key: const ValueKey('market-submit-icon-paste'), icon: const AppIcon(Lucide.clipboardPaste, size: 18), label: 'Paste a picture', hint: const Tr('A copied picture becomes its icon.'), disabled: controls.disabled, onPress: () => unawaited(_iconFrom(widget.pastePicture ?? pastePicture))),
             SettingRowBox(child: GlacierInput(key: const ValueKey('market-submit-name'), controller: _name, placeholder: 'Name'.t, ariaLabel: 'Name', maxLength: PackLimits.name, autoCapitalize: TextCapitalization.words, size: GlacierFieldSize.md, readOnly: _sending, onChange: (_) => _edited('name'))),
             SettingRowBox(child: GlacierInput(key: const ValueKey('market-submit-tagline'), controller: _tagline, placeholder: 'Short line: what it does, in a few words'.t, ariaLabel: 'Short line', maxLength: PackLimits.tagline, autoCapitalize: TextCapitalization.sentences, size: GlacierFieldSize.md, readOnly: _sending, onChange: (_) => _edited('tagline'))),
             SettingRowBox(child: MarketTextArea(key: const ValueKey('market-submit-description'), controller: _description, label: 'Description', placeholder: 'Description: what it does, and what it never does'.t, most: PackLimits.description, readOnly: _sending, onChanged: (_) => _edited('description'))),
@@ -882,7 +893,7 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
         gap,
         PaneSection(
           title: 'This version',
-          footer: _issuesUnder(t, under('version')),
+          footer: _issuesUnder(t, under(groups.version)),
           children: [
             SettingRow(
               icon: const AppIcon(Lucide.tag, size: 18),
@@ -904,13 +915,13 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
         PaneSection(
           title: 'Screenshots',
           description: const Tr('Everyone sees these once it\'s listed. Use made-up texts, never real conversations or anyone\'s number.'),
-          footer: _issuesUnder(t, under('shots')) ?? Text('Up to ${PackLimits.shots}.'),
+          footer: _issuesUnder(t, under(groups.shots)) ?? Text('Up to ${PackLimits.shots}.'),
           children: [
             if (_shots.isNotEmpty) SettingRowBox(child: Wrap(spacing: t.space(3), runSpacing: t.space(3), children: [for (final (i, s) in _shots.indexed) _thumb(t, i, s)])),
             if (core.authorShot(busy: false, hashes: [for (final s in _shots) s.sha])) ...[
-              if (_canChoosePicture) SettingRow(key: const ValueKey('market-submit-shot-add'), icon: const AppIcon(Lucide.imagePlus, size: 18), label: _busy ? 'Adding…' : 'Add a screenshot', disabled: _sending || _busy, onPress: () => unawaited(_shotFrom(_choose))),
-              if (_computer) SettingRow(key: const ValueKey('market-submit-shot-paste'), icon: const AppIcon(Lucide.clipboardPaste, size: 18), label: 'Paste a picture', disabled: _sending || _busy, onPress: () => unawaited(_shotFrom(widget.pastePicture ?? pastePicture))),
-              SettingRow(key: const ValueKey('market-submit-shot-samples'), icon: const AppIcon(Lucide.listChecks, size: 18), label: 'Add a picture of the samples', hint: const Tr('The list\'s rows for the sample texts it sorts: made-up texts, safe to show.'), disabled: _sending || _busy, onPress: () => unawaited(_samples())),
+              if (chooser.picture) SettingRow(key: const ValueKey('market-submit-shot-add'), icon: const AppIcon(Lucide.imagePlus, size: 18), label: _busy ? 'Adding…' : 'Add a screenshot', disabled: controls.disabled, onPress: () => unawaited(_shotFrom(_choose))),
+              if (chooser.paste) SettingRow(key: const ValueKey('market-submit-shot-paste'), icon: const AppIcon(Lucide.clipboardPaste, size: 18), label: 'Paste a picture', disabled: controls.disabled, onPress: () => unawaited(_shotFrom(widget.pastePicture ?? pastePicture))),
+              SettingRow(key: const ValueKey('market-submit-shot-samples'), icon: const AppIcon(Lucide.listChecks, size: 18), label: 'Add a picture of the samples', hint: const Tr('The list\'s rows for the sample texts it sorts: made-up texts, safe to show.'), disabled: controls.disabled, onPress: () => unawaited(_samples())),
             ],
           ],
         ),
@@ -929,7 +940,7 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
                   : _list
                       ? 'It goes in the Marketplace as soon as it\'s approved.'
                       : 'Approved, it waits until you list it in My submissions.'),
-              control: GlacierSwitch(key: const ValueKey('market-submit-list'), checked: _list && !ownerOff, disabled: _sending || ownerOff, onCheckedChange: (on) => setState(() {
+              control: GlacierSwitch(key: const ValueKey('market-submit-list'), checked: controls.listed, disabled: controls.fixed, onCheckedChange: (on) => setState(() {
                 _list = on;
                 _keep();
               }), ariaLabel: 'List it once it\'s approved'),
@@ -1062,7 +1073,7 @@ Future<Uint8List?> samplesPicture(BuildContext context, PluginPack pack) async {
   for (final s in packSamples) {
     try {
       final r = tryPack(pack, text: s.text, from: s.from);
-      if (r.seen && r.section != null) rows.add((s, r));
+      if (core.authorSample(r.seen, r.section)) rows.add((s, r));
     } catch (_) {}
   }
   if (rows.isEmpty) return null;
@@ -1100,7 +1111,7 @@ class _SampleRows extends StatelessWidget {
     final t = context.tokens;
     final ink = t.color('app-ink');
     final face = MarketFace.ofPack(pack);
-    String label(String key) => pack.rules.sections.where((s) => s.key == key).firstOrNull?.label ?? key;
+    String label(String key) => marketSectionLabel(pack, key) ?? key;
     return ColoredBox(
       color: t.color('glacier-bg'),
       child: Padding(

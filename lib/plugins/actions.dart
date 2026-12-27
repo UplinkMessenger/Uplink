@@ -49,9 +49,9 @@ String? addressIn(String text) => core.messageOffers(text, 0).address;
 ({String carrier, String url})? trackingIn(String text) => core.messageOffers(text, 0).tracking;
 String? numberIn(String text) => core.messageOffers(text, 0).number;
 
-String _clock(DateTime d) {
-  final h = d.hour % 12 == 0 ? 12 : d.hour % 12;
-  return d.minute == 0 ? '$h ${d.hour < 12 ? 'AM' : 'PM'}' : '$h:${d.minute.toString().padLeft(2, '0')} ${d.hour < 12 ? 'AM' : 'PM'}';
+String _clock(int minute, core.HostWhen clock) {
+  final half = clock.pm ? 'PM' : 'AM';
+  return minute == 0 ? '${clock.hour} $half' : '${clock.hour}:${minute.toString().padLeft(2, '0')} $half';
 }
 
 const _week = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -61,9 +61,14 @@ const _mon = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oc
 String whenLabel(DateTime at, bool allDay, DateTime now) {
   final today = DateTime(now.year, now.month, now.day);
   final day = DateTime(at.year, at.month, at.day);
-  final diff = day.difference(today).inDays;
-  final d = diff == 0 ? 'Today' : diff == 1 ? 'Tomorrow' : diff > 1 && diff < 7 ? _week[at.weekday - 1] : '${_mon[at.month - 1]} ${at.day}';
-  return allDay ? d : '$d ${_clock(at)}';
+  final clock = core.hostWhen(day.difference(today).inMilliseconds, at.hour);
+  final d = switch (clock.day) {
+    core.HostDay.today => 'Today',
+    core.HostDay.tomorrow => 'Tomorrow',
+    core.HostDay.week => _week[at.weekday - 1],
+    core.HostDay.month => '${_mon[at.month - 1]} ${at.day}',
+  };
+  return allDay ? d : '$d ${_clock(at.minute, clock)}';
 }
 
 /// The things to do with [text], in the order their buttons stand.
@@ -83,29 +88,26 @@ List<MessageAction> actionsIn(String text, DateTime now, {bool fromContact = tru
   }];
 }
 
-/// As much of a clock as [actionsIn] reads: the day it is, and whether a time written to the minute has gone. The
-/// minute it is in, whether it stands exactly on it, and its zone say both.
-typedef _Clock = (int minute, bool exactly, Duration zone);
-
 /// What [actionsIn] found in a message's words, by the words, and the clock it was found at. Every message near the
 /// screen asks at each build of its conversation, and an asking is a dozen patterns.
-final _found = <String, (_Clock, List<MessageAction>)>{};
-const _foundKept = 500;
+final _found = <String, (core.HostActionClock, List<MessageAction>)>{};
 
 /// [actionsIn], searched for once for the same words in the same minute, so a button for a time still turns over the
 /// moment the time has gone. The list is kept, and not to be changed.
 List<MessageAction> _actionsAt(String text, DateTime now) {
-  final us = now.microsecondsSinceEpoch;
-  final clock = (us ~/ Duration.microsecondsPerMinute, us % Duration.microsecondsPerMinute == 0, now.timeZoneOffset);
   final had = _found[text];
-  if (had != null && had.$1 == clock) return had.$2;
+  final plan = core.hostActionPlan(
+    micros: now.microsecondsSinceEpoch, zone: now.timeZoneOffset.inMicroseconds,
+    previous: had?.$1, size: _found.length,
+  );
+  if (plan.reuse) return had!.$2;
   ActionsPlugin.debugScans++;
   final found = List<MessageAction>.unmodifiable(actionsIn(text, now));
   _found
     ..remove(text)
-    ..[text] = (clock, found);
+    ..[text] = (plan.clock, found);
   // The oldest go first.
-  while (_found.length > _foundKept) {
+  for (var i = 0; i < plan.evict; i++) {
     _found.remove(_found.keys.first);
   }
   return found;
@@ -150,7 +152,8 @@ class ActionsPlugin extends UplinkPlugin {
         Slots.underMessage.fill((context, place, prefs) {
           final found = _actionsAt(place.facts.text, (now ?? DateTime.now)());
           // A computer has no calendar or map of the phone's: what it can do is copy and open links.
-          final here = Sms.remote ? found.where((a) => a.kind == 'code' || a.kind == 'track').toList() : found;
+          final indices = core.hostActionRows([for (final a in found) a.kind], Sms.remote);
+          final here = [for (final i in indices) found[i]];
           return here.isEmpty ? const [] : [ActionChips(actions: here)];
         }),
       ];
@@ -194,8 +197,8 @@ class ActionChips extends StatelessWidget {
       case 'call':
         await Sms.instance.dial(a.value);
       case 'event':
-        final title = a.value.replaceAll('\n', ' ').trim();
-        final ok = await Sms.instance.addEvent(title: title.length > 60 ? '${title.substring(0, 60)}…' : title, begin: a.at!, allDay: a.allDay, notes: a.value);
+        final title = String.fromCharCodes(core.hostEventTitle(a.value));
+        final ok = await Sms.instance.addEvent(title: title, begin: a.at!, allDay: a.allDay, notes: a.value);
         if (!ok && context.mounted) toast(context, 'No calendar app to add it to');
     }
   }

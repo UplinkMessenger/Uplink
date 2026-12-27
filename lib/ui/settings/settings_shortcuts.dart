@@ -4,6 +4,7 @@
 library;
 
 import 'package:flutter/services.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -28,12 +29,9 @@ String shortcutsSummary(SettingsModel m) => !Sms.callsHere
 /// The pane's rows: the push to talk switch, every command under its group's heading, and "Put every shortcut back".
 List<Widget> shortcutsPane(BuildContext context, SettingsModel m) {
   final keys = Keys.instance;
-  final groups = <String, List<KeyCommand>>{};
-  // Only what this device has (Keys.offered): in a browser, no calls' commands and no Plugins.
-  for (final c in KeyCommand.values) {
-    if (!Keys.offered(c)) continue;
-    (groups[c.group] ??= []).add(c);
-  }
+  final plan = core.inspectionKeys([
+    for (final c in KeyCommand.values) (group: c.group, offered: Keys.offered(c), changed: keys.changed(c)),
+  ]);
   return [
     if (Sms.callsHere) PaneSection(
       footer: Text('In a call your microphone stays off, and is on only while you hold ${keys.of(KeyCommand.pushToTalk)?.label ?? 'its key'}. It works while Uplink is the app in front.'),
@@ -45,20 +43,20 @@ List<Widget> shortcutsPane(BuildContext context, SettingsModel m) {
         ),
       ],
     ),
-    for (final group in groups.entries)
+    for (final group in plan.groups)
       PaneSection(
-        title: group.key,
-        footer: group.key == 'Writing'
+        title: group.group,
+        footer: group.group == 'Writing'
             ? const Tr('In a chat with a friend, a group or a space: the markers go round the words chosen. A text message shows them as written, so they are not added there.')
-            : group.key == 'Conversations'
+            : group.group == 'Conversations'
                 ? const Tr('Next and previous go down and up the list as it is shown. Jump finds any conversation by name or number, and the app\'s places.')
                 : null,
-        children: [for (final c in group.value) _ShortcutRow(command: c)],
+        children: [for (final i in group.rows) _ShortcutRow(command: KeyCommand.values[i])],
       ),
     PaneSection(
       footer: const Tr('A command on a key alone, such as push to talk on `, waits while you are typing, so the key still types. One with Cmd, Ctrl or Alt works anywhere.'),
       children: [
-        SettingRow(icon: _icon(Lucide.rotateCcw), label: 'Put every shortcut back', disabled: !KeyCommand.values.any(keys.changed), onPress: () {
+        SettingRow(icon: _icon(Lucide.rotateCcw), label: 'Put every shortcut back', disabled: !plan.reset, onPress: () {
           keys.resetAll();
           toast(context, 'Every shortcut is back on its own keys');
         }),

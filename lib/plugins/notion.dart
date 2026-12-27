@@ -78,7 +78,10 @@ abstract final class NotionCircle {
   }
 
   /// The end of a token, for a row that says which one is kept without showing it.
-  static String endOf(String token) => token.length <= 4 ? token : token.substring(token.length - 4);
+  static String endOf(String token) {
+    final suffix = core.pluginWorkLimits().suffix;
+    return token.substring((token.length - suffix).clamp(0, token.length));
+  }
 
   /// What reads Notion for [space]: there where it is a circle's space, the circle has Notion on and holds a token,
   /// and this is not a browser (Notion's API answers no page of another site's). Null otherwise.
@@ -97,9 +100,9 @@ abstract final class NotionCircle {
   static void forget() => _readers.clear();
 
   // A reply or a confirmation can arrive after another device changed the integration.
-  static bool _unchanged(Circle circle) {
+  static bool _unchanged(Circle circle, {bool editing = true}) {
     final current = Circles.instance.bySeed(circle.seed);
-    return current != null && core.workCircleCurrent(editing: true, sameOwner: current.owner == circle.owner,
+    return current != null && core.workCircleCurrent(editing: editing, sameOwner: current.owner == circle.owner,
         sameToken: tokenOf(current) == tokenOf(circle), before: circle.manifest.pluginOn(NotionPlugin.pluginId),
         now: current.manifest.pluginOn(NotionPlugin.pluginId));
   }
@@ -110,7 +113,7 @@ abstract final class NotionCircle {
   static Future<String> keep(Circle c, String token, {bool Function()? stillEditing}) async {
     final t = token.trim();
     final name = await Notion(t, send: (method, url, headers, body) => send(method, url, headers, body)).check();
-    if (stillEditing?.call() == false || !_unchanged(c)) {
+    if (!_unchanged(c, editing: stillEditing?.call() ?? true)) {
       throw StateError('The Notion settings changed. Review them and try again.');
     }
     if (!await Circles.instance.setPlugin(c, NotionPlugin.pluginId, on: true, choices: {'tok': t})) throw StateError('Your role in ${c.name} can\'t change its plugins.');
@@ -128,8 +131,8 @@ abstract final class NotionCircle {
 
   /// The app's own way to Notion: 15 s to connect, and no more than 2 MB read of an answer.
   static Future<({int status, String body})> _http(String method, Uri url, Map<String, String> headers, String? body) async {
-    const most = 2 << 20;
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+    final limits = core.pluginWorkLimits();
+    final client = HttpClient()..connectionTimeout = Duration(seconds: limits.connectSeconds);
     try {
       final req = await client.openUrl(method, url);
       headers.forEach(req.headers.set);
@@ -142,7 +145,7 @@ abstract final class NotionCircle {
       final read = BytesBuilder(copy: false);
       await for (final piece in res) {
         read.add(piece);
-        if (read.length > most) throw const NotionError(NotionProblem.other, 'an answer too long to read');
+        if (read.length > limits.bytes) throw const NotionError(NotionProblem.other, 'an answer too long to read');
       }
       return (status: res.statusCode, body: utf8.decode(read.takeBytes(), allowMalformed: true));
     } finally {

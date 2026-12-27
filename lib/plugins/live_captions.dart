@@ -5,6 +5,7 @@
 /// A plugin a whole circle can hold: in a circle's spaces it is there when the circle has it on, for everyone.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
@@ -77,8 +78,8 @@ Future<String?> _translate(String words) async {
   if (!host.canTranslate) return null;
   final prefs = reg.prefsOf(tp, AppStore(app));
   final answer = await host.translate(words, to: TranslatePlugin.targetOf(prefs, host), known: TranslatePlugin.knownOf(prefs), wifiOnly: prefs.flag('wifi'));
-  final said = (answer.text ?? '').trim();
-  return answer.state == 'done' && said.isNotEmpty && said != words ? said : null;
+  final view = core.translationView(original: words, state: answer.state, text: answer.text, asked: false);
+  return view?.note == core.TranslationNote.done ? view?.words : null;
 }
 
 /// The newest lines of the call, each with who said it; a line still being said a little fainter.

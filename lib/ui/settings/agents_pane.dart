@@ -206,7 +206,8 @@ class _NewAgentScreenState extends State<NewAgentScreen> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final circles = Circles.instance.all;
-    final chosenCircle = _circleSeed == null ? null : circles.where((c) => c.seed == _circleSeed).firstOrNull;
+    final selected = core.pageItem([for (final c in circles) c.seed], _circleSeed);
+    final chosenCircle = selected == null ? null : circles[selected];
     return GhostPage(
       title: 'New delegated agent',
       body: SettingsPaneScope(

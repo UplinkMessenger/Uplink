@@ -81,7 +81,7 @@ class _Page {
       press: press,
       player: _player,
     );
-    _view = ask(null) ?? ask(_program.bytes);
+    _view = _program.read(ask);
   }
 
   void updateMusic(MusicSnapshot s) {
@@ -109,8 +109,11 @@ class _PortableToolPageState extends State<PortableToolPage> {
   String? notice;
   bool busy = false;
   Listenable? _changes;
-  bool previewPlaying = true;
-  final previewQueue = <String>[];
+  core.PackPreviewState _preview = (playing: true, queue: const []);
+
+  void _previewPress(core.PackPreviewPress press, [String? track]) {
+    _preview = core.packHostPreview(before: _preview, press: press, track: track, limit: songsMost);
+  }
 
   @override
   void initState() {
@@ -154,12 +157,12 @@ class _PortableToolPageState extends State<PortableToolPage> {
         title: 'Studio session',
         artist: 'Sample artist',
         live: true,
-        playing: previewPlaying,
-        waiting: previewQueue.length,
+        playing: _preview.playing,
+        waiting: _preview.queue.length,
       );
 
   Future<void> _request(Future<String?> Function() request, String success) async {
-    if (!mounted || !active || busy) return;
+    if (!mounted || !core.packHostPlayback(active, busy)) return;
     setState(() {
       busy = true;
       notice = null;
@@ -180,22 +183,25 @@ class _PortableToolPageState extends State<PortableToolPage> {
 
   void _enqueue(int index, String shown) {
     if (_edits.isNotEmpty) setState(_apply);
-    if (!active || session.preview(index) != shown) return;
-    final id = songIn(shown).id;
-    if (id == null) return setState(() => notice = pasteASong);
     final grant = widget.media;
-    if (grant == null) {
-      setState(() {
-        if (previewQueue.length < songsMost) previewQueue.add(id);
-        notice = 'Queue preview only';
-      });
-    } else {
-      _request(() => grant.add(shown), 'Added to the shared queue');
+    final plan = core.packHostEnqueue(active: active, busy: busy, preview: session.preview(index), shown: shown, live: grant != null);
+    switch (plan.step) {
+      case core.PackQueueStep.stale:
+        return;
+      case core.PackQueueStep.invalid:
+        setState(() => notice = pasteASong);
+      case core.PackQueueStep.preview:
+        setState(() {
+          _previewPress(core.PackPreviewPress.add, plan.track);
+          notice = 'Queue preview only';
+        });
+      case core.PackQueueStep.send:
+        _request(() => grant!.add(shown), 'Added to the shared queue');
     }
   }
 
   void _confirmSharing(CallMediaGrant grant) {
-    if (!grant.canStart || busy) return;
+    if (!core.packHostPlayback(grant.canStart, busy)) return;
     showChoices(
       context,
       title: 'Share Spotify audio with this call?',
@@ -310,6 +316,9 @@ class _PortableToolPageState extends State<PortableToolPage> {
     final grant = widget.media;
     final t = context.tokens;
     final sound = snapshot;
+    final attached = sound.live ? grant : null;
+    final queue = attached?.queue ?? const <QueuedSong>[];
+    final controls = core.packHostControls(live: sound.live, choose: attached?.canChoose, mine: attached?.mine ?? false, waiting: queue.length);
     final caption = pageText(t, t.fontSize('sm'), color: t.color('app-ink-2'));
     final gap = t.space(2);
     return Column(
@@ -333,19 +342,17 @@ class _PortableToolPageState extends State<PortableToolPage> {
             spacing: gap,
             runSpacing: gap,
             children: [
-              if (grant == null || grant.canChoose) ...[
+              if (controls.choose) ...[
                 _control(sound.playing ? 'Pause' : 'Play', sound.playing ? Lucide.pause : Lucide.play, () {
                   if (grant == null) {
-                    setState(() => previewPlaying = !previewPlaying);
+                    setState(() => _previewPress(core.PackPreviewPress.toggle));
                   } else {
                     grant.toggle();
                   }
                 }),
                 _control('Skip', Lucide.play, () {
                   if (grant == null) {
-                    setState(() {
-                      if (previewQueue.isNotEmpty) previewQueue.removeAt(0);
-                    });
+                    setState(() => _previewPress(core.PackPreviewPress.skip));
                   } else {
                     grant.skip();
                   }
@@ -355,16 +362,16 @@ class _PortableToolPageState extends State<PortableToolPage> {
                 _control('−', Lucide.megaphone, () => grant.changeVolume(-10)),
                 Text('${grant.volume}%', style: caption),
                 _control('+', Lucide.megaphone, () => grant.changeVolume(10)),
-                if (grant.mine) _control('Stop sharing', Lucide.x, grant.stop),
+                if (controls.stop) _control('Stop sharing', Lucide.x, grant.stop),
               ],
             ],
           ),
-          if (grant != null && !grant.canChoose)
+          if (controls.warn)
             Text('Only people with permission to speak can choose music.', style: caption),
           if (grant == null)
-            for (final (i, id) in previewQueue.indexed) Text('${i + 1}. $id', style: caption)
+            for (final (i, id) in _preview.queue.indexed) Text('${i + 1}. $id', style: caption)
           else
-            for (final (i, song) in grant.queue.indexed)
+            for (final (i, song) in queue.indexed)
               Padding(
                 padding: EdgeInsets.only(top: gap),
                 child: Row(
@@ -377,7 +384,7 @@ class _PortableToolPageState extends State<PortableToolPage> {
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                    if (grant.mine && i > 0) _control('Up', Lucide.chevronUp, () => grant.moveUp(song)),
+                    if (controls.liftFrom case final first? when i >= first) _control('Up', Lucide.chevronUp, () => grant.moveUp(song)),
                     if (grant.mayRemove(song)) _control('Remove', Lucide.x, () => grant.remove(song)),
                   ],
                 ),

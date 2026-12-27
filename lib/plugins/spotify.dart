@@ -6,6 +6,7 @@
 /// A plugin for a whole circle and nothing else: in a circle's spaces it is there when the circle has it on.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
 import '../art/app_icon.dart';
@@ -66,7 +67,7 @@ class SpotifyPlugin extends UplinkPlugin {
 
   @override
   List<SlotFill> get slots => [
-        Slots.spaceHeader.fill((place, prefs) => place.voice && place.inCall ? [_open()] : const []),
+        Slots.spaceHeader.fill((place, prefs) => core.pluginVoiceHeader(place.voice, place.inCall) ? [_open()] : const []),
         Slots.callControls.fill((place, prefs) => [_open()]),
         Slots.callBanner.fill((context, place, prefs) => const [MusicLine()]),
       ];

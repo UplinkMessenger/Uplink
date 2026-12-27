@@ -214,7 +214,8 @@ class _HostRelayPaneState extends State<HostRelayPane> {
 Widget _localCircles(BuildContext context, RelayHosting host, RelayOffers offers, List<HostCircle> circles, {RelayStats? stats}) {
   final chosen = host.circlesChosen;
   final first = stats == null;
-  final paused = !host.on && chosen.isNotEmpty;
+  final paused = core.inspectionHost(on: host.on, selected: chosen.isNotEmpty, public: host.limits?.public ?? false).paused;
+  final selection = _selection(circles, chosen).chosen.toSet();
   return PaneSection(
     title: first ? 'Host a relay on this device'.t : 'Circles',
     description: Text(first
@@ -222,12 +223,12 @@ Widget _localCircles(BuildContext context, RelayHosting host, RelayOffers offers
         : paused ? 'Resume the relay to serve the selected circles.'.t : 'These circles share one relay and its limits. Turn a circle off to withdraw your offer.'.t),
     footer: first ? const Tr('Owners and admins can start right away. Other members need approval from a circle admin.') : null,
     children: [
-      for (final c in circles)
+      for (final (index, c) in circles.indexed)
         SettingRow(
           key: ValueKey('host-dash-circle-${_short(c.room)}'),
-          icon: AppIcon(chosen.contains(c.room) ? Lucide.hardDrive : Lucide.users, size: 18),
+          icon: AppIcon(selection.contains(index) ? Lucide.hardDrive : Lucide.users, size: 18),
           label: c.name,
-          hint: Text(chosen.contains(c.room)
+          hint: Text(selection.contains(index)
               ? [
                   localRelayStatus(host, offers.stateOf(host, c.room)),
                   if (stats != null && (stats.trafficOf(c.rooms) > 0 || stats.diskOf(c.rooms) > 0))
@@ -446,6 +447,8 @@ class _HostRelayWizardState extends State<HostRelayWizard> {
 
   List<Widget> _circles(BuildContext context) {
     final circles = widget.circles;
+    final plan = core.inspectionHost(on: widget.host.on, selected: _chosen.isNotEmpty, public: _limits.public);
+    final selection = _selection(circles, _chosen).chosen.toSet();
     return [
       PaneSection(
         title: 'Offer it to',
@@ -453,17 +456,17 @@ class _HostRelayWizardState extends State<HostRelayWizard> {
         footer: circles.isEmpty ? null : Text(_chosen.isEmpty ? 'None chosen yet: you can offer it later from the dashboard.'.t : 'Waiting to be offered: {n}'.tf({'n': _chosen.length})),
         children: [
           if (circles.isEmpty) SettingRow(icon: _icon(Lucide.users), label: 'You aren\'t in any circles yet', hint: const Tr('Join or make one, then offer it your relay.')),
-          for (final c in circles)
+          for (final (index, c) in circles.indexed)
             SettingRow(
               key: ValueKey('host-circle-${_short(c.room)}'),
               icon: _icon(Lucide.users),
               label: c.name,
               hint: Text(_circleLine(c)),
-              control: GlacierSwitch(checked: _chosen.contains(c.room), ariaLabel: c.name, onCheckedChange: (on) => setState(() => on ? _chosen.add(c.room) : _chosen.remove(c.room))),
+              control: GlacierSwitch(checked: selection.contains(index), ariaLabel: c.name, onCheckedChange: (on) => setState(() => on ? _chosen.add(c.room) : _chosen.remove(c.room))),
             ),
         ],
       ),
-      if (_chosen.isNotEmpty || _limits.public) HostSharesBox(limits: _limits, circles: [for (final i in _selection(circles, _chosen).chosen) circles[i]], onChanged: (l) => setState(() => _limits = l)),
+      if (plan.shares) HostSharesBox(limits: _limits, circles: [for (final i in selection) circles[i]], onChanged: (l) => setState(() => _limits = l)),
       PaneSection(children: [directWhenDownRow(_limits.directWhenDown, (v) => setState(() => _limits = _limits.copyWith(directWhenDown: v)))]),
     ];
   }
@@ -844,9 +847,10 @@ class _HostRelayDashboardState extends State<HostRelayDashboard> {
   /// The circles it serves or is offered to: chosen, and not declined.
   List<HostCircle> get _served {
     final chosen = widget.host.circlesChosen;
+    final selected = _selection(widget.circles, chosen).chosen;
+    final declined = core.windowIndexes([for (final i in selected) _stateOf(widget.circles[i].room) == HostCircleState.declined]);
     final selection = _selection(widget.circles, chosen, declined: [
-      for (final c in widget.circles)
-        if (chosen.contains(c.room) && _stateOf(c.room) == HostCircleState.declined) c.room,
+      for (final i in declined) widget.circles[selected[i]].room,
     ]);
     return [for (final i in selection.served) widget.circles[i]];
   }

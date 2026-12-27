@@ -56,35 +56,39 @@ abstract final class SmsFacts {
     ]);
   }
 
-  /// A conversation as the list holds it: its people and its last words.
-  static MessageFacts conversation(Conversation c) => MessageFacts(
-        thread: c.id,
-        senders: [for (final p in c.people) p.address],
-        // What they last sent, where your own words are newer: a pitch answered "STOP" is still a pitch.
-        text: c.heard ?? c.snippet,
-        contact: c.people.any(_known),
-        group: c.group,
-        date: c.date,
-        unread: c.unread,
-        muted: c.muted,
-        // Whose words these are: heard is set only for a conversation with one person not in the contacts where
-        // something came in (Store.kt fills it with the newest words that came in), so where it is set the words are
-        // theirs. Elsewhere the row's words may be the person's own, and that isn't known.
-        outgoing: c.heard != null ? false : null,
-        encrypted: c.encrypted,
-        contactByName: true,
-      );
+  static List<core.PluginPerson> _people(List<Person> people) => [
+    for (final person in people) (address: person.address, name: person.name, group: person.gmGroup),
+  ];
+
+  /// A conversation as the list holds it. "Heard" may be older than the
+  /// snippet when someone has already answered a pitch.
+  static MessageFacts conversation(Conversation c) {
+    final audience = core.pluginPeople(_people(c.people));
+    final header = core.registryHeader(c.heard, c.snippet);
+    return MessageFacts(
+      thread: c.id,
+      senders: audience.senders,
+      text: header.text,
+      contact: audience.contact,
+      group: c.group,
+      date: c.date,
+      unread: c.unread,
+      muted: c.muted,
+      outgoing: header.outgoing,
+      encrypted: c.encrypted,
+      contactByName: true,
+    );
+  }
 
   /// One message of the conversation [thread], whose other people are [people].
   static MessageFacts message(Message m, {required int thread, required List<Person> people}) {
-    final from = m.outgoing ? const <Person>[] : [for (final p in people) if (p.address == m.address) p];
-    final sender = from.isNotEmpty ? from : (people.length == 1 ? people : const <Person>[]);
+    final sender = core.registrySender(people: _people(people), address: m.address, outgoing: m.outgoing);
     return MessageFacts(
       thread: thread,
-      senders: m.outgoing || m.address.isEmpty ? [for (final p in people) p.address] : [m.address],
+      senders: sender.senders,
       text: m.body,
-      contact: sender.any(_known),
-      group: people.length > 1 || gmGroupOf(people) != null,
+      contact: sender.contact,
+      group: sender.group,
       date: m.date,
       outgoing: m.outgoing,
       id: m.key,
@@ -93,6 +97,4 @@ abstract final class SmsFacts {
       contactByName: true,
     );
   }
-
-  static bool _known(Person p) => p.name != null && p.name!.isNotEmpty;
 }

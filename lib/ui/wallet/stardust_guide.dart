@@ -33,7 +33,10 @@ import 'stardust_move.dart';
 import 'wallet_screen.dart';
 
 /// Whether this device can show the wallet tab: one that withdraws Stardust.
-bool get stardustGuideHasWallet => !PlatformInfo.isWeb && !PlatformInfo.isIOS && !StoreBuild.on;
+core.StardustGuideTabs _tabs(bool requested) => core.stardustGuideTabs(
+  web: PlatformInfo.isWeb, ios: PlatformInfo.isIOS, store: StoreBuild.on, requested: requested,
+);
+bool get stardustGuideHasWallet => _tabs(false).available;
 
 /// The guide, open on [wallet]'s tab or the invite one.
 Future<void> showStardustGuide(BuildContext context, {bool wallet = false, StardustV2? stardust}) {
@@ -41,7 +44,7 @@ Future<void> showStardustGuide(BuildContext context, {bool wallet = false, Stard
   return showChoices(
     context,
     header: StardustGuide(
-      startOnWallet: wallet && stardustGuideHasWallet,
+      startOnWallet: _tabs(wallet).wallet,
       stardust: stardust,
       open: (page) {
         nav.pop();
