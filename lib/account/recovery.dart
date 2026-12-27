@@ -57,19 +57,6 @@ class Recovery extends ChangeNotifier {
   /// A start over made here and not finished.
   bool get underway => _s != null && !_dropped && _s!['step'] != 'done';
 
-  /// The number the account at [address] lists this device by, where a start over made here stopped before the new
-  /// account was this install's: the one kept as it began. Null where there is none, or [address] is not the account
-  /// it is leaving.
-  static Future<String?> _numberBefore(AccountPort port, String address) async {
-    try {
-      final text = await port.secretRead(secretName);
-      final s = text == null || text.isEmpty ? null : jsonDecode(text);
-      return s is Map && s['step'] == 'made' && s['oa'] == address && s['od'] is String ? s['od'] as String : null;
-    } catch (_) {
-      return null;
-    }
-  }
-
   /// Why this device can't start over, in words a person can be shown; null where it can.
   String? get whyNot {
     if (!account.signedIn) return 'Sign in to your account first.';
@@ -83,13 +70,7 @@ class Recovery extends ChangeNotifier {
   Future<void> start() async {
     _since = account._left;
     _s = await _read();
-    // Out of the account it was leaving before the switch, by the number that account listed it by: really removed, or
-    // signed out, by a build that left this behind. Let go of, not gone on with. (A device that took itself for
-    // removed half way has another number by then, and goes on.)
-    if (_s?['step'] == 'made' && account.address == null && account.device == _s!['od']) {
-      _s = null;
-      await _keep();
-    }
+    if (_s != null && !_dropped) await _continue(start: true);
     notifyListeners();
     if (underway) {
       // A moment for the routes, friends and circles to start: what is told goes through them.
@@ -109,132 +90,41 @@ class Recovery extends ChangeNotifier {
     }
   }
 
-  Future<void> _keep() async {
-    if (_dropped) _s = null;
-    final s = _s;
-    await account.port.secretKeep(secretName, s == null ? '' : jsonEncode(s));
-    // Left while it was being written: it is not this device's to keep.
-    if (s != null && _dropped) {
-      _s = null;
+  Future<void> _save(String value) async {
+    if (_dropped) value = '';
+    await account.port.secretKeep(secretName, value);
+    if (value.isNotEmpty && _dropped) {
+      value = '';
       await account.port.secretKeep(secretName, '');
     }
+    _s = value.isEmpty ? null : (jsonDecode(value) as Map).cast<String, Object?>();
     notifyListeners();
   }
 
-  /// Starts over: [draft]'s words (shown and confirmed) and [password] (new, required) become this account's, and the
-  /// app starts again as the new identity ([run] goes on from there). True where the app started again by itself.
-  /// Throws where it can't: with nothing changed, or, once it was begun ([underway]), with this device still signed in
-  /// to the account it had, and what is left tried again by itself, now and as the app starts.
+  rust.RecoveryHere _here(String id) => (address: account.address ?? '', device: account.device, id: id);
+
+  /// Keeps the steps in the device's secure storage, before each change it has to survive.
   Future<bool> begin(AccountDraft draft, String password) async {
     final why = whyNot;
     if (why != null) throw AccountError(why);
     if (password.length < 10) throw AccountError('A password is at least 10 characters.');
-    // Whose account this begins from, as it begins: the password's key takes seconds to make, and a device taken off
-    // the account meanwhile begins nothing.
     final left = account._left, oldAddress = account.address!;
-    final oldWords = await account._keptWords();
-    if (oldWords == null || Account._keysOf(oldWords).address != oldAddress) throw AccountError('This device\'s copy of the account can\'t be read. Sign in again.');
-    if (draft.words.join(' ') == oldWords.join(' ')) throw AccountError('Those are your words now: new ones are needed.');
-    final oldIdentity = NetKeys.fromScalar(await account.port.identityExport());
-    final newKeys = Account._keysOf(draft.words);
-    final newIdentity = AccountCrypto.identityOf(newKeys.seed);
-    final pk = await PasswordKey.make(password);
-    final mv = await MoveStatement.make(KeysSigner(oldIdentity), KeysSigner(newIdentity), device: account.device);
-    if (left != account._left || account.address != oldAddress) throw AccountError('This device is not signed in.');
+    final words = await account._keptWords();
+    if (words == null || rust.accountAddress(words.join(' ')) != oldAddress) throw AccountError("This device's copy of the account can't be read. Sign in again.");
+    final identity = await account.port.identityExport();
+    final key = await account._stretch(password);
+    if (left != account._left || !account._in(oldAddress)) throw AccountError('This device is not signed in.');
     _since = left;
-    _s = {
-      'v': 1,
-      'step': 'made',
-      'at': DateTime.now().millisecondsSinceEpoch,
-      'ow': oldWords.join(' '),
-      'oa': oldAddress,
-      'oi': NetCrypto.hex(oldIdentity.scalar),
-      'od': account.device,
-      'nw': draft.words.join(' '),
-      'na': newKeys.address,
-      'ni': NetCrypto.hex(newIdentity.scalar),
-      'pk': pk.toJson(),
-      'mv': mv.toJson(),
-      'friends': <String>[],
-      'circles': <String>[],
-      'drive': <String, Object?>{},
-    };
-    await _keep();
     try {
-      return await _switch();
+      await account._run((core, work) => core.recoveryMake(
+        work: work, here: _here(NetKeys.fromScalar(identity).id), identity: identity, words: words.join(' '), next: draft.words.join(' '), key: key,
+      ), recovery: this);
+      return await account.restart();
     } catch (_) {
       _timer?.cancel();
       if (underway) _timer = Timer(_again, () => unawaited(_turn()));
       rethrow;
     }
-  }
-
-  /// Step 2: the new account on the relay, this device listed under it, and the new identity made this install's.
-  ///
-  /// Until the new account's address is written the device is the old account's, by the number that account lists it
-  /// by: the two change together. The number used to change first, so a relay out of reach, or the app closing, in
-  /// between left a device the old account didn't list, which took itself for one removed from another device and
-  /// forgot everything of the account (the audit of 2026-12-12).
-  Future<bool> _switch() async {
-    final s = _s!;
-    final words = (s['nw'] as String).split(' ');
-    final keys = Account._keysOf(words);
-    final identity = NetKeys.fromScalar(NetCrypto.unhex(s['ni'] as String));
-    final pk = PasswordKey.fromJson(s['pk'] as String)!;
-    // The backup as this install is now: its profile, friends and circles, under the new identity.
-    final backup = account.profiles.fill(AccountBackup(words: words, identity: NetCrypto.hex(identity.scalar), mode: 'seed'));
-    final sealed = await account._put(keys, identity, backup, pk);
-    // A device number of the new account's: the old account's list, which the copier may have read, is no part of it.
-    // Kept before it is listed, so a turn that goes on from here lists the same one. (Where a build before this stopped
-    // half way, the number it had already given the device.)
-    if (s['nd'] is! String) {
-      s['nd'] = account.device != s['od'] ? account.device : NetCrypto.hex(NetCrypto.randomBytes(16));
-      await _keep();
-    }
-    final number = s['nd'] as String;
-    await account._addDevice(keys.key, keys.address, number: number);
-    _stillHere();
-    // What this install held for the old identity and the copier holds too: made anew (forward secrecy's prekeys, the
-    // circles' inbox), so nothing sealed to the new identity opens with a copied key.
-    await world.wipeIdentityKeys();
-    _stillHere();
-    await account._keepKeys(words, pk);
-    if (_dropped) {
-      // Left while they were written: they are not this device's to keep.
-      await account.port.secretKeep(Account._words, '');
-      await account.port.secretKeep(Account._pwKey, '');
-      _stillHere();
-    }
-    account.store.set('acct_pw_auto', '');
-    account.store.set('acct_device', number);
-    // What the account's devices keep the same goes into the new account's record from here.
-    if (s['oa'] case final String was) {
-      SharedChoices.moved(account.store, was, keys.address);
-      OwnThings.moved(account.store, was, keys.address);
-    }
-    account._keepHere(address: keys.address, mode: 'seed', sealed: sealed);
-    await account.port.identityImport(identity.scalar, identity.public);
-    s['step'] = 'switched';
-    await _keep();
-    return account.restart();
-  }
-
-  /// Whether a start over stopped before the switch is still this device's to finish. Not where another account is signed
-  /// in to here since: it would be made into this one's new keys. And where this device is no more the one that began it
-  /// (out of the account, or under another number, as a build before this left it), only where the relay still lists the
-  /// device under the old account: one really removed goes on with nothing. Throws where the relay can't say, and is
-  /// asked again on the next turn.
-  Future<bool> _ours(Map<String, Object?> s) async {
-    final at = account.address, was = s['oa'];
-    if (at != null && at == s['na']) return true;
-    if (at != null && at != was) return false;
-    if (at != null && account.device == s['od']) return true;
-    final m = await account.relay.ask({'dir': 'acct-hello', 'a': was, 'd': s['od']});
-    if (m['known'] == true) return true;
-    if (m['moved'] is Map) return at != null;
-    // A relay that doesn't hold the account says nothing of who was removed from it.
-    if (m['account'] == true || !m.containsKey('account')) return false;
-    throw AccountUnanswered();
   }
 
   /// Stops where this device left the account meanwhile ([_dropped]).
@@ -262,45 +152,7 @@ class Recovery extends ChangeNotifier {
         _s = null;
         notifyListeners();
       }
-      final s = _s;
-      if (s == null || s['step'] == 'done') return;
-      // Cut short before the new identity was this install's: finished now.
-      if (s['step'] == 'made') {
-        if (!await _ours(s)) {
-          _s = null;
-          await _keep();
-          return;
-        }
-        await _switch();
-        return;
-      }
-      final mv = MoveStatement.check(s['mv'], now: DateTime.utc(9999));
-      if (mv == null) return;
-      // Signed in to something else since (another account, by its words): what was started is let go.
-      if (NetKeys.fromScalar(await account.port.identityExport()).id != mv.n) {
-        s['problem'] = 'other';
-        await _finish();
-        return;
-      }
-      if (!await _relay(s, mv)) return;
-      // This device's own move, as every reader keeps it: the old id is no one here now either, and its circles fold it.
-      await Moves.instance.take(mv);
-      if (!await world.ready()) return;
-      final old = KeysSigner(NetKeys.fromScalar(NetCrypto.unhex(s['oi'] as String)));
-      final friends = {...(s['friends'] as List).cast<String>()};
-      final told = await world.tellFriends(mv, friends);
-      s['friends'] = [...friends];
-      s['friendsOf'] = told.of;
-      final circles = {...(s['circles'] as List).cast<String>()};
-      final said = await world.tellCircles(old, mv, circles);
-      s['circles'] = [...circles];
-      s['circlesOf'] = said.of;
-      if (s['computers'] != true && await world.forgetComputers()) s['computers'] = true;
-      final drive = (s['drive'] as Map).cast<String, Object?>();
-      final copied = await world.copyDrive(Me.mineKeyOf((s['ow'] as String).split(' ')), Me.mineKeyOf((s['nw'] as String).split(' ')), drive);
-      s['drive'] = drive;
-      await _keep();
-      if (told.told >= told.of && said.told >= said.of && s['computers'] == true && copied) await _finish();
+      if (underway) await _continue(start: false);
     } catch (_) {
       // Tried again on the next turn.
     } finally {
@@ -308,62 +160,44 @@ class Recovery extends ChangeNotifier {
     }
   }
 
-  /// Step 3: the move handed to the relay, then the account's part. True once the relay has heard both (or said the old
-  /// keys were moved before, by someone else: what is left goes on, and is contested where it is heard).
-  Future<bool> _relay(Map<String, Object?> s, MoveStatement mv) async {
-    if (s['relay'] == null) {
-      final m = await account.relay.ask({'dir': 'move', 'move': mv.toJson()});
-      if (m['ok'] == true) {
-        s['relay'] = m['contested'] == true ? 'contested' : 'ok';
-        s['listed'] = m['listed'] == true;
-      } else if (m['err'] == 'late' || m['err'] == 'taken') {
-        // The old keys were moved to other new keys first, and the day for saying so is over (late), or twice already.
-        s['relay'] = 'beaten';
-      } else {
-        s['problem'] = '${m['err']}';
-        await _keep();
-        return false;
-      }
-      await _keep();
-    }
-    if (s['acct'] == null) {
-      if (s['relay'] == 'beaten') {
-        s['acct'] = 'skipped';
-      } else {
-        final oldKeys = Account._keysOf((s['ow'] as String).split(' '));
-        final newKeys = Account._keysOf((s['nw'] as String).split(' '));
-        final body = jsonEncode({'op': 'move', 'a': oldKeys.address, 'to': newKeys.address, 'by': account.relay.hubId, 'at': DateTime.now().millisecondsSinceEpoch, 'move': mv.toJson()});
-        final bytes = utf8.encode(body);
-        await account.relay.ask({
-          'dir': 'acct-move',
-          'body': body,
-          'sig': NetCrypto.hex(AccountCrypto.sign(oldKeys.key, bytes)),
-          'sig2': NetCrypto.hex(AccountCrypto.sign(newKeys.key, bytes)),
-        });
-        s['acct'] = 'ok';
-      }
-      await _keep();
-    }
-    return true;
+  Future<void> _continue({required bool start}) async {
+    final id = start ? '' : NetKeys.fromScalar(await account.port.identityExport()).id;
+    _stillHere();
+    final done = await account._run((core, work) => core.recoveryContinue(work: work, here: _here(id), kept: jsonEncode(_s), start: start), recovery: this);
+    if (done?.yes == true) await account.restart();
+    if (!underway) _timer?.cancel();
   }
 
-  /// Step 5: the old words and identity deleted from this device; what is said of how it went is kept.
-  Future<void> _finish() async {
+  Future<List<rust.EntryStep>> _tell(rust.Core core, int work, String from, String to) async {
     final s = _s!;
-    for (final k in const ['ow', 'oi', 'nw', 'ni', 'pk']) {
-      s.remove(k);
+    final mv = MoveStatement.check(s['mv'], now: DateTime.utc(9999));
+    if (mv == null || !await world.ready()) {
+      await core.entryCancel(work);
+      return [];
     }
-    s['step'] = 'done';
-    s['done'] = DateTime.now().millisecondsSinceEpoch;
-    _timer?.cancel();
-    await _keep();
+    _stillHere();
+    final old = KeysSigner(NetKeys.fromScalar(NetCrypto.unhex(s['oi'] as String)));
+    final friends = {...(s['friends'] as List).cast<String>()};
+    final told = await world.tellFriends(mv, friends);
+    _stillHere();
+    final circles = {...(s['circles'] as List).cast<String>()};
+    final said = await world.tellCircles(old, mv, circles);
+    _stillHere();
+    final computers = s['computers'] == true || await world.forgetComputers();
+    _stillHere();
+    final drive = Map<String, Object?>.from(s['drive'] as Map);
+    final copied = await world.copyDrive(NetCrypto.unhex(from), NetCrypto.unhex(to), drive);
+    _stillHere();
+    return core.recoveryTold(
+      work: work, friends: (names: friends.toList(), told: told.told, total: told.of),
+      circles: (names: circles.toList(), told: said.told, total: said.of), computers: computers, files: jsonEncode(drive), copied: copied,
+    );
   }
 
   /// Forgets what was kept of a start over that is finished, so the done page isn't shown again.
   Future<void> dismiss() async {
     if (underway) return;
-    _s = null;
-    await _keep();
+    await _save('');
   }
 
   @override

@@ -8,6 +8,7 @@ import 'package:uplink_core/uplink_core.dart';
 import 'package:uplink_crypto/packet.dart';
 
 import 'app/searches.dart' show SearchHost;
+import 'account/records_host.dart';
 import 'app_state.dart';
 import 'chat/scheduled.dart';
 import 'chat/snooze.dart';
@@ -17,6 +18,8 @@ import 'desktop/window_size.dart' show isUnderTest;
 import 'files/files_host.dart';
 import 'friends/buddies.dart';
 import 'friends/friends_host.dart';
+import 'inbox/curl_sync.dart' show SignInsHost;
+import 'me/me.dart' show AppMeStore, KeptHost, Me;
 import 'net/added_relays.dart';
 import 'net/circle_fallback.dart';
 import 'net/homes.dart';
@@ -28,13 +31,15 @@ import 'net/own_room.dart';
 import 'net/switchboard.dart';
 import 'platform_info.dart';
 import 'plugins/pack/installed.dart' show PacksHost;
+import 'plugins/plugin_sync.dart' show SwitchesHost;
 import 'sms.dart';
 import 'standalone/chats.dart';
 import 'voice/calls_host.dart';
 import 'voice/channels.dart' show Voice;
 import 'voice/rooms_host.dart';
 
-class AppCore with _RecapDefaults, LinkHost, BoardHost, HomesHost, OwnRoomHost, RelaysHost, FallbackHost, PeopleHost, FriendsHost, CirclesHost, RoomsHost, AssistantHost, FilesHost, CallsHost, PacksHost, SearchHost {
+class AppCore
+    with _RecapDefaults, LinkHost, BoardHost, HomesHost, OwnRoomHost, RelaysHost, FallbackHost, PeopleHost, FriendsHost, CirclesHost, RoomsHost, AssistantHost, FilesHost, CallsHost, PacksHost, SearchHost, KeptHost, RecordsHost, SwitchesHost, SignInsHost {
   /// A test may give it a clock and timers of its own.
   AppCore({Net? network, DateTime Function()? now, Timer Function(Duration, void Function())? timer}) : _given = network, _now = now, _timer = timer;
 
@@ -52,6 +57,7 @@ class AppCore with _RecapDefaults, LinkHost, BoardHost, HomesHost, OwnRoomHost, 
     // No test reaches a relay.
     if (isUnderTest) core.askRelay = (_) async => null;
     core
+      ..keepAccount(AppMeStore(app), of: Me.instance)
       ..keepRail(app)
       ..inCall = (() => Voice.instance.session != null)
       ..beginRelays(added: app.choice(AddedRelays.keptAs, ''), keep: keep(AddedRelays.keptAs), picks: !PlatformInfo.isWeb && !isUnderTest);

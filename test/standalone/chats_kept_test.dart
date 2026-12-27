@@ -99,7 +99,6 @@ void main() {
       expect(await wordsWith(chats, '@bee'), ['hello', 'hi']);
       expect(await wordsWith(chats, '@cee'), ['shall we say eight?']);
       expect((chats.withAddress('@bee')!.pinned, chats.withAddress('@cee')!.draft), (true, 'half a thought'));
-      expect(chats.marks, {'pinned:@bee': 50});
 
       expect(jsonDecode((await place.record())!), {'prefs': before.prefs, 'buddies': '[]', 'history': 1, 'core': 1});
       final old = await goBack(place);

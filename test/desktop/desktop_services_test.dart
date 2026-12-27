@@ -9,6 +9,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/account/account.dart';
 import 'package:ghost_messaging/analytics/analytics.dart';
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart' show Circle, CircleManifest, Circles;
 import 'package:ghost_messaging/desktop/link/link.dart';
@@ -232,7 +233,7 @@ void _session(_Profile profile) {
     ]);
     expect(KeptLists.instance.shares(ChatLinks.key), isTrue);
     expect(KeptLists.instance.shares('inbox_slack_pinned'), app.choice('acct_address', '').isNotEmpty);
-    expect(CurlSync.instance.app, same(app));
+    expect(AppCore.of(app).signIns, same(CurlSync.instance));
     expect(HumanCheck.instance, isNotNull);
     expect(InboxNetwork.holding, HumanCheck.instance!.held);
     expect(Keys.instance.pushToTalk, isTrue);
@@ -265,7 +266,7 @@ void _session(_Profile profile) {
     closed = true;
     expect(DeskHandover.retry, isNull);
     expect(t.takeException(), isNull);
-    // Stop the recurring sign-in check before the test clock is torn down.
-    CurlSync.instance.app = null;
+    // What the core wakes for ends before the test's clock does.
+    await AppCore.of(app).running.end();
   });
 }

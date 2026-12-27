@@ -394,7 +394,7 @@ class _Drafts extends StatelessWidget {
                   final (:card, :words, :saved, :copy, :chat, :space) = entries[i];
                   void remove() async {
                     if (copy != null) {
-                      if (sync.enabled(PortableTopic.drafts)) sync.saveDraft(chat, '', previous: copy);
+                      if (sync.enabled(PortableTopic.drafts)) sync.saveDraft(chat, '', previous: copy).ignore();
                       return;
                     }
                     if (!saved) {

@@ -1,18 +1,19 @@
 // Drafts, reminders, connected accounts and plugin settings carried between a person's devices
 // (lib/plugins/portable_sync.dart). Two devices that changed things apart must end up the same, in either order.
-import 'dart:convert';
+import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
-import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/ui/chat/synced_draft.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/plugins/portable_sync.dart';
 import 'package:ghost_messaging/chat/snooze.dart';
+import 'package:uplink_core/uplink_core.dart' show RecordHere, RecordLines;
 
 import '../support/list_harness.dart';
+import '../support/shared_record.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -21,9 +22,7 @@ void main() {
     'draft composer debounces text, skips message edits and offers a separate copy after send',
     (tester) async {
       final app = AppState()..set('acct_address', 'a');
-      final sync = PortableSync.forTest(Me.forTest(), [])
-        ..start(app)
-        ..setEnabled(PortableTopic.drafts, true);
+      final sync = carrying(app)..setEnabled(PortableTopic.drafts, true);
       final text = TextEditingController();
       var editing = false;
       await pumpScreen(
@@ -52,7 +51,7 @@ void main() {
       expect(sync.draftsFor('first').single.text, 'unfinished');
       editing = false;
       text.text = 'unfinished';
-      sync.saveDraft('first', 'second copy');
+      await sync.saveDraft('first', 'second copy');
       text.clear();
       await tester.pump(const Duration(milliseconds: 50));
       expect(sync.draftsFor('first').single.text, 'second copy');
@@ -73,95 +72,41 @@ void main() {
     },
   );
 
-  test(
-    'two workspaces and two accounts have stable, scoped, opaque identities',
-    () {
-      String id(String account, String me, String workspace) =>
-          PortableSync.opaque(account, 'slack', me, workspace);
-      final one = id('a', 'user1', 'teamA'), two = id('a', 'user1', 'teamB');
-      expect({
-        one,
-        two,
-        id('a', 'user2', 'teamA'),
-        id('b', 'user1', 'teamA'),
-      }, hasLength(4));
-      expect(one, matches(RegExp(r'^[0-9a-f]{32}$')));
-      final phone = PortableDocument()
-        ..edit(one, {'label': 'Alpha', 'hidden': true}, 'phone')
-        ..edit(two, {'label': 'Beta'}, 'phone');
-      final desk = PortableDocument.restore(phone.local());
-      phone.edit(two, {'label': 'New name'}, 'phone');
-      desk.edit(one, null, 'desk');
-      desk.merge(phone.wire());
-      phone.merge(desk.wire());
-      expect(phone.wire(), desk.wire());
-      expect(desk.value(one), isNull);
-      expect(desk.value(two), {'label': 'New name'});
-      // Temporary disappearance never removes a workspace. Rediscovery cannot
-      // resurrect an explicit deletion. A manual re-add can.
-      desk.edit(one, {'label': 'Alpha'}, 'desk', seed: true);
-      expect(desk.value(one), isNull);
-      phone.edit(one, {'label': 'Alpha'}, 'phone');
-      desk.merge(phone.wire());
-      expect(desk.value(one), {'label': 'Alpha'});
-    },
-  );
-
-  test('a new device defaults never override an existing workspace choice', () {
-    final saved = PortableDocument()
-      ..edit('workspace', {'hidden': true}, 'a', seed: true);
-    final blank = PortableDocument()
-      ..edit('workspace', {'hidden': false}, 'z', seed: true);
-    blank.merge(saved.wire());
-    expect(blank.value('workspace'), {'hidden': true});
-  });
-
-  test(
-    'logical clocks converge in either order and survive an offline restart',
-    () {
-      final a = PortableDocument()..edit('x', 'old', 'a');
-      final b = PortableDocument.restore(a.local());
-      a.edit('x', 'one', 'a');
-      b.edit('x', 'two', 'b');
-      final left = PortableDocument.restore(a.local())..merge(b.wire());
-      final right = PortableDocument.restore(b.local())..merge(a.wire());
-      expect(left.wire(), right.wire());
-      expect(left.pending, isTrue);
-      expect(left.value('x'), 'two');
-      expect(PortableDocument.same({'x': 1, 'y': 2}, {'y': 2, 'x': 1}), isTrue);
-      expect(() => left.merge({'v': 2, 'items': {}}), throwsFormatException);
-      expect(
-        () => left.merge({
-          'v': 1,
-          'items': {
-            'x': {'n': 2},
-          },
-        }),
-        throwsFormatException,
-      );
-      expect(left.value('x'), 'two');
-      expect(left.merge({'v': 1, 'extra': true, 'items': {}})['extra'], true);
-      expect(jsonEncode(left.wire()), isNot(contains('pending')));
-    },
-  );
-
-  test('only portable plugin preferences and valid values can be applied', () {
-    expect(PortableSync.allowed('plugin_translate_to', 'en-US'), isTrue);
-    expect(PortableSync.allowed('plugin_translate_known', 'en\nfr'), isTrue);
-    expect(PortableSync.allowed('plugin_quiet_hours', 'on'), isTrue);
-    expect(PortableSync.allowed('plugin_replies_smart', 'off'), isTrue);
-    for (final key in [
-      'plugin_translate_wifi',
-      'plugin_translate_model',
-      'plugin_xfoo_setting',
-      'plugin_quiet_key',
-      'inbox_on',
-      'acct_address',
-    ]) {
-      expect(PortableSync.allowed(key, 'on'), isFalse);
+  recordTest('what one device carries is on the other, where both were told to, and goes on after it was closed', (async, relay) {
+    final phone = AppState()..set('acct_address', 'me'), desk = AppState()..set('acct_address', 'me');
+    final one = carrying(phone, relay: relay), seat = RecordSeat(relay, desk);
+    final two = PortableSync.forTest([])..start(desk, seat: seat);
+    for (final topic in [PortableTopic.preferences, PortableTopic.drafts]) {
+      one.setEnabled(topic, true);
     }
-    expect(PortableSync.allowed('plugin_translate_to', '/tmp/file'), isFalse);
-    expect(PortableSync.allowed('plugin_quiet_hours', 'yes'), isFalse);
+    two.setEnabled(PortableTopic.drafts, true);
+    phone
+      ..set('plugin_quiet_hours', 'on')
+      ..set('plugin_translate_wifi', 'on');
+    DraftCopy? kept;
+    unawaited(one.saveDraft('@maya', 'see you at').then((it) => kept = it));
+    async.elapse(const Duration(seconds: 5));
+    expect(kept!.text, 'see you at');
+    seat.keeper!.onPortableSync!();
+    async.elapse(const Duration(seconds: 5));
+    expect(two.draftsFor('@maya').single.text, 'see you at');
+    expect(desk.choice('plugin_quiet_hours', ''), '', reason: 'this one carries no choices');
+    two.setEnabled(PortableTopic.preferences, true);
+    async.elapse(const Duration(seconds: 5));
+    expect((desk.choice('plugin_quiet_hours', ''), desk.choice('plugin_translate_wifi', '')), ('on', ''));
+    // Sent from the other: the copy is gone here, though this device was closed meanwhile.
+    one.dispose();
+    unawaited(two.saveDraft('@maya', '', previous: two.draftsFor('@maya').single));
+    async.elapse(const Duration(seconds: 5));
+    final again = carrying(phone, relay: relay);
+    async.elapse(const Duration(seconds: 5));
+    expect(again.enabled(PortableTopic.drafts), isTrue);
+    expect(again.draftsFor('@maya'), isEmpty);
+    expect((again.pending, again.problem), (false, null));
+    // Signed out, nothing is shown of it.
+    phone.set('acct_address', '');
+    async.elapse(const Duration(seconds: 1));
+    expect(again.enabled(PortableTopic.drafts), isFalse);
   });
 
   test(
@@ -208,52 +153,38 @@ void main() {
   );
 
   testWidgets('a reminder set as another device\'s are taken over goes to the others too', (tester) async {
-    final at = DateTime.now().add(const Duration(hours: 1)).millisecondsSinceEpoch;
-    final snoozed = Snoozed.instance;
-    final app = AppState()..set('acct_address', 'a');
+    final at = DateTime.now().add(const Duration(hours: 1)), snoozed = Snoozed.instance;
+    final app = AppState()..set('acct_address', 'a'), relay = FakeRecord();
     snoozed.start(app);
-    final record = _Record({
-      'space:theirs': {'n': 1, 'd': 'other', 'value': at},
-    }, () => snoozed.snooze('space:mine', DateTime.fromMillisecondsSinceEpoch(at)));
-    final sync = PortableSync.forTest(record, [])
-      ..start(app)
+    relay.keep(PortableTopic.reminders, {
+      'v': 1,
+      'items': {
+        'space:theirs': {'n': 1, 'd': 'other', 'value': at.millisecondsSinceEpoch},
+      },
+    });
+    final sync = PortableSync.forTest(const [])
+      ..start(app, seat: _Meanwhile(relay, app, () => snoozed.snooze('space:mine', at)))
       ..setEnabled(PortableTopic.reminders, true);
     for (var i = 0; i < 4; i++) {
       await tester.pump(const Duration(seconds: 1));
     }
-    expect([record.items.keys, snoozed.spaceTimers.keys], [['space:theirs', 'space:mine'], unorderedEquals(['space:theirs', 'space:mine'])]);
+    final both = unorderedEquals(['space:theirs', 'space:mine']);
+    expect([(relay.of(PortableTopic.reminders)['items'] as Map).keys, snoozed.spaceTimers.keys], [both, both]);
     sync.dispose();
     snoozed.reset();
   });
 }
 
-/// The account's record at its relay. [read] is done once it was read, and before what is in it is taken over.
-class _Record extends Fake implements Me {
-  _Record(this.items, this.read);
-  Map<String, Object?> items;
-  Future<void> Function()? read;
-  bool _was = false;
-  @override
-  void Function()? onPortableSync;
-  @override
-  void wake() {}
-  @override
-  int get syncGeneration {
-    if (_was) read?.call().ignore();
-    if (_was) read = null;
-    return 0;
-  }
+/// A device whose person does something as what another device has is being put there.
+class _Meanwhile extends RecordSeat {
+  _Meanwhile(super.relay, super.app, this.does);
+  Future<void> Function()? does;
 
   @override
-  bool get ready => true;
-  @override
-  bool get syncV2 => true;
-  @override
-  Future<({String revision, String epoch, Map<String, Object?> value})> portableRead(int slot) async {
-    _was = true;
-    return (revision: '1', epoch: 'one', value: {'v': 1, 'items': {...items}});
+  Future<RecordHere> recordPut({required int slot, required bool carried, required int look, required List<RecordLines> parts}) {
+    final put = super.recordPut(slot: slot, carried: carried, look: look, parts: parts);
+    does?.call().ignore();
+    does = null;
+    return put;
   }
-
-  @override
-  Future<void> portableWrite(int slot, String revision, Map<String, Object?> value) async => items = value['items'] as Map<String, Object?>;
 }

@@ -2232,7 +2232,7 @@ List<Widget> _connectionsBody(BuildContext context) {
 
 /// On a phone: the person has [n] on on another device, and it is not on here. What can come by itself does, a moment
 /// after the sign-in there (lib/inbox/curl_sync.dart); the others are signed in to here.
-bool _elsewhere(InboxNetwork n) => NativeClient.current == NativeClient.android && PluginSync.instance.saidOn('net${n.id}', null);
+bool _elsewhere(InboxNetwork n) => NativeClient.current == NativeClient.android && PluginSync.instance.saidOn('net${n.id}');
 
 /// The line under a network's name on the Connections page: whose account it is, or what is under way or in the way. One
 /// that is simply not signed in to, or still to come, has the title over it to say so, and one that is off with its helper

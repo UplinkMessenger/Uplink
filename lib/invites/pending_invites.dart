@@ -12,6 +12,9 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
+
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import 'package:flutter/foundation.dart';
 
@@ -119,12 +122,13 @@ class PendingInvites {
     if (Sms.paired) return;
     final number = me.links['phone'];
     if (number == null || !me.ready || _busy) return;
-    final at = _askedAt;
-    if (_askedFor == number && at != null && _now().difference(at) < again) return;
+    final now = _now();
+    final ask = core.invitesAsk(proved: number, last: _askedFor, at: _askedAt?.millisecondsSinceEpoch ?? 0, now: now.millisecondsSinceEpoch);
+    if (ask == null) return;
     _busy = true;
     _askedFor = number;
-    _askedAt = _now();
-    unawaited(take(number).catchError((Object e) {
+    _askedAt = now;
+    unawaited(_take(number, ask).catchError((Object e) {
       if (kDebugMode) debugPrint('invites: not taken: $e');
       return 0;
     }).whenComplete(() => _busy = false));
@@ -133,33 +137,23 @@ class PendingInvites {
   /// Fetches what waits for [number], offers each, and drops those now held here from the relay. How many were
   /// offered.
   Future<int> take(String number) async {
-    final e164 = inviteNumber(number);
-    if (e164 == null) return 0;
-    final h = numberHash(e164);
-    final got = await _ask({'dir': 'invites', 'h': h});
-    final drop = <String>[];
+    final ask = core.invitesAsk(proved: number, last: null, at: 0, now: _now().millisecondsSinceEpoch);
+    return ask == null ? 0 : _take(number, ask);
+  }
+
+  Future<int> _take(String number, String ask) async {
+    final got = await _ask((jsonDecode(ask) as Map).cast());
+    final opened = await core.invitesOpen(number, jsonEncode(got));
+    final drop = [...opened.drop];
     var offered = 0;
-    final entries = [
-      for (final e in (got['list'] as List? ?? const []))
-        if (e is Map && e['i'] is String && e['b'] is String) e,
-    ];
-    // Opened off the screen's isolate: each is a slow derivation (invite_seal.dart).
-    final opened = await openInvites(e164, [for (final e in entries) e['b'] as String]);
-    for (var i = 0; i < entries.length; i++) {
-      final e = entries[i];
-      final at = e['at'] is int ? DateTime.fromMillisecondsSinceEpoch(e['at'] as int) : null;
-      final invite = opened[i]?.keptAt(at);
-      // One that does not open was not sealed for this number: nothing to offer, and nothing worth keeping.
-      if (invite == null) {
-        drop.add(e['i'] as String);
-        continue;
-      }
-      if (await _offers.offer(invite)) {
-        drop.add(e['i'] as String);
+    for (final it in opened.offer) {
+      if (await _offers.offer(WaitingInvite.opened(it))) {
+        drop.add(it.id);
         offered++;
       }
     }
-    if (drop.isNotEmpty) await _ask({'dir': 'invites-drop', 'h': h, 'ids': drop});
+    final done = core.invitesHeld(number, drop);
+    if (done != null) await _ask((jsonDecode(done) as Map).cast());
     return offered;
   }
 }

@@ -2,6 +2,9 @@
 /// sections 5 to 8): friends, circles, paired computers and My files.
 library;
 
+import 'dart:convert';
+import 'package:uplink_core/uplink_core.dart' as rust;
+
 import '../circles/circles.dart';
 import '../files/drive.dart';
 import '../files/files_store.dart';
@@ -88,31 +91,25 @@ class DriveMove {
     final had = await files.read(from);
     final have = await files.read(to);
     if (had == null || have == null) return false;
-    final queued = {...(kept['q'] as List? ?? const []).cast<String>()};
-    final gone = {...(kept['gone'] as List? ?? const []).cast<String>()};
-    kept['of'] = had.files.length + gone.length;
-    // Folders first, the shallow ones before what is inside them.
-    for (final f in [...had.folders]..sort((a, b) => '/'.allMatches(a).length.compareTo('/'.allMatches(b).length))) {
-      if (!have.folders.contains(f)) await files.newFolder(to, f);
+    final before = jsonEncode(kept), old = (files: had.files, folders: had.folders.toList());
+    final plan = rust.recoveryFiles(kept: before, old: old, next: (files: have.files, folders: have.folders.toList()));
+    for (final folder in plan.folders) {
+      await files.newFolder(to, folder);
     }
-    String place(String name, String? folder, int size) => '${folder ?? ''}\u0000$name\u0000$size';
-    final there = {for (final f in have.files) place(f.name, f.folder, f.size)};
-    for (final f in had.files) {
-      if (there.contains(place(f.name, f.folder, f.size))) {
-        if (await files.delete(from, f.id)) gone.add(f.id);
-      } else if (!queued.contains(f.id)) {
-        final path = await files.fetch(from, f.id);
-        if (path == null) continue;
-        files.upload(to, path, f.folder);
-        queued.add(f.id);
-      }
+    final queued = <String>[], gone = <String>[];
+    final folders = {for (final f in had.files) f.id: f.folder};
+    for (final id in plan.copy) {
+      final path = await files.fetch(from, id);
+      if (path == null) continue;
+      files.upload(to, path, folders[id]);
+      queued.add(id);
     }
-    kept['q'] = [...queued];
-    kept['gone'] = [...gone];
-    kept['copied'] = gone.length;
-    final empty = had.files.every((f) => gone.contains(f.id));
-    if (empty) kept['done'] = true;
-    return empty;
+    for (final id in plan.delete) {
+      if (await files.delete(from, id)) gone.add(id);
+    }
+    final result = rust.recoveryCopied(kept: before, old: old, queued: queued, gone: gone);
+    kept..clear()..addAll((jsonDecode(result.kept) as Map).cast());
+    return result.done;
   }
 }
 

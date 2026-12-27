@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../me/me.dart' show MeStore;
 import 'account.dart' show AccountDevice;
@@ -33,7 +34,7 @@ import 'account.dart' show AccountDevice;
 /// heard from here. Only the relay's hub knows every device signed in under an identity (services/relay/lib/hub.dart, `_here`).
 class StrangerDevices extends ChangeNotifier {
   StrangerDevices(this.store, {DateTime Function()? now}) : _now = now ?? DateTime.now {
-    _read();
+    _read(_look());
   }
 
   final MeStore store;
@@ -56,25 +57,26 @@ class StrangerDevices extends ChangeNotifier {
 
   static final _hex32 = RegExp(r'^[0-9a-f]{32}$');
 
-  final Map<String, Stranger> _kept = {};
+  List<Stranger> _warned = const [];
+  List<Stranger> get warned => _warned;
 
-  /// The devices warned of and not marked as the person's own, the longest heard from first.
-  List<Stranger> get warned => [for (final s in _kept.values) if (s.warnedAt > 0 && !s.mine) s]..sort((a, b) => a.first.compareTo(b.first));
+  core.SiblingsSeen _look({String here = '', Map<String, int> heard = const {}, List<String> listed = const [], bool look = false, String? paired, String? mine}) =>
+      core.siblingsSeen(here: here, kept: store.choice(keptName, ''), linked: store.choice(linkedName, ''),
+        now: _now().millisecondsSinceEpoch, heard: [for (final e in heard.entries) (hub: e.key, made: e.value)],
+        listed: listed, look: look, mine: mine, paired: paired);
 
-  void _read() {
-    _kept.clear();
-    try {
-      final j = jsonDecode(store.choice(keptName, '{}'));
-      if (j is Map) {
-        for (final e in j.entries) {
-          final s = Stranger.fromJson('${e.key}', e.value);
-          if (s != null) _kept[s.hub] = s;
-        }
-      }
-    } catch (_) {}
+  void _read(core.SiblingsSeen result) {
+    final kept = result.kept.isEmpty ? const {} : jsonDecode(result.kept) as Map;
+    _warned = [for (final hub in result.warned) ?Stranger.fromJson(hub, kept[hub])];
   }
 
-  void _write() => store.set(keptName, _kept.isEmpty ? '' : jsonEncode({for (final s in _kept.values) s.hub: s.toJson()}));
+  void _take(core.SiblingsSeen result) {
+    if (result.linked case final linked?) store.set(linkedName, linked);
+    if (result.kept == store.choice(keptName, '')) return;
+    store.set(keptName, result.kept);
+    _read(result);
+    notifyListeners();
+  }
 
   /// The hub names of the computers linked to this phone ([linked]).
   Set<String> get linkedNames {
@@ -87,104 +89,23 @@ class StrangerDevices extends ChangeNotifier {
 
   /// The computer linked to this phone said its hub name [hub] in a handover (lib/friends/handover.dart): it is the
   /// person's own, and a warning of it is taken back. The newest 4 are kept, each let go after [dropAfter] unsaid.
-  void linked(String hub) {
-    if (!_hex32.hasMatch(hub)) return;
-    final now = _now().millisecondsSinceEpoch;
-    final m = <String, int>{};
-    try {
-      final j = jsonDecode(store.choice(linkedName, '{}'));
-      if (j is Map) {
-        for (final e in j.entries) {
-          if (e.value is int && now - (e.value as int) < dropAfter.inMilliseconds) m['${e.key}'] = e.value as int;
-        }
-      }
-    } catch (_) {}
-    final was = m[hub];
-    m[hub] = now;
-    while (m.length > 4) {
-      m.remove(m.entries.reduce((a, b) => b.value < a.value ? b : a).key);
-    }
-    // Written at most once an hour for one already known: it is said each time the two connect.
-    if (was == null || now - was > const Duration(hours: 1).inMilliseconds) store.set(linkedName, jsonEncode(m));
-    if (_kept.remove(hub) != null) {
-      _write();
-      notifyListeners();
-    }
-  }
+  void linked(String hub) => _take(_look(paired: hub));
 
-  /// The device [hub] is the person's own: never warned of again while it is heard from.
-  void mine(String hub) {
-    final s = _kept[hub];
-    if (s == null || s.mine) return;
-    s.mine = true;
-    _write();
-    notifyListeners();
-  }
+  void mine(String hub) => _take(_look(mine: hub));
 
-  /// Whether [siblings] (each device of the account heard from, by hub name, with when its newest prekey was made)
-  /// holds one this device would ask the list about: one that is neither [here], [linkedNames], marked as the person's
-  /// own, warned of already, nor in [listedHubs].
-  bool wantsList(Map<String, int> siblings, {required String here, required Set<String> listedHubs}) {
-    final linkedNow = linkedNames;
-    return siblings.keys.any((h) => h != here && !listedHubs.contains(h) && !linkedNow.contains(h) && !(_kept[h]?.mine ?? false) && (_kept[h]?.warnedAt ?? 0) == 0);
-  }
+  bool wantsList(Map<String, int> siblings, {required String here, required Set<String> listedHubs}) =>
+      _look(here: here, heard: siblings, listed: listedHubs.toList()).wantsList;
 
-  /// Takes what is known now: the devices of the account heard from ([siblings], as [wantsList]'s), and the account's
-  /// list as just asked for ([listed]); this device is [here]. Answers the devices to warn of now, each once.
   List<Stranger> judge(Map<String, int> siblings, List<AccountDevice> listed, {required String here}) {
-    final now = _now().millisecondsSinceEpoch;
-    final listedHubs = {for (final d in listed) if (d.hub.isNotEmpty) d.hub};
-    final unnamed = listed.where((d) => d.hub.isEmpty && !d.here).length;
-    final linkedNow = linkedNames;
-    var changed = false;
-    for (final e in siblings.entries) {
-      final hub = e.key;
-      if (hub == here || !_hex32.hasMatch(hub)) continue;
-      if (listedHubs.contains(hub) || linkedNow.contains(hub)) {
-        // Listed now (signed in since), or the linked computer: nothing to say of it, a warning taken back.
-        if (_kept.remove(hub) != null) changed = true;
-        continue;
-      }
-      final s = _kept[hub];
-      if (s == null) {
-        _kept[hub] = Stranger(hub: hub, first: now, last: now, firstMade: e.value, made: e.value);
-        changed = true;
-      } else if (e.value > s.made || now - s.last > const Duration(hours: 1).inMilliseconds) {
-        s
-          ..made = e.value > s.made ? e.value : s.made
-          ..last = now;
-        changed = true;
-      }
-    }
-    // Names not heard from for [dropAfter] are let go; the longest unheard first past [mostKept].
-    final before = _kept.length;
-    _kept.removeWhere((_, s) => now - s.last >= dropAfter.inMilliseconds);
-    while (_kept.length > mostKept) {
-      _kept.remove(_kept.values.reduce((a, b) => b.last < a.last ? b : a).hub);
-    }
-    if (_kept.length != before) changed = true;
-    final ready = [
-      for (final s in _kept.values)
-        if (!s.mine && s.warnedAt == 0 && siblings.containsKey(s.hub) && s.made > s.firstMade && now - s.first >= settle.inMilliseconds) s,
-    ]..sort((a, b) => a.first.compareTo(b.first));
-    // As many as are listed without a hub name may be those.
-    final warn = ready.length <= unnamed ? const <Stranger>[] : ready;
-    for (final s in warn) {
-      s.warnedAt = now;
-    }
-    if (warn.isNotEmpty) changed = true;
-    if (changed) {
-      _write();
-      notifyListeners();
-    }
-    return warn;
+    final result = _look(here: here, heard: siblings, listed: [for (final d in listed) if (d.hub.isNotEmpty || !d.here) d.hub], look: true);
+    _take(result);
+    return [for (final s in _warned) if (result.warnings.contains(s.hub)) s];
   }
 
-  /// Forgets everything noticed (signing out).
   void clear() {
-    if (_kept.isEmpty) return;
-    _kept.clear();
-    _write();
+    if (store.choice(keptName, '').isEmpty) return;
+    store.set(keptName, '');
+    _warned = const [];
     notifyListeners();
   }
 }

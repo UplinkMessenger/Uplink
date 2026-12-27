@@ -22,10 +22,6 @@ import 'dart:typed_data';
 
 import 'package:uplink_core/uplink_core.dart' as core;
 
-import '../me/me.dart' show handleKey, numberFits, tidyNumber;
-import 'package:uplink_crypto/crypto.dart';
-import '../site.dart';
-
 /// What is sealed: which kind of place, its link, its name as the inviter saw it, and who invited.
 class WaitingInvite {
   const WaitingInvite({required this.kind, required this.link, required this.name, required this.by, this.at, this.signer});
@@ -57,94 +53,34 @@ class WaitingInvite {
   Map<String, Object> toJson() => {'v': 1, 'k': kind, 'l': link, 'n': name, 'by': by};
 
   static WaitingInvite? fromJson(Object? j, {DateTime? at, String? signer}) {
-    if (j is! Map || j['v'] != 1) return null;
-    final kind = j['k'], link = j['l'], name = j['n'], by = j['by'];
-    if ((kind != 'space' && kind != 'circle') || link is! String || name is! String || by is! String) return null;
-    // Only the app's own links: what a sealed invite opens is a place in the app, never somewhere else.
-    if (!RegExp('^https://$linkHostPattern/join/#').hasMatch(link)) return null;
-    return WaitingInvite(kind: kind as String, link: link, name: name, by: by, at: at, signer: signer);
+    if (j is! Map) return null;
+    final read = core.inviteRead(jsonEncode(j));
+    if (read == null) return null;
+    final it = jsonDecode(read) as Map;
+    return WaitingInvite(kind: it['k'] as String, link: it['l'] as String, name: it['n'] as String, by: it['by'] as String, at: at, signer: signer);
   }
+
+  static WaitingInvite opened(core.InviteOffered it) => fromJson(jsonDecode(it.invite),
+    signer: it.signer, at: it.at == null ? null : DateTime.fromMillisecondsSinceEpoch(it.at!))!;
 }
 
-/// [number] as the relay keeps numbers (E.164), or null where it is not a whole number with its country's code.
-String? inviteNumber(String number) {
-  final n = tidyNumber(number);
-  return numberFits(n) ? n : null;
-}
+String? inviteNumber(String number) => core.inviteNumber(number);
+String? copyNumber(String raw, {String? own}) => core.inviteNumbers([raw], own).firstOrNull;
+String numberHash(String e164) => core.inviteHash(e164);
 
-/// [raw], a number as a contact has it or as it was typed, as the number a copy is left for; null where its country
-/// can't be known. A number saved with "+" says its country. One saved without is taken as North American only where
-/// the inviter's own number ([own]) is: a ten-digit number saved in India, or an eleven-digit one starting with 1 in
-/// China, read as American, would leave the place's join link waiting for a stranger who verifies that number in the
-/// United States.
-String? copyNumber(String raw, {String? own}) {
-  if (raw.trim().startsWith('+')) return inviteNumber(raw);
-  final mine = own == null ? null : inviteNumber(own);
-  if (mine == null || !mine.startsWith('+1')) return null;
-  return inviteNumber(raw);
-}
+Future<Uint8List> sealKey(String e164, List<int> salt) => core.inviteKey(e164, Uint8List.fromList(salt));
 
-/// The hash a number's invites are kept by: the one its verification is linked by.
-String numberHash(String e164) => handleKey('phone', e164);
+Uint8List inviteSigned(String e164, WaitingInvite invite) => core.inviteWords(e164, jsonEncode(invite.toJson()))!;
 
-/// scrypt's cost, as a power of two: a tenth of a second or less on a phone for each invite sealed or opened.
-const _cost = 14;
-const _saltLength = 16;
-
-/// The key an invite to [e164] is sealed with under [salt]: slow by design, and never [numberHash], so the hash the
-/// relay keeps does not open it.
-Future<Uint8List> sealKey(String e164, List<int> salt) async =>
-    NetCrypto.derive(await core.scrypt(password: utf8.encode('ghost-invite v2|$e164'), salt: Uint8List.fromList(salt), cost: _cost), 'invite seal');
-
-/// A quick key made from the number alone, for [inviteTag], which must come out the same each time; it seals nothing.
-Uint8List _tagKey(String e164) => NetCrypto.derive(NetCrypto.sha256(utf8.encode('ghost-invite v1|$e164')), 'invite seal');
-
-/// What the inviter's install signs for an invite to [e164]: the number and every word of it, so a signature can't be
-/// moved to another number or another place.
-Uint8List inviteSigned(String e164, WaitingInvite invite) => Uint8List.fromList(utf8.encode('ghost-invite v2|$e164|${invite.kind}|${invite.link}|${invite.name}|${invite.by}'));
-
-/// The blob's first byte: this way of sealing.
-const _version = 2;
-
-/// [invite], sealed for [e164], as base64, with the inviter's public key and signature ([inviteSigned]) where given.
 Future<String> sealInvite(String e164, WaitingInvite invite, {List<int>? publicKey, List<int>? signature}) async {
-  final salt = NetCrypto.randomBytes(_saltLength);
-  final body = {...invite.toJson(), if (publicKey != null && signature != null) 'pk': base64Encode(publicKey), if (publicKey != null && signature != null) 'sig': base64Encode(signature)};
-  return base64Encode([_version, ...salt, ...NetCrypto.seal(await sealKey(e164, salt), utf8.encode(jsonEncode(body)))]);
+  final to = (number: e164, key: publicKey == null ? null : Uint8List.fromList(publicKey), signature: signature == null ? null : Uint8List.fromList(signature));
+  return (await core.inviteSeal(jsonEncode(invite.toJson()), to))!;
 }
 
-/// What [blob] holds, where it was sealed for [e164]; null where it was not, or is not an invite.
 Future<WaitingInvite?> openInvite(String e164, String blob, {DateTime? at}) async {
-  try {
-    final bytes = base64Decode(blob);
-    if (bytes.length < 1 + _saltLength || bytes[0] != _version) return null;
-    final clear = NetCrypto.open(await sealKey(e164, bytes.sublist(1, 1 + _saltLength)), bytes.sublist(1 + _saltLength));
-    if (clear == null) return null;
-    final j = jsonDecode(utf8.decode(clear));
-    final plain = WaitingInvite.fromJson(j, at: at);
-    if (plain == null) return null;
-    String? signer;
-    final pk = (j as Map)['pk'], sig = j['sig'];
-    if (pk is String && sig is String) {
-      final key = base64Decode(pk);
-      if (NetCrypto.verify(key, inviteSigned(e164, plain), base64Decode(sig))) signer = NetCrypto.idOf(key);
-    }
-    return WaitingInvite.fromJson(j, at: at, signer: signer);
-  } catch (_) {
-    return null;
-  }
+  final got = await core.invitesOpen(e164, jsonEncode({'list': [{'i': '', 'b': blob, 'at': at?.millisecondsSinceEpoch}]}));
+  return got.offer.isEmpty ? null : WaitingInvite.opened(got.offer.first);
 }
-
-/// Seals [invite] for each of [to] (a number with its public key and signature, where signed).
-Future<List<String>> sealInvites(List<({String e164, Uint8List? key, Uint8List? sig})> to, WaitingInvite invite) =>
-    Future.wait([for (final t in to) sealInvite(t.e164, invite, publicKey: t.key, signature: t.sig)]);
-
-/// Opens each of [blobs] for [e164]; null for each that does not open.
-Future<List<WaitingInvite?>> openInvites(String e164, List<String> blobs) => Future.wait([for (final b in blobs) openInvite(e164, b)]);
-
-/// The tag the relay knows the same invite again by, so a second invite to one place for one number replaces the
-/// first: made from the number, so to the relay it is noise that says nothing across numbers.
-String inviteTag(String e164, String link) => NetCrypto.hex(NetCrypto.derive(_tagKey(e164), 'invite tag $link'));
 
 /// The words of the text an invite goes as. [me] is the inviter's name; without one the text says nobody's.
 String inviteText({required String me, required String name, required String link}) =>

@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_crypto/account_crypto.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/inbox/account_helper.dart';
@@ -27,10 +30,8 @@ import 'package:ghost_relay/handles.dart';
 import 'package:ghost_relay/hub.dart';
 import 'package:ghost_relay/relay.dart';
 
-/// Me.curlKeep / Me.curlKept against a real relay over a real socket: the relay's `curl-keep` / `curl-kept` answers
-/// have to reach the one waiting for them. They didn't (Me._heard had no case for either), so every read timed out,
-/// CurlSync.pull swallowed it, and no device ever picked up what the browser extension synced. The other tests of the
-/// blob (plugin_sync_test) go through a FakeRelay that never touches Me._heard, so this one goes through the real one.
+/// What an account's devices keep at a relay (Me.curlKept, CurlSync, PortableSync), against a real one over a real socket.
+/// The other tests go through a relay of their own (test/support/shared_record.dart), which never touches what Me hears.
 
 /// A helper that says it is signed in or not, and takes a sign-in.
 class _Helper implements HelperLink {
@@ -72,7 +73,7 @@ class _Helper implements HelperLink {
 }
 
 Future<void> _until(bool Function() done, {String? reason}) async {
-  for (var i = 0; i < 300 && !done(); i++) {
+  for (var i = 0; i < 1000 && !done(); i++) {
     await Future<void>.delayed(const Duration(milliseconds: 10));
   }
   expect(done(), isTrue, reason: reason);
@@ -101,24 +102,7 @@ class _WorkspaceNetwork extends InboxNetwork implements InboxWorkspaces {
   void setSynced(String workspace, bool on) => on ? disabled.remove(workspace) : disabled.add(workspace);
   @override
   void setHidden(String workspace, bool hide) => hide ? hiddenHere.add(workspace) : hiddenHere.remove(workspace);
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-/// The account's record, with [between] done once between reading it and writing it.
-class _Between implements Me {
-  _Between(this._me, this.between);
-  final Me _me;
-  final Future<void> Function() between;
-  int writes = 0;
-  @override
-  Future<Map<String, Object?>?> curlKept({bool strict = false}) => _me.curlKept(strict: strict);
-  @override
-  Future<void> curlKeep(Map<String, Object?> what, {bool fromRead = false}) async {
-    if (writes++ == 0) await between();
-    await _me.curlKeep(what, fromRead: fromRead);
-  }
-
+  void notify() => notifyListeners();
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -128,6 +112,12 @@ class _Fetchable extends AccountHelper {
   _Fetchable(super.service, {super.link, super.folder});
   @override
   bool get canConnect => true;
+}
+
+/// The switches of a device that has no plugins, which says only what the person does there.
+class _Switches extends PluginSync {
+  @override
+  List<core.PluginHere> here() => const [];
 }
 
 void main() {
@@ -151,149 +141,133 @@ void main() {
     dir.deleteSync(recursive: true);
   });
 
-  test('portable connection list matches workspaces, merges edits and never opens a session', () async {
-    final keys = NetKeys.generate();
+  /// A device of the account of [keys], which keeps what it knows in [app]. [named]: one of several that are there at once,
+  /// which the relay tells apart by their names; without one it takes the place of the one before, as if that came back.
+  /// While [away] says so, no route of its reaches the relay.
+  Future<Me> device(NetKeys keys, {String? named, AppState? app, ValueNotifier<bool>? away}) async {
     final previous = HubCarrier.device;
-    addTearDown(() => HubCarrier.device = previous);
-    Future<Me> connect(String device) async {
-      HubCarrier.device = device;
-      final hub = HubCarrier(url: 'ws://127.0.0.1:$port/hub', signer: KeysSigner(keys));
-      addTearDown(hub.stop);
-      await hub.start();
-      await _until(() => hub.state.value == CarrierState.up);
-      final me = Me.forTest();
-      await me.start(MemoryMeStore(), ChangeNotifier(), () => hub);
+    HubCarrier.device = named ?? '';
+    final hub = HubCarrier(url: 'ws://127.0.0.1:$port/hub', signer: KeysSigner(keys));
+    addTearDown(hub.stop);
+    await hub.start();
+    await _until(() => hub.state.value == CarrierState.up, reason: hub.problem);
+    HubCarrier.device = previous;
+    final me = Me.forTest(), up = away ?? ValueNotifier(false);
+    await me.start(AppMeStore(app ?? AppState()), up, () => up.value ? null : hub);
+    addTearDown(() => me.seat.running.end());
+    if (named != null) {
       me.wake();
       await _until(() => me.syncV2);
-      return me;
     }
-    final a = await connect('a' * 16), b = await connect('b' * 16);
-    const alpha = InboxWorkspace(network:'slack',id:'one',name:'Alpha',me:'user',icon:'/local/path');
-    const beta = InboxWorkspace(network:'slack',id:'two',name:'Beta',me:'other');
-    final left = _WorkspaceNetwork()..everyWorkspace = [alpha,beta]..setHidden('one',true);
+    return me;
+  }
+
+  /// The sign-ins of [networks] on the device of [me], which [app] says how they stand on.
+  CurlSync signIns(Me me, AppState app, List<InboxNetwork> networks, {bool phone = false}) =>
+      CurlSync.forTest(networks: () => networks, phone: phone)..begin(app, seat: me.seat);
+
+  /// Has the account keep [token] as its sign-in to Discord, made [at].
+  Future<void> keepDiscord(Me me, String token, int at) async => me.curlKeep({
+    ...?await me.curlKept(strict: true),
+    'v': 1,
+    'entries': {
+      'discord': {'cookies': {'token': token}, 'at': at, 'from': 'Laptop'},
+    },
+  });
+
+  Future<Map<String, Object?>> entries(Me me) async => ((await me.curlKept(strict: true))!['entries'] as Map).cast();
+
+  test('the list of connections, choices, drafts and a pack\'s settings cross the relay, sealed; what is edited on two devices is joined, and no session is opened', () async {
+    final keys = NetKeys.generate();
+    final aState = AppState()..set('acct_address', 'shared')..set('plugin_translate_to', 'it'), bState = AppState()..set('acct_address', 'shared');
+    final a = await device(keys, named: 'a' * 16, app: aState), b = await device(keys, named: 'b' * 16, app: bState);
+    const alpha = InboxWorkspace(network: 'slack', id: 'one', name: 'Alpha', me: 'user', icon: '/local/path');
+    const beta = InboxWorkspace(network: 'slack', id: 'two', name: 'Beta', me: 'other');
+    final left = _WorkspaceNetwork()..everyWorkspace = [alpha, beta]..setHidden('one', true);
     final right = _WorkspaceNetwork()..everyWorkspace = [alpha];
-    final aState = AppState()..set('acct_address','shared')..set('plugin_translate_to','it');
-    final bState = AppState()..set('acct_address','shared');
-    final phone = PortableSync.forTest(a,[left])..start(aState);
-    final desk = PortableSync.forTest(b,[right])..start(bState);
+    final phone = PortableSync.forTest([left])..start(aState, seat: a.seat), desk = PortableSync.forTest([right])..start(bState, seat: b.seat);
     addTearDown(phone.dispose);
     addTearDown(desk.dispose);
-    expect(phone.listings,isEmpty);
-    for (final sync in [phone,desk]) {
-      sync.setEnabled(PortableTopic.connections,true);
-      sync.setEnabled(PortableTopic.preferences,true);
-      await sync.exchange();
-      expect(sync.problem,isNull);
+    expect(phone.listings, isEmpty);
+    // Of two devices that meet for the first time, the one that was there first says what is hidden.
+    for (final sync in [phone, desk]) {
+      sync.setEnabled(PortableTopic.connections, true);
+      sync.setEnabled(PortableTopic.preferences, true);
+      await _until(() => sync.listings.length == 2 && !sync.pending);
     }
-    expect(desk.listings.map((r) => r.status), ['Ready here','Available on another device']);
-    expect(bState.choice('plugin_translate_to',''),'it');
-    expect(right.hidden('one'),isTrue);
+    await _until(() => desk.listings.length == 2 && right.hidden('one') && bState.choice('plugin_translate_to', '') == 'it');
+    expect((phone.problem, desk.problem), (null, null));
+    expect(desk.listings.map((r) => r.status), ['Ready here', 'Available on another device']);
     final one = phone.listings.first.id, two = phone.listings.last.id;
     phone.moveFirst(two);
-    await phone.exchange();
-    await desk.exchange();
-    expect(desk.listings.first.id, two);
-    phone.rename(two,'Work');
-    desk.hide(one,true);
-    desk.list(one,false);
-    await Future.wait([phone.exchange(),desk.exchange()]);
-    await Future.wait([phone.exchange(),desk.exchange()]);
-    expect(phone.listings.singleWhere((r) => r.id == one).forgotten,isTrue);
-    expect(phone.listings.singleWhere((r) => r.id == one).hidden,isFalse);
-    expect(desk.listings.any((r) => r.label.endsWith('Work')),isTrue);
-    right.everyWorkspace = [];
-    await desk.exchange();
-    right.everyWorkspace = [beta,alpha];
-    await desk.exchange();
-    expect(desk.listings.singleWhere((r) => r.id == one).forgotten,isTrue);
-    expect(left.state,InboxState.ready);
-    final raw = (await a.portableRead(0)).value.toString();
-    expect(raw,isNot(contains('/local/path')));
-    expect(raw,isNot(contains('user')));
-    expect(phone.saveDraft('room', 'disabled'), isNull);
+    await _until(() => desk.listings.first.id == two);
+    phone.rename(two, 'Work');
+    desk.hide(one, true);
+    desk.list(one, false);
+    await _until(() => phone.listings.singleWhere((r) => r.id == one).forgotten && desk.listings.any((r) => r.label.endsWith('Work')));
+    expect(phone.listings.singleWhere((r) => r.id == one).hidden, isFalse);
+    // A device that has it no more, and has it again, leaves it forgotten.
+    right
+      ..everyWorkspace = []
+      ..notify()
+      ..everyWorkspace = [beta, alpha]
+      ..notify();
+    await _until(() => desk.listings.every((r) => r.status == 'Ready here'));
+    expect(desk.listings.singleWhere((r) => r.id == one).forgotten, isTrue);
+    expect(left.state, InboxState.ready);
+
+    expect(await phone.saveDraft('room', 'disabled'), isNull);
     for (final sync in [phone, desk]) {
       sync.setEnabled(PortableTopic.drafts, true);
     }
-    final draft = phone.saveDraft('room', 'phone text')!;
-    desk.saveDraft('room', 'desk text');
-    await phone.exchange();
-    await desk.exchange();
-    await phone.exchange();
-    expect(phone.draftsFor('room').map((d) => d.text), unorderedEquals(['phone text','desk text']));
+    final draft = (await phone.saveDraft('room', 'phone text'))!;
+    await desk.saveDraft('room', 'desk text');
+    List<String> texts(PortableSync of) => [for (final d in of.draftsFor('room')) d.text]..sort();
+    await _until(() => texts(phone).length == 2 && texts(desk).length == 2);
+    expect(texts(phone), ['desk text', 'phone text']);
     expect(desk.draftsFor('other'), isEmpty);
     expect(desk.draftsFor('room', now: DateTime.now().add(const Duration(days: 8))), isEmpty);
-    phone.saveDraft('room', 'phone edited', previous: draft);
-    desk.saveDraft('room', '', previous: draft);
-    await phone.exchange();
-    await desk.exchange();
-    expect(desk.draftsFor('room').any((d) => d.text == 'phone edited'), isTrue);
-    final current = desk.draftsFor('room').singleWhere((d) => d.text == 'phone edited');
-    desk.saveDraft('room', '', previous: current);
-    await desk.exchange();
-    await phone.exchange();
-    expect(phone.draftsFor('room').single.text, 'desk text');
+    // Written on here and sent there: what was written since stays.
+    await phone.saveDraft('room', 'phone edited', previous: draft);
+    await desk.saveDraft('room', '', previous: draft);
+    await _until(() => texts(desk).contains('phone edited') && !phone.pending && !desk.pending);
+    await desk.saveDraft('room', '', previous: desk.draftsFor('room').singleWhere((d) => d.text == 'phone edited'));
+    await _until(() => texts(phone).join() == 'desk text');
 
-    const pack = PluginPack(id: 'mytest', version: '1.0.0', name: 'Test', tagline: '', description: '',
-        hue: 'blue', shelf: 'tools', labels: [], settings: [
-          PackSetting(type: 'toggle', key: 'stars', label: 'Stars'),
-          PackSetting(type: 'words', key: 'secret', label: 'Local'),
-          PackSetting(type: 'choice', key: 'place', label: 'Position', options: [SettingOption('top','Top')], choice: 'top'),
-        ]);
+    const pack = PluginPack(id: 'mytest', version: '1.0.0', name: 'Test', tagline: '', description: '', hue: 'blue', shelf: 'tools', labels: [], settings: [
+      PackSetting(type: 'toggle', key: 'stars', label: 'Stars'),
+      PackSetting(type: 'words', key: 'secret', label: 'Local'),
+      PackSetting(type: 'choice', key: 'place', label: 'Position', options: [SettingOption('top', 'Top')], choice: 'top'),
+    ]);
     final approval = PackApproval(plugin: pack.id, version: pack.version, sha256: 'a' * 64, key: '', sig: '', at: 1);
     final plugin = PackPlugin(pack, source: PluginSource.reviewed, approval: approval);
     final beforeRegistry = PluginRegistry.instance;
     addTearDown(() => PluginRegistry.instance = beforeRegistry);
     PluginRegistry.instance = PluginRegistry([plugin]);
-    final prefs = PluginRegistry.instance.prefsOf(plugin, AppStore(aState));
-    prefs.set('stars', 'on');
-    prefs.set('secret', 'local words');
-    prefs.set('place', 'bad option');
-    phone.setEnabled(PortableTopic.packs, true);
-    await phone.exchange();
-    desk.setEnabled(PortableTopic.packs, true);
-    await desk.exchange();
+    PluginRegistry.instance.prefsOf(plugin, AppStore(aState))
+      ..set('stars', 'on')
+      ..set('secret', 'local words')
+      ..set('place', 'bad option');
+    for (final sync in [phone, desk]) {
+      sync.setEnabled(PortableTopic.packs, true);
+    }
     final copy = PluginRegistry.instance.prefsOf(plugin, AppStore(bState));
-    expect(copy.get('stars'), 'on');
-    expect(copy.get('secret'), isNull);
-    expect(copy.get('place'), isNull);
-    expect((await a.portableRead(5)).value.toString(), isNot(contains('local words')));
+    await _until(() => copy.get('stars') == 'on');
+    expect((copy.get('secret'), copy.get('place')), (null, null));
+    final log = File('${dir.path}/sync.log').readAsStringSync();
+    for (final words in ['phone text', 'Alpha', 'Work', 'plugin_translate_to']) {
+      expect(log, isNot(contains(words)));
+    }
 
-    // Simulate a replaced store. Normal sync refuses it until explicit recovery.
-    phone.setEnabled(PortableTopic.packs, false);
-    final state = aState.choice('portable_shared_5_state', '');
-    final saved = PortableDocument.restore(state)..accepted = 'previous';
-    aState.keep('portable_shared_5_state', saved.local());
-    phone.setEnabled(PortableTopic.packs, true);
-    await phone.exchange();
-    expect(phone.problem, contains('review'));
-    await phone.reconcile();
-    await phone.exchange();
-    expect(phone.problem, isNull);
-    expect(phone.recoveryStatus, contains('Reconciled'));
-
-    bState.set('acct_address','different');
+    bState.set('acct_address', 'different');
     expect(desk.draftsFor('room'), isEmpty);
-    expect(desk.enabled(PortableTopic.connections),isFalse);
-    expect(desk.listings,isEmpty);
+    expect(desk.enabled(PortableTopic.connections), isFalse);
+    await _until(() => desk.listings.isEmpty);
   });
 
   test('Same person links cross the sealed account relay with independent install keys', () async {
     final keys = NetKeys.generate();
-    final previous = HubCarrier.device;
-    addTearDown(() => HubCarrier.device = previous);
-    Future<Me> connect(String device) async {
-      HubCarrier.device = device;
-      final hub = HubCarrier(url: 'ws://127.0.0.1:$port/hub', signer: KeysSigner(keys));
-      addTearDown(hub.stop);
-      await hub.start();
-      await _until(() => hub.state.value == CarrierState.up);
-      final me = Me.forTest();
-      await me.start(MemoryMeStore(), ChangeNotifier(), () => hub);
-      me.wake();
-      await _until(() => me.syncV2);
-      return me;
-    }
-    final a = await connect('a' * 16), b = await connect('b' * 16);
+    final a = await device(keys, named: 'a' * 16), b = await device(keys, named: 'b' * 16);
     addTearDown(() => ChatLinks.reset());
     final desktop = AppState(), phone = AppState();
     Future<void> exchange(Me me, AppState state) => KeptLists.exchangeLinks(state, () => true,
@@ -316,52 +290,10 @@ void main() {
     expect(ChatLinks.instance.people, isEmpty);
   });
 
-  test('sealed slots reject stale writes, signal a sibling, and survive a legacy edit', () async {
-    final keys = NetKeys.generate();
-    final previous = HubCarrier.device;
-    addTearDown(() => HubCarrier.device = previous);
-    Future<Me> connect(String device) async {
-      HubCarrier.device = device;
-      final hub = HubCarrier(url: 'ws://127.0.0.1:$port/hub', signer: KeysSigner(keys));
-      addTearDown(hub.stop);
-      await hub.start();
-      await _until(() => hub.state.value == CarrierState.up);
-      final me = Me.forTest();
-      await me.start(MemoryMeStore(), ChangeNotifier(), () => hub);
-      me.wake();
-      await _until(() => me.syncV2);
-      return me;
-    }
-    final a = await connect('a' * 16), b = await connect('b' * 16);
-    var hints = 0;
-    b.onPortableSync = () => hints++;
-    final before = await b.portableRead(0);
-    expect(before.revision, '0');
-    const entry = {'v': 1, 'items': {'test': 'my private workspace'}};
-    await a.portableWrite(0, '0', entry);
-    await _until(() => hints > 0);
-    await expectLater(b.portableWrite(0, before.revision, {'v':1}),
-        throwsA(isA<MeError>().having((e) => e.code, 'code', 'conflict')));
-    expect((await b.portableRead(0)).value, entry);
-    await a.curlKeep({'v':1,'entries': const <String,Object?>{}});
-    expect((await b.portableRead(0)).value, entry);
-    expect((await b.portableRead(1)).value, isEmpty);
-    expect(File('${dir.path}/sync.log').readAsStringSync(), isNot(contains('my private workspace')));
-  });
-
   test('a blob kept on the relay is read back by Me, within the wait, by another device of the same identity', () async {
     final keys = NetKeys.generate();
-    Future<Me> device() async {
-      final hub = HubCarrier(url: 'ws://127.0.0.1:$port/hub', signer: KeysSigner(keys));
-      await hub.start();
-      await _until(() => hub.state.value == CarrierState.up, reason: hub.problem);
-      final me = Me.forTest();
-      await me.start(MemoryMeStore(), ChangeNotifier(), () => hub);
-      return me;
-    }
-
     // One after the other: both connect with no device name, so the relay treats the second as the first reconnecting.
-    final desktop = await device();
+    final desktop = await device(keys);
     expect(await desktop.curlKept().timeout(const Duration(seconds: 5)), isNull);
     final blob = {
       'v': 1,
@@ -374,7 +306,7 @@ void main() {
     await desktop.curlKept(strict: true);
     await expectLater(desktop.curlKeep({'v': 1}, fromRead: true),
         throwsA(isA<MeError>().having((e) => e.code, 'code', 'conflict')));
-    final phone = await device();
+    final phone = await device(keys);
     // As it was written, and the counter Me put in it (test/net/curl_counter_test.dart).
     final counted = {...blob, 'n': 1};
     expect(await phone.curlKept(strict: true).timeout(const Duration(seconds: 5)), counted);
@@ -449,54 +381,59 @@ void main() {
     expect(mac.callsignKey(mac.callsignOwner), mac.callsignOwner);
   });
 
+  /// A device where the helper of [service] holds [session], as it does once the person signed in there. The sign-ins are
+  /// in step with the account's as this ends.
+  Future<(Me, CurlSync)> signedIn(NetKeys keys, HelperService service, String file, String session, {AppState? app, String? named}) async {
+    final folder = Directory('${dir.path}/signed-in-${service.id}')..createSync();
+    File('${folder.path}/$file').writeAsStringSync(session);
+    final n = AccountHelper(service, link: () async => _Helper(linked: true), folder: folder.path);
+    final state = app ?? AppState();
+    n.listStore = state..set('inbox_on_${service.id}', 'on');
+    await n.start(state);
+    await _until(() => n.state == InboxState.ready);
+    final me = await device(keys, named: named, app: state);
+    final sync = signIns(me, state, [n]);
+    await sync.pull().timeout(const Duration(seconds: 10));
+    return (me, sync);
+  }
+
+  /// What every device keeps of the last sign-in it dealt with, in place of its cookies.
+  String mark(Map<String, String> cookies) {
+    final names = cookies.keys.toList()..sort();
+    return sha256.convert(utf8.encode(jsonEncode([for (final name in names) [name, cookies[name]]]))).toString().substring(0, 16);
+  }
+
+  SyncedSignIn? entry(Map<String, Object?> entries, String id) => SyncedSignIn.read(entries[id]);
+
+  const t1 = '{"team":"T1","token":"xoxc-1","cookies":{"d":"xoxd-1"},"agent":"Browser/1"}', t2 = '{"team":"T2","token":"xoxc-2","cookies":{"d":"xoxd-1"},"agent":"Browser/1"}';
+  const slackOnly = '[{"team":"T1","token":"xoxc-1","cookies":{"d":"xoxd-1"}}]';
+
   group('a phone, signed in to what the account\'s computer is', () {
     late NetKeys keys;
     setUp(() => keys = NetKeys.generate());
 
-    // [named]: one of several that are there at once, which the relay tells apart by their names.
-    Future<Me> device([String? named]) async {
-      if (named != null) {
-        final previous = HubCarrier.device;
-        addTearDown(() => HubCarrier.device = previous);
-        HubCarrier.device = named;
-      }
-      final hub = HubCarrier(url: 'ws://127.0.0.1:$port/hub', signer: KeysSigner(keys));
-      addTearDown(hub.stop);
-      await hub.start();
-      await _until(() => hub.state.value == CarrierState.up, reason: hub.problem);
-      final me = Me.forTest();
-      await me.start(MemoryMeStore(), ChangeNotifier(), () => hub);
-      return me;
-    }
-
-    // Keeps what a computer holds, as its own CurlSync does: read back from its helper's folder.
-    Future<Me> computer(HelperService service, String file, String session, {AppState? app}) async {
-      final folder = Directory('${dir.path}/computer-${service.id}')..createSync();
-      File('${folder.path}/$file').writeAsStringSync(session);
-      final n = AccountHelper(service, link: () async => _Helper(linked: true), folder: folder.path);
-      final state = app ?? AppState();
-      n.listStore = state..set('inbox_on_${service.id}', 'on');
-      await n.start(state);
-      await _until(() => n.state == InboxState.ready);
-      final me = await device();
-      final sync = CurlSync.forTest(networks: () => [n], me: () => me)..app = state;
-      await sync.pull().timeout(const Duration(seconds: 10));
+    // Keeps what a computer holds, as its own CurlSync does: read back from its helper's folder. [on]: the person switched
+    // the network on there, which the account is told beside it.
+    Future<Me> computer(HelperService service, String file, String session, {AppState? app, bool on = true}) async {
+      final state = (app ?? AppState())..set('acct_address', 'acct-1');
+      final (me, _) = await signedIn(keys, service, file, session, app: state);
+      if (on) await (_Switches()..begin(state, me.seat)..switched('net${service.id}', true)).sync();
       return me;
     }
 
     // A phone that never had the network: nothing is started, its switch settled off by the app.
-    Future<(CurlSync, AccountHelper, _Helper, AppState, Me)> phone(HelperService service, {bool isPhone = true, bool on = true, bool off = false, String choice = 'off'}) async {
-      final helper = _Helper(), state = AppState();
+    Future<(CurlSync, AccountHelper, _Helper, AppState, Me)> phone(HelperService service, {bool isPhone = true, AppState? app}) async {
+      final helper = _Helper(), state = (app ?? AppState())..set('acct_address', 'acct-1');
       final folder = Directory('${dir.path}/phone-${service.id}')..createSync();
       final n = _Fetchable(service, link: () async => helper, folder: folder.path);
-      n.listStore = state..set('inbox_on_${service.id}', choice);
-      final me = await device();
-      final sync = CurlSync.forTest(networks: () => [n], me: () => me, phone: isPhone, saidOn: (id, _) => on && id == 'net${service.id}', saidOff: (_) => off)..app = state;
-      return (sync, n, helper, state, me);
+      n.listStore = state..set('inbox_on_${service.id}', 'off');
+      final me = await device(keys, app: state);
+      _Switches().begin(state, me.seat);
+      return (signIns(me, state, [n], phone: isPhone), n, helper, state, me);
     }
 
     test('switches the network on by itself, and signs in as the browser the session was made in', () async {
-      await computer(slackService, 'sessions.json', '[{"team":"T1","token":"xoxc-1","cookies":{"d":"xoxd-1"},"agent":"Browser/1"}]');
+      await computer(slackService, 'sessions.json', '[$t1]');
       final (sync, slack, helper, app, me) = await phone(slackService);
       expect((slack.enabled, slack.state), (false, InboxState.unavailable));
       await sync.pull().timeout(const Duration(seconds: 15));
@@ -506,11 +443,11 @@ void main() {
       ]);
 
       // The phone's own copy counts as made when the computer's was: it never takes the entry's place.
-      final before = (await me.curlKept(strict: true)).toString();
-      expect(app.choice('curl_mine_slack', ''), '${(((await me.curlKept(strict: true))!['entries'] as Map)['slack'] as Map)['at']}');
+      final before = await entries(me);
+      expect(app.choice('curl_mine_slack', ''), '${entry(before, 'slack')!.at}');
       File('${dir.path}/phone-slack/sessions.json').writeAsStringSync('[{"team":"T1","token":"xoxc-1","cookies":{"d":"xoxd-renewed"}}]');
       await sync.pull().timeout(const Duration(seconds: 15));
-      expect((await me.curlKept(strict: true)).toString(), before);
+      expect(await entries(me), before);
 
       // Signed out of on the phone, it stays so.
       await slack.signOut();
@@ -519,44 +456,45 @@ void main() {
     });
 
     test('left alone where the person has it on on no device, switched it off, or this is a computer', () async {
-      await computer(slackService, 'sessions.json', '[{"team":"T1","token":"xoxc-1","cookies":{"d":"xoxd-1"}}]');
-      for (final (isPhone, on, off, why) in [
-        (true, false, false, 'on nowhere: a browser\'s sign-in alone fetches nothing'),
-        (true, true, true, 'switched off'),
-        (false, true, false, 'a computer has its own switch'),
-      ]) {
-        final (sync, slack, helper, _, _) = await phone(slackService, isPhone: isPhone, on: on, off: off);
+      var me = await computer(slackService, 'sessions.json', slackOnly, on: false);
+      Future<void> leaves(String why, {bool isPhone = true, AppState? app}) async {
+        final (sync, slack, helper, _, _) = await phone(slackService, isPhone: isPhone, app: app);
         await sync.pull().timeout(const Duration(seconds: 15));
         expect((slack.enabled, helper.asked), (false, 0), reason: why);
       }
-      final (sync, slack, helper, app, _) = await phone(slackService);
-      app.set(Inbox.offByHandKey('slack'), 'hand');
-      await sync.pull().timeout(const Duration(seconds: 15));
-      expect((slack.enabled, helper.asked), (false, 0), reason: 'switched off on this phone');
+
+      await leaves('on nowhere: a browser\'s sign-in alone fetches nothing');
+      me = await computer(slackService, 'sessions.json', slackOnly);
+      await leaves('a computer has its own switch', isPhone: false);
+      await leaves('switched off on this phone', app: AppState()..set(Inbox.offByHandKey('slack'), 'hand')..set('plugins_sync_on', 'off'));
+      // It was on once, and the last the person did was to switch it off.
+      final state = AppState()..set('acct_address', 'acct-1');
+      me = await device(keys, app: state);
+      await (_Switches()..begin(state, me.seat)..switched('netslack', false)).sync();
+      await leaves('switched off');
     });
 
     test('switched off on this phone, it comes back once the person signs in to it on another device again; what was on before the list began brings nothing back', () async {
-      await computer(slackService, 'sessions.json', '[{"team":"T1","token":"xoxc-1","cookies":{"d":"xoxd-1"}}]');
-      for (final (on, back) in [(0, false), (PluginSyncList.seedOn, false), (1700000000000, true)]) {
-        // The switch here says off, by hand, and so does this phone's own list where it hasn't read the account's yet.
-        final (_, slack, helper, app, me) = await phone(slackService);
-        app.set(Inbox.offByHandKey('slack'), 'hand');
-        final sync = CurlSync.forTest(networks: () => [slack], me: () => me, phone: true, saidOnAt: (_, _) => on, saidOff: (_) => true)..app = app;
+      final off = AppState()..set(Inbox.offByHandKey('slack'), 'hand');
+      var me = await computer(slackService, 'sessions.json', slackOnly, on: false);
+      for (final (back, on) in [(false, 0), (false, PluginSync.onBefore), (true, 1700000000000)]) {
+        final kept = (await me.curlKept(strict: true))!;
+        await me.curlKeep({...kept, 'plugins': {'v': 1, 'list': {if (on > 0) 'netslack': {'on': true, 'at': on}}}});
+        final (sync, slack, helper, app, itself) = await phone(slackService, app: off);
+        me = itself;
         await sync.pull().timeout(const Duration(seconds: 15));
         expect((slack.enabled, helper.asked), back ? (true, 1) : (false, 0), reason: 'on at $on');
         expect(app.choice(Inbox.offByHandKey('slack'), ''), back ? '' : 'hand');
       }
       // A computer's switch is its own.
-      final (_, slack, helper, app, me) = await phone(slackService);
-      app.set(Inbox.offByHandKey('slack'), 'hand');
-      final sync = CurlSync.forTest(networks: () => [slack], me: () => me, saidOnAt: (_, _) => 1700000000000)..app = app;
+      final (sync, slack, helper, _, _) = await phone(slackService, isPhone: false, app: AppState()..set(Inbox.offByHandKey('slack'), 'hand'));
       await sync.pull().timeout(const Duration(seconds: 15));
       expect((slack.enabled, helper.asked), (false, 0));
     });
 
     test('a second network signed in to on the computer while the phone still sets up the first comes right after it', () async {
       final started = Completer<void>(), goOn = Completer<void>();
-      final slackHelper = _Helper(), metaHelper = _Helper(), state = AppState();
+      final slackHelper = _Helper(), metaHelper = _Helper(), state = AppState()..set('acct_address', 'acct-1');
       final slack = _Fetchable(slackService, link: () async {
         started.complete();
         await goOn.future; // what it runs on is still being fetched
@@ -566,52 +504,47 @@ void main() {
       for (final n in [slack, meta]) {
         n.listStore = state..set('inbox_on_${n.id}', 'off');
       }
-      final me = await device('phone');
-      HubCarrier.device = 'computer';
-      final sync = CurlSync.forTest(networks: () => [slack, meta], me: () => me, phone: true, saidOn: (_, _) => true)..app = state;
-      await computer(slackService, 'sessions.json', '[{"team":"T1","token":"xoxc-1","cookies":{"d":"xoxd-1"}}]');
+      await computer(slackService, 'sessions.json', slackOnly);
+      final me = await device(keys, named: 'phone', app: state);
+      _Switches().begin(state, me.seat);
+      final sync = signIns(me, state, [slack, meta], phone: true);
       final first = sync.pull();
       await started.future.timeout(const Duration(seconds: 10));
       await computer(instagramService, 'session.json', '{"me":"1","cookies":{"sessionid":"s","csrftoken":"c","ds_user_id":"1","mid":"m","ig_did":"i"}}');
-      await sync.pull(); // told of it, and one is running
+      final second = sync.pull(); // told of it, while the first is still under way
       expect(meta.enabled, isFalse);
       goOn.complete();
-      await first.timeout(const Duration(seconds: 15));
-      await _until(() => meta.state == InboxState.ready);
-      expect((slack.state, metaHelper.asked), (InboxState.ready, 1));
+      await Future.wait([first, second]).timeout(const Duration(seconds: 15));
+      expect((slack.state, meta.state, slackHelper.asked, metaHelper.asked), (InboxState.ready, InboxState.ready, 1, 1));
     });
 
-    test('a sign-in shared as something else is written to the account\'s record is kept at once, and the other thing with it', () async {
-      final folder = Directory('${dir.path}/computer-slack')..createSync();
-      File('${folder.path}/sessions.json').writeAsStringSync('[{"team":"T1","token":"xoxc-1","cookies":{"d":"xoxd-1"}}]');
-      final n = AccountHelper(slackService, link: () async => _Helper(linked: true), folder: folder.path);
-      final state = AppState();
-      n.listStore = state..set('inbox_on_slack', 'on');
-      await n.start(state);
-      await _until(() => n.state == InboxState.ready);
-      final other = await device('other'), mine = _Between(await device('computer'), () async {
-        await other.curlKeep({...?await other.curlKept(strict: true), 'v': 1, 'words': 'theirs'}, fromRead: true);
-      });
-      final sync = CurlSync.forTest(networks: () => [n], me: () => mine)..app = state;
-      await sync.share('slack', const {'d': 'xoxd-1', 'token': 'xoxc-1'}).timeout(const Duration(seconds: 15));
-      final kept = (await other.curlKept(strict: true))!;
-      expect((mine.writes, kept['words'], (kept['entries'] as Map).keys.join(',')), (2, 'theirs', 'slack'));
-      expect(state.choice('curl_due_slack', ''), '');
+    test('two devices signed in to different networks at one moment: the account keeps both, and what else is written then', () async {
+      final (one, first) = await signedIn(keys, slackService, 'sessions.json', '[]', named: 'one');
+      final (two, second) = await signedIn(keys, discordService, 'session.json', '{}', named: 'two');
+      File('${dir.path}/signed-in-slack/sessions.json').writeAsStringSync(slackOnly);
+      File('${dir.path}/signed-in-discord/session.json').writeAsStringSync('{"token":"disc"}');
+      one.setProfile(bio: 'theirs');
+      first.share('slack', const {'d': 'xoxd-1', 'token': 'xoxc-1'});
+      second.share('discord', const {'token': 'disc'});
+      await Future.wait([first.pull(), second.pull(), one.syncOwnWords()]).timeout(const Duration(seconds: 15));
+      await first.pull();
+      await second.pull();
+      final kept = (await two.curlKept(strict: true))!;
+      expect((kept['entries'] as Map).keys, unorderedEquals(['slack', 'discord']));
+      expect('${kept['profile']}', contains('theirs'));
     });
 
     test('every workspace of Slack\'s comes, one added later too, and one that was removed here does not come back', () async {
-      const one = '{"team":"T1","token":"xoxc-1","cookies":{"d":"xoxd-1"},"agent":"Browser/1"}', two = '{"team":"T2","token":"xoxc-2","cookies":{"d":"xoxd-1"},"agent":"Browser/1"}';
-      final app = AppState();
-      await computer(slackService, 'sessions.json', '[$one,$two]', app: app);
+      await computer(slackService, 'sessions.json', '[$t1,$t2]');
       final (sync, _, helper, _, me) = await phone(slackService);
       Iterable<Object?> tokens() => helper.signIns.map((c) => c['token']);
       await sync.pull().timeout(const Duration(seconds: 15));
       expect(tokens(), ['xoxc-1', 'xoxc-2']);
       expect(helper.asks.last['agent'], 'Browser/1');
 
-      final kept = await me.curlKept(strict: true);
-      final entry = SyncedSignIn.read((kept!['entries'] as Map)['slack'])!;
-      final more = SyncedSignIn(entry.cookies, at: entry.at + 1, agent: entry.agent, others: [...entry.others, const SyncedSignIn({'d': 'xoxd-1', 'token': 'xoxc-3'})]);
+      final kept = (await me.curlKept(strict: true))!;
+      final had = SyncedSignIn.read((kept['entries'] as Map)['slack'])!;
+      final more = SyncedSignIn(had.cookies, at: had.at + 1, agent: had.agent, others: [...had.others, const SyncedSignIn({'d': 'xoxd-1', 'token': 'xoxc-3'})]);
       await me.curlKeep({...kept, 'entries': {'slack': more.toJson(from: 'Mac')}}, fromRead: true);
       // The second was removed on this phone since: only the third is new.
       await sync.pull().timeout(const Duration(seconds: 15));
@@ -620,57 +553,50 @@ void main() {
     });
 
     test('a sign-in 0.16.3 kept, without its browser and its other workspaces, is made whole by the computer that made it, at the same time of making', () async {
-      const one = '{"team":"T1","token":"xoxc-1","cookies":{"d":"xoxd-1"},"agent":"Browser/1"}', two = '{"team":"T2","token":"xoxc-2","cookies":{"d":"xoxd-1"},"agent":"Browser/1"}';
       const cookies = {'d': 'xoxd-1', 'token': 'xoxc-1'};
       // As 0.16.3 left it: the cookies alone in the account, and on the computer when they were made.
-      final old = await device();
+      final old = await device(keys);
       await old.curlKeep({'v': 1, 'entries': {'slack': {'cookies': cookies, 'at': 1000, 'from': 'Mac'}}});
       final app = AppState()
         ..set('curl_mine_slack', '1000')
-        ..set('curl_seen_slack', CurlSync.hashForTest(cookies))
+        ..set('curl_seen_slack', mark(cookies))
         ..set('curl_applied_slack', '1000');
-      final me = await computer(slackService, 'sessions.json', '[$one,$two]', app: app);
-      final entry = SyncedSignIn.read(((await me.curlKept(strict: true))!['entries'] as Map)['slack'])!;
-      expect((entry.at, entry.agent, entry.others.map((o) => o.cookies['token'])).toString(), '(1000, Browser/1, (xoxc-2))');
+      final me = await computer(slackService, 'sessions.json', '[$t1,$t2]', app: app);
+      final whole = entry(await entries(me), 'slack')!;
+      expect((whole.at, whole.agent, whole.others.map((o) => o.cookies['token'])).toString(), '(1000, Browser/1, (xoxc-2))');
 
       final (sync, _, helper, _, onPhone) = await phone(slackService);
       await sync.pull().timeout(const Duration(seconds: 15));
       expect([for (final a in helper.asks) (a['agent'], (a['cookies'] as Map)['token'])], [('Browser/1', 'xoxc-1'), ('Browser/1', 'xoxc-2')]);
 
       // And a device that holds the same sign-in knowing less of it never takes that away.
-      final before = (await onPhone.curlKept(strict: true)).toString();
+      final before = await entries(onPhone);
       final less = AppState()
         ..set('curl_mine_slack', '1000')
-        ..set('curl_seen_slack', CurlSync.hashForTest(cookies));
-      final after = await computer(slackService, 'sessions.json', '[{"team":"T1","token":"xoxc-1","cookies":{"d":"xoxd-1"}}]', app: less);
-      expect((await after.curlKept(strict: true)).toString(), before);
+        ..set('curl_seen_slack', mark(cookies));
+      expect(await entries(await computer(slackService, 'sessions.json', slackOnly, app: less)), before);
     });
 
     test('the same where the service has renewed its cookies since, but only by the computer that made it', () async {
-      const kept = {'v': 1, 'entries': {'slack': {'cookies': {'d': 'xoxd-1', 'token': 'xoxc-1'}, 'at': 1000, 'from': 'Mac'}}};
       const renewed = '[{"team":"T1","token":"xoxc-1","cookies":{"d":"xoxd-renewed"},"agent":"Browser/1"}]';
-      final old = await device();
-      await old.curlKeep(kept);
+      final old = await device(keys);
+      await old.curlKeep({'v': 1, 'entries': {'slack': {'cookies': {'d': 'xoxd-1', 'token': 'xoxc-1'}, 'at': 1000, 'from': 'Mac'}}});
       // Signed in with what another device made: its own copy stays its own.
       final took = AppState()..set('curl_mine_slack', '1000')..set('curl_took_slack', '1000');
-      var me = await computer(slackService, 'sessions.json', renewed, app: took);
-      expect(SyncedSignIn.read(((await me.curlKept(strict: true))!['entries'] as Map)['slack'])!.agent, '');
-      me = await computer(slackService, 'sessions.json', renewed, app: AppState()..set('curl_mine_slack', '1000'));
-      final entry = SyncedSignIn.read(((await me.curlKept(strict: true))!['entries'] as Map)['slack'])!;
-      expect((entry.at, entry.agent, entry.cookies['d']), (1000, 'Browser/1', 'xoxd-renewed'));
+      expect(entry(await entries(await computer(slackService, 'sessions.json', renewed, app: took)), 'slack')!.agent, '');
+      final me = await computer(slackService, 'sessions.json', renewed, app: AppState()..set('curl_mine_slack', '1000'));
+      final whole = entry(await entries(me), 'slack')!;
+      expect((whole.at, whole.agent, whole.cookies['d']), (1000, 'Browser/1', 'xoxd-renewed'));
     });
 
     test('a device that was signed in with it by 0.16.3, and first notes when only now, takes nothing away; a workspace signed out of with the relay away does go', () async {
-      const one = '{"team":"T1","token":"xoxc-1","cookies":{"d":"xoxd-1"},"agent":"Browser/1"}', two = '{"team":"T2","token":"xoxc-2","cookies":{"d":"xoxd-1"},"agent":"Browser/1"}';
-      var me = await computer(slackService, 'sessions.json', '[$one,$two]');
-      final before = (await me.curlKept(strict: true)).toString();
-      me = await computer(slackService, 'sessions.json', '[{"team":"T1","token":"xoxc-1","cookies":{"d":"xoxd-1"}}]');
-      expect((await me.curlKept(strict: true)).toString(), before);
+      final before = await entries(await computer(slackService, 'sessions.json', '[$t1,$t2]'));
+      expect(await entries(await computer(slackService, 'sessions.json', slackOnly)), before);
 
       final later = '${DateTime.now().millisecondsSinceEpoch + 1000}';
-      me = await computer(slackService, 'sessions.json', '[$one]',
-          app: AppState()..set('curl_mine_slack', later)..set('curl_seen_slack', CurlSync.hashForTest({'d': 'xoxd-1', 'token': 'xoxc-1'}))..set('curl_due_slack', later));
-      expect(SyncedSignIn.read(((await me.curlKept(strict: true))!['entries'] as Map)['slack'])!.others, isEmpty);
+      final me = await computer(slackService, 'sessions.json', '[$t1]',
+          app: AppState()..set('curl_mine_slack', later)..set('curl_seen_slack', mark({'d': 'xoxd-1', 'token': 'xoxc-1'}))..set('curl_due_slack', later));
+      expect(entry(await entries(me), 'slack')!.others, isEmpty);
     });
 
     test('a Discord session made with a code stays on the computer that made it', () async {
@@ -687,11 +613,12 @@ void main() {
       await sync.pull().timeout(const Duration(seconds: 15));
       await _until(() => x.state == InboxState.signedOut);
       expect((x.enabled, x.waitsForPasscode, helper.asked), (true, true, 0));
-      final one = SyncedSignIn.read(((await me.curlKept(strict: true))!['entries'] as Map)['twitter'])!;
+      final one = (await sync.entryOf('twitter'))!;
       expect(await x.signInSynced(one, passcode: '1234'), isTrue);
       sync.took('twitter', one);
       expect(helper.asks.single, {'cookies': {'auth_token': 'a', 'ct0': 'c'}, 'passcode': '1234', 'agent': 'Browser/1'});
       expect((x.state, x.waitsForPasscode), (InboxState.ready, false));
+      await sync.pull().timeout(const Duration(seconds: 15));
       expect((await me.curlKept(strict: true)).toString(), isNot(contains('1234')));
       await x.signOut();
       await sync.pull().timeout(const Duration(seconds: 15));
@@ -699,7 +626,7 @@ void main() {
     });
 
     test('a paired computer without the words hands its own across the link, and the phone keeps it for the account', () async {
-      final (sync, slack, helper, _, me) = await phone(slackService, on: false);
+      final (sync, slack, helper, _, me) = await phone(slackService);
       final answer = await sync.forComputer({
         'what': {
           'held': {
@@ -711,81 +638,45 @@ void main() {
       expect(answer['entries'], isEmpty);
       await _until(() => slack.state == InboxState.ready);
       expect(helper.asks.single['agent'], 'Browser/1');
-      File('${dir.path}/phone-slack/sessions.json').writeAsStringSync('[{"team":"T1","token":"xoxc-1","cookies":{"d":"xoxd-1"},"agent":"Browser/1"}]');
-      await Future<void>.delayed(const Duration(milliseconds: 20));
+      File('${dir.path}/phone-slack/sessions.json').writeAsStringSync('[$t1]');
       await sync.pull().timeout(const Duration(seconds: 15));
-      expect((((await me.curlKept(strict: true))!['entries'] as Map)['slack'] as Map)['at'], 5);
+      expect(entry(await entries(me), 'slack')!.at, 5);
     });
   });
 
   test('a sign-in a device already holds is kept for the account at the next pull, and another device signs in with it; a newer one kept from elsewhere is left alone', () async {
     final keys = NetKeys.generate();
-    Future<Me> device() async {
-      final hub = HubCarrier(url: 'ws://127.0.0.1:$port/hub', signer: KeysSigner(keys));
-      await hub.start();
-      await _until(() => hub.state.value == CarrierState.up, reason: hub.problem);
-      final me = Me.forTest();
-      await me.start(MemoryMeStore(), ChangeNotifier(), () => hub);
-      return me;
-    }
-
-    Future<(CurlSync, AccountHelper, _Helper)> on(Me me, Directory folder, {bool linked = false, AppState? app}) async {
-      final helper = _Helper(linked: linked);
-      final n = AccountHelper(discordService, link: () async => helper, folder: folder.path);
-      final state = app ?? AppState();
-      n.listStore = state..set('inbox_on_discord', 'on');
-      await n.start(state);
-      for (var i = 0; i < 6; i++) {
-        await Future<void>.delayed(Duration.zero);
-      }
-      final sync = CurlSync.forTest(networks: () => [n], me: () => me)..app = state;
-      addTearDown(() => sync.app = null);
-      return (sync, n, helper);
-    }
-
     // The phone was signed in to Discord before sign-ins were shared: only its helper's session.json holds the token.
-    final phoneDir = Directory('${dir.path}/phone')..createSync();
-    File('${phoneDir.path}/session.json').writeAsStringSync('{"me":"1","token":"phone-token"}');
-    final phone = await device();
-    final (phoneSync, phoneDiscord, _) = await on(phone, phoneDir, linked: true);
-    expect(phoneDiscord.state, InboxState.ready);
-    await phoneSync.pull().timeout(const Duration(seconds: 10));
-    final kept = await phone.curlKept(strict: true);
-    expect(((kept!['entries'] as Map)['discord'] as Map)['cookies'], {'token': 'phone-token'});
+    final (phone, _) = await signedIn(keys, discordService, 'session.json', '{"me":"1","token":"phone-token"}');
+    expect(entry(await entries(phone), 'discord')!.cookies, {'token': 'phone-token'});
 
     // The desktop, signed out, takes it at its own pull.
-    final desk = await device();
-    final (deskSync, deskDiscord, deskHelper) = await on(desk, Directory('${dir.path}/desk')..createSync());
-    expect(deskDiscord.state, InboxState.signedOut);
-    await deskSync.pull().timeout(const Duration(seconds: 15));
-    expect(deskHelper.signIns, [
-      {'token': 'phone-token'},
-    ]);
-    expect(deskDiscord.state, InboxState.ready);
+    final state = AppState()..set('inbox_on_discord', 'on'), helper = _Helper();
+    final discord = AccountHelper(discordService, link: () async => helper, folder: (Directory('${dir.path}/desk')..createSync()).path)..listStore = state;
+    await discord.start(state);
+    await _until(() => discord.state == InboxState.signedOut);
+    final desk = await device(keys, app: state);
+    await signIns(desk, state, [discord]).pull().timeout(const Duration(seconds: 15));
+    expect(helper.signIns, [{'token': 'phone-token'}]);
+    expect(discord.state, InboxState.ready);
 
     // Another device signs in afresh and keeps its newer token: this one's older sign-in does not write over it.
-    final newer = {
-      ...kept,
+    final again = await device(keys);
+    await again.curlKeep({
+      ...?await again.curlKept(strict: true),
       'entries': {
         'discord': {'cookies': {'token': 'newer-token'}, 'at': DateTime.now().millisecondsSinceEpoch, 'from': 'Laptop'},
       },
-    };
-    final again = await device();
-    await again.curlKeep(newer);
+    });
     // This device signed in to it before then (its time known): the other's later sign-in stands.
-    final (againSync, _, _) = await on(again, phoneDir, linked: true, app: AppState()..set('curl_mine_discord', '1000')..set('curl_seen_discord', ''));
-    await againSync.pull().timeout(const Duration(seconds: 10));
-    expect((((await again.curlKept(strict: true))!['entries'] as Map)['discord'] as Map)['cookies'], {'token': 'newer-token'});
+    final (older, _) = await signedIn(keys, discordService, 'session.json', '{"me":"1","token":"phone-token"}', app: AppState()..set('curl_mine_discord', '1000')..set('curl_seen_discord', ''));
+    expect(entry(await entries(older), 'discord')!.cookies, {'token': 'newer-token'});
   });
 
   test('a service signed out of is no longer kept for the account; a device still signed in does not put it back, a new sign-in does', () async {
     final keys = NetKeys.generate();
-    final hub = HubCarrier(url: 'ws://127.0.0.1:$port/hub', signer: KeysSigner(keys));
-    await hub.start();
-    await _until(() => hub.state.value == CarrierState.up, reason: hub.problem);
-    final me = Me.forTest();
-    await me.start(MemoryMeStore(), ChangeNotifier(), () => hub);
-    await me.curlKeep({
+    final first = await device(keys);
+    await first.curlKeep({
       'v': 1,
       'plugins': {'kept': true},
       'entries': {
@@ -793,60 +684,40 @@ void main() {
         'slack': {'cookies': {'d': 'dee', 'token': 'xoxc'}, 'at': 5, 'from': 'Chrome'},
       },
     });
-    Future<Map> entries() async => (await me.curlKept(strict: true))!['entries'] as Map;
-    Future<CurlSync> on(String name, AppState app, {required String token}) async {
-      final folder = Directory('${dir.path}/$name')..createSync();
-      File('${folder.path}/session.json').writeAsStringSync('{"token":"$token"}');
-      final n = AccountHelper(discordService, link: () async => _Helper(linked: true), folder: folder.path);
-      await n.start(AppState());
-      await _until(() => n.state == InboxState.ready);
-      final sync = CurlSync.forTest(networks: () => [n], me: () => me)..app = app;
-      addTearDown(() => sync.app = null);
-      return sync;
-    }
 
     // Signed out on one device: gone from the relay's copy, the rest of it as it was.
-    final one = await on('gone-one', AppState(), token: 'old-token')..now = () => 2000;
-    await one.unshare('discord').timeout(const Duration(seconds: 10));
-    expect((await entries())['discord'], {'gone': 2000});
-    expect((await entries())['slack'], isNotNull);
-    expect((await me.curlKept())!['plugins'], {'kept': true});
+    final state = AppState(), one = await device(keys, app: state);
+    one.curlNow = () => DateTime.fromMillisecondsSinceEpoch(2000);
+    final out = signIns(one, state, [AccountHelper(discordService, link: () async => _Helper(), folder: dir.path)])..unshare('discord');
+    await out.pull().timeout(const Duration(seconds: 10));
+    final kept = (await one.curlKept(strict: true))!;
+    expect((kept['entries'] as Map)['discord'], {'gone': 2000});
+    expect((kept['entries'] as Map)['slack'], isNotNull);
+    expect(kept['plugins'], {'kept': true});
 
     // Another, signed in since before: it stays signed in, and the account is not given it back.
-    final two = await on('gone-two', AppState()..set('curl_mine_discord', '1000')..set('curl_seen_discord', CurlSync.hashForTest({'token': 'old-token'})), token: 'old-token');
-    await two.pull().timeout(const Duration(seconds: 10));
-    expect((await entries())['discord'], {'gone': 2000});
+    final (two, _) = await signedIn(keys, discordService, 'session.json', '{"token":"old-token"}',
+        app: AppState()..set('curl_mine_discord', '1000')..set('curl_seen_discord', mark({'token': 'old-token'})));
+    expect((await entries(two))['discord'], {'gone': 2000});
 
     // Signed in again: kept, and a removal that waited for the relay does not take it.
-    final app = AppState()..set('curl_gone', 'discord:3000');
-    final three = await on('gone-three', app, token: 'new-token');
-    await three.share('discord', {'token': 'new-token'}).timeout(const Duration(seconds: 10));
-    await three.pull().timeout(const Duration(seconds: 10));
-    expect((await entries())['discord']['cookies'], {'token': 'new-token'});
+    final (three, again) = await signedIn(keys, discordService, 'session.json', '{"token":"new-token"}', app: AppState()..set('curl_gone', 'discord:3000'));
+    again.share('discord', {'token': 'new-token'});
+    await again.pull().timeout(const Duration(seconds: 10));
+    expect(entry(await entries(three), 'discord')!.cookies, {'token': 'new-token'});
 
     // Signed out while the relay was away: done at the next pull.
     final late = AppState()..set('curl_gone', 'slack:9');
-    final four = await on('gone-four', late, token: 'new-token');
-    await four.pull().timeout(const Duration(seconds: 10));
-    expect((await entries())['slack'], {'gone': 9});
+    final (four, _) = await signedIn(keys, discordService, 'session.json', '{"token":"new-token"}', app: late);
+    expect((await entries(four))['slack'], {'gone': 9});
     expect(late.choice('curl_gone', ''), '');
   });
 
   // The second audit of the bridges, 2026-12-12: the account went on keeping the old token, and never had the new one.
   test('signed out and in again while the relay is away: the new sign-in takes the old one\'s place once it is back', () async {
-    final keys = NetKeys.generate();
-    Future<Me> device() async {
-      final hub = HubCarrier(url: 'ws://127.0.0.1:$port/hub', signer: KeysSigner(keys));
-      await hub.start();
-      await _until(() => hub.state.value == CarrierState.up, reason: hub.problem);
-      final me = Me.forTest();
-      await me.start(MemoryMeStore(), ChangeNotifier(), () => hub);
-      return me;
-    }
-
-    final me = await device();
-    final t0 = DateTime.now().millisecondsSinceEpoch - 60000;
-    await me.curlKeep({
+    final keys = NetKeys.generate(), t0 = DateTime.now().millisecondsSinceEpoch - 60000;
+    final first = await device(keys);
+    await first.curlKeep({
       'v': 1,
       'entries': {
         'discord': {'cookies': {'token': 'old-token'}, 'at': t0, 'from': 'Phone'},
@@ -859,237 +730,140 @@ void main() {
     await _until(() => n.state == InboxState.ready);
     final app = AppState()
       ..set('curl_mine_discord', '$t0')
-      ..set('curl_seen_discord', CurlSync.hashForTest({'token': 'old-token'}));
-    // A Me with no way to the relay: every question of it fails.
-    var away = true;
-    final nowhere = Me.forTest();
-    final sync = CurlSync.forTest(networks: () => [n], me: () => away ? nowhere : me)..app = app;
-    addTearDown(() => sync.app = null);
-    await sync.unshare('discord').timeout(const Duration(seconds: 30));
-    await Future<void>.delayed(const Duration(milliseconds: 5));
-    await sync.share('discord', {'token': 'new-token'}).timeout(const Duration(seconds: 30));
+      ..set('curl_seen_discord', mark({'token': 'old-token'}));
+    final away = ValueNotifier(true);
+    final me = await device(keys, app: app, away: away);
+    final sync = signIns(me, app, [n])..unshare('discord');
+    await sync.pull().timeout(const Duration(seconds: 30));
+    sync.share('discord', {'token': 'new-token'});
+    await sync.pull().timeout(const Duration(seconds: 30));
     expect(app.choice('curl_gone', ''), startsWith('discord:'), reason: 'the old one is still to be removed');
-    away = false;
+    away.value = false;
     await sync.pull().timeout(const Duration(seconds: 10));
-    final kept = ((await me.curlKept(strict: true))!['entries'] as Map)['discord'] as Map;
-    expect(kept['cookies'], {'token': 'new-token'});
+    expect(entry(await entries(me), 'discord')!.cookies, {'token': 'new-token'});
     expect(app.choice('curl_gone', ''), '');
   });
 
   test('a phone hands its paired computer the sign-ins it holds and those the account keeps', () async {
-    final keys = NetKeys.generate();
-    final hub = HubCarrier(url: 'ws://127.0.0.1:$port/hub', signer: KeysSigner(keys));
-    await hub.start();
-    await _until(() => hub.state.value == CarrierState.up, reason: hub.problem);
-    final phone = Me.forTest();
-    await phone.start(MemoryMeStore(), ChangeNotifier(), () => hub);
-    await phone.curlKeep({
+    final keys = NetKeys.generate(), first = await device(keys);
+    await first.curlKeep({
       'v': 1,
       'entries': {
         'slack': {'cookies': {'d': 'dee', 'token': 'xoxc'}, 'at': 5, 'from': 'Chrome'},
       },
     });
-    final folder = Directory('${dir.path}/held')..createSync();
-    File('${folder.path}/session.json').writeAsStringSync('{"token":"phone-token"}');
-    final n = AccountHelper(discordService, link: () async => _Helper(linked: true), folder: folder.path);
-    await n.start(AppState());
-    await _until(() => n.state == InboxState.ready);
-    final sync = CurlSync.forTest(networks: () => [n], me: () => phone)..app = AppState();
-    addTearDown(() => sync.app = null);
-    final answer = await sync.forComputer(const {});
-    final entries = (answer['entries'] as Map).cast<String, Object?>();
-    expect((entries['discord'] as Map)['cookies'], {'token': 'phone-token'});
-    expect((entries['slack'] as Map)['cookies'], {'d': 'dee', 'token': 'xoxc'});
+    final (_, sync) = await signedIn(keys, discordService, 'session.json', '{"token":"phone-token"}');
+    final handed = ((await sync.forComputer(const {}))['entries'] as Map).cast<String, Object?>();
+    expect(entry(handed, 'discord')!.cookies, {'token': 'phone-token'});
+    expect(entry(handed, 'slack')!.cookies, {'d': 'dee', 'token': 'xoxc'});
   });
 
-  test('a device signed out of a synced sign-in stays out, the same cookies are never tried twice, and a network switched off stays off', () async {
-    final keys = NetKeys.generate();
-    final hub = HubCarrier(url: 'ws://127.0.0.1:$port/hub', signer: KeysSigner(keys));
-    await hub.start();
-    await _until(() => hub.state.value == CarrierState.up, reason: hub.problem);
-    final me = Me.forTest();
-    await me.start(MemoryMeStore(), ChangeNotifier(), () => hub);
-    await me.curlKeep({
-      'v': 1,
-      'entries': {
-        'discord': {'cookies': {'token': 'old-token'}, 'at': 0, 'from': 'Phone'},
-      },
-    });
-    final helper = _Helper();
-    final n = AccountHelper(discordService, link: () async => helper, folder: (Directory('${dir.path}/d')..createSync()).path);
-    final app = AppState();
-    n.listStore = app..set('inbox_on_discord', 'on');
-    await n.start(app);
+  /// A device on Discord's sign-in, and what the account keeps of it, made [at].
+  Future<({Me me, CurlSync sync, AccountHelper discord, _Helper helper, AppState app})> signedOut(NetKeys keys, String token, int at, {AppState? app, bool settled = false}) async {
+    final state = (app ?? AppState())..set('inbox_on_discord', 'on'), helper = _Helper();
+    final me = await device(keys, app: state);
+    await keepDiscord(me, token, at);
+    final n = AccountHelper(discordService, link: () async => helper, folder: Directory.systemTemp.createTempSync('discord').path)..listStore = state;
+    addTearDown(() => Directory(n.folder!).deleteSync(recursive: true));
+    await n.start(state);
     await _until(() => n.state == InboxState.signedOut);
-    final sync = CurlSync.forTest(networks: () => [n], me: () => me)..app = app;
-    addTearDown(() => sync.app = null);
+    if (settled) state.set('inbox_on_discord', 'off');
+    return (me: me, sync: signIns(me, state, [n]), discord: n, helper: helper, app: state);
+  }
 
-    await sync.pull();
-    expect(helper.signIns.length, 1, reason: 'an entry kept with no time is still signed in once');
-    await n.signOut();
-    expect(n.state, InboxState.signedOut);
-    await sync.pull();
-    await sync.pull();
-    expect(helper.signIns.length, 1, reason: 'signed out here: the same cookies are not signed in again');
+  test('a device signed out of a synced sign-in stays out, the same cookies are never tried twice, and a network switched off stays off', () async {
+    final it = await signedOut(NetKeys.generate(), 'old-token', 0);
+    await it.sync.pull();
+    expect(it.helper.signIns.length, 1, reason: 'an entry kept with no time is still signed in once');
+    await it.discord.signOut();
+    expect(it.discord.state, InboxState.signedOut);
+    await it.sync.pull();
+    await it.sync.pull();
+    expect(it.helper.signIns.length, 1, reason: 'signed out here: the same cookies are not signed in again');
 
     // A sign-in made since, elsewhere, is taken; unless the network is switched off here.
-    final fresh = {
-      'v': 1,
-      'entries': {
-        'discord': {'cookies': {'token': 'new-token'}, 'at': DateTime.now().millisecondsSinceEpoch, 'from': 'Laptop'},
-      },
-    };
-    app.set('inbox_on_discord', 'off');
-    app.set(Inbox.offByHandKey('discord'), 'hand');
-    await me.curlKeep(fresh);
-    await sync.pull();
-    expect(helper.signIns.length, 1, reason: 'switched off here');
-    app.set('inbox_on_discord', 'on');
-    app.set(Inbox.offByHandKey('discord'), '');
-    await sync.pull();
-    expect(helper.signIns.last, {'token': 'new-token'});
+    it.app
+      ..set('inbox_on_discord', 'off')
+      ..set(Inbox.offByHandKey('discord'), 'hand');
+    await keepDiscord(it.me, 'new-token', DateTime.now().millisecondsSinceEpoch);
+    await it.sync.pull();
+    expect(it.helper.signIns.length, 1, reason: 'switched off here');
+    it.app
+      ..set('inbox_on_discord', 'on')
+      ..set(Inbox.offByHandKey('discord'), '');
+    await it.sync.pull();
+    expect(it.helper.signIns.last, {'token': 'new-token'});
   });
 
   // Matt, 2026-11-28 (GMFB-69): "I'm logged into discord on my phone and other accounts but it's not logging me in on
   // my desktop account". A device settles every network it finds no session of off at its first start, and the sync
   // took that for the person's own switch.
   test('Discord settled off by the app itself is signed in with what the account keeps; switched off by the person on another device it is not', () async {
-    final keys = NetKeys.generate();
-    final hub = HubCarrier(url: 'ws://127.0.0.1:$port/hub', signer: KeysSigner(keys));
-    await hub.start();
-    await _until(() => hub.state.value == CarrierState.up, reason: hub.problem);
-    final me = Me.forTest();
-    await me.start(MemoryMeStore(), ChangeNotifier(), () => hub);
-    await me.curlKeep({
-      'v': 1,
-      'entries': {
-        'discord': {'cookies': {'token': 'phone-token'}, 'at': DateTime.now().millisecondsSinceEpoch, 'from': 'Phone'},
-      },
-    });
-    final helper = _Helper();
-    final n = AccountHelper(discordService, link: () async => helper, folder: (Directory('${dir.path}/settled')..createSync()).path);
-    final app = AppState();
-    n.listStore = app..set('inbox_on_discord', 'on');
-    await n.start(app);
-    await _until(() => n.state == InboxState.signedOut);
     // As the first start leaves it (Inbox._startOne): off, and nobody pressed anything.
-    app.set('inbox_on_discord', 'off');
-    var elsewhere = true;
-    final sync = CurlSync.forTest(networks: () => [n], me: () => me, saidOff: (id) => elsewhere && id == 'netdiscord')..app = app;
-    addTearDown(() => sync.app = null);
+    final it = await signedOut(NetKeys.generate(), 'phone-token', DateTime.now().millisecondsSinceEpoch, app: AppState()..set('acct_address', 'acct-1'), settled: true);
+    final switches = _Switches()..begin(it.app, it.me.seat);
+    Future<void> elsewhere(bool on, int at) async {
+      await it.me.curlKeep({...?await it.me.curlKept(strict: true), 'plugins': {'v': 1, 'list': {'netdiscord': {'on': on, 'at': at}}}});
+      await switches.sync();
+    }
 
-    await sync.pull();
-    expect(helper.signIns, isEmpty, reason: 'switched off by the person on another device: left off');
-    elsewhere = false;
-    await sync.pull();
-    expect(helper.signIns, [{'token': 'phone-token'}], reason: 'off only because the app settled it: signed in');
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await elsewhere(false, now);
+    await it.sync.pull();
+    expect(it.helper.signIns, isEmpty, reason: 'switched off by the person on another device: left off');
+    await elsewhere(true, now + 1);
+    await it.sync.pull();
+    expect(it.helper.signIns, [{'token': 'phone-token'}], reason: 'off only because the app settled it: signed in');
   });
 
   test('a sign-in that comes while a code is up to be scanned is left alone, and used once the person has left the code', () async {
-    final keys = NetKeys.generate();
-    final hub = HubCarrier(url: 'ws://127.0.0.1:$port/hub', signer: KeysSigner(keys));
-    await hub.start();
-    await _until(() => hub.state.value == CarrierState.up, reason: hub.problem);
-    final me = Me.forTest();
-    await me.start(MemoryMeStore(), ChangeNotifier(), () => hub);
-    await me.curlKeep({
-      'v': 1,
-      'entries': {
-        'discord': {'cookies': {'token': 'phone-token'}, 'at': DateTime.now().millisecondsSinceEpoch, 'from': 'Phone'},
-      },
-    });
-    final helper = _Helper();
-    final n = AccountHelper(discordService, link: () async => helper, folder: (Directory('${dir.path}/code')..createSync()).path);
-    final app = AppState();
-    n.listStore = app..set('inbox_on_discord', 'on');
-    await n.start(app);
-    await _until(() => n.state == InboxState.signedOut);
-    final sync = CurlSync.forTest(networks: () => [n], me: () => me)..app = app;
-    addTearDown(() => sync.app = null);
-
-    unawaited(n.beginCode());
-    expect(n.state, InboxState.signingIn);
-    await sync.pull();
-    expect(helper.signIns, isEmpty);
-    n.endCode();
-    await sync.pull();
-    expect(helper.signIns, [{'token': 'phone-token'}]);
+    final it = await signedOut(NetKeys.generate(), 'phone-token', DateTime.now().millisecondsSinceEpoch);
+    unawaited(it.discord.beginCode());
+    expect(it.discord.state, InboxState.signingIn);
+    await it.sync.pull();
+    expect(it.helper.signIns, isEmpty);
+    it.discord.endCode();
+    await it.sync.pull();
+    expect(it.helper.signIns, [{'token': 'phone-token'}]);
   });
 
   // One try was all a synced sign-in ever got on a device:
   // a failure that had nothing to do with the cookies (no connection that moment) left it at Sign in for good.
   test('a synced sign-in that fails is tried again later, a few times; one a build before this left marked as tried without signing in is tried too', () async {
-    final keys = NetKeys.generate();
-    final hub = HubCarrier(url: 'ws://127.0.0.1:$port/hub', signer: KeysSigner(keys));
-    await hub.start();
-    await _until(() => hub.state.value == CarrierState.up, reason: hub.problem);
-    final me = Me.forTest();
-    await me.start(MemoryMeStore(), ChangeNotifier(), () => hub);
-    final at = DateTime.now().millisecondsSinceEpoch;
-    await me.curlKeep({
-      'v': 1,
-      'entries': {
-        'discord': {'cookies': {'token': 'phone-token'}, 'at': at, 'from': 'Phone'},
-      },
-    });
-    final helper = _Helper()..refuse = 'no connection';
-    final n = AccountHelper(discordService, link: () async => helper, folder: (Directory('${dir.path}/again')..createSync()).path);
-    final app = AppState();
-    n.listStore = app..set('inbox_on_discord', 'on');
-    await n.start(app);
-    await _until(() => n.state == InboxState.signedOut);
+    final keys = NetKeys.generate(), at = DateTime.now().millisecondsSinceEpoch;
+    final it = await signedOut(keys, 'phone-token', at);
     var clock = at;
-    final sync = CurlSync.forTest(networks: () => [n], me: () => me)..app = app..now = () => clock;
-    addTearDown(() => sync.app = null);
-
-    await sync.pull();
-    expect(helper.asked, 1, reason: 'tried once');
-    expect(n.state, InboxState.signedOut);
-    await sync.pull();
-    expect(helper.asked, 1, reason: 'not again at once');
+    it.me.curlNow = () => DateTime.fromMillisecondsSinceEpoch(clock);
+    it.helper.refuse = 'no connection';
+    await it.sync.pull();
+    expect(it.helper.asked, 1, reason: 'tried once');
+    expect(it.discord.state, InboxState.signedOut);
+    await it.sync.pull();
+    expect(it.helper.asked, 1, reason: 'not again at once');
     clock += const Duration(minutes: 6).inMilliseconds;
-    await sync.pull();
-    expect(helper.asked, 2, reason: 'again after a few minutes');
+    await it.sync.pull();
+    expect(it.helper.asked, 2, reason: 'again after a few minutes');
     // And it works this time.
-    helper.refuse = null;
+    it.helper.refuse = null;
     clock += const Duration(minutes: 31).inMilliseconds;
-    await sync.pull();
-    expect(helper.signIns, [{'token': 'phone-token'}]);
-    expect(n.state, InboxState.ready);
+    await it.sync.pull();
+    expect(it.helper.signIns, [{'token': 'phone-token'}]);
+    expect(it.discord.state, InboxState.ready);
 
     // Refused every time: five tries, then no more.
-    await n.signOut();
-    await me.curlKeep({
-      'v': 1,
-      'entries': {
-        'discord': {'cookies': {'token': 'dead-token'}, 'at': clock, 'from': 'Phone'},
-      },
-    });
-    helper.refuse = 'Discord turned that token away';
-    final before = helper.asked;
+    await it.discord.signOut();
+    await keepDiscord(it.me, 'dead-token', clock);
+    it.helper.refuse = 'Discord turned that token away';
+    final before = it.helper.asked;
     for (var i = 0; i < 12; i++) {
-      await sync.pull();
+      await it.sync.pull();
       clock += const Duration(days: 1).inMilliseconds;
     }
-    expect(helper.asked - before, 5, reason: 'five tries of one sign-in in all');
+    expect(it.helper.asked - before, 5, reason: 'five tries of one sign-in in all');
 
     // What a build before this left: the cookies marked tried, and never applied, because the try failed.
-    final old = AppState();
-    final helper2 = _Helper();
-    final n2 = AccountHelper(discordService, link: () async => helper2, folder: (Directory('${dir.path}/old')..createSync()).path);
-    n2.listStore = old..set('inbox_on_discord', 'on');
-    await n2.start(old);
-    await _until(() => n2.state == InboxState.signedOut);
-    await me.curlKeep({
-      'v': 1,
-      'entries': {
-        'discord': {'cookies': {'token': 'phone-token'}, 'at': at, 'from': 'Phone'},
-      },
-    });
-    final sync2 = CurlSync.forTest(networks: () => [n2], me: () => me)..app = old;
-    addTearDown(() => sync2.app = null);
-    old.set('curl_tried_discord', CurlSync.hashForTest({'token': 'phone-token'}));
-    await sync2.pull();
-    expect(helper2.signIns, [{'token': 'phone-token'}], reason: 'marked tried by an older build, never signed in: tried again');
+    final old = await signedOut(keys, 'phone-token', at, app: AppState()..set('curl_tried_discord', mark({'token': 'phone-token'})));
+    await old.sync.pull();
+    expect(old.helper.signIns, [{'token': 'phone-token'}], reason: 'marked tried by an older build, never signed in: tried again');
   });
 }

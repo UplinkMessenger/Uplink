@@ -9,25 +9,25 @@ import 'package:ghost_messaging/chat/kept_lists.dart';
 import 'package:uplink_routes/carrier.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
-import 'package:ghost_messaging/plugins/plugin_sync.dart';
 import 'package:ghost_relay/hub.dart';
 
-import '../plugins/plugin_sync_test.dart' show FakeDevice, FakeRelay;
 import '../support/hub_pair.dart';
+import '../support/plugin_device.dart';
+import '../support/shared_record.dart';
 
-class _Switching extends FakeDevice {
+class _Switching extends PluginDevice {
   _Switching(super.relay);
 
   @override
   Future<void> turn(String id, bool on) async {
     await super.turn(id, on);
     // A second writer commits its profile while the first applies a switch.
-    await keep({
-      ...relay.opened()!,
+    relay.blob = {
+      ...relay.blob,
       'profile': {
         'words': {'t': 101, 'name': 'New'},
       },
-    });
+    };
   }
 }
 
@@ -43,29 +43,27 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test('a plugin write preserves an intervening profile edit', () async {
-    final relay = FakeRelay(NetCrypto.randomBytes(32));
-    final device = _Switching(relay)
-      ..plugins.addAll({'translate': false, 'quiet': true})
-      ..explicit.add('quiet');
-    device.sync = PluginSync(host: device);
-    await device.keep(
-      PluginSyncList.blobWith(
-        {
-          'profile': {
-            'words': {'t': 100, 'name': 'Old'},
+    final relay = FakeRecord()
+      ..blob = {
+        'v': 1,
+        'profile': {
+          'words': {'t': 100, 'name': 'Old'},
+        },
+        'plugins': {
+          'v': 1,
+          'list': {
+            'translate': {'on': true, 'at': 90},
           },
         },
-        {'translate': const SyncedPlugin(on: true, at: 90)},
-      ),
-    );
-    await device.sync!.sync();
+      };
+    final device = _Switching(relay)
+      ..plugins.addAll({'translate': false, 'quiet': true})
+      ..explicit.add('quiet')
+      ..open();
+    await device.sync();
     expect(device.turns, ['translate on']);
-    expect(relay.writes, 3);
-    expect(
-      PluginSyncList.parse(relay.opened()!['plugins']).keys,
-      contains('quiet'),
-    );
-    expect(((relay.opened()!['profile'] as Map)['words'] as Map)['t'], 101);
+    expect((relay.blob['plugins'] as Map)['list'], contains('quiet'));
+    expect(((relay.blob['profile'] as Map)['words'] as Map)['t'], 101);
   });
 
   test('list sync ignores scalar switches', () async {

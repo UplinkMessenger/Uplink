@@ -203,11 +203,11 @@ class AppTelegramApprovalPort implements TelegramApprovalPort {
       _telegram.configured &&
       _telegram.canConnect &&
       // Switched on since it was switched off here, or never switched off.
-      (_app.choice(Inbox.offByHandKey(_telegram.id), '') != 'hand' || _on > PluginSyncList.seedOn) &&
+      (_app.choice(Inbox.offByHandKey(_telegram.id), '') != 'hand' || _on > PluginSync.onBefore) &&
       _on > 0;
 
   /// When the person last switched it on, or signed in to it, on any of their devices; 0 where they switched it off since.
-  int get _on => PluginSync.instance.saidOnAt('net${_telegram.id}', null);
+  int get _on => PluginSync.instance.saidOnAt('net${_telegram.id}');
 
   /// [_on] as it was when Telegram was last signed in to here.
   static const _onKey = 'tg_in_on';
@@ -217,15 +217,21 @@ class AppTelegramApprovalPort implements TelegramApprovalPort {
     if (!_app.flag('tg_was_in', fallback: false)) return false;
     final then = int.tryParse(_app.choice(_onKey, ''));
     // By a build that didn't note it: from now on.
-    if (then == null && PluginSync.instance.enabled) _app.set(_onKey, '$_on');
+    if (then == null) _note();
     return then == null || _on <= then;
   }
 
   @override
   void nowIn() {
     if (!_app.flag('tg_was_in', fallback: false)) _app.setFlag('tg_was_in', true);
-    if (PluginSync.instance.enabled && _app.choice(_onKey, '') != '$_on') _app.set(_onKey, '$_on');
+    _note();
   }
+
+  void _note() => unawaited(
+    PluginSync.instance.known.then((_) {
+      if (PluginSync.instance.enabled && _app.choice(_onKey, '') != '$_on') _app.set(_onKey, '$_on');
+    }),
+  );
 
   @override
   Future<void> switchOn() async {

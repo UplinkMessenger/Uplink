@@ -6,6 +6,8 @@ import 'package:flutter/foundation.dart';
 
 import 'dart:io' show Directory;
 
+import 'package:uplink_core/uplink_core.dart' as rust;
+import '../app_core.dart';
 import '../analytics/analytics.dart';
 import '../chat/kept_lists.dart';
 import '../circles/circles.dart';
@@ -35,6 +37,7 @@ import 'own_things.dart';
 import 'recovery_world.dart';
 import 'shared_choices.dart';
 
+part 'entry_host.dart';
 part 'recovery.dart';
 
 /// An Uplink account on this install.
@@ -102,17 +105,6 @@ class Account extends ChangeNotifier {
   /// changing, and none of the account's other keys.
   static bool get keepsWords => !Sms.browser;
 
-  /// What this install keeps of an account opened just now with [words] (and [pk], where the password was typed):
-  /// the words and the password's key, or, in a browser, the one key made from the words that the app needs.
-  Future<void> _keepKeys(List<String> words, PasswordKey? pk) async {
-    if (keepsWords) {
-      await port.secretKeep(_words, words.join(' '));
-      if (pk != null) await port.secretKeep(_pwKey, pk.toJson());
-      return;
-    }
-    await port.secretKeep(Me.mineSecret, NetCrypto.hex(Me.mineKeyOf(words)));
-  }
-
   /// A browser's store from a build before it kept no words: the key made from them kept in their place, and the
   /// words and the password's key deleted.
   Future<void> _dropKeptWords() async {
@@ -133,12 +125,6 @@ class Account extends ChangeNotifier {
   }
 
   bool get signedIn => address != null;
-
-  /// A new number for this device, as it becomes the account's ([create], [finish]): a removal the account signed for
-  /// whatever number it had before can never be taken for one of this sign-in's, whenever it was signed or however a
-  /// relay hands it back (third review: one signed in the ten minutes' allowance before the device joined again, or
-  /// any, for an install from before devices kept when they joined, was taken).
-  void _newDevice() => store.set('acct_device', NetCrypto.hex(NetCrypto.randomBytes(16)));
 
   /// Counted up each time this device leaves its account ([_forgetHere]): a start over kept from before is let go of
   /// ([Recovery]), since what it keeps holds the account's words.
@@ -166,7 +152,7 @@ class Account extends ChangeNotifier {
   String get device {
     var d = store.choice('acct_device', '');
     if (d.length != 32) {
-      d = NetCrypto.hex(NetCrypto.randomBytes(16));
+      d = rust.rosterNumber();
       store.set('acct_device', d);
     }
     return d;
@@ -194,14 +180,9 @@ class Account extends ChangeNotifier {
   /// removing [device], made no earlier than ten minutes (the relay's allowance for clocks) before [joinedAt]. Nothing
   /// else that a relay says, or makes up, passes: only the account's words can make it.
   static bool removalProven(Object? proof, {required String address, required String device, int joinedAt = 0}) {
-    if (proof is! Map || proof['body'] is! String || proof['sig'] is! String) return false;
+    if (proof is! Map) return false;
     try {
-      final text = proof['body'] as String;
-      final signer = AccountCrypto.signer(utf8.encode(text), NetCrypto.unhex(proof['sig'] as String));
-      if (signer == null || signer.toLowerCase() != address.toLowerCase()) return false;
-      final body = jsonDecode(text) as Map;
-      final at = body['at'];
-      return body['op'] == 'devices' && '${body['a']}'.toLowerCase() == address.toLowerCase() && body['remove'] == device && at is num && at >= joinedAt - 600000;
+      return rust.rosterRemoved(proof: jsonEncode(proof), address: address, number: device, joined: joinedAt);
     } catch (_) {
       return false;
     }
@@ -224,64 +205,24 @@ class Account extends ChangeNotifier {
   /// null where this device is signed in to nothing or keeps no words (a browser), which then has no built-in wallet.
   Future<List<String>?> walletWords() async => signedIn && keepsWords ? _keptWords() : null;
 
-  /// Notes in the preferences that this device is in the account at [address], with the password's sealed copy.
-  void _keepHere({required String address, required String mode, required String sealed}) {
-    store.set('acct_address', address);
-    store.set('acct_mode', mode);
-    store.set('acct_sealed', sealed);
-    store.set('acct_joined', '${DateTime.now().millisecondsSinceEpoch}');
-    unknownHere = false;
-    if (store.choice(Me.keptNotFor, '').isNotEmpty) store.set(Me.keptNotFor, '');
-    // Why the device had started again with nothing (StandaloneCalls.noteKey), said on the welcome until now.
-    if (store.choice('acct_note', '').isNotEmpty) store.set('acct_note', '');
-    notifyListeners();
-  }
-
-  // --- making an account -----------------------------------------------------------------------------------------------
-
-  /// New recovery words and the address they make, to be written down and confirmed before anything is sent anywhere.
+  /// The recovery words and their address, for the person to confirm.
   AccountDraft draft() {
-    final words = AccountCrypto.newWords();
-    return AccountDraft(words, _keysOf(words).address);
+    final draft = rust.accountDraft();
+    return AccountDraft(draft.words.split(' '), draft.address);
   }
 
-  /// What [words] make: the BIP-39 seed, the account's own key (secp256k1) and its address.
-  static ({Uint8List seed, Uint8List key, String address}) _keysOf(List<String> words) {
-    final seed = AccountCrypto.seedOf(words);
-    final key = AccountCrypto.derive(seed, AccountCrypto.ethPath);
-    return (seed: seed, key: key, address: AccountCrypto.addressOf(AccountCrypto.publicOf(key)));
-  }
-
-  /// Makes the account [draft] names, sealed with [password]. True where this install took on the words' identity and
-  /// is to start again ([restart]); false where it keeps its own and goes on as it was.
+  /// True where this device took on the words' identity and is to start again.
   Future<bool> create(AccountDraft draft, String password) async {
-    final keys = _keysOf(draft.words);
-    final fresh = profiles.fresh;
-    final NetKeys identity = fresh ? AccountCrypto.identityOf(keys.seed) : NetKeys.fromScalar(await port.identityExport());
-    final backup = profiles.fill(AccountBackup(words: draft.words, identity: NetCrypto.hex(identity.scalar), mode: fresh ? 'seed' : 'bound'));
-    final pk = await PasswordKey.make(password);
-    final sealed = await _put(keys, identity, backup, pk);
-    _newDevice();
-    // Listed under the account before this device calls itself signed in to it, as [finish] does: kept the other way
-    // round, a listing that never arrived left a device that thought itself the account's and wasn't on its list, and
-    // the relay said so at its next start. Asked twice; where it still doesn't arrive nothing is kept here, and the
-    // account, made on the relay, is signed in to as any is.
-    try {
-      await _addDevice(keys.key, keys.address);
-    } catch (_) {
-      try {
-        await Future<void>.delayed(addAgainAfter);
-        await _addDevice(keys.key, keys.address);
-      } catch (_) {
-        throw AccountError('Your account was made, but this device couldn\'t be added to it just now. Sign in to it with your username and password in Settings › Me.');
-      }
-    }
-    await _keepKeys(draft.words, pk);
-    if (OwnThings.turnTo(store, keys.address, was: address, identity: identity.id)) KeptLists.instance.holdBack(keys.address);
-    _keepHere(address: keys.address, mode: backup.mode, sealed: sealed);
-    if (fresh) await port.identityImport(identity.scalar, identity.public);
+    final identity = profiles.fresh ? null : await port.identityExport();
+    final key = await _stretch(password);
+    final result = await _run(
+      (core, work) => core.accountMake(work: work, device: _device, words: draft.words.join(' '), identity: identity, profile: _profile, key: key),
+      identity: identity == null ? null : NetKeys.fromScalar(identity).id,
+    );
+    unknownHere = false;
+    notifyListeners();
     Analytics.instance.capture(UsageEvent.accountCreated, {'password': store.choice('acct_pw_auto', '') != 'yes'});
-    return fresh;
+    return result!.yes;
   }
 
   /// Makes the account [draft] names with no password typed: sealed with a long random one this device makes and
@@ -315,151 +256,53 @@ class Account extends ChangeNotifier {
     if (address == null) throw AccountError('This device is not signed in.');
     final words = await _keptWords();
     if (words == null || !noPasswordYet) throw AccountError('Change your password from its own page, after the one now.');
-    final keys = _keysOf(words);
-    if (!_in(address)) throw AccountError('This device is not signed in.');
-    if (!noPasswordYet) throw AccountError('Change your password from its own page, after the one now.');
-    if (keys.address != address) throw AccountError('That backup is not this account\'s.');
-    final identity = NetKeys.fromScalar(await port.identityExport());
-    final mode = store.choice('acct_mode', 'bound');
-    final backup = profiles.fill(AccountBackup(words: words, identity: NetCrypto.hex(identity.scalar), mode: mode.isEmpty ? 'bound' : mode));
-    final pk = await PasswordKey.make(password);
-    final sealed = await _put(keys, identity, backup, pk);
-    store.set('acct_sealed', sealed);
-    store.set('acct_pw_auto', '');
-    await port.secretKeep(_pwKey, pk.toJson());
+    final identity = await port.identityExport();
+    final backup = profiles.fill(AccountBackup(words: words, identity: NetCrypto.hex(identity), mode: mode));
+    final key = PasswordKey.fromJson(await _stretch(password))!;
+    if (!_in(address) || !noPasswordYet) throw AccountError('This device is not signed in.');
+    await _renew(backup, key, address, password: true);
     notifyListeners();
   }
 
-  /// How long [create] waits before asking a second time to list this device.
+  /// A test can skip the wait before a listing is tried again.
   @visibleForTesting
-  static Duration addAgainAfter = const Duration(seconds: 2);
-
-  /// Seals [backup] both ways and keeps it on the relay; the password's copy, to keep here too. With [again], the
-  /// backup of the account this device is in: it is not asked for once the device is out of it, or on its way.
-  Future<String> _put(({Uint8List seed, Uint8List key, String address}) keys, NetKeys identity, AccountBackup backup, PasswordKey password, {bool again = false}) async {
-    final pw = AccountCrypto.sealWithPasswordKey(backup, password, keys.address);
-    final seed = AccountCrypto.sealWithSeed(backup, keys.seed, keys.address);
-    Map<String, Object?> put() => again && !_in(keys.address) ? throw AccountError('This device is not signed in.') : _signed('acct-put', 'put', keys, {
-      'id': identity.id,
-      'key': base64Encode(identity.public),
-      'bind': base64Encode(AccountCrypto.bindProof(identity, keys.address)),
-      'pw': pw,
-      // What the relay checks the proof of the password against before it hands the password's copy to anyone.
-      'pwv': password.verifier,
-      'seed': seed,
-    });
-    try {
-      await relay.ask(put());
-    } on AccountUnanswered {
-      // Lost on the way, there or back: asked once more, on the connection made again,
-      // signed again, since the relay refuses the same signed words twice. Keeping the same backup again is no harm.
-      await relay.ask(put());
-    }
-    return pw;
-  }
-
-  /// A request the relay checks as the account's own: a body naming [op], the address, this hub connection and the
-  /// time, with [more], signed with the account's key.
-  Map<String, Object?> _signed(String dir, String op, ({Uint8List seed, Uint8List key, String address}) keys, Map<String, Object?> more) {
-    final body = jsonEncode({'op': op, 'a': keys.address, 'by': relay.hubId, 'at': DateTime.now().millisecondsSinceEpoch, ...more});
-    return {'dir': dir, 'body': body, 'sig': NetCrypto.hex(AccountCrypto.sign(keys.key, utf8.encode(body)))};
-  }
+  static Duration? addAgainAfter;
 
   // A page in a browser is none of the five: "web" (a device list from before this draws it as a computer).
   static String get _platform => Sms.browser ? 'web' : PlatformInfo.isAndroid ? 'android' : PlatformInfo.isIOS ? 'ios' : PlatformInfo.isMacOS ? 'macos' : PlatformInfo.isWindows ? 'windows' : 'linux';
 
-  /// Lists this device under the account; the account's devices as they then are.
-  Future<List<AccountDevice>> _addDevice(Uint8List key, String address, {String? number}) async {
-    final device = number ?? this.device;
-    final m = await relay.ask(_signed('acct-devices', 'devices', (seed: Uint8List(0), key: key, address: address), {
-      // With its name on the hub (GMFB-53), which the hub vouches for in what the account sends its own name.
-      'add': {'d': device, 'n': profiles.deviceName, 'p': _platform, if (HubCarrier.device.isNotEmpty) 'h': HubCarrier.device},
-    }));
-    return AccountDevice.list(m['list'], device);
-  }
-
-  // --- signing in --------------------------------------------------------------------------------------------------
-
-  /// Texts a code to the number verified on [username]'s account; [number] has to be that number.
   Future<void> textCode(String username, String number) async {
-    await relay.ask({'dir': 'acct-text', 'name': tidyHandle(username), 'number': number});
+    await relay.ask(_message(rust.entryText(username, number)));
   }
 
-  /// The account [username] opened with [password] ([number] and [code] where its number is verified). Throws
-  /// [AccountNeedsCode] where a code is wanted first, [AccountNeedsApproval] where a device already signed in has to
-  /// approve this one first (docs/security/device-approval.md: asked again once it has, [answered]), and [AccountError] where
-  /// the password is not the one. [approve]: on an account with a number, ask its devices rather than text a code.
-  ///
-  /// The password is stretched here with the settings and salt the relay gives (`acct-find`), and only the proof it
-  /// makes ([PasswordKey.auth]) is sent; the relay hands the sealed copy over only for the right one, so nobody can
-  /// take the copy away and try passwords against it.
+  /// The relay's questions and the proof it sees are made in the core.
   Future<AccountRestore> signInWithPassword(String username, String password, {String? number, String? code, bool approve = false, bool autoText = false}) async {
-    final name = tidyHandle(username);
-    final found = await relay.ask({'dir': 'acct-find', 'name': name});
-    if (found['none'] == true) throw AccountNotFound();
-    // The relay asks the account's devices to approve a new one (`approve`; one from before approvals says nothing).
-    final approves = found['approve'] == true;
-    final needsText = found['phone'] == true && code == null && !(approve && approves);
-    if (needsText && (!autoText || found['autoText'] != true || approve)) throw AccountNeedsCode(approves: approves);
-    final kdf = found['kdf'];
-    // Never weaker than an account is made with: a relay offering cheaper settings would be after a proof it could
-    // try passwords against more cheaply than the copy it keeps.
-    if (kdf is! Map || kdf['m'] is! int || kdf['t'] is! int || (kdf['m'] as int) < AccountCrypto.argonMemoryKiB || (kdf['t'] as int) < AccountCrypto.argonPasses) {
-      throw AccountError('That account could not be read.');
-    }
-    final pk = await PasswordKey.forKdf(kdf, password);
-    if (pk == null) throw AccountError('That account could not be read.');
-    if (needsText) {
-      // Only a deliberate password submission or resend requests a text.
-      // The relay acknowledges the request without revealing the password
-      // result or the verified number to this device.
-      final response = await relay.ask({'dir': 'acct-text', 'name': name, 'auto': true, 'auth': NetCrypto.hex(pk.auth)});
-      throw AccountNeedsCode(approves: approves, automatic: response['requested'] == true);
-    }
-    final m = await relay.ask({
-      'dir': 'acct-get',
-      'name': name,
-      'number': ?number,
-      'code': ?code,
-      if (code != null && number == null && autoText) 'auto': true,
-      'auth': NetCrypto.hex(pk.auth),
-      // This app can wait for a device's answer, and what it is, for the prompt on the account's devices.
-      if (approves) 'wait': true,
-      if (approves) 'ask': {'n': profiles.deviceName, 'p': _platform},
-    });
-    if (m['blob'] is! String) {
-      if (m['phone'] == true) throw AccountNeedsCode(approves: approves);
-      final req = m['wait'] == true ? m['req'] : null;
-      // Nobody is left on the account to approve this device: the password signs in after a wait (`until`).
-      if (req is String && m['until'] is int) throw AccountMustWait(DateTime.fromMillisecondsSinceEpoch(m['until'] as int));
-      if (req is String) throw AccountNeedsApproval(req, SignInAsk.codeOf(req, relay.hubId), online: m['online'] is int ? m['online'] as int : null);
-      throw AccountError('That account could not be read.');
-    }
-    final blob = m['blob'] as String;
-    final address = AccountCrypto.checksummed(m['a'] as String);
-    final backup = AccountCrypto.openWithPasswordKey(blob, pk, address);
-    if (backup == null) throw AccountError('That password isn\'t right.');
-    if (_keysOf(backup.words).address != address) throw AccountError('That backup is not this account\'s.');
-    return AccountRestore(address, backup, blob, passwordKey: pk);
+    final opened = await _run(
+      (core, work) => core.accountPassword(work: work, device: _device, username: username, code: code, number: number, approve: approve, text: autoText),
+      password: password,
+    );
+    return _opened(opened);
   }
-
-  // --- a sign-in approved by a device (docs/security/device-approval.md) ------------------------------------------------------
 
   /// How long a sign-in waits for a device's answer (the relay's Accounts.askFor).
   static const askFor = Duration(minutes: 10);
 
-  final List<SignInAsk> _asks = [];
+  rust.EntryWaiting _waiting = (asks: [], answered: []);
 
-  /// Sign-ins to this account by password, on devices it doesn't know, waiting for this device (or another of the
-  /// account's) to approve or refuse: the relay tells every connected device of the account (`acct-ask`), only after
-  /// the asker gave the right password.
   List<SignInAsk> get asks {
-    final now = DateTime.now();
-    return [for (final a in _asks) if (a.until != null ? now.isBefore(a.until!) : now.difference(a.at) <= askFor) a];
+    _waiting = rust.entryWaiting(was: _waiting, said: null, address: address, over: null, now: _now);
+    return [for (final a in _waiting.asks) SignInAsk._from(a)];
   }
 
-  /// What the relay said of each request this device asked ([AccountNeedsApproval.req]): approved, or refused.
-  final Map<String, bool> _went = {};
+  bool? _answered(String request) {
+    final index = _waiting.answered.indexWhere((it) => it.request == request);
+    if (index < 0) return null;
+    final answers = [..._waiting.answered];
+    final result = answers.removeAt(index).yes;
+    _waiting = (asks: _waiting.asks, answered: answers);
+    return result;
+  }
+
   final _goes = StreamController<String>.broadcast();
   StreamSubscription<Map<String, dynamic>>? _told;
 
@@ -478,88 +321,58 @@ class Account extends ChangeNotifier {
   /// `acct-go` (the one this device asked was answered).
   @visibleForTesting
   void heard(Map<String, dynamic> m) {
-    final req = m['req'];
-    if (req is! String) return;
-    if (m['dir'] == 'acct-go' && m['ok'] is bool) {
-      _went[req] = m['ok'] as bool;
-      _goes.add(req);
-      return;
-    }
-    if (m['dir'] != 'acct-ask') return;
-    // Only of this device's own account: nothing a relay says of another is shown.
-    final mine = address?.toLowerCase();
-    if (mine == null || m['a'] != mine) return;
-    if (m['done'] != null) {
-      final before = _asks.length;
-      _asks.removeWhere((a) => a.req == req);
-      if (_asks.length != before) notifyListeners();
-      return;
-    }
-    final by = m['by'], at = m['at'];
-    if (by is! String || at is! int || _asks.any((a) => a.req == req)) return;
-    final when = DateTime.fromMillisecondsSinceEpoch(at);
-    // One with nobody on the account's list to approve it waits days, and is let in at the end of them (`until`).
-    final until = m['until'] is int ? DateTime.fromMillisecondsSinceEpoch(m['until'] as int) : null;
-    if (until != null ? !DateTime.now().isBefore(until) : DateTime.now().difference(when).abs() > askFor) return;
-    _asks.add(SignInAsk(req: req, by: by, name: m['n'] is String ? m['n'] as String : '', platform: m['p'] is String ? m['p'] as String : '', at: when, until: until));
-    notifyListeners();
+    final before = _waiting;
+    _waiting = rust.entryWaiting(was: before, said: jsonEncode(m), address: address, over: null, now: _now);
+    if (!listEquals(before.asks, _waiting.asks)) notifyListeners();
+    if (!listEquals(before.answered, _waiting.answered) && _waiting.answered.isNotEmpty) _goes.add(_waiting.answered.last.request);
   }
 
-  /// What a device signs to answer a sign-in (services/relay/lib/accounts.dart, Accounts.approveText): the asking identity is
-  /// in it, so the answer cannot be said again for anyone else.
-  static String approveText(String address, String req, String by, bool ok, int at) => 'ghost-account approve v1|${address.toLowerCase()}|$req|$by|${ok ? 'yes' : 'no'}|$at';
-
-  /// Approves ([ok]) or refuses [ask]: signed with this account's identity key, for that asking device alone. Approved,
-  /// that device is handed the account's sealed backup, which its password opens: it becomes the account.
   Future<void> answerAsk(SignInAsk ask, bool ok) async {
-    final address = this.address?.toLowerCase();
-    if (address == null) throw AccountError('This device isn\'t signed in to an account.');
+    final here = address;
+    if (here == null) throw AccountError("This device isn't signed in to an account.");
     final identity = NetKeys.fromScalar(await port.identityExport());
-    final at = DateTime.now().millisecondsSinceEpoch;
-    final sig = NetCrypto.sign(identity, utf8.encode(approveText(address, ask.req, ask.by, ok, at)));
+    if (!_in(here)) throw AccountError('This device is not signed in.');
+    final at = _now;
+    final words = rust.entryApprove(ask: ask._wire, address: here, yes: ok, at: at);
+    final sig = NetCrypto.sign(identity, utf8.encode(words));
+    final request = rust.entryAnswer(ask: ask._wire, address: here, yes: ok, at: at, signature: sig);
+    var answered = true;
     try {
-      await relay.ask({'dir': 'acct-answer', 'a': address, 'req': ask.req, 'by': ask.by, 'ok': ok, 'at': at, 'sig': base64Encode(sig)});
+      await relay.ask(_message(request));
     } on AccountUnanswered {
-      // Lost on the way: still waiting as far as this device knows, to be answered again.
+      answered = false;
       rethrow;
-    } catch (_) {
-      // Answered already from another device, or gone: nothing left to answer here.
-      _asks.removeWhere((a) => a.req == ask.req);
-      notifyListeners();
-      rethrow;
+    } finally {
+      if (answered) {
+        _waiting = rust.entryWaiting(was: _waiting, said: null, address: address, over: ask.req, now: _now);
+        notifyListeners();
+      }
     }
-    _asks.removeWhere((a) => a.req == ask.req);
-    notifyListeners();
   }
 
   /// Whether the sign-in [req] this device asked ([AccountNeedsApproval]) was approved (true) or refused (false) by a
   /// device of the account; null where nobody answered [within].
   Future<bool?> answered(String req, {Duration within = askFor}) async {
     _hearAsks();
-    final had = _went.remove(req);
+    final had = _answered(req);
     if (had != null) return had;
     try {
       await _goes.stream.firstWhere((r) => r == req).timeout(within);
     } on TimeoutException {
       return null;
     }
-    return _went.remove(req);
+    return _answered(req);
   }
 
   /// The account [words] make, opened with them: no password and no code, the words being the account itself. Where
   /// the relay has no backup for it ([AccountRestore.backedUp] false) the words still make the address and the Uplink
   /// identity of an account that began with them; a new password is then needed to keep a backup again.
   Future<AccountRestore> signInWithWords(List<String> words) async {
-    if (!AccountCrypto.validWords(words)) throw AccountError('Those words don\'t add up. Check each one, and their order.');
-    final keys = _keysOf(words);
-    final m = await relay.ask(_signed('acct-seed', 'seed', keys, const {}));
-    if (m['none'] == true) {
-      final identity = AccountCrypto.identityOf(keys.seed);
-      return AccountRestore(keys.address, AccountBackup(words: words, identity: NetCrypto.hex(identity.scalar)), null, backedUp: false);
+    try {
+      return _opened(await _run((core, work) => core.accountWords(work: work, device: _device, words: words.join(' '))));
+    } on _Unreadable {
+      throw AccountError('The backup kept for these words could not be opened.');
     }
-    final backup = AccountCrypto.openWithSeed(m['blob'] as String, keys.seed, keys.address);
-    if (backup == null) throw AccountError('The backup kept for these words could not be opened.');
-    return AccountRestore(keys.address, backup, m['pw'] as String?);
   }
 
   /// Local to the computer that just restored an account. A brand-new account
@@ -570,49 +383,22 @@ class Account extends ChangeNotifier {
   /// device listed under it, and the app started again ([restart]). [password] is needed where nothing was backed up.
   /// True where the app is starting again; false where it cannot by itself (an iPhone) and the person is to.
   Future<bool> finish(AccountRestore restore, {String? password}) async {
-    final keys = _keysOf(restore.backup.words);
     final identity = NetKeys.fromScalar(NetCrypto.unhex(restore.backup.identity));
-    var sealed = restore.sealed;
-    var pk = restore.passwordKey;
-    if (!restore.backedUp || sealed == null) {
-      if (password == null) throw AccountError('Choose a password to keep a backup.');
-      pk = await PasswordKey.make(password);
-      sealed = await _put(keys, identity, restore.backup, pk);
-    }
-    _newDevice();
-    final devices = await _addDevice(keys.key, keys.address);
-    await _keepKeys(restore.backup.words, pk);
-    // The identity this install had until now, where it is another and its own: kept beside the words, so what it was in
-    // circles becomes the account's (Voice.carryOver) rather than someone else beside it. Not a paired computer's: the
-    // identity it took on is its phone's, still the phone's after this, and never to be folded into another. Nor a
-    // page in a browser's, which is signed in from its first page, before it can have been in any circle: kept, it would
-    // be one more private key in the browser for nothing.
     var last = store.choice(Me.keptNotFor, '');
+    Uint8List? was;
     try {
-      final before = NetKeys.fromScalar(await port.identityExport());
-      if (address != null) last = before.id;
-      // Only an identity with no friends of its own: one that has them is someone people know, perhaps another person
-      // who used this computer, and not to be made the account's in anyone's eyes.
-      if (keepsWords && !Sms.paired && Buddies.instance.all.isEmpty && before.id != identity.id) await port.secretKeep(Voice.wasKey, NetCrypto.hex(before.scalar));
+      was = await port.identityExport();
+      if (address != null) last = NetKeys.fromScalar(was).id;
     } catch (_) {}
-    // The new identity, then everything that hangs off it, then this device's account; the old identity is gone
-    // from the moment the first is written, so nothing below may fail half way and leave this install between the two.
-    if (identical(this, _instance) && Buddies.instance.me?.id != identity.id) await Buddies.forget();
-    await port.identityImport(identity.scalar, identity.public);
-    SharedChoices.rest();
-    await profiles.apply(restore.backup);
     final from = address ?? store.choice(OwnThings.ofKey, '');
-    if (from.isNotEmpty && last.isNotEmpty && last != identity.id && Moves.instance.current(last) == identity.id) {
-      // The account this device was in, started over with new keys on another (lib/account/recovery.dart): the same person.
-      SharedChoices.moved(store, from, restore.address);
-      OwnThings.moved(store, from, restore.address);
-    } else if (OwnThings.turnTo(store, restore.address, was: address, identity: identity.id)) {
-      KeptLists.instance.holdBack(restore.address);
-    }
-    _keepHere(address: restore.address, mode: restore.backup.mode, sealed: sealed);
-    if (Sms.computer && !Sms.browser) {
-      store.set(desktopSyncKey, devices.any((d) => !d.here) ? 'history' : 'account');
-    }
+    final moved = from.isNotEmpty && last.isNotEmpty && last != identity.id && Moves.instance.current(last) == identity.id;
+    final key = restore.passwordKey?.toJson() ?? (password == null || restore.sealed != null ? null : await _stretch(password));
+    await _run((core, work) => core.accountJoin(
+      work: work, device: _device, backup: jsonEncode(restore.backup.toJson()), sealed: restore.sealed,
+      key: key, was: was, paired: Sms.paired, friends: Buddies.instance.all.isNotEmpty, moved: moved,
+    ), restore: restore);
+    unknownHere = false;
+    notifyListeners();
     Analytics.instance.capture(UsageEvent.signedIn);
     return restart();
   }
@@ -641,130 +427,45 @@ class Account extends ChangeNotifier {
   /// The recovery words, for [password]: what is kept here is opened with it, so the words are shown only to someone
   /// who knows it.
   Future<List<String>> revealWords(String password) async {
-    final address = this.address;
-    if (address == null) throw AccountError('This device is not signed in.');
-    final blob = store.choice('acct_sealed', '');
-    final pk = await PasswordKey.forBlob(blob, password);
-    final backup = pk == null ? null : AccountCrypto.openWithPasswordKey(blob, pk, address);
-    if (backup == null) throw AccountError('That password isn\'t right.');
-    // Typed here at last (a device signed in by its words): kept, so the backup can be brought up to date from now on.
-    // Not in a browser, which keeps no password key ([keepsWords]).
-    if (keepsWords) await port.secretKeep(_pwKey, pk!.toJson());
-    return backup.words;
+    final opened = await _unlock(password);
+    if (keepsWords) await port.secretKeep(_pwKey, opened.passwordKey!.toJson());
+    return opened.backup.words;
   }
 
-  /// The account opened with [password] from the password's copy of the backup kept here: what lists the devices,
-  /// removes one, or brings the backup up to date where this install keeps no words (a browser, [keepsWords]). Held by
-  /// whoever asked for as long as they need it, never kept. Throws [AccountError] where the password isn't right.
   Future<AccountKeys> keysWith(String password) async {
-    final address = this.address;
-    if (address == null) throw AccountError('This device is not signed in.');
-    final blob = store.choice('acct_sealed', '');
-    final pk = await PasswordKey.forBlob(blob, password);
-    final backup = pk == null ? null : AccountCrypto.openWithPasswordKey(blob, pk, address);
-    if (backup == null) throw AccountError('That password isn\'t right.');
-    final keys = _keysOf(backup.words);
-    if (!_in(address)) throw AccountError('This device is not signed in.');
-    if (keys.address != address) throw AccountError('That backup is not this account\'s.');
-    return AccountKeys._(keys, backup.words, pk!);
+    final opened = await _unlock(password);
+    return AccountKeys._(opened.backup.words, opened.passwordKey!);
   }
 
-  /// A new password: the backup opened with [old], its profile brought up to now, and sealed again both ways.
   Future<void> changePassword(String old, String next) async {
-    final address = this.address;
-    if (address == null) throw AccountError('This device is not signed in.');
-    final backup = await AccountCrypto.openWithPassword(store.choice('acct_sealed', ''), old, address);
-    if (backup == null) throw AccountError('That password isn\'t right.');
-    final keys = _keysOf(backup.words);
-    if (!_in(address)) throw AccountError('This device is not signed in.');
-    final identity = NetKeys.fromScalar(NetCrypto.unhex(backup.identity));
-    final pk = await PasswordKey.make(next);
-    final sealed = await _put(keys, identity, profiles.fill(backup), pk);
-    store.set('acct_sealed', sealed);
-    if (keepsWords) await port.secretKeep(_pwKey, pk.toJson());
+    final opened = await _unlock(old);
+    final key = PasswordKey.fromJson(await _stretch(next))!;
+    if (!_in(opened.address)) throw AccountError('This device is not signed in.');
+    await _renew(profiles.fill(opened.backup), key, opened.address, password: true);
     notifyListeners();
   }
 
-  /// Seals the backup again with this install's profile, friends and circles as they are now, both ways, with the
-  /// password's key kept here: at most once a day, as the app starts ([check]). Nothing where the password has not
-  /// been typed on this device (signed in by its words, and the words not yet shown or the password not changed), nor
-  /// in a browser, which keeps neither ([refreshWith]).
   Future<bool> refresh({bool force = false}) async {
-    final address = this.address;
-    final today = DateTime.now().toUtc().toIso8601String().substring(0, 10);
-    if (address == null || (!force && store.choice('acct_refreshed', '') == today)) return false;
+    final here = address;
+    if (here == null || (!force && !rust.accountRenewDue(store.choice('acct_refreshed', ''), _now))) return false;
     final words = await _keptWords();
-    final pk = PasswordKey.fromJson(await port.secretRead(_pwKey));
-    // Only where the password's key is these words' still: signed in to another account by then, it is that one's (the
-    // words are kept before it).
-    if (words == null || pk == null || (await _keptWords())?.join(' ') != words.join(' ')) return false;
-    return _reseal(words, _keysOf(words), pk, address, today);
+    final key = PasswordKey.fromJson(await port.secretRead(_pwKey));
+    if (words == null || key == null || (await _keptWords())?.join(' ') != words.join(' ')) return false;
+    return _reseal(words, key, here);
   }
 
-  /// [refresh] where this install keeps no words (a browser): the backup opened with [password], brought up to now and
-  /// sealed again both ways. Throws [AccountError] where the password isn't right; false where nothing could be sealed.
   Future<bool> refreshWith(String password) async {
-    final k = await keysWith(password);
-    return _reseal(k._words, k._keys, k._pk, k._keys.address, DateTime.now().toUtc().toIso8601String().substring(0, 10));
+    final here = address;
+    final keys = await keysWith(password);
+    return _reseal(keys._words, keys._pk, here!);
   }
 
-  /// Seals the backup again, both ways (under the words and under the password's key), put together with what the
-  /// relay keeps now. False where [words] do not make [address] ([keys] are what they make), nothing could be sealed, or
-  /// this device is out of the account by now, or on its way ([_in]): its identity and profile are then no longer that
-  /// account's, and what the relay kept of it may just have been deleted.
-  Future<bool> _reseal(List<String> words, ({Uint8List seed, Uint8List key, String address}) keys, PasswordKey pk, String address, String today) async {
-    if (!_in(address) || keys.address != address) return false;
-    final identity = NetKeys.fromScalar(await port.identityExport());
-    final mine = profiles.fill(AccountBackup(words: words, identity: NetCrypto.hex(identity.scalar), mode: mode));
-    var backup = mine;
-    // Put together with what is kept now: every device of the account seals it again in its turn, and the last used to
-    // decide alone, so one in fewer circles (or with fewer friends) took the others' out of what the next device signing
-    // in is given (2026-11-19, found as the check below began to reach the relay at all).
-    // Not read (the relay away, too many asks): nothing sealed now rather than this device's alone over the others'.
-    final got = await relay.ask(_signed('acct-seed', 'seed', keys, const {}));
-    final blob = got['blob'];
-    final kept = blob is String ? AccountCrypto.openWithSeed(blob, keys.seed, keys.address) : null;
-    if (blob is String && kept == null) return false;
-    // A circle left here stays left, and a friend removed: not brought back from the copy kept before it was.
-    if (kept != null) {
-      backup = mine.copyWith(circles: _union(mine.circles, [for (final c in kept.circles) if (!(c is Map && c['s'] is String && Circles.instance.removed(c['s'] as String))) c], 's'), friends: _union(mine.friends, [for (final f in kept.friends) if (Buddy.fromJson(f) case final Buddy b when !Buddies.instance.outdated(b)) f], 'i'));
-    }
-    // Too much put together to keep (a backup is at most so big on the relay): without the friends' pictures, which
-    // they say again themselves. A handful of friends with pictures and banners filled it, and from then on nothing
-    // another device had added was in it. Only then this device's own alone.
-    final tries = [backup, _light(backup), mine, _light(mine)];
-    // And the key the kept lists open with, not one of this device's own that is known not to open them.
-    if (kept != null && kept.keptKey.length == 64 && Me.instance.goodListsKey.isEmpty) {
-      for (final (i, b) in tries.indexed) {
-        tries[i] = b.copyWith(keptKey: kept.keptKey);
-      }
-    }
-    String? sealed;
-    for (final (i, b) in tries.indexed) {
-      try {
-        sealed = await _put(keys, identity, b, pk, again: true);
-        break;
-      } on AccountError catch (e) {
-        if (i == tries.length - 1 || !e.message.contains('too big')) rethrow;
-      }
-    }
-    if (!_in(address)) return false;
-    store.set('acct_sealed', sealed!);
-    store.set('acct_refreshed', today);
-    store.set(_sealedFor, _holds(mine));
-    return true;
-  }
-
-  /// [b] without its friends' pictures and banners.
-  static AccountBackup _light(AccountBackup b) => b.copyWith(friends: [for (final f in b.friends) f is Map ? ({...f}..remove('p')..remove('bp')) : f]);
-
-  /// Which friends and circles are in [b], to tell whether what this device has is what it last sealed (`acct_sealed_for`).
-  /// Kept across starts: it was held in memory, and what was added since the day's one sealing was taken as sealed by the
-  /// next start, so another device had it a day later.
-  static const _sealedFor = 'acct_sealed_for';
-  static String _holds(AccountBackup b) {
-    final ids = [for (final f in b.friends) if (f is Map) '${f['i']}']..sort(), seeds = [for (final c in b.circles) if (c is Map) '${c['s']}']..sort();
-    return NetCrypto.hex(NetCrypto.sha256(utf8.encode('${ids.join(',')}|${seeds.join(',')}')));
+  Future<bool> _reseal(List<String> words, PasswordKey key, String here) async {
+    if (!_in(here) || rust.accountAddress(words.join(' ')) != here) return false;
+    final identity = await port.identityExport();
+    if (!_in(here)) return false;
+    final mine = profiles.fill(AccountBackup(words: words, identity: NetCrypto.hex(identity), mode: mode));
+    return _renew(mine, key, here);
   }
 
   /// A failed list request is different from a successful, empty account.
@@ -782,23 +483,23 @@ class Account extends ChangeNotifier {
     if (address == null || !keepsWords || into is! AccountTakesIn) return false;
     final now = DateTime.now().millisecondsSinceEpoch;
     final last = int.tryParse(store.choice('acct_taken', '')) ?? 0;
-    if (!force && now - last < const Duration(minutes: 10).inMilliseconds) return false;
+    if (!force && !rust.accountTakeDue(last, now)) return false;
     final words = await _keptWords();
     if (words == null) return false;
-    final keys = _keysOf(words);
-    if (!_in(address) || keys.address != address) return false;
+    if (!_in(address) || rust.accountAddress(words.join(' ')) != address) return false;
     lastListError = null;
     final Map<String, dynamic> got;
     try {
-      got = await relay.ask(_signed('acct-seed', 'seed', keys, const {}));
+      got = await _roster(rust.RosterRequest.seed);
     } on AccountError catch (error) {
       if (this.address == address) lastListError = error;
       rethrow;
     }
     if (!_in(address)) return false;
     final blob = got['blob'];
-    final kept = blob is String ? AccountCrypto.openWithSeed(blob, keys.seed, keys.address) : null;
-    if (kept == null) return false;
+    final text = blob is String ? await rust.accountKeptCopy(words: words.join(' '), address: address, copy: blob) : null;
+    final kept = text == null ? null : AccountBackup.fromJson(jsonDecode(text));
+    if (kept == null || !_in(address)) return false;
     store.set('acct_taken', '$now');
     await (into as AccountTakesIn).takeIn(kept);
     return true;
@@ -817,28 +518,10 @@ class Account extends ChangeNotifier {
     if (address == null) return;
     try {
       await takeIn();
-      final mine = profiles.fill(AccountBackup(words: const [], identity: ""));
-      if (_holds(mine) != store.choice(_sealedFor, '')) await refresh(force: true);
+      if (rust.accountHolds(_profile) != store.choice('acct_sealed_for', '')) await refresh(force: true);
     } catch (_) {}
   }
 
-  /// [mine], then each of [theirs] whose [key] none of [mine] has: this device's own copy of anything both have.
-  static List<Object?> _union(List<Object?> mine, List<Object?> theirs, String key) {
-    final have = {for (final x in mine) if (x is Map && x[key] is String) x[key]};
-    return [...mine, for (final x in theirs) if (x is Map && x[key] is String && !have.contains(x[key])) x];
-  }
-
-  /// The account's keys, from the words kept here; throws where this device isn't signed in or can't read them.
-  Future<({Uint8List seed, Uint8List key, String address})> _keys() async {
-    if (!keepsWords) throw AccountError('Type your password first: this browser keeps nothing that can change your account.');
-    final words = await _keptWords(), address = this.address;
-    final keys = words == null || address == null ? null : _keysOf(words);
-    // Out of the account while they were made, or on the way: they are not this device's to use any more.
-    if (keys == null || !_in(address!)) throw AccountError('This device\'s copy of the account can\'t be read. Sign in again.');
-    return keys;
-  }
-
-  /// The devices signed in to the account; with [keys] ([keysWith]) where this install keeps no words (a browser).
   /// Whether the device numbered [device] is on this account's list now and is [hub] on the hub, the name the hub
   /// vouched for on a packet the account sent its own name (GMFB-53: a history goes only to the listed device that asked
   /// for it); with its name on the list. The relay's `acct-hello` with both numbers, which needs no key. Null where it
@@ -854,32 +537,23 @@ class Account extends ChangeNotifier {
   Future<String?> vouchesFor(String account, String device, String hub) async {
     if (account.isEmpty || hub.isEmpty) return null;
     try {
-      final m = await relay.ask({'dir': 'acct-hello', 'a': account, 'd': device, 'h': hub}).timeout(const Duration(seconds: 10));
-      if (m['known'] != true || m['hm'] != true) return null;
-      return m['n'] is String ? m['n'] as String : '';
+      final m = await relay.ask(_message(rust.rosterHello(address: account, number: device, hub: hub))).timeout(const Duration(seconds: 10));
+      return rust.rosterVouched(jsonEncode(m));
     } catch (_) {
       return null;
     }
   }
 
-  Future<List<AccountDevice>> devices({AccountKeys? keys}) async {
-    final m = await relay.ask(_signed('acct-devices', 'devices', keys?._keys ?? await _keys(), const {}));
-    return AccountDevice.list(m['list'], device);
-  }
+  Future<List<AccountDevice>> devices({AccountKeys? keys}) async => _listed(await _roster(rust.RosterRequest.list, keys: keys));
 
-  /// "This wasn't me" (docs/security/compromise-recovery.md, section 3): this account's identity moved to new keys from another
-  /// device, and its person says they didn't do it. Said to the relay with the words still kept here (`acct-wasnt`,
-  /// signed by the old account key and naming this device's number on the old list), within a day of the move; the move
-  /// is contested from then on, so friends see two new keys and compare. Throws [AccountError] with the relay's words.
   Future<void> wasntMe() async {
-    await relay.ask(_signed('acct-wasnt', 'wasnt', await _keys(), {'d': device}));
+    await _roster(rust.RosterRequest.wasNotMe);
   }
 
-  /// Signs the device [d] out of the account, and answers the devices left; [keys] as [devices]'.
-  Future<List<AccountDevice>> removeDevice(String d, {AccountKeys? keys}) async {
-    final m = await relay.ask(_signed('acct-devices', 'devices', keys?._keys ?? await _keys(), {'remove': d}));
-    return AccountDevice.list(m['list'], device);
-  }
+  Future<List<AccountDevice>> removeDevice(String d, {AccountKeys? keys}) async => _listed(await _roster(rust.RosterRequest.remove, number: d, keys: keys));
+
+  List<AccountDevice> _listed(Map<String, dynamic> response) =>
+      [for (final d in rust.rosterList(jsonEncode(response), device)) AccountDevice(id: d.id, name: d.name, platform: d.platform, since: d.since, seen: d.seen, hub: d.hub, here: d.here)];
 
   /// Where the relay doesn't hold the account at all ([unknownHere]: another relay than the account's, or one that lost
   /// what it kept): the account put on it from this device, as [refresh] puts it each day (with what is kept there, where
@@ -891,13 +565,13 @@ class Account extends ChangeNotifier {
     if (address == null) throw AccountError('This device is not signed in.');
     final List<String> words;
     final PasswordKey pk;
-    ({Uint8List seed, Uint8List key, String address})? keys;
+    AccountKeys? keys;
     if (!keepsWords || password != null) {
       if (password == null) throw AccountError('Type your password first.');
       final k = await keysWith(password);
       words = k._words;
       pk = k._pk;
-      keys = k._keys;
+      keys = k;
     } else {
       final w = await _keptWords();
       final p = PasswordKey.fromJson(await port.secretRead(_pwKey));
@@ -906,11 +580,10 @@ class Account extends ChangeNotifier {
       words = w;
       pk = p;
     }
-    keys ??= _keysOf(words);
     if (!_in(address)) throw AccountError('This device is not signed in.');
-    if (keys.address != address) throw AccountError('That backup is not this account\'s.');
-    if (!await _reseal(words, keys, pk, address, DateTime.now().toUtc().toIso8601String().substring(0, 10))) throw AccountError('Your account could not be put on this relay just now. Try again in a while.');
-    await _addDevice(keys.key, keys.address);
+    if (rust.accountAddress(words.join(' ')) != address) throw AccountError("That backup is not this account's.");
+    if (!await _reseal(words, pk, address)) throw AccountError('Your account could not be put on this relay just now. Try again in a while.');
+    await _roster(rust.RosterRequest.add, keys: keys);
     unknownHere = false;
     removedHere = false;
     notifyListeners();
@@ -931,18 +604,12 @@ class Account extends ChangeNotifier {
       // Asked as the app starts: the hub it is asked through is made a moment after (Net.start reads the identity first).
       final r = relay;
       if (r is HubAccountRelay && !await r.hubMade()) return false;
-      final keys = _keysOf(words);
       if (signedIn) return false;
-      final hello = await relay.ask({'dir': 'acct-hello', 'a': keys.address, 'd': device});
-      if (hello['known'] != true || signedIn) return false;
-      final got = await relay.ask(_signed('acct-seed', 'seed', keys, const {}));
-      final blob = got['blob'];
-      if (got['none'] == true || blob is! String) return false;
-      final backup = AccountCrypto.openWithSeed(blob, keys.seed, keys.address);
-      if (backup == null) return false;
-      final here = NetKeys.fromScalar(await port.identityExport());
-      if (here.id != NetKeys.fromScalar(NetCrypto.unhex(backup.identity)).id || signedIn) return false;
-      _keepHere(address: keys.address, mode: backup.mode, sealed: (got['pw'] as String?) ?? '');
+      final identity = await port.identityExport();
+      final done = await _run((core, work) => core.accountResume(work: work, words: words.join(' '), device: device, identity: identity, by: relay.hubId), resuming: true);
+      if (done == null) return false;
+      unknownHere = false;
+      notifyListeners();
       return true;
     } catch (_) {
       return false;
@@ -964,89 +631,59 @@ class Account extends ChangeNotifier {
       // The address and the number as they are now, read together: they change together ([Recovery._switch]).
       final address = this.address;
       if (address == null) return;
-      var device = this.device;
-      Future<Map<String, dynamic>> hello() => relay.ask({'dir': 'acct-hello', 'a': address, 'd': device, if (HubCarrier.device.isNotEmpty) 'h': HubCarrier.device});
-      var m = await hello();
-      // Not listed, and a start over made here stopped half way: a build before this gave the device its new number
-      // before the new account's address, so it asked after the old account with a number that account never had, and
-      // took itself for removed (the audit of 2026-12-12). Asked again with the number the old account does list it by,
-      // and that answer is the one gone by: where it was removed, it is not listed by that one either.
-      if (m['known'] == false && m['moved'] is! Map) {
-        final was = await Recovery._numberBefore(port, address);
-        if (was != null && was != device) {
-          device = was;
-          m = await hello();
+      final number = device, hub = HubCarrier.device;
+      var ask = rust.rosterHello(address: address, number: number, hub: hub);
+      var first = true;
+      while (_in(address)) {
+        final answer = await relay.ask(_message(ask));
+        if (!_in(address)) return;
+        String? recovery;
+        if (first && answer['known'] == false) {
+          try {
+            recovery = await port.secretRead(Recovery.secretName);
+          } catch (_) {}
         }
-      }
-      // Moved to other keys while the relay was asked (a start over switched): the answer is of the account before.
-      if (this.address != address) return;
-      // The account moved to new keys from another device (services/relay/lib/accounts.dart, stage 2 of
-      // docs/security/compromise-recovery.md): its list is gone with it, so this device isn't on it, but it is very likely the
-      // person's own, with history worth keeping. Nothing is forgotten; the move is taken (lib/net/moves.dart), and
-      // Settings › Me says to sign in again with the new words.
-      final moved = m['moved'];
-      if (moved is Map) {
-        await Moves.instance.take(moved['move']);
-        return;
-      }
-      // Listed from before its hub name was kept (or under another): listed again with it, where this device can sign
-      // (not a browser, which keeps no account key: it is listed with it as it signs in). GMFB-53.
-      if (m['known'] == true && m['hm'] == false && keepsWords) {
-        try {
-          final keys = await _keys();
-          if (keys.address == address) await _addDevice(keys.key, keys.address, number: device);
-        } catch (_) {}
-      }
-      if (m['known'] == false) {
-        // Whether this relay holds the account at all: where it does, this device isn't on its list. A relay from before
-        // it said so says nothing of it either way.
-        final held = m['account'] == true, says = m.containsKey('account');
-        if (!Sms.standalone && (held || !says)) {
-          // An Android phone, or a computer paired with one, on a relay that holds the account and doesn't list it (or
-          // one from before relays said which): it forgets the account's words and keys, as it always has. Not where
-          // the relay says it holds no such account at all, which is below (GMFB-25: moving to a relay of one's own
-          // forgot the account on a phone, and on a phone alone).
-          removedHere = true;
-          await _forgetHere();
-        } else if (!Sms.standalone) {
-          // An Android phone on a relay that doesn't hold the account at all: as every other device.
-          if (!unknownHere) {
-            unknownHere = true;
-            notifyListeners();
-          }
-        } else if (removalProven(m['removed'], address: address, device: device, joinedAt: joinedAt) || (Sms.browser && held)) {
-          // A device of its own the account removed (its own signed words say so): it stops being the account
-          // altogether, everything of it this device keeps deleted, and the app starts again with nothing. Kept, its
-          // identity, friends and circles went on reading and writing as the account after it was taken off the list.
-          // A browser does so too wherever the relay holds the account and doesn't list it, signed or not: what it
-          // keeps is a copy of what the account's other devices have, and it can't be on another relay than its page's.
-          removedHere = true;
-          await _wipe('removed');
-        } else if (held) {
-          // The relay holds the account and doesn't list this device, with nothing signed to say why (a relay from
-          // before removals were kept, a removal made before it was, a sign-up whose listing never arrived): what every
-          // device did before, as an Android phone still does. The account's words and keys are forgotten, so it can
-          // change nothing of the account; its conversations stay.
-          removedHere = true;
-          await _forgetHere();
-        } else {
-          // The relay doesn't hold the account at all: another relay than the account's, or one that lost what it kept.
-          // Said, with what to do; nothing deleted or forgotten (a relay switch once cost every conversation).
-          if (!unknownHere) {
-            unknownHere = true;
-            notifyListeners();
-          }
+        if (!_in(address)) return;
+        final result = rust.rosterCheck(said: jsonEncode(answer), address: address, number: number, hub: hub,
+          joined: joinedAt, browser: Sms.browser, standalone: Sms.standalone, recovery: recovery);
+        switch (result.state) {
+          case rust.RosterState.askAgain:
+            ask = result.value;
+            first = false;
+            continue;
+          case rust.RosterState.moved:
+            await Moves.instance.take(jsonDecode(result.value));
+            return;
+          case rust.RosterState.removed:
+            removedHere = true;
+            await _wipe('removed');
+            return;
+          case rust.RosterState.off:
+            removedHere = true;
+            await _forgetHere();
+            return;
+          case rust.RosterState.unknown:
+            if (!unknownHere) {
+              unknownHere = true;
+              notifyListeners();
+            }
+            return;
+          case rust.RosterState.listAgain:
+            try {
+              await _roster(rust.RosterRequest.add, number: result.value);
+            } catch (_) {}
+          case rust.RosterState.listed:
+            break;
         }
-      } else {
+        if (!_in(address)) return;
         if (unknownHere) {
           unknownHere = false;
           notifyListeners();
         }
-        // The account's friends and circles as its other devices have made them since ([takeIn]), then this device's
-        // sealed with them, and both again as the app goes on ([_keepInStep]).
         await takeIn();
         await refresh();
         _keepInStep();
+        return;
       }
     } catch (_) {
     } finally {
@@ -1058,6 +695,7 @@ class Account extends ChangeNotifier {
 
   Future<void> _forgetHere() async {
     _left++;
+    _waiting = (asks: [], answered: []);
     final forgotten = identical(this, _instance) ? Buddies.forget() : null;
     // The account's keys this run holds in memory go first, and at once: the one its devices seal copies to each
     // other with (and with it the account's own room and the local network's links to its other devices), and the one
@@ -1213,8 +851,7 @@ class Account extends ChangeNotifier {
     try {
       // Given up first: anyone may have it once the account is gone, and the relay forgets which install held it.
       if (Me.instance.username != null) await Me.instance.releaseUsername();
-      final keys = _keysOf(words);
-      final m = await relay.ask(_signed('acct-delete', 'delete', keys, const {}));
+      final m = await _roster(rust.RosterRequest.delete);
       if (m['ok'] != true) return null;
     } catch (_) {
       return null;
@@ -1230,13 +867,8 @@ class Account extends ChangeNotifier {
     final address = this.address;
     if (address == null) return;
     try {
-      final words = await _keptWords();
-      if (words != null) {
-        final keys = _keysOf(words);
-        await relay.ask(_signed('acct-devices', 'devices', keys, {'remove': device}));
-      } else {
-        await relay.ask({'dir': 'acct-leave', 'a': address, 'd': device}).timeout(const Duration(seconds: 6));
-      }
+      final leave = _roster(rust.RosterRequest.leave);
+      await (keepsWords ? leave : leave.timeout(const Duration(seconds: 6)));
     } catch (_) {}
   }
 
@@ -1277,8 +909,7 @@ class Account extends ChangeNotifier {
 /// brings the backup up to date, where the install keeps no words (a browser). Nothing outside this file reads what is
 /// in it, and it is never kept.
 class AccountKeys {
-  AccountKeys._(this._keys, this._words, this._pk);
-  final ({Uint8List seed, Uint8List key, String address}) _keys;
+  AccountKeys._(this._words, this._pk);
   final List<String> _words;
   final PasswordKey _pk;
 }
@@ -1325,11 +956,6 @@ class AccountDevice {
   /// This device.
   final bool here;
 
-  /// The relay's [list] as devices; the one whose id is [mine] is marked [here].
-  static List<AccountDevice> list(Object? list, String mine) => [
-        for (final d in (list as List? ?? const []).whereType<Map>())
-          AccountDevice(id: '${d['d']}', name: '${d['n'] ?? ''}', platform: '${d['p'] ?? ''}', since: '${d['at'] ?? ''}', seen: '${d['seen'] ?? ''}', here: d['d'] == mine, hub: d['h'] is String ? d['h'] as String : ''),
-      ];
 }
 
 /// Why something about the account did not work, in words a person can be shown.
@@ -1404,12 +1030,11 @@ class SignInAsk {
   /// made at the same moment by someone else who knows the password.
   String get code => codeOf(req, by);
 
-  static String codeOf(String req, String by) {
-    final h = NetCrypto.sha256(utf8.encode('ghost-account ask v1|$req|$by'));
-    final n = (h[0] * 16777216 + h[1] * 65536 + h[2] * 256 + h[3]) % 1000000;
-    final d = n.toString().padLeft(6, '0');
-    return '${d.substring(0, 3)} ${d.substring(3)}';
-  }
+  static String codeOf(String req, String by) => rust.entryCode(req, by);
+
+  factory SignInAsk._from(rust.EntryAsk a) => SignInAsk(req: a.request, by: a.by, name: a.name, platform: a.platform,
+      at: DateTime.fromMillisecondsSinceEpoch(a.at), until: a.until == null ? null : DateTime.fromMillisecondsSinceEpoch(a.until!));
+  rust.EntryAsk get _wire => (request: req, by: by, name: name, platform: platform, at: at.millisecondsSinceEpoch, until: until?.millisecondsSinceEpoch);
 }
 
 // --- what the account is spoken through --------------------------------------------------------------------------------

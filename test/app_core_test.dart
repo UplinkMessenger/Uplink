@@ -3,8 +3,6 @@ import 'dart:convert';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/account/shared_choices.dart';
-import 'package:ghost_messaging/account/shared_parts.dart';
 import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
@@ -14,6 +12,8 @@ import 'package:ghost_messaging/net/switchboard.dart';
 import 'package:ghost_messaging/ui/shell/rail_order.dart';
 import 'package:uplink_crypto/packet.dart';
 import 'package:uplink_routes/carrier.dart';
+
+import 'support/shared_record.dart';
 
 /// What the app gives its core and hears from it. What the core makes of it is tested in native/core: here it is the rail's
 /// order (GMFB-157), on every device of the account.
@@ -50,7 +50,7 @@ class _Device {
     ..keepRail(app)
     ..start();
   late final rail = RailOrder(core, app);
-  late final part = RailPart(rail);
+  String get kept => app.choice('rail_order', '');
 }
 
 const _all = ['c:owls', 'c:book', 'w:slack:T1'];
@@ -112,10 +112,10 @@ void main() {
     for (final body in <Map<String, Object?>>[{}, {'at': 99}, {'at': 'x', 'order': '[]'}, {'at': 99, 'order': '{'}]) {
       deliver(Envelope(kind: 'rail-mine', body: body));
     }
-    expect(mac.rail.said!.order, '[]');
+    expect(mac.kept, '');
     expect(mac.routes.sent, isEmpty);
     deliver(order);
-    expect(mac.rail.said, (at: 10, order: '["c:book","c:owls"]'));
+    expect(mac.kept, '["c:book","c:owls"]');
     deliver(hello);
     expect((mac.routes.sent.single.room, mac.routes.sent.single.relay), ('live', false));
     expect(mac.routes.sent.single.envelope.body, {'at': 10, 'order': '["c:book","c:owls"]', 'ask': 1});
@@ -131,38 +131,33 @@ void main() {
     expect(mac.routes.sent.single.envelope.body['order'], '["c:book","w:slack:T1","c:owls"]');
   }));
 
-  test('the account\'s record has the order once there is one, and a newer from there is this device\'s at once', () => run((async, mac, phone) {
-    expect(mac.part.read(), isEmpty);
-    mac.rail.change.railPlace(present: _all, id: 'c:owls');
-    async.elapse(const Duration(seconds: 2));
-    final lines = mac.part.read();
-    phone.part.apply(lines);
-    expect(phone.part.read(), lines, reason: 'before the core has answered: else it would count as the person\'s doing');
-    async.flushMicrotasks();
-    expect(phone.part.read(), lines);
-    expect(phone.rail.arrange(_all).last.items, ['c:owls']);
-    phone.part.apply({'order': {'at': 1, 'order': '["c:owls"]'}});
-    expect(phone.part.read(), lines);
-  }));
-
-  test('of two orders in the record the later is kept, and one that cannot be read gives way', () {
-    final part = _Device().part;
-    Map<String, Object?> said(int at, String order) => {'at': at, 'order': order};
-    expect(part.newer('order', said(2, '[]'), said(1, '["c:a"]')), isPositive);
-    expect(part.newer('order', said(1, '[]'), said(1, '["c:a"]')), isNegative);
-    for (final unread in <Object?>[null, 'x', {}, {'at': 9}, {'at': 'x', 'order': '[]'}, {'at': 9, 'order': 1}]) {
-      expect(part.newer('order', unread, said(1, '[]')), isNegative);
-      expect(part.newer('order', said(1, '[]'), unread), isPositive);
-      expect(part.newer('order', unread, null), 0);
+  recordTest('the order is in the account\'s record once there is one, and a newer from there is this device\'s', (async, relay) {
+    (SharingDevice, RailOrder) device() {
+      final it = SharingDevice(relay, parts: (_) => const [])..open();
+      return (it, RailOrder(it.seat..keepRail(it.app), it.app));
     }
+
+    final (mac, macRail) = device();
+    final (phone, phoneRail) = device();
+    passRecord(async, [mac, phone]);
+    expect(relay.lines, isEmpty);
+    macRail.change.railPlace(present: _all, id: 'c:owls');
+    passRecord(async, [mac, phone]);
+    expect(phoneRail.arrange(_all).last.items, ['c:owls']);
+    // An older one of another device doesn't stand over it.
+    final whole = relay.value, writes = relay.writes;
+    (whole['items'] as Map)['own:rail:order'] = {'n': 1, 'd': 'z', 'at': 1, 'value': {'at': 1, 'order': '["c:owls"]'}};
+    relay.value = whole;
+    passRecord(async, [mac, phone]);
+    expect(phoneRail.arrange(_all).last.items, ['c:owls']);
+    expect(relay.writes, writes + 1, reason: 'and the record has the newer again');
   });
 
-  test('nothing is said to other devices, nor in the record, where the app runs no network of the account\'s', () => fakeAsync((async) {
+  test('nothing is said to other devices where the app runs no network of the account\'s', () => fakeAsync((async) {
     final app = AppState(), routes = _Routes();
     final rail = RailOrder(AppCore(network: routes)..keepRail(app), app);
     rail.change.railPlace(present: _all, id: 'c:owls');
     async.elapse(const Duration(minutes: 1));
-    expect((rail.said, routes.sent.length, async.nonPeriodicTimerCount), (null, 0, 0));
-    SharedChoices.changed();
+    expect((routes.sent.length, async.nonPeriodicTimerCount), (0, 0));
   }));
 }

@@ -2,13 +2,14 @@
 /// profile wears, how they are seen, the note, and the chats with Claude and Codex.
 ///
 /// Signing out leaves them here ("your choices stay on this device"), and signing in to the same account finds them as
-/// they were. Another account signed in to on the same device used to find them too, take them for its own, and hand
-/// them to all of its devices, over what was there: each was kept with when it was changed, and with nothing of whose it
-/// was. So the last account's are put aside as another one is signed in to, and brought back with it.
+/// they were. As another account is signed in to, the last one's are put aside, and they are brought back with it. Which
+/// they are and what becomes of them is the core's to say (native/core/src/account/things.rs).
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
+
 import '../me/cosmetics.dart';
-import '../me/me.dart' show Me, MeStore, MeStoreKeep;
+import '../me/me.dart' show MeStore, MeStoreKeep;
 
 abstract final class OwnThings {
   /// The account whose things are here, once it is signed out of.
@@ -18,49 +19,31 @@ abstract final class OwnThings {
   /// for as long as no other is signed in to, so that signing out and in again doesn't make it this one's.
   static const afterKey = 'acct_after';
 
-  static List<String> get keys => [
-    for (final part in const ['', '_sharp', '_full', '_past']) 'me_picture$part',
-    'me_banner', 'me_status', 'me_share_links', 'me_own_links', 'me_cosmetics', 'me_showcase', //
-    for (final piece in CosmeticCatalog.all)
-      if (piece.choices.isNotEmpty) 'me_choice_${piece.id}',
-    'me_at_words', 'me_at_picture', 'me_at_banner', 'me_untold', //
-    'me_presence', 'me_listed', 'me_listed_chosen', //
-    'notes_doc', 'claude_dm', 'codex_dm', 'claude_dm_read', 'codex_dm_read',
-  ];
-
-  static String _aside(String owner, String key) => 'of_${owner.toLowerCase()}:$key';
-
   /// Whether they were changed for another account's since the app was opened. What holds one in memory writes it no
   /// more: it is the last account's until the app has started again.
   static bool turned = false;
 
+  static List<core.ToKeep> _kept(MeStore store) => [for (final MapEntry(:key, :value) in store.withPrefix('').entries) (name: key, value: value)];
+
   /// [address] is being signed in to, or made, on a device that was in [was] until now, or in the one it was last signed
   /// out of. Nothing happens where that is the same one, or there was none: what a person set up before they made their
-  /// account goes into it. [identity] is who [address] is: signed out of by an Uplink that kept no word of the account,
-  /// the last one is told by its identity alone (Me.keptNotFor), and what is here is left where it is.
-  /// Whether another account was here.
+  /// account goes into it. [identity] is who [address] is. Whether another account was here.
   static bool turnTo(MeStore store, String address, {String? was, String identity = ''}) {
-    final owner = was ?? store.choice(ofKey, ''), left = store.choice(Me.keptNotFor, '');
-    final other = owner.isNotEmpty ? owner.toLowerCase() != address.toLowerCase() : left.isNotEmpty && identity.isNotEmpty && left != identity;
-    if (other) store.keep(afterKey, address);
-    if (other && owner.isNotEmpty) _swap(store, owner, address);
-    if (store.choice(ofKey, '').isNotEmpty) store.set(ofKey, '');
+    final pieces = [for (final piece in CosmeticCatalog.all) if (piece.choices.isNotEmpty) piece.id];
+    final hadOwner = (was ?? store.choice(ofKey, '')).isNotEmpty;
+    final (:other, :to) = core.ownThingsTurn(kept: _kept(store), pieces: pieces, address: address, was: was, me: identity);
+    turned |= other && hadOwner;
+    _keep(store, to);
     return other;
   }
 
-  /// The account at [from] is now at [to], the same person's: nothing here changes hands.
-  static void moved(MeStore store, String from, String to) {
-    if (store.choice(afterKey, '') == from) store.keep(afterKey, to);
-    if (store.choice(ofKey, '').isNotEmpty) store.set(ofKey, '');
-  }
+  /// The account at [from] is now at [to], the same person's: nothing here changes hands, and what its devices keep the
+  /// same goes into the new account's record as into any met for the first time.
+  static void moved(MeStore store, String from, String to) => _keep(store, core.accountGoesOn(kept: _kept(store), from: from, to: to));
 
-  static void _swap(MeStore store, String owner, String address) {
-    turned = true;
-    for (final key in keys) {
-      final had = store.choice(key, ''), aside = _aside(address, key), next = store.choice(aside, '');
-      if (had != store.choice(_aside(owner, key), '')) store.set(_aside(owner, key), had);
-      if (next.isNotEmpty) store.set(aside, '');
-      if (had != next) store.set(key, next);
+  static void _keep(MeStore store, List<core.ToKeep> all) {
+    for (final (:name, :value) in all) {
+      name == afterKey || name.startsWith('shared_') ? store.keep(name, value) : store.set(name, value);
     }
   }
 }

@@ -57,7 +57,7 @@ Future<void> startOwnFriends(AppState app) {
   // Friends' words go by the routes ([Friends]): a friend by username's, here; a number's, still by the phone's texts.
   _watchOwnMove(app);
   final rooms = Net.instance.start(app).then((_) => Friends.instance.start(app)).then((_) => quietly(_checkRelay)).then((_) => _watchStrangers(app));
-  Me.instance.start(AppMeStore(app), Net.instance, () => Net.instance.hub, needHub: (yes) => Net.instance.want('me', yes));
+  Me.instance.start(AppMeStore(app), Net.instance, () => Net.instance.hub, needHub: (yes) => Net.instance.want('me', yes), core: AppCore.of(app));
   _shareChoices(app);
   // An Uplink account of this computer's own, under the identity it took on.
   Account.instance.start(AppMeStore(app));
@@ -79,10 +79,7 @@ void _putAway() {
 /// What the account's devices keep the same (lib/account/shared_choices.dart): how the app is arranged, and who and what
 /// this person is with, each in a record of its own.
 void _shareChoices(AppState app) {
-  if (UsernameChats.app case final chats?) {
-    chats.onMarked = SharedChoices.changed;
-    unawaited(chats.findMarks());
-  }
+  unawaited(UsernameChats.app?.findMarks());
   AppSeen.follow();
   AppSeen.now
     ..removeListener(_putAway)
@@ -91,7 +88,7 @@ void _shareChoices(AppState app) {
     app,
     {PortableTopic.preferences: sharedParts(app), PortableTopic.connections: sharedPeople(), PortableTopic.packs: sharedLook(app)},
     // Not Voice's every word: a space says something of itself many times a second.
-    told: [Buddies.instance, Circles.instance, Voice.instance.shape],
+    told: [Voice.instance.shape],
   );
 }
 
@@ -168,7 +165,7 @@ Future<void> startPeople(AppState app) {
   final rooms = Net.instance.start(app).then((_) => Friends.instance.start(app)).then((_) => quietly(_checkRelay)).then((_) => Groups.instance.start()).then((_) => Voice.instance.start(app)).then((_) => Circles.instance.start(app)).then((_) => _watchStrangers(app)).then((_) => RelayOffers.instance.watch(here: () => Net.instance.relayHost, remotes: RemoteRelays.instance));
   // The accounts linked and the handles watched for (Settings › Me): spoken of to the relay server only once one has
   // been.
-  Me.instance.start(AppMeStore(app), Net.instance, () => Net.instance.hub, needHub: (yes) => Net.instance.want('me', yes));
+  Me.instance.start(AppMeStore(app), Net.instance, () => Net.instance.hub, needHub: (yes) => Net.instance.want('me', yes), core: AppCore.of(app));
   _shareChoices(app);
   // An Uplink account (lib/account): where this
   // device is signed in to one, the relay is asked whether it still is.
